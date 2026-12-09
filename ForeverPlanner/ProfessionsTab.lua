@@ -5259,8 +5259,8 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The tab
 ----------------------------------------------------------------------------------------------------
--- "Skill 150–225 · 90 crafts", "Skill 150–225 and 270–300 · 40 of 127 crafts".
-local function rangeText(steps, skill, craftLimit)
+-- "Skill 150–225 · 90 crafts", "Skill 150–225 and 270–300 · 127 crafts".
+local function rangeText(steps, skill)
 	if #steps == 0 then return nil end
 	local ranges, crafts = {}, 0
 	for _, step in ipairs(steps) do
@@ -5270,20 +5270,15 @@ local function rangeText(steps, skill, craftLimit)
 	end
 	local parts = {}
 	for _, range in ipairs(ranges) do parts[#parts + 1] = range.from .. "–" .. range.to end
-	local craftsText = crafts .. (crafts == 1 and " craft" or " crafts")
-	if craftLimit < crafts then craftsText = craftLimit .. " of " .. crafts .. " crafts" end
-	return "Skill " .. table.concat(parts, " and ") .. " · " .. craftsText
+	return "Skill " .. table.concat(parts, " and ") .. " · " .. crafts .. (crafts == 1 and " craft" or " crafts")
 end
 
 -- The Skill up list's title tooltip, with the spare crafts it buys for (Planner.SpareCrafts) when there are any.
-local function shoppingTooltip(steps, skill, craftLimit, spareChance)
+local function shoppingTooltip(steps, skill, spareChance)
 	local text = "The reagents and patterns to the goal, less what your bags, bank and mail hold."
-	local spare, craftsLeft = 0, craftLimit
+	local spare = 0
 	for _, step in ipairs(steps) do
-		local stepCrafts = Planner.CraftsLeft(step, skill)
-		if stepCrafts > craftsLeft then break end
-		craftsLeft = craftsLeft - stepCrafts
-		if stepCrafts > 0 then spare = spare + Planner.SpareCrafts(step, skill, spareChance) end
+		if Planner.CraftsLeft(step, skill) > 0 then spare = spare + Planner.SpareCrafts(step, skill, spareChance) end
 	end
 	if spare == 0 then return text end
 	return text .. "\n\nAlso reagents for " .. spare .. (spare == 1 and " spare craft" or " spare crafts")
@@ -5466,13 +5461,6 @@ function Planner.BuildProfessionsTab(panel)
 		routePlan.swaps = #swaps > 0 and swaps or nil
 		Planner.PutPathStep(routePlan, { spellID = swapToUndo.replacedSpellID, makesKey = swapToUndo.replacedMakesKey,
 			from = swapToUndo.replacedFrom or swapToUndo.from, to = swapToUndo.replacedTo or swapToUndo.to })
-		Planner.RefreshWindow()
-	end
-
-	-- The crafts to buy for; all of them clears the limit.
-	function actions.SetCraftLimit(value)
-		current.routePlan.craftLimit = value < current.totalCrafts and value or "all"
-		current.routePlan.craftLimitFor = current.craftLimitFor
 		Planner.RefreshWindow()
 	end
 
@@ -6811,20 +6799,6 @@ function Planner.BuildProfessionsTab(panel)
 			stepsByRank[rankIndex] = stepsByRank[rankIndex] or {}
 			table.insert(stepsByRank[rankIndex], step)
 		end
-		local totalCrafts = 0
-		for _, step in ipairs(steps) do totalCrafts = totalCrafts + Planner.CraftsLeft(step, skill) end
-		-- Until you set it, the crafts to buy for are every craft to the goal, so the list follows a new end or goal
-		-- (player: not the first step's AH crafts).
-		-- Your own crafts count holds while the steps stay the same: a new end, AH count or goal clears it, and
-		-- the count goes back to the default (the shopping list kept 5 crafts for a step of 26). Skill-ups change nothing,
-		-- so neither the first step's start (your skill) nor the AH crafts left count here, only each recipe's AH count.
-		local stepParts = {}
-		for _, step in ipairs(steps) do
-			stepParts[#stepParts + 1] = Planner.PathStepKey(step) .. ":" .. step.to .. ":" .. Planner.AuctionSalesCount(step.source)
-		end
-		local craftLimitFor = table.concat(stepParts, ",")
-		if routePlan.craftLimit and routePlan.craftLimitFor ~= craftLimitFor then routePlan.craftLimit, routePlan.craftLimitFor = nil, nil end
-		local craftLimit = routePlan.craftLimit == "all" and totalCrafts or math.min(routePlan.craftLimit or totalCrafts, totalCrafts)
 		-- The items of each rank ahead that is learned from a book or a quest.
 		local rankItems, isRankListed = {}, {}
 		for _, step in ipairs(steps) do
@@ -6835,7 +6809,7 @@ function Planner.BuildProfessionsTab(panel)
 			end
 		end
 		local spareChance = ForeverPlannerDB.settings.buysSpareReagents and Planner.spareReagentChance or 0
-		local shoppingRows = Planner.ShoppingRows(steps, skill, ownership, craftLimit, rankItems, spareChance)
+		local shoppingRows = Planner.ShoppingRows(steps, skill, ownership, nil, rankItems, spareChance)
 		if not routePlanKey:match("^class:") then Planner.SaveProfessionNeeds(plan.characterGUID, routeData.name, shoppingRows) end
 		local isOwnPlan = plan.character == nil
 		local spikes = Planner.PathPriceSpikes(steps, skill, shoppingRows, isStateOnly)
@@ -6847,8 +6821,8 @@ function Planner.BuildProfessionsTab(panel)
 				profession.max, currentStep
 		end
 		current = { route = routeData, profession = profession, skill = skill, routePlan = routePlan, currentStep = currentStep,
-			isOwnPlan = isOwnPlan, bestSteps = bestSteps, totalCrafts = totalCrafts, barState = barState,
-			ownership = ownership, steps = steps, craftLimitFor = craftLimitFor, rows = shoppingRows }
+			isOwnPlan = isOwnPlan, bestSteps = bestSteps, barState = barState,
+			ownership = ownership, steps = steps, rows = shoppingRows }
 		if isStateOnly then return end
 
 		-- The open step: the one clicked last, else the current one; "none" after a click closed it.
@@ -7074,9 +7048,9 @@ function Planner.BuildProfessionsTab(panel)
 		end
 		if isHistory then return end
 		refreshShopping(ownership, shoppingRows, barState, rightWidth, nil,
-			rangeText(steps, skill, craftLimit),
-			#steps > 0 and shoppingTooltip(steps, skill, craftLimit, ForeverPlannerDB.settings.buysSpareReagents and Planner.spareReagentChance or 0) or nil,
-			totalCrafts > 0 and { limit = craftLimit, total = totalCrafts } or nil, actions.SetCraftLimit, isOwnPlan)
+			rangeText(steps, skill),
+			#steps > 0 and shoppingTooltip(steps, skill, ForeverPlannerDB.settings.buysSpareReagents and Planner.spareReagentChance or 0) or nil,
+			nil, nil, isOwnPlan)
 	end
 	-- The session panels and the cast button hide after the redraw, only when it did not show them: hidden and shown
 	-- again a session timer starts over, and a click in progress is lost.
