@@ -1,0 +1,25 @@
+# The private wow-forever CI pushes each new version here as a commit with the release notes as its body, and a tag.
+# This publishes it under a fixed name, so releases/latest/download/ForeverPlanner.zip always gives the newest.
+name: Release
+on:
+  push:
+    tags: ["forever-planner-*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the zip
+        run: |
+          version=${GITHUB_REF_NAME#forever-planner-}
+          python3 -m zipfile -c ForeverPlanner.zip ForeverPlanner ForeverHUD AddonTweaks Fika
+          git log -1 --format=%b > notes.md
+          gh release create "$GITHUB_REF_NAME" ForeverPlanner.zip update-addon.ps1 watch-addon-updates.ps1 \
+            --title "Fika Planner $version" --notes-file notes.md --latest
+          # watch-addon-updates.ps1 listens on this topic and installs the release. A failed post only delays the
+          # update to the next release or logon.
+          curl -fsS -d "$version" https://ntfy.sh/forever-planner-2ebf8f14cb52120b || echo "ntfy post failed"
