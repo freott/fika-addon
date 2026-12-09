@@ -1,4 +1,4 @@
-Last checked: 2026-11-24
+Last checked: 2026-12-09
 
 # Fika Planner
 
@@ -13,7 +13,7 @@ Profession routes: Alchemy, Leatherworking and Tailoring (1 to 300). Gear plans:
 
 ## Install
 
-1. Ask the player for `ForeverPlanner-<version>.zip` (the GitHub repository is private).
+1. Download [ForeverPlanner.zip](https://github.com/freott/fika-planner/releases/latest/download/ForeverPlanner.zip). The link always gives the newest version.
 2. Close the game.
 3. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`. You now have the folders `ForeverPlanner`, `ForeverHUD`, `AddonTweaks` and `Fika` there.
 4. Start the game. At character select, check that Fika Planner, Fika HUD, Fika Tweaks and Fika are on in the AddOns list.
@@ -21,8 +21,8 @@ Profession routes: Alchemy, Leatherworking and Tailoring (1 to 300). Gear plans:
 ## Update
 
 - Delete the old `ForeverPlanner`, `ForeverHUD`, `AddonTweaks`, `Fika` and `EUITweaks` folders, then install the new zip the same way. Restart the game.
-- With GitHub access: run `tools/update-addon.ps1` with the game closed. It does this for you.
-- With GitHub access, automatic: run `tools/watch-addon-updates.ps1` once. From then on each new version installs as soon as it comes out, and a Windows popup says to type /reload (or restart the game when it has new files). If your addon folders are links (junctions) into a git checkout of this repo, it runs `git pull --ff-only` there instead, only on a clean `main`, and links any new addon folder. Run it from the checkout's `tools` folder.
+- Or run [update-addon.ps1](https://github.com/freott/fika-planner/releases/latest/download/update-addon.ps1) with the game closed. It does this for you.
+- Automatic: run [watch-addon-updates.ps1](https://github.com/freott/fika-planner/releases/latest/download/watch-addon-updates.ps1) once (right-click, Run with PowerShell). From then on each new version installs as soon as it comes out, and a Windows popup says to type /reload (or restart the game when it has new files). If your addon folders are links (junctions) into a git checkout of this repo, it runs `git pull --ff-only` there instead, only on a clean `main`, and links any new addon folder. Run it from the checkout's `tools` folder.
 - Had the old Forever Export addon? Delete its `ForeverExport` folder. `update-addon.ps1` does that too and moves its saved data.
 
 ## Commands

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.203.2", date = "2026-12-09", entries = {
+		{ title = "Public download link", author = "Fredrik", text = "Updates now download from a public link, so friends need no GitHub login.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.203.1", date = "2026-12-09", entries = {
 		{ title = "Path keeps made reagents", author = "Fredrik", text = "Your path keeps making bolts and other reagents you bought the materials for, and making them wins when it is cheaper than buying.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.189.2", date = "2026-12-06", entries = {
 		{ title = "Fishing gear swap back", author = "Fredrik", text = "After fishing, your own weapon and gear go back on again without a Lua error.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.189.1", date = "2026-12-06", entries = {
-		{ title = "Real skill-up chance", author = "Fredrik", text = "A recipe that keeps missing at your skill now shows its real chance there, and the route picks another recipe.", addons = { "Fika Planner" } },
 	} },
 }
