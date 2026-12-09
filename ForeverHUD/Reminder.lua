@@ -1,0 +1,682 @@
+-- Buff reminder logic: one icon per slot whose buff is missing or running low and that the player can fill.
+-- No frames here, so the offline test can run all of it.
+
+local _, hud = ...
+-- The font of every Fika HUD text: Fika's Noto Sans when Fika is on, else the game's font.
+hud.fontFile = Fika and Fika.fontFiles and Fika.fontFiles.regular or STANDARD_TEXT_FONT
+local data = hud.reminderData
+
+hud.reminderSnoozeSeconds = 15 * 60
+hud.reminderWarningSeconds = 30
+-- About 2 minutes of fighting: a 20 to 30% poison on a weapon that hits every 1.5 to 2 seconds.
+hud.reminderWarningCharges = 20
+
+local kindSettings = { food = "isReminderFoodOn", scroll = "isReminderBuffsOn", elixir = "isReminderBuffsOn", flask = "isReminderBuffsOn", stone = "isReminderStonesOn",
+    poison = "isReminderStonesOn", imbue = "isReminderImbuesOn", classBuff = "isReminderClassBuffsOn", pet = "isReminderPetOn",
+    healthstone = "isReminderHealthstoneOn", firestone = "isReminderFirestoneOn", manaGem = "isReminderManaGemsOn",
+    ammo = "isReminderAmmoOn" }
+
+local defaults = { isReminderShown = true, reminderWhere = "notInCities", isReminderFoodOn = true, isReminderBuffsOn = true,
+    isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true, isReminderExpiringOn = true,
+    isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetIdleOn = true,
+    isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true }
+local movedKeys = { "isReminderShown", "reminderWhere", "isReminderFoodOn", "isReminderBuffsOn", "isReminderStonesOn",
+    "isReminderExpiringOn", "reminderPosition", "reminderSnoozes" }
+
+-- Old saves keep the reminder settings in ForeverPlannerDB.settings, so they are copied over once.
+-- At PLAYER_LOGIN the saved data of both addons is loaded, whichever addon loads first.
+-- EUITweaksDB: this addon was called EUI Tweaks; update-addon.ps1 copies its saved file once to ForeverHUD.lua.
+function hud.LoadReminderSettings()
+    if not ForeverHUDDB and EUITweaksDB then ForeverHUDDB = EUITweaksDB end
+    EUITweaksDB = nil
+    ForeverHUDDB = ForeverHUDDB or {}
+    local plannerSettings = ForeverPlannerDB and ForeverPlannerDB.settings
+    if ForeverHUDDB.isReminderShown == nil and plannerSettings and plannerSettings.isReminderShown ~= nil then
+        for _, key in ipairs(movedKeys) do ForeverHUDDB[key] = plannerSettings[key] end
+    end
+    ForeverHUDDB.reminderSnoozes = ForeverHUDDB.reminderSnoozes or {}
+    ForeverHUDDB.reminderSlotChoices = ForeverHUDDB.reminderSlotChoices or {}
+    for key, value in pairs(defaults) do
+        if ForeverHUDDB[key] == nil then ForeverHUDDB[key] = value end
+    end
+end
+
+-- A slot chip on the settings page, per character: true or false once the player clicked it, else its default.
+function hud.IsReminderSlotChosen(settings, slot)
+    if not slot.group then return true end
+    local choice = ((settings.reminderSlotChoices or {})[UnitGUID("player") or "player"] or {})[slot.key]
+    if choice == nil then return not slot.isOffByDefault end
+    return choice
+end
+
+function hud.SetReminderSlotChosen(slot, isChosen)
+    local guid = UnitGUID("player") or "player"
+    ForeverHUDDB.reminderSlotChoices[guid] = ForeverHUDDB.reminderSlotChoices[guid] or {}
+    ForeverHUDDB.reminderSlotChoices[guid][slot.key] = isChosen
+    hud.RequestReminderRefresh()
+end
+
+local poisonByEnchantID, imbueByEnchantID = {}, {}
+for _, item in pairs(data.items) do
+    if item.kind == "poison" then poisonByEnchantID[item.enchantID] = item end
+end
+for _, imbue in pairs(data.imbues) do imbueByEnchantID[imbue.enchantID] = imbue end
+
+-- Whether the reminder shows here. "Not in cities" uses IsResting: true in every city and inn (rest areas), which
+-- the zone's flags do not say. "Dungeons only" means a party or raid instance.
+function hud.IsReminderPlace(where)
+    if where == "notInCities" then return not IsResting() end
+    if where == "dungeonsOnly" then
+        local _, instanceType = IsInInstance()
+        return instanceType == "party" or instanceType == "raid"
+    end
+    return true
+end
+
+-- Whether a slot that shows whatever the Where setting says (anyPlace) is for this character's class.
+function hud.HasAnyPlaceSlot()
+    local classFile = select(2, UnitClass("player"))
+    for _, slot in ipairs(data.slots) do
+        if slot.anyPlace and slot.classFile == classFile then return true end
+    end
+    return false
+end
+
+-- The ammo in the ammo slot (its count is every one of it in the bags) and the ammo bags: a quiver is bag family 1,
+-- an ammo pouch 2. capacity: what the ammo bags hold; room: how many more of this ammo fit in them.
+function hud.ReadAmmo(slot)
+    local ammoSlot = INVSLOT_AMMO or 0
+    local itemID = GetInventoryItemID("player", ammoSlot)
+    local ammo = { itemID = itemID, count = itemID and GetInventoryItemCount("player", ammoSlot) or 0, capacity = 0, room = 0 }
+    for bag = 1, NUM_BAG_SLOTS do
+        local _, bagFamily = C_Container.GetContainerNumFreeSlots(bag)
+        if (bagFamily or 0) % 4 > 0 then
+            for bagSlot = 1, C_Container.GetContainerNumSlots(bag) do
+                ammo.capacity = ammo.capacity + slot.stackSize
+                local info = C_Container.GetContainerItemInfo(bag, bagSlot)
+                if not info then
+                    ammo.room = ammo.room + slot.stackSize
+                elseif info.itemID == itemID then
+                    ammo.room = ammo.room + math.max(0, slot.stackSize - (info.stackCount or 0))
+                end
+            end
+        end
+    end
+    return ammo
+end
+
+-- The spell an item casts when used, once the game has loaded the item. For scrolls and elixirs it is the buff itself.
+-- Each item is asked for once: its GET_ITEM_INFO_RECEIVED refreshes the bar, which must not ask again.
+local itemSpellIDs, requestedItemIDs = {}, {}
+local function itemSpellID(itemID)
+    if not itemSpellIDs[itemID] then
+        local _, spellID = C_Item.GetItemSpell(itemID)
+        itemSpellIDs[itemID] = spellID
+        if not spellID and not requestedItemIDs[itemID] then
+            requestedItemIDs[itemID] = true
+            C_Item.RequestLoadItemDataByID(itemID)
+        end
+    end
+    return itemSpellIDs[itemID]
+end
+
+-- Aura values can be secret on this client (in combat, or where auras are restricted).
+local function isSecret(value)
+    return issecretvalue ~= nil and issecretvalue(value)
+end
+
+-- Stats a scroll gives, by the word a buff's tooltip uses: "Intellect increased by 12".
+local scrollStatSlots = { Strength = "strength", Agility = "agility", Stamina = "stamina", Intellect = "intellect", Spirit = "spirit",
+    Armor = "armor" }
+
+-- The time a weapon tooltip shows: "2 hours", "1 hour", "13 min", "45 sec". Rounded down, so the next check comes
+-- early and reads it again.
+local unitSeconds = { hour = 3600, hours = 3600, min = 60, sec = 1 }
+local function firestoneSeconds(timeText)
+    local amount, unit = timeText:match("^(%d+) (%a+)")
+    return amount and unitSeconds[unit] and tonumber(amount) * unitSeconds[unit] or math.huge
+end
+
+-- How many of each reminder item are in the bags (not the bank).
+function hud.ReminderBagCounts()
+    local bagCounts = {}
+    for itemID in pairs(data.items) do bagCounts[itemID] = C_Item.GetItemCount(itemID) end
+    return bagCounts
+end
+
+-- Call it out of combat only. nil when a value is secret. Weapon enchants are read per enchant id: an imbue or a
+-- poison sits beside a stone on the same weapon, so only the enchant id tells them apart.
+function hud.ReadReminderState(bagCounts)
+    local now = GetTime()
+    local state = { slotSecondsLeft = {}, slotCharges = {}, isEating = false, weaponSubclasses = {}, stonePlaceTaken = {},
+        classFile = select(2, UnitClass("player")), knownImbues = {}, classBuffSlots = {}, knownClassBuffSlots = {},
+        classBuffSecondsLeft = {}, knownSelfBuffs = {}, selfBuffOn = {}, lastSelfBuffs = {}, otherBuffAmounts = {}, knownSummons = {} }
+    if state.classFile == "SHAMAN" then
+        for spellID in pairs(data.imbues) do
+            if C_SpellBook.IsSpellKnown(spellID) then state.knownImbues[spellID] = true end
+        end
+    end
+    local function record(slotKey, secondsLeft)
+        local known = state.slotSecondsLeft[slotKey]
+        if not known or secondsLeft > known then state.slotSecondsLeft[slotKey] = secondsLeft end
+    end
+    local function auraSecondsLeft(aura)
+        if isSecret(aura.expirationTime) then return nil end
+        return aura.expirationTime == 0 and math.huge or aura.expirationTime - now
+    end
+    local itemBuffSpellIDs = {}
+    for itemID, item in pairs(data.items) do
+        local isBuff = item.kind == "scroll" or item.kind == "elixir" or item.kind == "flask"
+        if isBuff or (item.kind == "food" and (bagCounts[itemID] or 0) > 0) then
+            local spellID = itemSpellID(itemID)
+            if spellID and isBuff then itemBuffSpellIDs[spellID] = true end
+            local aura = spellID and C_UnitAuras.GetPlayerAuraBySpellID(spellID)
+            if aura then
+                local secondsLeft = auraSecondsLeft(aura)
+                if not secondsLeft then return nil end
+                -- A food's own spell is the eating aura; the buff comes after, as Well Fed.
+                if isBuff then record(item.slot, secondsLeft) else state.isEating = true end
+            end
+        end
+    end
+    local wellFedName = C_Spell.GetSpellName(data.wellFedSpellID)
+    local wellFed = wellFedName and C_UnitAuras.GetAuraDataBySpellName("player", wellFedName, "HELPFUL")
+    if wellFed then
+        local secondsLeft = auraSecondsLeft(wellFed)
+        if not secondsLeft then return nil end
+        record("food", secondsLeft)
+    end
+    -- Any other buff of a scroll's stat (a camp's Incense Candle, a class buff): the biggest amount per stat.
+    for index = 1, 40 do
+        -- Where auras are secret, this call errors for addon code instead of returning secret values.
+        local isRead, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", index, "HELPFUL")
+        if not isRead then return nil end
+        if not aura then break end
+        if isSecret(aura.spellId) or isSecret(aura.auraInstanceID) then return nil end
+        local tooltip = not itemBuffSpellIDs[aura.spellId] and C_TooltipInfo.GetUnitBuffByAuraInstanceID("player", aura.auraInstanceID)
+        for _, line in ipairs(tooltip and tooltip.lines or {}) do
+            for statName, amount in (line.leftText or ""):gmatch("(%a+) increased by (%d+)") do
+                local slotKey = scrollStatSlots[statName]
+                if slotKey then state.otherBuffAmounts[slotKey] = math.max(state.otherBuffAmounts[slotKey] or 0, tonumber(amount)) end
+            end
+        end
+    end
+    for slotKey, spellIDs in pairs(data.classBuffSpellIDs) do
+        for _, spellID in ipairs(spellIDs) do
+            local name = C_Spell.GetSpellName(spellID)
+            local aura = name and C_UnitAuras.GetAuraDataBySpellName("player", name, "HELPFUL")
+            if aura then
+                local secondsLeft = auraSecondsLeft(aura)
+                if not secondsLeft then return nil end
+                state.classBuffSlots[slotKey] = true
+                state.classBuffSecondsLeft[slotKey] = math.max(state.classBuffSecondsLeft[slotKey] or 0, secondsLeft)
+            end
+            if C_SpellBook.IsSpellKnown(spellID) or (IsPlayerSpell and IsPlayerSpell(spellID)) then
+                state.knownClassBuffSlots[slotKey] = true
+            end
+        end
+    end
+    -- Self buffs are checked by name, so every rank counts. The one on last is remembered per character for a slot
+    -- that remembersLast.
+    if ForeverHUDDB then
+        ForeverHUDDB.lastSelfBuffs = ForeverHUDDB.lastSelfBuffs or {}
+        local guid = UnitGUID("player") or "player"
+        ForeverHUDDB.lastSelfBuffs[guid] = ForeverHUDDB.lastSelfBuffs[guid] or {}
+        state.lastSelfBuffs = ForeverHUDDB.lastSelfBuffs[guid]
+    end
+    for _, slot in ipairs(data.slots) do
+        if slot.itemKind == "selfBuff" and slot.classFile == state.classFile then
+            local countedIDs = {}
+            for _, spellID in ipairs(slot.castSpellIDs) do countedIDs[#countedIDs + 1] = spellID end
+            for _, spellID in ipairs(slot.alsoCountSpellIDs or {}) do countedIDs[#countedIDs + 1] = spellID end
+            for _, spellID in ipairs(countedIDs) do
+                local name = C_Spell.GetSpellName(spellID)
+                local aura = name and C_UnitAuras.GetAuraDataBySpellName("player", name, "HELPFUL")
+                if aura then
+                    local secondsLeft = auraSecondsLeft(aura)
+                    if not secondsLeft then return nil end
+                    state.classBuffSlots[slot.key] = true
+                    state.classBuffSecondsLeft[slot.key] = math.max(state.classBuffSecondsLeft[slot.key] or 0, secondsLeft)
+                    state.selfBuffOn[slot.key] = state.selfBuffOn[slot.key] or spellID
+                end
+            end
+            for _, spellID in ipairs(slot.castSpellIDs) do
+                if C_SpellBook.IsSpellKnown(spellID) or (IsPlayerSpell and IsPlayerSpell(spellID)) then
+                    state.knownSelfBuffs[spellID] = true
+                end
+            end
+            if slot.notWhileMounted then state.isMounted = IsMounted() or UnitOnTaxi("player") end
+            local onID = state.selfBuffOn[slot.key]
+            if slot.remembersLast and onID and tContains(slot.castSpellIDs, onID) then state.lastSelfBuffs[slot.key] = onID end
+        elseif slot.itemKind == "pet" and slot.classFile == state.classFile then
+            -- A demon that dies is gone at once; UnitIsDead covers one still lying there. On a mount or a flight the
+            -- warlock does not summon.
+            state.hasPet = UnitExists("pet") and not UnitIsDead("pet")
+            state.isMounted = IsMounted() or UnitOnTaxi("player")
+            state.soulShards = C_Item.GetItemCount(slot.shardItemID)
+            for _, spellID in ipairs(slot.castSpellIDs) do
+                if C_SpellBook.IsSpellKnown(spellID) or (IsPlayerSpell and IsPlayerSpell(spellID)) then
+                    state.knownSummons[spellID] = true
+                end
+            end
+            for _, spellID in ipairs(slot.sacrificeSpellIDs) do
+                local name = C_Spell.GetSpellName(spellID)
+                if name and C_UnitAuras.GetAuraDataBySpellName("player", name, "HELPFUL") then state.isSacrificed = true end
+            end
+            local outID = state.hasPet and slot.families[UnitCreatureFamily("pet") or ""]
+            if outID then state.lastSelfBuffs[slot.key] = outID end
+        elseif slot.itemKind == "healthstone" and slot.classFile == state.classFile then
+            -- The highest rank known, and the highest rank in the bags (0: none).
+            state.isMounted = IsMounted() or UnitOnTaxi("player")
+            state.soulShards = C_Item.GetItemCount(slot.shardItemID)
+            state.healthstoneKnownRank, state.healthstoneBagRank = 0, 0
+            for rank, entry in ipairs(slot.ranks) do
+                if C_SpellBook.IsSpellKnown(entry.spellID) or (IsPlayerSpell and IsPlayerSpell(entry.spellID)) then
+                    state.healthstoneKnownRank = rank
+                end
+                for _, itemID in ipairs(entry.itemIDs) do
+                    if C_Item.GetItemCount(itemID) > 0 then state.healthstoneBagRank = rank end
+                end
+            end
+        elseif slot.itemKind == "ammo" and slot.classFile == state.classFile then
+            state.ammo = hud.ReadAmmo(slot)
+            state.isResting = IsResting()
+        elseif slot.itemKind == "manaGem" and slot.classFile == state.classFile then
+            -- Every rank known that the bags have none of, highest first.
+            state.isMounted = IsMounted() or UnitOnTaxi("player")
+            state.missingManaGemRanks = {}
+            for rank = #slot.ranks, 1, -1 do
+                local entry = slot.ranks[rank]
+                local isKnown = C_SpellBook.IsSpellKnown(entry.spellID) or (IsPlayerSpell and IsPlayerSpell(entry.spellID))
+                if isKnown and C_Item.GetItemCount(entry.itemID) == 0 then
+                    state.missingManaGemRanks[#state.missingManaGemRanks + 1] = rank
+                end
+            end
+        elseif slot.itemKind == "firestone" and slot.classFile == state.classFile then
+            state.isMounted = IsMounted() or UnitOnTaxi("player")
+            state.soulShards = C_Item.GetItemCount(slot.shardItemID)
+            state.firestoneKnownRank, state.firestoneBagRank = 0, 0
+            for rank, entry in ipairs(slot.ranks) do
+                if C_SpellBook.IsSpellKnown(entry.spellID) or (IsPlayerSpell and IsPlayerSpell(entry.spellID)) then
+                    state.firestoneKnownRank = rank
+                end
+                if C_Item.GetItemCount(entry.itemID) > 0 then state.firestoneBagRank = rank end
+            end
+            -- On the weapon: its tooltip line "Firestone 1 (2 hours)" (English client). Its enchant id is not known.
+            local tooltip = state.firestoneKnownRank > 0 and GetInventoryItemID("player", INVSLOT_MAINHAND)
+                and C_TooltipInfo.GetInventoryItem("player", INVSLOT_MAINHAND)
+            for _, line in ipairs(tooltip and tooltip.lines or {}) do
+                if isSecret(line.leftText) then return nil end
+                local timeText = (line.leftText or ""):match("^Firestone %d+ %((.-)%)$")
+                if timeText then record(slot.key, firestoneSeconds(timeText)) end
+            end
+        end
+    end
+    for hand, weaponSlot in pairs({ mainHand = Enum.WeaponSlot.MainHand, offHand = Enum.WeaponSlot.OffHand }) do
+        for _, enchant in ipairs(C_Item.GetWeaponEnchantInfo(weaponSlot) or {}) do
+            if isSecret(enchant.enchantID) or isSecret(enchant.timeLeft) or isSecret(enchant.charges) then return nil end
+            local poison = enchant.hasEnchant and poisonByEnchantID[enchant.enchantID]
+            if enchant.hasEnchant and imbueByEnchantID[enchant.enchantID] then
+                record(hand .. "Imbue", enchant.timeLeft / 1000)
+            elseif enchant.hasEnchant and data.stoneEnchantIDs[enchant.enchantID] then
+                record(hand .. "Stone", enchant.timeLeft / 1000)
+            elseif poison then
+                record(hand .. "Poison", enchant.timeLeft / 1000)
+                if poison.charges > 0 then state.slotCharges[hand .. "Poison"] = enchant.charges end
+                if poison.replacesStone then state.stonePlaceTaken[hand] = true end
+            end
+        end
+    end
+    -- A shield or an off-hand item is no weapon: its subclass would read as a weapon subclass.
+    for hand, inventorySlot in pairs({ mainHand = INVSLOT_MAINHAND, offHand = INVSLOT_OFFHAND }) do
+        local itemID = GetInventoryItemID("player", inventorySlot)
+        if itemID then
+            local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(itemID)
+            if classID == Enum.ItemClass.Weapon then state.weaponSubclasses[hand] = subclassID end
+        end
+    end
+    return state
+end
+
+local function fitsWeapon(weaponMask, weaponSubclass)
+    return weaponSubclass ~= nil and math.floor(weaponMask / 2 ^ weaponSubclass) % 2 == 1
+end
+
+-- A scroll does not show under a class buff of its stat or another buff that gives at least as much.
+-- A caster gets an oil before a stone (oilFirstClasses), the rest a stone first.
+local function bestItem(slot, state, bagCounts, settings, level)
+    local recommendedFamily = slot.itemKind == "poison" and data.poisonPerHand[slot.hand].family
+    local isOilFirst = data.oilFirstClasses[state.classFile] == true
+    local function worth(item)
+        local isPreferredKind = item.kind == "stone" and (item.isOil == true) == isOilFirst
+        return (item.family ~= nil and item.family == recommendedFamily and 1000 or 0) + (isPreferredKind and 1000 or 0) + item.value
+    end
+    local bestID
+    for itemID, item in pairs(data.items) do
+        local isInSlot = item.slot == slot.key or (slot.itemKind ~= nil and item.kind == slot.itemKind)
+        local hasClassBuff = (state.classBuffSlots or {})[item.slot] or (state.knownClassBuffSlots or {})[item.slot]
+        local isBlockedScroll = item.kind == "scroll" and (hasClassBuff
+            or (state.otherBuffAmounts or {})[item.slot] ~= nil and state.otherBuffAmounts[item.slot] >= tonumber(item.effect:match("^%+(%d+)") or math.huge))
+        local isBlockedElixir = item.kind == "elixir" and hasClassBuff and data.classBuffBlocksElixir[item.slot]
+        local isUsable = isInSlot and not isBlockedScroll and not isBlockedElixir and (bagCounts[itemID] or 0) > 0 and settings[kindSettings[item.kind]]
+            and (item.requiredLevel or 1) <= level
+            and (not item.weaponMask or fitsWeapon(item.weaponMask, state.weaponSubclasses[slot.hand]))
+        if isUsable then
+            local best = data.items[bestID]
+            if not best or worth(item) > worth(best) or (worth(item) == worth(best) and (item.minutes or 0) > (best.minutes or 0))
+                or (worth(item) == worth(best) and item.minutes == best.minutes and itemID < bestID) then
+                bestID = itemID
+            end
+        end
+    end
+    return bestID
+end
+
+function hud.BuildImbue(level)
+    local buildImbue
+    for _, step in ipairs(data.imbueBuild) do
+        if step.fromLevel <= level then buildImbue = step end
+    end
+    return buildImbue
+end
+
+local function bestImbue(slot, state, settings, level)
+    if not settings[kindSettings.imbue] then return nil end
+    local families = { hud.BuildImbue(level).family }
+    for _, family in ipairs(data.imbueOrder) do families[#families + 1] = family end
+    for _, family in ipairs(families) do
+        local bestID
+        for spellID, imbue in pairs(data.imbues) do
+            if imbue.family == family and (state.knownImbues or {})[spellID]
+                and fitsWeapon(imbue.weaponMask, state.weaponSubclasses[slot.hand])
+                and (not bestID or imbue.rank > data.imbues[bestID].rank) then
+                bestID = spellID
+            end
+        end
+        if bestID then return bestID end
+    end
+    return nil
+end
+
+-- A stat slot's class buff comes before a scroll or elixir of the stat.
+local function classBuffToCast(slot, state, settings)
+    if not settings[kindSettings.classBuff] then return nil end
+    local spellID
+    if slot.itemKind == "selfBuff" then
+        if slot.notWhileMounted and state.isMounted then return nil end
+        local known = state.knownSelfBuffs or {}
+        local last = (state.lastSelfBuffs or {})[slot.key]
+        if last and known[last] then spellID = last end
+        for _, castID in ipairs(slot.castSpellIDs) do
+            if not spellID and known[castID] then spellID = castID end
+        end
+    elseif data.classBuffSpellIDs[slot.key] and (state.knownClassBuffSlots or {})[slot.key] then
+        spellID = data.classBuffSpellIDs[slot.key][1]
+    end
+    if not spellID then return nil end
+    local secondsLeft = (state.classBuffSecondsLeft or {})[slot.key]
+    if (state.classBuffSlots or {})[slot.key] and not (secondsLeft and settings.isReminderExpiringOn
+        and secondsLeft <= hud.reminderWarningSeconds) then
+        return nil
+    end
+    return spellID
+end
+
+-- The demon out last, else the Imp. Without a Soul Shard the Imp, which needs none.
+local function summonToCast(slot, state, settings)
+    if not settings[kindSettings.pet] or state.hasPet or state.isMounted or state.isSacrificed then return nil end
+    local known = state.knownSummons or {}
+    local last = (state.lastSelfBuffs or {})[slot.key]
+    local wanted = last and known[last] and last or slot.freeSpellID
+    if wanted ~= slot.freeSpellID and (state.soulShards or 0) == 0 then
+        return known[slot.freeSpellID] and slot.freeSpellID or nil, wanted
+    end
+    return known[wanted] and wanted or nil
+end
+
+-- The highest rank known, when the bags hold none of it. Without a Soul Shard the icon still shows, greyed.
+local function healthstoneToMake(slot, state, settings)
+    local knownRank = state.healthstoneKnownRank or 0
+    if not settings[kindSettings.healthstone] or state.isMounted or knownRank == 0
+        or (state.healthstoneBagRank or 0) >= knownRank then
+        return nil
+    end
+    local bagRank = state.healthstoneBagRank or 0
+    return { slot = slot, spellID = slot.ranks[knownRank].spellID, isHealthstone = true, stoneName = slot.ranks[knownRank].name,
+        lowerStoneName = bagRank > 0 and slot.ranks[bagRank].name or nil, soulShards = state.soulShards or 0,
+        hasNoShard = (state.soulShards or 0) == 0 }
+end
+
+-- The highest rank known that the bags miss. Each click conjures one; the next one shows after the bag update.
+local function manaGemToMake(slot, state, settings)
+    local missingRanks = state.missingManaGemRanks or {}
+    if not settings[kindSettings.manaGem] or state.isMounted or #missingRanks == 0 then return nil end
+    local missingNames = {}
+    for _, rank in ipairs(missingRanks) do missingNames[#missingNames + 1] = slot.ranks[rank].name end
+    return { slot = slot, spellID = slot.ranks[missingRanks[1]].spellID, isManaGem = true, missingNames = missingNames }
+end
+
+-- The Firestone on the main hand, beside any oil. With the highest rank known in the bags: use it on the weapon.
+-- Without it: create it first, greyed without a Soul Shard.
+local function firestoneToUse(slot, state, settings, secondsLeft, isRunningOut)
+    local knownRank = state.firestoneKnownRank or 0
+    if not settings[kindSettings.firestone] or state.isMounted or knownRank == 0 or not state.weaponSubclasses.mainHand
+        or (secondsLeft ~= nil and not isRunningOut) then
+        return nil
+    end
+    local bagRank = state.firestoneBagRank or 0
+    local timeLeft = isRunningOut and secondsLeft or nil
+    if bagRank >= knownRank then
+        return { slot = slot, itemID = slot.ranks[bagRank].itemID, isFirestone = true, stoneName = slot.ranks[bagRank].name,
+            secondsLeft = timeLeft }
+    end
+    return { slot = slot, spellID = slot.ranks[knownRank].spellID, isFirestone = true, stoneName = slot.ranks[knownRank].name,
+        lowerStoneName = bagRank > 0 and slot.ranks[bagRank].name or nil, soulShards = state.soulShards or 0,
+        hasNoShard = (state.soulShards or 0) == 0, secondsLeft = timeLeft }
+end
+
+-- Ammo under lowCount anywhere; in a city also while the ammo bags have room. Without an ammo bag only the count counts.
+local function ammoToBuy(slot, state, settings)
+    local ammo = state.ammo
+    if not settings[kindSettings.ammo] or not ammo then return nil end
+    local isLow = ammo.count < slot.lowCount
+    if not isLow and not (state.isResting and ammo.capacity > 0 and ammo.room > 0) then return nil end
+    return { slot = slot, itemID = ammo.itemID, isAmmo = true, isLow = isLow, count = ammo.count, capacity = ammo.capacity,
+        room = ammo.room, texture = not ammo.itemID and slot.emptyTexture or nil }
+end
+
+-- A stone is not asked for on a hand whose stone place a poison holds or gets. onlyAnyPlace: the Where setting says
+-- not here, so only the anyPlace slots (ammo).
+function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAnyPlace)
+    level = level or UnitLevel("player")
+    local icons = {}
+    local stonePlaceTaken = {}
+    for hand, isTaken in pairs(state.stonePlaceTaken or {}) do stonePlaceTaken[hand] = isTaken end
+    for _, slot in ipairs(data.slots) do
+        local secondsLeft = state.slotSecondsLeft[slot.key]
+        local chargesLeft = (state.slotCharges or {})[slot.key]
+        local isLowOnTime = secondsLeft ~= nil and secondsLeft <= hud.reminderWarningSeconds
+        local isLowOnCharges = chargesLeft ~= nil and chargesLeft <= hud.reminderWarningCharges
+        local isRunningOut = (isLowOnTime or isLowOnCharges) and settings.isReminderExpiringOn
+        local isSnoozed = (settings.reminderSnoozes[slot.key] or 0) > clockTime
+        local isForClass = (slot.classFile == nil or slot.classFile == state.classFile) and hud.IsReminderSlotChosen(settings, slot)
+            and (slot.anyPlace or not onlyAnyPlace)
+        local isStonePlaceFree = not (slot.itemKind == "stone" and stonePlaceTaken[slot.hand])
+        -- A class buff of the stat comes first, whatever scroll or elixir is on (an Intellect elixir stacks with
+        -- Arcane Intellect).
+        local isOwnKind = slot.itemKind == "pet" or slot.itemKind == "healthstone" or slot.itemKind == "firestone"
+            or slot.itemKind == "manaGem" or slot.itemKind == "ammo"
+        local classBuffSpellID = not isSnoozed and isForClass and not isOwnKind and classBuffToCast(slot, state, settings)
+        if slot.itemKind == "firestone" then
+            local icon = not isSnoozed and isForClass and firestoneToUse(slot, state, settings, secondsLeft, isRunningOut and isLowOnTime)
+            if icon then icons[#icons + 1] = icon end
+        elseif slot.itemKind == "healthstone" then
+            local icon = not isSnoozed and isForClass and healthstoneToMake(slot, state, settings)
+            if icon then icons[#icons + 1] = icon end
+        elseif slot.itemKind == "manaGem" then
+            local icon = not isSnoozed and isForClass and manaGemToMake(slot, state, settings)
+            if icon then icons[#icons + 1] = icon end
+        elseif slot.itemKind == "ammo" then
+            local icon = not isSnoozed and isForClass and ammoToBuy(slot, state, settings)
+            if icon then icons[#icons + 1] = icon end
+        elseif slot.itemKind == "pet" then
+            local summonID, noShardFor
+            if not isSnoozed and isForClass then summonID, noShardFor = summonToCast(slot, state, settings) end
+            if summonID then
+                icons[#icons + 1] = { slot = slot, spellID = summonID, isPet = true, noShardFor = noShardFor,
+                    soulShards = state.soulShards or 0 }
+            end
+        elseif classBuffSpellID then
+            local classBuffLeft = (state.classBuffSecondsLeft or {})[slot.key]
+            icons[#icons + 1] = { slot = slot, spellID = classBuffSpellID, isClassBuff = true,
+                secondsLeft = classBuffLeft and classBuffLeft <= hud.reminderWarningSeconds and classBuffLeft or nil }
+        elseif (secondsLeft == nil or isRunningOut) and not isSnoozed and not (slot.key == "food" and state.isEating)
+            and isForClass and isStonePlaceFree then
+            local itemID = slot.itemKind ~= "imbue" and bestItem(slot, state, bagCounts, settings, level)
+            local spellID = slot.itemKind == "imbue" and bestImbue(slot, state, settings, level)
+            if spellID then
+                local imbue = data.imbues[spellID]
+                icons[#icons + 1] = { slot = slot, spellID = spellID, imbue = imbue,
+                    secondsLeft = isRunningOut and isLowOnTime and secondsLeft or nil,
+                    isBuildImbue = imbue.family == hud.BuildImbue(level).family }
+            elseif itemID then
+                local item = data.items[itemID]
+                if item.replacesStone then stonePlaceTaken[slot.hand] = true end
+                icons[#icons + 1] = { slot = slot, itemID = itemID, item = item, count = bagCounts[itemID],
+                    secondsLeft = isRunningOut and isLowOnTime and secondsLeft or nil,
+                    chargesLeft = isRunningOut and isLowOnCharges and chargesLeft or nil,
+                    isBuildPoison = item.kind == "poison" and item.family == data.poisonPerHand[slot.hand].family }
+            end
+        end
+    end
+    return icons
+end
+
+function hud.ReminderNextCheck(state, settings, clockTime)
+    local nextCheck
+    local function consider(seconds)
+        if seconds > 0 and (not nextCheck or seconds < nextCheck) then nextCheck = seconds end
+    end
+    local allSecondsLeft = {}
+    for _, secondsLeft in pairs(state.slotSecondsLeft) do allSecondsLeft[#allSecondsLeft + 1] = secondsLeft end
+    for _, secondsLeft in pairs(state.classBuffSecondsLeft or {}) do allSecondsLeft[#allSecondsLeft + 1] = secondsLeft end
+    for _, secondsLeft in ipairs(allSecondsLeft) do
+        if secondsLeft ~= math.huge then
+            local isBeforeWarning = settings.isReminderExpiringOn and secondsLeft > hud.reminderWarningSeconds
+            consider(isBeforeWarning and secondsLeft - hud.reminderWarningSeconds or secondsLeft)
+        end
+    end
+    for _, snoozedUntil in pairs(settings.reminderSnoozes) do consider(snoozedUntil - clockTime) end
+    return nextCheck
+end
+
+-- Saved by slot key, so a snooze lasts over a reload. Old snoozes were saved by item id; those are dropped.
+function hud.SnoozeReminderSlot(slotKey, clockTime)
+    local snoozes = ForeverHUDDB.reminderSnoozes
+    for snoozedKey, snoozedUntil in pairs(snoozes) do
+        if snoozedUntil <= clockTime or type(snoozedKey) == "number" then snoozes[snoozedKey] = nil end
+    end
+    snoozes[slotKey] = clockTime + hud.reminderSnoozeSeconds
+end
+
+function hud.ReminderRuleText(slotKey, level, isClassBuff)
+    if slotKey == "food" then return "Well Fed" end
+    if slotKey == "warlockPet" then return "your demon is not out" end
+    if slotKey == "healthstone" then return "your highest rank" end
+    if slotKey == "firestone" then return "main hand, stacks with an oil" end
+    if slotKey == "manaGems" then return "one of each rank" end
+    if slotKey == "aspect" then return "the one you had on last, else Hawk" end
+    if slotKey == "ammo" then return "under 200, or not full in a city" end
+    if isClassBuff then
+        for _, slot in ipairs(data.slots) do
+            if slot.key == slotKey and slot.itemKind == "selfBuff" then
+                return #slot.castSpellIDs > 1 and "your own buff, one at a time" or "your own buff"
+            end
+        end
+        return "your own buff, before a scroll or elixir"
+    end
+    for _, slot in ipairs(data.slots) do
+        if slot.key == slotKey and slot.itemKind == "imbue" then
+            return "your build: " .. hud.BuildImbue(level or UnitLevel("player")).name
+        end
+        if slot.key == slotKey and slot.itemKind == "poison" then return "your build: " .. data.poisonPerHand[slot.hand].name end
+        if slot.key == slotKey and slot.itemKind == "stone" then return "stacks with imbues and most poisons" end
+    end
+    local hasScroll, hasElixir = false, false
+    for _, item in pairs(data.items) do
+        if item.slot == slotKey then
+            hasScroll = hasScroll or item.kind == "scroll"
+            hasElixir = hasElixir or item.kind == "elixir"
+        end
+    end
+    if slotKey == "flask" then return "one flask at a time" end
+    return hasScroll and hasElixir and "scroll or elixir, one counts" or hasScroll and "one scroll at a time" or "one elixir at a time"
+end
+
+function hud.ReminderPoisonNote(icon)
+    if icon.item.kind ~= "poison" or icon.isBuildPoison then return nil end
+    return "No " .. data.poisonPerHand[icon.slot.hand].name .. " you can use in your bags"
+end
+
+function hud.ReminderImbueNote(icon, level)
+    if not icon.imbue or icon.isBuildImbue then return nil end
+    return "You have not learned " .. hud.BuildImbue(level or UnitLevel("player")).name
+end
+
+function hud.ReminderTimeText(seconds)
+    seconds = math.max(0, math.floor(seconds))
+    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+-- 3200 -> "3,200".
+function hud.NumberText(number)
+    local text = tostring(math.floor(number))
+    while true do
+        local grouped, count = text:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+        text = grouped
+        if count == 0 then return text end
+    end
+end
+
+-- How many a click at a vendor buys: what fits in the ammo bags, or up to lowCount without one.
+function hud.AmmoToBuyCount(slot, ammo)
+    if ammo.capacity > 0 then return ammo.room end
+    return math.max(0, slot.lowCount - ammo.count)
+end
+
+-- The ammo icon's click: at an open vendor that sells the ammo in the ammo slot, buy until the ammo bags are full,
+-- the most per click; the last click buys what the money left pays for. Out of combat only. Else a chat line says why.
+function hud.BuyAmmo(slot)
+    if InCombatLockdown() then return end
+    local function say(text) print("|cffd4b06bFika HUD:|r " .. text) end
+    local ammo = hud.ReadAmmo(slot)
+    if not ammo.itemID then return say("Put ammo in your ammo slot first.") end
+    local name = C_Item.GetItemNameByID(ammo.itemID) or "your ammo"
+    if not (MerchantFrame and MerchantFrame:IsShown()) then return say("Open a vendor that sells " .. name .. ".") end
+    local index
+    for merchantIndex = 1, GetMerchantNumItems() do
+        if not index and GetMerchantItemID(merchantIndex) == ammo.itemID then index = merchantIndex end
+    end
+    local info = index and C_MerchantFrame.GetItemInfo(index)
+    if not info or info.price <= 0 or info.hasExtendedCost then return say("This vendor does not sell " .. name .. ".") end
+    local wanted = hud.AmmoToBuyCount(slot, ammo)
+    if wanted == 0 then return say("Your quiver is full.") end
+    local stackCount = math.max(1, info.stackCount or 1)
+    local perClick = math.max(1, GetMerchantItemMaxStack(index) or slot.stackSize)
+    local moneyLeft, bought, isOutOfMoney = GetMoney(), 0, false
+    while bought < wanted do
+        local count = math.min(wanted - bought, perClick)
+        if math.ceil(info.price * count / stackCount) > moneyLeft then
+            -- The last click: as many as the money left pays for.
+            isOutOfMoney = true
+            count = math.floor(moneyLeft * stackCount / info.price)
+            if count <= 0 then break end
+        end
+        local cost = math.ceil(info.price * count / stackCount)
+        BuyMerchantItem(index, count)
+        moneyLeft, bought = moneyLeft - cost, bought + count
+        if isOutOfMoney then break end
+    end
+    if bought > 0 then say("bought " .. hud.NumberText(bought) .. " " .. name .. ".") end
+    if isOutOfMoney then say("stopped: not enough money for more " .. name .. ".") end
+end

@@ -1,0 +1,1331 @@
+-- The Consumables tab: the level bands of the consumables plan (left) with the next switch, and what to carry for the
+-- picked band, as tiles on one shared column grid. One add field in the header. What the plan does not keep is sold
+-- in the Selling tab. The tab stands alone.
+
+local _, Planner = ...
+local Style = Planner.Style
+local leftWidth, gap = 256, Style.gap
+-- The grid: as many columns as fit at this width, so every group's tiles line up across the lines.
+local minColumnWidth = 87
+-- A tile: the icon (room above it for the x on its corner), the count, an optional vendor line and buttons.
+local iconSize, iconTop, countTop, textHeight, buttonHeight = 46, 10, 60, 18, 22
+local afterCount = countTop + textHeight + 2
+local groupTitleHeight, linePadding = 22, 12
+-- The add field's dropdown.
+local dropdownWidth, dropdownHeight, groupListWidth = 720, 446, 180
+local sectionHeight, choiceHeight, slimChoiceHeight, moreHeight, shownPerSection = 30, 48, 40, 28, 3
+local choicePriceWidth = 110
+
+-- The picked band (by its first level) is in Planner.WindowState().
+local selectedBandIndex, shownBands
+local lastOpenCount = 0
+local isDoneBandsShown = false
+
+local fillColors = { full = "green", short = "amber", low = "redHi" }
+-- An icon per group for the dropdown's group list: an item of that kind.
+local groupIconItemIDs = { food = 4592, elixir = 3390, flask = 13510, scroll = 955, potion = 929, weapon = 2863, reagent = 17030, camp = 279981, bandage = 1251 }
+
+local function bandName(band)
+	if band.minLevel == band.maxLevel then return "Level " .. band.minLevel end
+	return "Level " .. band.minLevel .. "–" .. band.maxLevel
+end
+
+local function vendorSellPrice(itemID)
+	return select(11, C_Item.GetItemInfo(itemID))
+end
+
+local function itemNameOrRequest(itemID)
+	local name = C_Item.GetItemInfo(itemID)
+	if not name then Planner.RequestItemData(itemID) end
+	return name
+end
+
+-- Whether to buy an item at a vendor: a vendor item, unless the AH sells it for less.
+local function isVendorItemBuy(itemID, isVendorItem)
+	if not isVendorItem then return false end
+	local vendorPrice, auctionPrice = Planner.VendorPrice(itemID), Planner.ItemAuctionPrice(itemID)
+	return not (vendorPrice and auctionPrice and auctionPrice < vendorPrice)
+end
+
+local function isVendorBuy(pick)
+	return isVendorItemBuy(pick.itemIDs[1], pick.source == "vendor")
+end
+
+----------------------------------------------------------------------------------------------------
+-- Left: level bands and the next switch
+----------------------------------------------------------------------------------------------------
+local function createBandRow(parent, onClick)
+	local row = CreateFrame("Button", nil, parent)
+	row:SetHeight(Style.rowHeight.band)
+	row.selection = Style.Selection(row)
+	Style.AddHighlight(row, 0.04)
+	row.name = Style.Text(row, Style.size.body)
+	row.name:SetPoint("LEFT", 12, 0)
+	row.check = Style.Glyph(row, "check", 14, "faint")
+	row.check:SetPoint("RIGHT", -12, 0)
+	row.count = Style.Text(row, Style.size.body)
+	row.count:SetJustifyH("RIGHT")
+	row.nowChip = Style.Chip(row, "gold")
+	row.nowChip:Set("gold", "Now")
+	row.nowChip:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
+	row:SetScript("OnClick", function(self)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		onClick(self.bandIndex)
+	end)
+	return row
+end
+
+----------------------------------------------------------------------------------------------------
+-- Tiles
+----------------------------------------------------------------------------------------------------
+-- A small pill under a tile: gold with a price, or outlined (an AH buy of a vendor item, a vendor sale). Off, it stays
+-- visible in faint text; why it is off is in the tooltip.
+local function createTileButton(tile, isOutlined)
+	local button = CreateFrame("Button", nil, tile)
+	button:SetHeight(buttonHeight)
+	button.pill = Style.Pill(button, buttonHeight, isOutlined and "white" or "gold", isOutlined and 0.08 or 1)
+	button.label = Style.Text(button, Style.size.caption, isOutlined and "text" or "ink")
+	button.label:SetFontObject(Style.FontObject(Style.size.caption, not isOutlined))
+	button.label:SetPoint("CENTER")
+	local isHovered = false
+	local function paint()
+		if not button:IsEnabled() then
+			button.pill:SetColor("white", 0.04)
+			Style.SetTextColor(button.label, "faint")
+		elseif isOutlined then
+			button.pill:SetColor("white", isHovered and 0.14 or 0.08)
+			Style.SetTextColor(button.label, "text")
+		else
+			button.pill:SetColor(isHovered and "goldHover" or "gold", 1)
+			Style.SetTextColor(button.label, "ink")
+		end
+	end
+	button:SetScript("OnEnable", paint)
+	button:SetScript("OnDisable", paint)
+	button:HookScript("OnEnter", function() isHovered = true paint() end)
+	button:HookScript("OnLeave", function() isHovered = false paint() end)
+	function button:SetLabel(text)
+		self.label:SetText(text)
+		self:SetWidth(math.max(76, 2 * math.ceil((self.label:GetStringWidth() + 10) / 2)))
+	end
+	paint()
+	return button
+end
+
+-- The x on the icon's top-left corner: removes the tile's row, no confirm.
+local function createRemoveButton(tile)
+	local button = CreateFrame("Button", nil, tile)
+	button:SetSize(20, 20)
+	button:SetPoint("CENTER", tile.iconBox, "TOPLEFT", 1, -1)
+	button:SetFrameLevel(tile.iconBox:GetFrameLevel() + 5)
+	Style.Pill(button, 20, "panel2", 1)
+	local fill = CreateFrame("Frame", nil, button)
+	fill:SetSize(16, 16)
+	fill:SetPoint("CENTER")
+	Style.Pill(fill, 16, "redHi", 1)
+	local glyph = Style.Glyph(fill, "close", 10, "ink")
+	glyph:SetPoint("CENTER")
+	return button
+end
+
+-- One tile frame for both views. setHover shows the stepper and the x on a carry tile while the mouse is on any part
+-- of it, never from a redraw.
+local function createTile(parent, owner)
+	local tile = CreateFrame("Button", nil, parent)
+	tile:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	tile.iconBox = CreateFrame("Frame", nil, tile)
+	tile.iconBox:SetSize(iconSize, iconSize)
+	tile.iconBox:SetPoint("TOP", 0, -iconTop)
+	-- The 2 px status frame: a fill behind the icon, which sits 2 px inside it.
+	tile.edge = Style.Fill(tile.iconBox, "BACKGROUND", "green")
+	tile.edge:SetAllPoints(tile.iconBox)
+	tile.icon = tile.iconBox:CreateTexture(nil, "ARTWORK")
+	tile.icon:SetPoint("TOPLEFT", 2, -2)
+	tile.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+	tile.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	-- Some in the mail: a small gold dot with a ring in the card's color.
+	tile.dot = CreateFrame("Frame", nil, tile.iconBox)
+	tile.dot:SetSize(12, 12)
+	tile.dot:SetPoint("CENTER", tile.iconBox, "TOPRIGHT", -1, -1)
+	Style.Pill(tile.dot, 12, "panel2", 1)
+	local dotFill = CreateFrame("Frame", nil, tile.dot)
+	dotFill:SetSize(8, 8)
+	dotFill:SetPoint("CENTER")
+	Style.Pill(dotFill, 8, "gold", 1, "ARTWORK")
+	tile.count = Style.Text(tile, Style.size.caption)
+	tile.count:SetPoint("TOP", 0, -countTop)
+	-- The vendor line: the vendor glyph and the price, centered together.
+	tile.vendorText = Style.Text(tile, Style.size.caption, "textDim")
+	tile.vendorText:SetPoint("TOP", 9, -afterCount)
+	tile.vendorGlyph = Style.Glyph(tile, "vendor", 14, "textDim")
+	tile.vendorGlyph:SetPoint("RIGHT", tile.vendorText, "LEFT", -4, 0)
+	tile.mainButton = createTileButton(tile, false)
+	tile.outlinedButton = createTileButton(tile, true)
+	-- What the AH costs more than the vendor: a red tinted badge on the gold button's top-right corner, solid under its tint.
+	tile.extraBadge = CreateFrame("Frame", nil, tile)
+	tile.extraBadge:SetHeight(18)
+	tile.extraBadge:SetFrameLevel(tile.mainButton:GetFrameLevel() + 2)
+	tile.extraBadge:SetPoint("RIGHT", tile.mainButton, "TOPRIGHT", 0, 0)
+	Style.Pill(tile.extraBadge, 18, "panel2", 1)
+	Style.Pill(tile.extraBadge, 18, "redHi", 0.2, "BORDER")
+	tile.extraBadge.label = Style.Text(tile.extraBadge, Style.size.caption, "redHi", true)
+	tile.extraBadge.label:SetPoint("CENTER")
+	tile.extraBadge:Hide()
+	-- "- 5 +" in place of the count while the mouse is on a carry tile.
+	tile.stepper = Style.Stepper(tile, textHeight + 2, 40, function(step) owner.ChangeCount(tile, tile.data.need + step) end, function(value)
+		if value ~= tile.data.need then owner.ChangeCount(tile, value) end
+	end)
+	tile.stepper:SetPoint("TOP", 0, -(countTop - 1))
+	-- Four digits: ammo is carried by the thousand.
+	tile.stepper.value:SetMaxLetters(4)
+	tile.stepper.value:HookScript("OnEditFocusLost", function() tile.SetHover(tile:IsMouseOver()) end)
+	tile.stepper:Hide()
+	tile.removeButton = createRemoveButton(tile)
+	tile.removeButton:SetScript("OnClick", function() owner.Remove(tile) end)
+	tile.removeButton:Hide()
+	tile.mainButton:SetScript("OnClick", function(self)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		owner.ButtonClick(tile, self)
+	end)
+	tile.outlinedButton:SetScript("OnClick", function(self)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		owner.ButtonClick(tile, self)
+	end)
+
+	-- colorName, alpha: the status frame's color; the mouse on the tile makes it gold.
+	function tile.SetEdge(colorName, alpha)
+		tile.edgeColor = { colorName, alpha }
+		local shownColor = tile.isHovered and Style.color.gold or Style.color[colorName]
+		tile.edge:SetColorTexture(shownColor[1], shownColor[2], shownColor[3], tile.isHovered and 1 or alpha)
+	end
+	function tile.SetHover(isHovered)
+		tile.isHovered = isHovered
+		if tile.edgeColor then tile.SetEdge(tile.edgeColor[1], tile.edgeColor[2]) end
+		-- Typing keeps the stepper when the mouse leaves.
+		local isEditing = isHovered or tile.stepper.value:HasFocus()
+		tile.stepper:SetShown(isEditing)
+		tile.count:SetShown(not isEditing)
+		tile.removeButton:SetShown(isEditing)
+	end
+	local function leave()
+		GameTooltip:Hide()
+		if not tile:IsMouseOver() then tile.SetHover(false) end
+	end
+	for _, part in ipairs({ tile, tile.mainButton, tile.outlinedButton, tile.stepper.less, tile.stepper.more, tile.stepper.value, tile.removeButton }) do
+		part:HookScript("OnEnter", function(self)
+			tile.SetHover(true)
+			if self == tile.removeButton then
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetText("Remove", 1, 1, 1)
+				Style.ShowTooltip()
+			else
+				owner.ShowTooltip(tile, self.blocker)
+			end
+		end)
+		part:HookScript("OnLeave", leave)
+	end
+	tile:SetScript("OnClick", function(self, mouseButton)
+		local itemID = self.itemID
+		if IsModifiedClick() then
+			HandleModifiedItemClick(select(2, C_Item.GetItemInfo(itemID)))
+		elseif mouseButton == "RightButton" then
+			if self.data.need ~= self.data.defaultNeed then owner.ChangeCount(self, self.data.defaultNeed) end
+		else
+			owner.TileClick(self)
+		end
+	end)
+	return tile
+end
+
+-- The tile's buttons, top down: each { text, isOutlined, blocker, action (the purchase request), vendorOffer (a buy at
+-- the open vendor), extra (the badge's text, gold button only) }, under an optional vendor line. Returns the bottom of the last one and the widest part.
+local function placeTileButtons(tile, vendorText, buttons)
+	tile.vendorText:SetShown(vendorText ~= nil)
+	tile.vendorGlyph:SetShown(vendorText ~= nil)
+	local y = afterCount
+	if vendorText then
+		tile.vendorText:SetText(vendorText)
+		y = y + textHeight + 2
+	end
+	local widest = vendorText and (18 + tile.vendorText:GetStringWidth()) or 0
+	local shown = {}
+	tile.extraBadge:Hide()
+	for _, spec in ipairs(buttons) do
+		local button = spec.isOutlined and tile.outlinedButton or tile.mainButton
+		shown[button] = true
+		button:SetLabel(spec.text)
+		button:SetEnabled(spec.blocker == nil)
+		button.blocker = spec.blocker
+		button.action = spec.action
+		button.vendorOffer = spec.vendorOffer
+		-- The badge sits on the button's top edge: the button moves down so it clears the count.
+		if spec.extra then
+			y = y + 8
+			tile.extraBadge.label:SetText(spec.extra)
+			tile.extraBadge:SetWidth(tile.extraBadge.label:GetStringWidth() + 12)
+			tile.extraBadge:Show()
+		end
+		button:ClearAllPoints()
+		button:SetPoint("TOP", 0, -y)
+		y = y + buttonHeight + 4
+		widest = math.max(widest, button:GetWidth())
+	end
+	tile.mainButton:SetShown(shown[tile.mainButton] or false)
+	tile.outlinedButton:SetShown(shown[tile.outlinedButton] or false)
+	return math.max(y, afterCount + 2), widest
+end
+
+----------------------------------------------------------------------------------------------------
+-- The grid: groups packed on one column grid, each at least 2 columns wide; a group that does not fit starts a new
+-- line. A hairline left of each group after the first in a line, and one on top of every line. Frames are reused.
+----------------------------------------------------------------------------------------------------
+local function createGrid(area, owner)
+	local grid = { tiles = {}, titles = {}, details = {}, actions = {}, groupLines = {}, lineLines = {} }
+	grid.scroll = Style.ScrollArea(area)
+	grid.scroll:SetAllPoints(area)
+	local content = grid.scroll.content
+
+	local function titleAt(index)
+		if not grid.titles[index] then
+			local title = CreateFrame("Button", nil, content)
+			title:SetHeight(20)
+			title.label = Style.Caption(title, "")
+			title.label:SetPoint("LEFT")
+			title:SetScript("OnClick", function(self)
+				PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+				owner.TitleClick(self.groupKey)
+			end)
+			title:SetScript("OnEnter", function(self) if owner.TitleClick then Style.SetTextColor(self.label, "goldHover") end end)
+			title:SetScript("OnLeave", function(self) Style.SetTextColor(self.label, "gold") end)
+			title:EnableMouse(owner.TitleClick ~= nil)
+			grid.titles[index] = title
+			grid.details[index] = Style.Text(content, Style.size.caption, "textDim")
+			grid.actions[index] = Style.Button(content, "", "buy", function(self) self.onClick() end, nil, 24)
+			Style.SetTooltip(grid.actions[index], function(self) return self.tooltip end)
+		end
+		return grid.titles[index], grid.details[index], grid.actions[index]
+	end
+	local function lineAt(lines, index, isVertical)
+		if not lines[index] then
+			lines[index] = Style.Fill(content, "BORDER", "white", 0.07)
+			if isVertical then lines[index]:SetWidth(Style.PixelSize()) else lines[index]:SetHeight(Style.PixelSize()) end
+		end
+		return lines[index]
+	end
+
+	-- groups: { key, title, detail, action = { label, isEnabled, tooltip, onClick }, items }. Returns the content height.
+	function grid:Layout(groups, areaWidth)
+		local columns = math.max(2, math.floor(areaWidth / minColumnWidth))
+		local columnWidth = areaWidth / columns
+		local tileIndex = 0
+		for groupIndex, group in ipairs(groups) do
+			local title, detail, action = titleAt(groupIndex)
+			title.groupKey = group.key
+			title.label:SetText(group.title:upper())
+			title:SetWidth(math.ceil(title.label:GetStringWidth()))
+			detail:SetText(group.detail or "")
+			action:SetShown(group.action ~= nil)
+			local headerWidth = 20 + title:GetWidth() + (group.detail and (8 + detail:GetStringWidth()) or 0)
+			if group.action then
+				action:SetLabel(group.action.label)
+				action:SetEnabled(group.action.isEnabled)
+				action.tooltip, action.onClick = group.action.tooltip, group.action.onClick
+				headerWidth = headerWidth + 12 + action:GetWidth()
+			end
+			-- Fill each tile first: its widest part decides whether it takes one column or two.
+			group.tiles, group.tileHeight = {}, 0
+			local spanSum = 0
+			for _, data in ipairs(group.items) do
+				tileIndex = tileIndex + 1
+				local tile = grid.tiles[tileIndex] or createTile(content, owner)
+				grid.tiles[tileIndex] = tile
+				local contentWidth, height = owner.FillTile(tile, data)
+				tile.span = math.min(columns, math.max(1, math.ceil((contentWidth + 4) / columnWidth)))
+				spanSum = spanSum + tile.span
+				group.tileHeight = math.max(group.tileHeight, height)
+				group.tiles[#group.tiles + 1] = tile
+			end
+			group.span = math.min(columns, math.max(2, spanSum, math.ceil(headerWidth / columnWidth)))
+		end
+		local spans, lines = {}, {}
+		for index, group in ipairs(groups) do spans[index] = group.span end
+		for index, placed in ipairs(Planner.PackGroups(spans, columns)) do
+			local group = groups[index]
+			group.column, group.span = placed.column, placed.span
+			lines[placed.line] = lines[placed.line] or { groups = {} }
+			table.insert(lines[placed.line].groups, group)
+		end
+		local y, verticalIndex = 0, 0
+		for lineIndex, packed in ipairs(lines) do
+			local lineHeight = 0
+			for _, group in ipairs(packed.groups) do
+				-- The tiles wrap inside a group wider than the grid.
+				local column, row = 0, 0
+				for _, tile in ipairs(group.tiles) do
+					if column > 0 and column + tile.span > group.span then column, row = 0, row + 1 end
+					tile.gridColumn, tile.gridRow = column, row
+					column = column + tile.span
+				end
+				group.height = groupTitleHeight + (#group.tiles > 0 and (group.tiles[#group.tiles].gridRow + 1) * group.tileHeight or 0)
+				lineHeight = math.max(lineHeight, group.height)
+			end
+			lineHeight = lineHeight + 2 * linePadding
+			local topLine = lineAt(grid.lineLines, lineIndex)
+			topLine:ClearAllPoints()
+			topLine:SetPoint("TOPLEFT", 0, -y)
+			topLine:SetPoint("TOPRIGHT", 0, -y)
+			topLine:Show()
+			for groupIndexInLine, group in ipairs(packed.groups) do
+				local groupIndex
+				for index, candidate in ipairs(groups) do if candidate == group then groupIndex = index end end
+				local left, right = group.column * columnWidth, (group.column + group.span) * columnWidth
+				local title, detail, action = titleAt(groupIndex)
+				title:ClearAllPoints()
+				title:SetPoint("TOPLEFT", left + 10, -(y + linePadding))
+				title:Show()
+				detail:ClearAllPoints()
+				detail:SetPoint("LEFT", title, "RIGHT", 8, 0)
+				detail:SetShown(group.detail ~= nil)
+				action:ClearAllPoints()
+				action:SetPoint("TOPRIGHT", content, "TOPLEFT", right - 10, -(y + linePadding - 2))
+				for _, tile in ipairs(group.tiles) do
+					tile:ClearAllPoints()
+					tile:SetPoint("TOPLEFT", left + tile.gridColumn * columnWidth, -(y + linePadding + groupTitleHeight + tile.gridRow * group.tileHeight))
+					tile:SetSize(tile.span * columnWidth, group.tileHeight)
+					tile:SetHeight(group.tileHeight)
+					tile:Show()
+				end
+				if groupIndexInLine > 1 then
+					verticalIndex = verticalIndex + 1
+					local groupLine = lineAt(grid.groupLines, verticalIndex, true)
+					groupLine:ClearAllPoints()
+					groupLine:SetPoint("TOPLEFT", left, -(y + 8))
+					groupLine:SetHeight(lineHeight - 16)
+					groupLine:Show()
+				end
+			end
+			y = y + lineHeight
+		end
+		for index = #groups + 1, #grid.titles do
+			grid.titles[index]:Hide()
+			grid.details[index]:Hide()
+			grid.actions[index]:Hide()
+		end
+		for index = tileIndex + 1, #grid.tiles do grid.tiles[index]:Hide() end
+		for index = #lines + 1, #grid.lineLines do grid.lineLines[index]:Hide() end
+		for index = verticalIndex + 1, #grid.groupLines do grid.groupLines[index]:Hide() end
+		grid.scroll:SetContentHeight(y)
+		return y
+	end
+	return grid
+end
+
+----------------------------------------------------------------------------------------------------
+-- Carry: tiles, their tooltip and their edits
+----------------------------------------------------------------------------------------------------
+-- "Crafting saves 1s 29c each", or "AH 44c each, crafting 48c" when buying is cheaper. buyName: "AH" or "Vendor".
+local function craftOrBuyText(craftEach, buyEach, buyName)
+	if not (craftEach and buyEach) then return nil end
+	craftEach = math.floor(craftEach + 0.5)
+	if craftEach < buyEach then return "Crafting saves " .. Style.GoldText(buyEach - craftEach) .. " each" end
+	return buyName .. " " .. Style.GoldText(buyEach) .. " each, crafting " .. Style.GoldText(craftEach)
+end
+
+local function addLine(text, colorName)
+	local rgb = Style.color[colorName or "textDim"]
+	GameTooltip:AddLine(text, rgb[1], rgb[2], rgb[3], true)
+end
+
+-- The game's own item tooltip, then a gap before the planner's lines.
+local function setItemTooltip(owner, itemID)
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	GameTooltip:SetItemByID(itemID)
+	GameTooltip:AddLine(" ")
+end
+
+local function showCarryTooltip(tile, blocker)
+	local data = tile.data
+	setItemTooltip(tile, tile.itemID)
+	if data.camp then
+		local camp = data.camp
+		local toMake = math.max(0, data.need - data.kits)
+		if toMake > 0 then
+			addLine("Craft " .. toMake .. " with " .. camp.profession .. " " .. camp.skill, "text")
+			for _, part in ipairs(data.reagents) do
+				if part.need > 0 then
+					local rgb = Style.color[part.have >= part.need and "green" or "redHi"]
+					local dim = Style.color.textDim
+					GameTooltip:AddDoubleLine(itemNameOrRequest(part.reagent.itemID) or part.reagent.name, part.have .. " / " .. part.need,
+						dim[1], dim[2], dim[3], rgb[1], rgb[2], rgb[3])
+				end
+			end
+		else
+			addLine(data.kits .. " made, nothing to craft")
+		end
+		local craftEach, buyEach = Planner.CraftCostEach(camp.reagents, 1), Planner.ItemAuctionPrice(camp.itemID)
+		local priceText = craftOrBuyText(craftEach, buyEach, "AH")
+		-- Green only when crafting saves; "AH 0.40g each, crafting 0.55g" stays dim like on item tiles.
+		if priceText then addLine(priceText, math.floor(craftEach + 0.5) < buyEach and "green" or nil) end
+	else
+		local pick = data.pick
+		local itemID = pick.itemIDs[1]
+		-- The item's own tooltip names its effect.
+		if data.weapon then addLine("For " .. data.weapon .. " weapons") end
+		if data.addedItem and data.addedItem.itemID ~= itemID then addLine("Stronger than your " .. data.addedItem.name) end
+		if (data.inMail or 0) > 0 then addLine(data.inMail .. " in your mail") end
+		if data.mailCount and data.mailCount > 0 then addLine(data.mailCount .. " in your bags, to mail") end
+		if #pick.itemIDs > 1 then
+			local others = {}
+			for index = 2, #pick.itemIDs do others[#others + 1] = Planner.ConsumableName(pick.itemIDs[index], pick) end
+			addLine("Also counts: " .. table.concat(others, ", "))
+		end
+		if data.need ~= data.defaultNeed then addLine("Plan: " .. data.defaultNeed .. ". Right-click resets.") end
+		local vendorPrice, auctionPrice = Planner.VendorPrice(itemID), Planner.ItemAuctionPrice(itemID)
+		local atVendor = isVendorBuy(pick)
+		local priceText
+		if pick.source == "vendor" and vendorPrice and auctionPrice then
+			priceText = atVendor and ("Vendor " .. Style.GoldText(vendorPrice) .. " each, AH " .. Style.GoldText(auctionPrice))
+				or ("AH " .. Style.GoldText(auctionPrice) .. " each, vendor " .. Style.GoldText(vendorPrice))
+		elseif atVendor and vendorPrice then
+			priceText = "Vendor " .. Style.GoldText(vendorPrice) .. " each"
+		elseif not atVendor and auctionPrice then
+			priceText = "AH " .. Style.GoldText(auctionPrice) .. " each"
+		end
+		local recipe = data.craftRecipe
+		local buyEach = atVendor and vendorPrice or auctionPrice
+		local craftEach = recipe and Planner.CraftCostEach(recipe.reagents, recipe.made)
+		local craftText = recipe and craftOrBuyText(craftEach, buyEach, atVendor and "Vendor" or "AH")
+		-- When buying is cheaper the craft line names the price already.
+		if craftText and math.floor(craftEach + 0.5) >= buyEach then priceText, craftText = craftText, nil end
+		if priceText then addLine(priceText) end
+		local short = data.need - data.have
+		if Planner.isAuctionHouseOpen and atVendor and vendorPrice and auctionPrice and auctionPrice > vendorPrice and short > 0 then
+			addLine(Style.GoldText((auctionPrice - vendorPrice) * short) .. " more than the vendor for " .. short, "redHi")
+		end
+		if craftText then addLine(craftText, "green") end
+	end
+	if blocker then addLine(blocker, "amber") end
+	GameTooltip:Show()
+end
+
+-- Fills a carry or camp tile. Returns its widest part and its height.
+local function fillCarryTile(tile, data)
+	tile.data, tile.isCarry = data, true
+	local itemID = data.camp and data.camp.itemID or data.pick.itemIDs[1]
+	tile.itemID = itemID
+	if not data.camp then itemNameOrRequest(itemID) end
+	tile.icon:SetTexture(C_Item.GetItemIconByID(itemID) or 134400)
+	local colorName = fillColors[Planner.FillState(data)]
+	-- The main button acts on it: a gold frame, like the shopping list's tiles.
+	tile.SetEdge(data.isActionTarget and "gold" or colorName, 1)
+	tile.count:SetText(data.have .. "/" .. data.need)
+	Style.SetTextColor(tile.count, colorName)
+	tile.stepper:Set(data.need, data.need > 0, true)
+	tile.dot:SetShown((data.inMail or 0) > 0)
+	tile.SetHover(tile.isHovered or false)
+	local short = data.need - data.have
+	local blocker = Planner.BuyBlocker()
+	local vendorText, buttons = nil, {}
+	if short > 0 and data.camp then
+		local kitEach = Planner.ItemAuctionPrice(itemID)
+		buttons[1] = { text = short .. (short == 1 and " kit" or " kits") .. (kitEach and (" " .. Style.GoldText(kitEach * short, "plain")) or ""), blocker = blocker,
+			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or (data.camp.name .. " Kit"), count = short, shownTotal = kitEach and kitEach * short } }
+	elseif short > 0 and data.vendorOffer then
+		-- The open vendor sells it: buy there, also when the AH is cheaper.
+		buttons[1] = { text = Style.GoldText(data.vendorOffer.total, "plain"), blocker = InCombatLockdown() and "Not in combat" or nil,
+			vendorOffer = data.vendorOffer }
+	elseif short > 0 then
+		local pick = data.pick
+		local name = C_Item.GetItemInfo(itemID) or pick.name
+		local auctionPrice = Planner.ItemAuctionPrice(itemID)
+		local request = { itemID = itemID, name = name, count = short, shownTotal = auctionPrice and auctionPrice * short }
+		if isVendorBuy(pick) then
+			local vendorPrice = Planner.VendorPrice(itemID)
+			request.vendorTotal = vendorPrice and vendorPrice * short
+			-- One line, like the other tiles: at the AH the gold AH buy with what it costs more than the vendor, else the
+			-- vendor price. Both prices are in the tooltip.
+			if Planner.isAuctionHouseOpen then
+				local extra = auctionPrice and vendorPrice and auctionPrice > vendorPrice and (auctionPrice - vendorPrice) * short
+				buttons[1] = { text = auctionPrice and Style.GoldText(auctionPrice * short, "plain") or ("Buy " .. short), blocker = blocker, action = request,
+					extra = extra and ("+" .. Style.GoldText(extra)) }
+			else
+				vendorText = vendorPrice and Style.GoldText(vendorPrice * short) or ""
+			end
+		else
+			buttons[1] = { text = auctionPrice and Style.GoldText(auctionPrice * short, "plain") or ("Buy " .. short), blocker = blocker, action = request }
+		end
+	end
+	local bottom, widest = placeTileButtons(tile, vendorText, buttons)
+	tile:Show()
+	return math.max(widest, tile.count:GetStringWidth(), 72), bottom + 2
+end
+
+----------------------------------------------------------------------------------------------------
+-- The add field's dropdown: the groups on the left, the items in sections (Planner.AddChoices) on the right. A click
+-- adds or removes the item and the list stays open. A section shows 3 items and "Show N more".
+----------------------------------------------------------------------------------------------------
+local function createDropdown(mainCard, field, onToggle)
+	local dropdown = CreateFrame("Frame", nil, mainCard)
+	dropdown:SetFrameLevel(mainCard:GetFrameLevel() + 50)
+	dropdown:EnableMouse(true)
+	dropdown:SetSize(dropdownWidth, dropdownHeight)
+	dropdown:SetPoint("TOPRIGHT", field, "BOTTOMRIGHT", 0, -6)
+	Style.Popover(dropdown)
+	dropdown:Hide()
+	local divider = Style.Fill(dropdown, "BORDER", "white", 0.07)
+	divider:SetWidth(Style.PixelSize())
+	divider:SetPoint("TOPLEFT", groupListWidth, -8)
+	divider:SetPoint("BOTTOMLEFT", groupListWidth, 8)
+	-- expanded: the section keys opened with "Show N more", and "folded" for the folded sections.
+	dropdown.groupKey, dropdown.sections, dropdown.expanded = nil, {}, {}
+
+	local groupKeys = { false }
+	for _, group in ipairs(Planner.consumableGroups) do groupKeys[#groupKeys + 1] = group.key end
+	dropdown.groupRows = {}
+	for index, groupKey in ipairs(groupKeys) do
+		local row = CreateFrame("Button", nil, dropdown)
+		row:SetHeight(32)
+		row:SetPoint("TOPLEFT", 8, -8 - (index - 1) * 32)
+		row:SetPoint("TOPRIGHT", dropdown, "TOPLEFT", groupListWidth - 8, -8 - (index - 1) * 32)
+		row.selection = Style.Selection(row, "gold", 0.12)
+		Style.AddHighlight(row, 0.05)
+		row.icon = row:CreateTexture(nil, "ARTWORK")
+		row.icon:SetSize(20, 20)
+		row.icon:SetPoint("LEFT", 8, 0)
+		row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		row.icon:SetTexture(groupKey and C_Item.GetItemIconByID(groupIconItemIDs[groupKey]) or "Interface\\Icons\\INV_Misc_Bag_08")
+		row.label = Style.Text(row, Style.size.body)
+		row.label:SetPoint("LEFT", 36, 0)
+		for _, group in ipairs(Planner.consumableGroups) do
+			if group.key == groupKey then row.label:SetText(group.name) end
+		end
+		if not groupKey then row.label:SetText("All") end
+		row.groupKey = groupKey or nil
+		row:SetScript("OnClick", function(self)
+			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+			dropdown.groupKey, dropdown.expanded = self.groupKey, {}
+			dropdown.list:ScrollToTop()
+			dropdown.Redraw()
+		end)
+		dropdown.groupRows[index] = row
+	end
+
+	dropdown.list = Style.ScrollArea(dropdown)
+	dropdown.list:SetPoint("TOPLEFT", groupListWidth + 8, -8)
+	dropdown.list:SetPoint("BOTTOMRIGHT", -16, 8)
+	local content = dropdown.list.content
+	dropdown.headers, dropdown.choiceRows, dropdown.moreLinks = {}, {}, {}
+	local function headerAt(index)
+		if not dropdown.headers[index] then
+			local header = CreateFrame("Frame", nil, content)
+			header:SetHeight(sectionHeight)
+			header.line = Style.Hairline(header)
+			header.line:SetPoint("TOPLEFT")
+			header.line:SetPoint("TOPRIGHT")
+			header.label = Style.Caption(header, "")
+			header.label:SetPoint("BOTTOMLEFT", 8, 4)
+			dropdown.headers[index] = header
+		end
+		return dropdown.headers[index]
+	end
+	local function choiceRowAt(index)
+		if not dropdown.choiceRows[index] then
+			local row = CreateFrame("Button", nil, content)
+			Style.AddHighlight(row, 0.05)
+			row.box = CreateFrame("Frame", nil, row)
+			row.box:SetSize(18, 18)
+			row.box:SetPoint("LEFT", 8, 0)
+			row.boxBorder = Style.Border(row.box, "white", 0.3)
+			row.boxFill = Style.Fill(row.box, "BACKGROUND", "gold")
+			row.boxFill:SetAllPoints(row.box)
+			row.boxCheck = Style.Glyph(row.box, "check", 12, "ink")
+			row.boxCheck:SetPoint("CENTER")
+			row.icon = Style.Icon(row, 32)
+			row.icon:SetPoint("LEFT", 38, 0)
+			-- Right: the price on the name line with where it comes from, "Level 38" under it.
+			row.price = Style.Text(row, Style.size.body)
+			row.price:SetJustifyH("RIGHT")
+			row.price:SetPoint("TOPRIGHT", -10, -5)
+			row.source = Style.Glyph(row, "vendor", 14, "textDim")
+			row.source:SetPoint("RIGHT", row.price, "LEFT", -6, 0)
+			row.level = Style.Text(row, Style.size.caption, "amber")
+			row.level:SetJustifyH("RIGHT")
+			row.level:SetPoint("TOPRIGHT", -10, -26)
+			row.name = Style.Text(row, Style.size.body)
+			row.name:SetPoint("TOPLEFT", 82, -5)
+			row.name:SetPoint("RIGHT", -(10 + choicePriceWidth), 0)
+			row.effect = Style.Text(row, Style.size.caption, "textDim")
+			row.effect:SetPoint("TOPLEFT", 82, -26)
+			row.effect:SetPoint("RIGHT", -(10 + choicePriceWidth), 0)
+			local function clickRow()
+				PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+				onToggle(row.choice)
+			end
+			row:SetScript("OnClick", clickRow)
+			Planner.SearchItemOnRightClick(row, function(self) return self.choice.itemID end)
+			row:HookScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetItemByID(self.choice.itemID)
+				GameTooltip:Show()
+			end)
+			row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			-- The price glyph's tooltip says where the price is from; the row stays lit and a click still toggles it.
+			row.sourceHover = CreateFrame("Frame", nil, row)
+			row.sourceHover:SetAllPoints(row.source)
+			Style.SetTooltip(row.sourceHover, function(self) return self.tooltip end)
+			row.sourceHover:HookScript("OnEnter", function()
+				row.highlight:SetShown(true)
+				row:LockHighlight()
+			end)
+			row.sourceHover:HookScript("OnLeave", function() row:UnlockHighlight() end)
+			row.sourceHover:SetScript("OnMouseUp", function(self, mouseButton)
+				if mouseButton == "LeftButton" and self:IsMouseOver() then clickRow() end
+			end)
+			dropdown.choiceRows[index] = row
+		end
+		return dropdown.choiceRows[index]
+	end
+	local function moreLinkAt(index)
+		if not dropdown.moreLinks[index] then
+			local link = CreateFrame("Button", nil, content)
+			link:SetHeight(moreHeight)
+			link.label = Style.Wrap(Style.Text(link, Style.size.caption, "gold"))
+			link.label:SetPoint("LEFT", 82, 0)
+			link.label:SetPoint("RIGHT", -10, 0)
+			link:SetScript("OnClick", function(self)
+				PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+				dropdown.expanded[self.sectionKey] = true
+				dropdown.Redraw()
+			end)
+			link:SetScript("OnEnter", function(self) Style.SetTextColor(self.label, "goldHover") end)
+			link:SetScript("OnLeave", function(self) Style.SetTextColor(self.label, "gold") end)
+			dropdown.moreLinks[index] = link
+		end
+		return dropdown.moreLinks[index]
+	end
+	dropdown.emptyText = Style.Text(dropdown, Style.size.body, "textDim")
+	dropdown.emptyText:SetPoint("TOPLEFT", groupListWidth + 16, -20)
+
+	local function place(frame, y, height)
+		frame:ClearAllPoints()
+		frame:SetPoint("TOPLEFT", 0, -y)
+		frame:SetPoint("TOPRIGHT", 0, -y)
+		frame:SetHeight(height)
+		frame:Show()
+		return y + height
+	end
+	local function fillChoiceRow(row, choice, isEffectShown, characterLevel)
+		row.choice = choice
+		local name, _, quality = C_Item.GetItemInfo(choice.itemID)
+		if not name then Planner.RequestItemData(choice.itemID) end
+		row.icon:SetIcon(C_Item.GetItemIconByID(choice.itemID), quality)
+		row.name:SetText(name or choice.name)
+		row.boxFill:SetShown(choice.isCarried)
+		row.boxCheck:SetShown(choice.isCarried)
+		Style.SetBorderColor(row.boxBorder, choice.isCarried and "gold" or "white", choice.isCarried and 1 or 0.3)
+		local effect = isEffectShown and choice.effect or nil
+		row.effect:SetShown(effect ~= nil)
+		row.effect:SetText(effect or "")
+		row.price:SetText(choice.price and Style.GoldText(choice.price) or "")
+		row.source:SetShown(choice.price ~= nil)
+		row.sourceHover:SetShown(choice.price ~= nil)
+		if choice.price then
+			Style.SetGlyph(row.source, choice.priceSource == "vendor" and "vendor" or "auction", "textDim")
+			row.sourceHover.tooltip = choice.priceSource == "vendor" and "Vendor price" or "AH price"
+		end
+		local isLater = (choice.level or 0) > characterLevel
+		row.level:SetShown(isLater or choice.missingSkill ~= nil)
+		row.level:SetText(choice.missingSkill or isLater and ("Level " .. choice.level) or "")
+		return (effect or row.level:IsShown()) and choiceHeight or slimChoiceHeight
+	end
+
+	function dropdown.Redraw()
+		local context = dropdown.context
+		if not context then return end
+		for _, row in ipairs(dropdown.groupRows) do
+			row:SetShown(row.groupKey ~= "bandage" or not context.isBandageHidden)
+			row.selection:SetShown(row.groupKey == dropdown.groupKey)
+			Style.SetTextColor(row.label, row.groupKey == dropdown.groupKey and "gold" or "text")
+		end
+		dropdown.sections = Planner.AddChoices(context, dropdown.groupKey, field:GetText())
+		local y, headerCount, rowCount, linkCount, choiceCount = 0, 0, 0, 0, 0
+		local foldedTitles, foldedCount, isFoldedTitle = {}, 0, {}
+		for _, section in ipairs(dropdown.sections) do
+			choiceCount = choiceCount + #section.choices
+			if section.isFolded and not dropdown.expanded.folded then
+				foldedCount = foldedCount + #section.choices
+				if not isFoldedTitle[section.effect.title] then
+					isFoldedTitle[section.effect.title] = true
+					foldedTitles[#foldedTitles + 1] = section.effect.title
+				end
+			else
+				if section.title then
+					headerCount = headerCount + 1
+					local header = headerAt(headerCount)
+					header.label:SetText(section.title:upper())
+					header.line:SetShown(y > 0)
+					y = place(header, y, sectionHeight)
+				end
+				local isOpen = section.kind == "search" or section.kind == "camp" or dropdown.expanded[section.key]
+				local hiddenCount = 0
+				for index, choice in ipairs(section.choices) do
+					if isOpen or index <= shownPerSection or choice.isCarried then
+						rowCount = rowCount + 1
+						local row = choiceRowAt(rowCount)
+						y = place(row, y, fillChoiceRow(row, choice, section.kind ~= "restore", context.characterLevel))
+					else
+						hiddenCount = hiddenCount + 1
+					end
+				end
+				if hiddenCount > 0 then
+					linkCount = linkCount + 1
+					local link = moreLinkAt(linkCount)
+					link.sectionKey = section.key
+					link.label:SetText("Show " .. hiddenCount .. " more")
+					y = place(link, y, moreHeight)
+				end
+			end
+		end
+		if foldedCount > 0 then
+			linkCount = linkCount + 1
+			local link = moreLinkAt(linkCount)
+			link.sectionKey = "folded"
+			link.label:SetText("Show " .. foldedCount .. " more: " .. table.concat(foldedTitles, ", "))
+			-- Many folded stats wrap to a second line: measured once the link has its width.
+			place(link, y, moreHeight)
+			local linkHeight = math.max(moreHeight, link.label:GetStringHeight() + 10)
+			link:SetHeight(linkHeight)
+			y = y + linkHeight
+		end
+		for index = headerCount + 1, #dropdown.headers do dropdown.headers[index]:Hide() end
+		for index = rowCount + 1, #dropdown.choiceRows do dropdown.choiceRows[index]:Hide() end
+		for index = linkCount + 1, #dropdown.moreLinks do dropdown.moreLinks[index]:Hide() end
+		dropdown.list:SetContentHeight(y)
+		dropdown.emptyText:SetShown(choiceCount == 0)
+		dropdown.emptyText:SetText(field:GetText() == "" and "Nothing here for this level" or "Nothing found")
+	end
+
+	-- Effects come from spell descriptions that load on request: a loaded one redraws the open list.
+	dropdown:SetScript("OnShow", function(self)
+		self:RegisterEvent("GLOBAL_MOUSE_DOWN")
+		self:RegisterEvent("SPELL_DATA_LOAD_RESULT")
+	end)
+	dropdown:SetScript("OnHide", function(self)
+		self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+		self:UnregisterEvent("SPELL_DATA_LOAD_RESULT")
+	end)
+	Style.MakeMovable(dropdown)
+	dropdown:SetScript("OnEvent", function(self, event)
+		if event == "SPELL_DATA_LOAD_RESULT" then
+			-- One redraw for a burst: the All list asks for hundreds of spells at once.
+			if not self.isEffectRedrawDue then
+				self.isEffectRedrawDue = true
+				C_Timer.After(0.2, function()
+					self.isEffectRedrawDue = false
+					if self:IsShown() and not InCombatLockdown() then self.Redraw() end
+				end)
+			end
+			return
+		end
+		if not self:IsMouseOver() and not field:IsMouseOver() then
+			self:Hide()
+			field:ClearFocus()
+		end
+	end)
+	mainCard:HookScript("OnHide", function() dropdown:Hide() end)
+	return dropdown
+end
+
+----------------------------------------------------------------------------------------------------
+-- The tab
+----------------------------------------------------------------------------------------------------
+function Planner.BuildConsumablesTab(panel)
+	local leftCard, mainCard = Style.Card(panel), Style.Card(panel)
+	leftCard:SetPoint("TOPLEFT")
+	leftCard:SetPoint("BOTTOMLEFT")
+	leftCard:SetWidth(leftWidth)
+	mainCard:SetPoint("TOPLEFT", leftCard, "TOPRIGHT", gap, 0)
+	mainCard:SetPoint("BOTTOMRIGHT")
+
+	Style.Caption(leftCard, "Level bands"):SetPoint("TOPLEFT", 16, -16)
+	local doneLink = Style.Link(leftCard, "", nil, function()
+		isDoneBandsShown = not isDoneBandsShown
+		Planner.RefreshWindow()
+	end)
+	doneLink:SetPoint("TOPLEFT", 16, -40)
+	local bandRows = {}
+	local switchBlock = CreateFrame("Frame", nil, leftCard)
+	local switchLine = Style.Hairline(switchBlock)
+	switchLine:SetPoint("TOPLEFT")
+	switchLine:SetPoint("TOPRIGHT")
+	Style.Caption(switchBlock, "Next switch"):SetPoint("TOPLEFT", 0, -16)
+	local switchLevel = Style.Text(switchBlock, Style.size.body, "text", true)
+	switchLevel:SetPoint("TOPLEFT", 0, -42)
+	-- One line per switch, two for a long name ("Mana regen: Greater Mageblood Elixir"), as many as fit under the
+	-- bands; the rest is counted on the last line.
+	local switchLines = {}
+	local switchMeasure = Style.Text(switchBlock, Style.size.body)
+	switchMeasure:Hide()
+	local function switchLineAt(index, y)
+		if not switchLines[index] then switchLines[index] = Style.Wrap(Style.Text(switchBlock, Style.size.body, "textDim")) end
+		switchLines[index]:ClearAllPoints()
+		switchLines[index]:SetPoint("TOPLEFT", 0, -y)
+		switchLines[index]:SetPoint("TOPRIGHT", 0, -y)
+		return switchLines[index]
+	end
+
+	local function selectBand(bandIndex)
+		local windowState = Planner.WindowState()
+		windowState.consumablesBandMinLevel = shownBands[bandIndex].minLevel
+		Planner.RefreshWindow()
+	end
+
+	local caption = Style.Caption(mainCard, "")
+	caption:SetPoint("TOPLEFT", 16, -16)
+	-- Under the caption: the red "2 low" (under half) and "16 of 19 stocked"; what they count is in the tooltip.
+	local progress = CreateFrame("Frame", nil, mainCard)
+	progress:SetPoint("TOPLEFT", 16, -36)
+	progress:SetSize(1, 24)
+	progress:EnableMouse(true)
+	local lowChip = Style.Chip(progress, "red")
+	lowChip:SetPoint("LEFT")
+	local summary = Style.Text(progress, Style.size.body, "textDim")
+	Style.SetTooltip(progress, function() return progress.tooltipTitle, progress.tooltip end)
+	local addField = Style.EditBox(mainCard, "Add an item")
+	addField:SetWidth(260)
+	addField:SetPoint("TOPRIGHT", -16, -12)
+
+	-- The main button at the bottom, the same footer as the shopping lists: buys the short tiles at AH item by item or at
+	-- the open vendor, else off with where to buy.
+	local measures = {}
+	for name, spec in pairs({ body = { Style.size.body }, bodySemibold = { Style.size.body, true }, caption = { Style.size.caption } }) do
+		measures[name] = Style.Text(panel, spec[1], "text", spec[2])
+		measures[name]:Hide()
+	end
+	local barState
+	local actions = {}
+	function actions.ActionClick(state)
+		state = state or barState
+		if not state or not state.isEnabled then return end
+		if state.mode == "ah" then Planner.StartPurchase(state.purchase)
+		elseif state.mode == "vendor" then Planner.BuyFromMerchant(state.offers) end
+		Planner.RequestRefresh()
+	end
+	function actions.SecondClick()
+		if barState and barState.second then actions.ActionClick(barState.second) end
+	end
+	local footer = Planner.CreateActionFooter(mainCard, actions, measures)
+	footer:Hide()
+
+	local gridArea = CreateFrame("Frame", nil, mainCard)
+	gridArea:SetPoint("TOPLEFT", 16, -76)
+	gridArea:SetPoint("BOTTOMRIGHT", -16, 16)
+	-- A wider or narrower window changes the number of columns.
+	gridArea:SetScript("OnSizeChanged", function(self, width)
+		if self:IsShown() and self.filledWidth and self.filledWidth ~= width then Planner.RequestRefresh() end
+	end)
+	local function gridWidth()
+		gridArea.filledWidth = gridArea:GetWidth()
+		-- Before the first layout the area has no width yet.
+		return gridArea:GetWidth() > 0 and gridArea:GetWidth() or (minColumnWidth * 8)
+	end
+	local carryArea = CreateFrame("Frame", nil, gridArea)
+	carryArea:SetAllPoints(gridArea)
+
+	local function afterEdit()
+		Planner.RefreshWindow()
+		Planner.RequestRefillCheck()
+	end
+	local dropdown
+	local carryOwner = { FillTile = fillCarryTile, ShowTooltip = showCarryTooltip }
+	function carryOwner.ChangeCount(tile, count)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		Planner.SetCarryCount(tile.data.classFile, tile.data.countKey, count, tile.data.defaultNeed, tile.data.characterGUID)
+		afterEdit()
+	end
+	function carryOwner.Remove(tile)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		GameTooltip:Hide()
+		tile.SetHover(false)
+		Planner.RemoveCarryRow(tile.data.classFile, tile.data, tile.data.characterGUID)
+		afterEdit()
+	end
+	function carryOwner.ButtonClick(_, button)
+		if button.vendorOffer then Planner.BuyFromMerchant({ button.vendorOffer }) else Planner.StartPurchase(button.action) end
+	end
+	function carryOwner.TileClick() end
+	function carryOwner.TitleClick(groupKey)
+		if not dropdown then return end
+		dropdown.groupKey, dropdown.expanded = groupKey, {}
+		addField:SetText("")
+		dropdown.isOpenedByTitle = true
+		addField:SetFocus()
+		dropdown.isOpenedByTitle = false
+		dropdown.Redraw()
+		dropdown:Show()
+	end
+	local carryGrid = createGrid(carryArea, carryOwner)
+
+	-- The add field: a dropped or Shift-clicked item goes in it, like a search for that item. A check box in its list
+	-- adds or removes the item and keeps the list open.
+	local function toggleChoice(choice)
+		local classFile, characterGUID = mainCard.addContext.classFile, mainCard.addContext.characterGUID
+		if choice.isCarried then
+			Planner.RemoveCarryRow(classFile, choice.carriedRow, characterGUID)
+		else
+			Planner.AddCarryItem(classFile, { itemID = choice.itemID, name = choice.name, effect = choice.effect, count = choice.count,
+				removedKey = choice.removedKey, defaultCount = choice.defaultCount, addedLevel = mainCard.addContext.level }, characterGUID)
+		end
+		afterEdit()
+	end
+	local function addChoice(choice)
+		Planner.AddCarryItem(mainCard.addContext.classFile, { itemID = choice.itemID, name = choice.name, effect = choice.effect, count = choice.count,
+			removedKey = choice.removedKey, defaultCount = choice.defaultCount, addedLevel = mainCard.addContext.level }, mainCard.addContext.characterGUID)
+		dropdown:Hide()
+		addField:SetText("")
+		addField:ClearFocus()
+		afterEdit()
+	end
+	dropdown = createDropdown(mainCard, addField, toggleChoice)
+	addField:HookScript("OnEditFocusGained", function()
+		if not dropdown.isOpenedByTitle and not dropdown:IsShown() then dropdown.groupKey, dropdown.expanded = nil, {} end
+		dropdown.Redraw()
+		dropdown:Show()
+	end)
+	addField:HookScript("OnTextChanged", function(self, isUserInput)
+		if isUserInput or self:GetText():find("item[:=]%d") then
+			dropdown.list:ScrollToTop()
+			dropdown.Redraw()
+			dropdown:Show()
+		end
+	end)
+	addField:HookScript("OnEscapePressed", function() dropdown:Hide() end)
+	local function takeCursorItem()
+		local cursorType, itemID = GetCursorInfo()
+		if cursorType ~= "item" then return end
+		ClearCursor()
+		addField:SetText("item:" .. itemID)
+	end
+	addField:SetScript("OnReceiveDrag", takeCursorItem)
+	addField:HookScript("OnMouseDown", takeCursorItem)
+	-- Shift-click on an item while the field has focus puts its link there, like in chat. Newer clients moved
+	-- ChatEdit_InsertLink to ChatFrameUtil.InsertLink; either may be there.
+	local function takeLink(link)
+		if addField:HasFocus() and type(link) == "string" and link:find("item:%d") then addField:SetText(link) end
+	end
+	if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", takeLink) end
+	if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", takeLink) end
+
+	-- Drop anywhere on the Carry view, like a file on a web page: while an item is on the cursor the grid shows what a
+	-- drop does. The zone takes the mouse only then, so the tiles stay clickable.
+	local dropZone = CreateFrame("Button", nil, gridArea)
+	dropZone:SetAllPoints(gridArea)
+	dropZone:SetFrameLevel(gridArea:GetFrameLevel() + 40)
+	Style.RoundedFill(dropZone, Style.radius.card):SetColor("panel2", 0.92)
+	local dropText = Style.Text(dropZone, Style.size.body, "gold", true)
+	dropZone.text = dropText
+	dropText:SetPoint("CENTER")
+	dropZone:Hide()
+	-- The add choice for the item on the cursor, false when it is not a consumable, nil without an item.
+	local function cursorChoice()
+		local cursorType, itemID = GetCursorInfo()
+		if cursorType ~= "item" or not mainCard.addContext then return nil end
+		for _, choice in ipairs(Planner.AddChoices(mainCard.addContext, nil, "item:" .. itemID)[1].choices) do
+			if choice.itemID == itemID then return choice end
+		end
+		return false
+	end
+	local function updateDropZone()
+		local isOn = not InCombatLockdown() and carryArea:IsVisible() and GetCursorInfo() == "item"
+		dropZone:SetShown(isOn)
+		if not isOn then return end
+		local choice = cursorChoice()
+		if not choice then
+			dropText:SetText("Not a consumable")
+			Style.SetTextColor(dropText, "textDim")
+		elseif choice.isCarried then
+			dropText:SetText("Already on your list")
+			Style.SetTextColor(dropText, "textDim")
+		else
+			local groupName = Planner.ItemGroup(choice.itemID)
+			for _, group in ipairs(Planner.consumableGroups) do
+				if group.key == groupName then groupName = group.name end
+			end
+			dropText:SetText("Drop to add " .. (C_Item.GetItemInfo(choice.itemID) or choice.name) .. " to " .. groupName)
+			Style.SetTextColor(dropText, "gold")
+		end
+	end
+	-- The cursor is watched only while the Carry view is on screen.
+	carryArea:HookScript("OnShow", function() dropZone:RegisterEvent("CURSOR_CHANGED") end)
+	carryArea:HookScript("OnHide", function()
+		dropZone:UnregisterEvent("CURSOR_CHANGED")
+		dropZone:Hide()
+	end)
+	if carryArea:IsVisible() then dropZone:RegisterEvent("CURSOR_CHANGED") end
+	dropZone:SetScript("OnEvent", updateDropZone)
+	local function dropCursorItem()
+		local choice = cursorChoice()
+		ClearCursor()
+		dropZone:Hide()
+		if choice and not choice.isCarried then addChoice(choice) end
+	end
+	dropZone:SetScript("OnReceiveDrag", dropCursorItem)
+	dropZone:SetScript("OnMouseUp", dropCursorItem)
+
+	-- A class without a consumables plan: one line and the classes that have one.
+	local empty = CreateFrame("Frame", nil, mainCard)
+	empty:SetAllPoints(mainCard)
+	local emptyText = Style.Wrap(Style.Text(empty, Style.size.body, "textDim"))
+	emptyText:SetJustifyH("CENTER")
+	emptyText:SetPoint("LEFT", 48, 24)
+	emptyText:SetPoint("RIGHT", -48, 24)
+	local emptyButtons = {}
+
+	local function showEmptyState(plan)
+		for _, region in ipairs({ caption, progress, addField, gridArea, switchBlock, doneLink, footer }) do region:Hide() end
+		for _, row in ipairs(bandRows) do row:Hide() end
+		local classFiles = {}
+		for classFile in pairs(Planner.consumablePlans) do classFiles[#classFiles + 1] = classFile end
+		table.sort(classFiles)
+		emptyText:SetText("No consumables plan for " .. Planner.ClassName(plan.classFile) .. " yet")
+		-- The buttons go in centered rows that fit the card, so more class plans never run off its edge.
+		local buttonGap, rowHeight = 8, 0
+		local maxWidth = empty:GetWidth() - 96
+		local rows, row, rowWidth = {}, {}, 0
+		for index, classFile in ipairs(classFiles) do
+			local button = emptyButtons[index] or Style.Button(empty, "", "quiet", function(self) Planner.SelectPlan(nil, self.classFile) end)
+			emptyButtons[index] = button
+			button.classFile = classFile
+			button:SetLabel("Plan as " .. Planner.ClassName(classFile))
+			button:Show()
+			rowHeight = math.max(rowHeight, button:GetHeight())
+			local width = button:GetWidth()
+			if #row > 0 and maxWidth > 0 and rowWidth + buttonGap + width > maxWidth then
+				rows[#rows + 1] = { buttons = row, width = rowWidth }
+				row, rowWidth = {}, 0
+			end
+			rowWidth = rowWidth + (#row > 0 and buttonGap or 0) + width
+			row[#row + 1] = button
+		end
+		if #row > 0 then rows[#rows + 1] = { buttons = row, width = rowWidth } end
+		for rowIndex, buttonRow in ipairs(rows) do
+			local x = -buttonRow.width / 2
+			for _, button in ipairs(buttonRow.buttons) do
+				button:ClearAllPoints()
+				button:SetPoint("TOPLEFT", emptyText, "BOTTOM", x, -16 - (rowIndex - 1) * (rowHeight + buttonGap))
+				x = x + button:GetWidth() + buttonGap
+			end
+		end
+		for index = #classFiles + 1, #emptyButtons do emptyButtons[index]:Hide() end
+		empty:Show()
+	end
+
+	-- "2 low" and the text after it.
+	local function setProgress(lowCount, text)
+		lowChip:SetShown(lowCount > 0)
+		lowChip:Set("red", lowCount .. " low")
+		summary:SetText(text)
+		summary:ClearAllPoints()
+		summary:SetPoint("LEFT", lowCount > 0 and (lowChip:GetWidth() + 10) or 0, 0)
+		progress:SetWidth((lowCount > 0 and (lowChip:GetWidth() + 10) or 0) + math.ceil(summary:GetStringWidth()))
+	end
+
+	local function refreshCarry(plan, consumablePlan, band, ownership, professions, weaponKind)
+		local rows, campRows, removedRows, removedCampRows = Planner.BandRows(plan, consumablePlan, band, ownership, professions, weaponKind)
+		local allRows = {}
+		for _, row in ipairs(rows) do allRows[#allRows + 1] = row end
+		for _, row in ipairs(campRows) do allRows[#allRows + 1] = row end
+		for _, row in ipairs(allRows) do row.classFile, row.characterGUID = plan.classFile, plan.characterGUID end
+		-- What the open vendor sells of the missing items.
+		local offerByItemID = {}
+		if Planner.isMerchantOpen then
+			local wanted = {}
+			for _, row in ipairs(rows) do
+				if not row.isBlocked then
+					wanted[#wanted + 1] = { section = "vendor", buy = row.need - row.have, itemID = row.pick.itemIDs[1], name = row.pick.name }
+				end
+			end
+			for _, offer in ipairs(Planner.MerchantOffers(wanted)) do offerByItemID[offer.itemID] = offer end
+		end
+		for _, row in ipairs(rows) do row.vendorOffer = offerByItemID[row.pick.itemIDs[1]] end
+		-- The main button: the short rows as shopping rows, at the vendor or AH like their tiles, kits at AH. Bought ones
+		-- in the mail stay, so "Item 2 of 5" counts on.
+		local buyRows, rowByItemID = {}, {}
+		for _, row in ipairs(allRows) do
+			local itemID = row.camp and row.camp.itemID or row.pick.itemIDs[1]
+			local short = math.max(0, row.need - row.have)
+			if not row.isBlocked and (short > 0 or (row.inMail or 0) > 0) then
+				-- At a vendor that sells it, like its tile.
+				local isVendor = not row.camp and (row.vendorOffer ~= nil or isVendorBuy(row.pick))
+				local unitPrice = isVendor and Planner.VendorPrice(itemID) or not isVendor and Planner.ItemAuctionPrice(itemID) or nil
+				buyRows[#buyRows + 1] = { itemID = itemID, name = row.camp and (row.camp.name .. " Kit") or row.pick.name, need = row.need,
+					have = row.have, buy = short, inMail = row.inMail or 0, section = isVendor and "vendor" or "ah", unitPrice = unitPrice,
+					total = unitPrice and unitPrice * short or nil }
+				rowByItemID[itemID] = row
+			end
+			row.isActionTarget = false
+		end
+		barState = Planner.BuyActionBarState(buyRows)
+		local targets = barState and (barState.mode == "ah" and barState.purchase and { barState.purchase } or barState.mode == "vendor" and barState.offers) or {}
+		for _, target in ipairs(targets) do
+			if rowByItemID[target.itemID] then rowByItemID[target.itemID].isActionTarget = true end
+		end
+		footer.Refresh(barState, gridWidth())
+		gridArea:SetPoint("BOTTOMRIGHT", mainCard, "BOTTOMRIGHT", -16, footer:IsShown() and (16 + footer:GetHeight() + 8) or 16)
+		local stockedCount, plannedCount = Planner.CarryProgress(allRows)
+		caption:SetText(bandName(band):upper())
+		setProgress(#Planner.RefillRows(allRows), stockedCount .. " of " .. plannedCount .. " stocked")
+		progress.tooltipTitle = plan.character and ("Counts " .. Planner.CharacterName(plan.character) .. "'s bags and bank, yours, and mail")
+			or "Counts bags, bank and mail"
+		progress.tooltip = "Low: under half of your count"
+		local allRemovedRows = {}
+		for _, row in ipairs(removedRows) do allRemovedRows[#allRemovedRows + 1] = row end
+		for _, row in ipairs(removedCampRows) do allRemovedRows[#allRemovedRows + 1] = row end
+		-- Bandages hide until First Aid is learned.
+		local isBandageHidden = Planner.KnowsProfession(professions, "First Aid") == false
+		mainCard.addContext = {
+			consumablePlan = consumablePlan, band = band, level = Planner.BandViewLevel(band, plan.level), classFile = plan.classFile,
+			characterGUID = plan.characterGUID,
+			characterLevel = plan.level, shownRows = allRows, removedRows = allRemovedRows, isBandageHidden = isBandageHidden,
+			weights = Planner.GearWeights(plan.classFile), craftRecipes = ownership.craftRecipes, isFiltered = Planner.IsAuctionatorReady(),
+			professions = professions,
+		}
+		dropdown.context = mainCard.addContext
+		if dropdown:IsShown() then dropdown.Redraw() end
+		local groups = {}
+		for _, group in ipairs(Planner.consumableGroups) do
+			local items = {}
+			for _, row in ipairs(allRows) do
+				if row.group == group.key and not row.isBlocked then items[#items + 1] = row end
+			end
+			if #items > 0 and not (group.key == "bandage" and isBandageHidden) then
+				groups[#groups + 1] = { key = group.key, title = group.name, items = items }
+			end
+		end
+		-- The lowest listings at the AH: the carried items (vendor items too: the AH may sell them for less), the kits
+		-- and the camps' materials for craft or kit.
+		if Planner.isAuctionHouseOpen then
+			local itemIDs = {}
+			for _, row in ipairs(rows) do itemIDs[#itemIDs + 1] = row.pick.itemIDs[1] end
+			for _, row in ipairs(campRows) do
+				itemIDs[#itemIDs + 1] = row.camp.itemID
+				for _, part in ipairs(row.reagents) do itemIDs[#itemIDs + 1] = part.reagent.itemID end
+			end
+			Planner.SearchLowestListings(itemIDs)
+		end
+		carryGrid:Layout(groups, gridWidth())
+		if band.minLevel ~= carryGrid.bandMinLevel then carryGrid.scroll:ScrollToTop() end
+		carryGrid.bandMinLevel = band.minLevel
+	end
+
+	return function(plan)
+		local isOpening = lastOpenCount ~= Planner.windowOpenCount
+		lastOpenCount = Planner.windowOpenCount
+		local windowState = Planner.WindowState()
+		local consumablePlan = Planner.ConsumablePlan(plan.classFile)
+		if not consumablePlan then
+			showEmptyState(plan)
+			return
+		end
+		empty:Hide()
+		for _, region in ipairs({ caption, progress, addField, gridArea }) do region:Show() end
+		local bands = consumablePlan.bands
+		local ownership = Planner.CollectOwnership(plan)
+		local professions = plan.character and plan.character.professions or Planner.ReadProfessions()
+		local weaponKind = Planner.MainHandWeaponKind(plan)
+		local currentIndex
+		for index, band in ipairs(bands) do
+			if band.minLevel <= plan.level then currentIndex = index end
+		end
+		-- On the last band, or with one band, there is nothing to pick: the band card hides and the grid takes its room.
+		local isBandListShown = #bands > 1 and currentIndex ~= #bands
+		-- The picked band, unless it is gone from the plan or you outleveled it since the window was open last.
+		shownBands, selectedBandIndex = bands, nil
+		for index, band in ipairs(bands) do
+			if band.minLevel == windowState.consumablesBandMinLevel then selectedBandIndex = index end
+		end
+		if not selectedBandIndex or not isBandListShown or (isOpening and bands[selectedBandIndex].maxLevel < plan.level) then
+			windowState.consumablesBandMinLevel = nil
+			selectedBandIndex = currentIndex or 1
+		end
+
+		-- Left: the done bands folded behind a link, the current band and later ones, then the next switch.
+		local doneCount = 0
+		for _, band in ipairs(bands) do
+			if band.maxLevel < plan.level then doneCount = doneCount + 1 end
+		end
+		doneLink:SetShown(doneCount > 0)
+		doneLink:SetLabel(isDoneBandsShown and "Hide done bands" or ("Show " .. doneCount .. (doneCount == 1 and " done band" or " done bands")))
+		local bandY, rowIndex = doneCount > 0 and 70 or 42, 0
+		for index, band in ipairs(bands) do
+			local isDone = band.maxLevel < plan.level
+			if not isDone or isDoneBandsShown then
+				rowIndex = rowIndex + 1
+				local row = bandRows[rowIndex]
+				if not row then
+					row = createBandRow(leftCard, selectBand)
+					bandRows[rowIndex] = row
+				end
+				row:ClearAllPoints()
+				row:SetPoint("TOPLEFT", 12, -bandY)
+				row:SetPoint("TOPRIGHT", -12, -bandY)
+				bandY = bandY + Style.rowHeight.band + 2
+				row.bandIndex = index
+				row:Show()
+				row.selection:SetShown(index == selectedBandIndex)
+				row.name:SetText(bandName(band))
+				local isCurrent = index == currentIndex and not isDone
+				local rowsOfBand, campRows = Planner.BandRows(plan, consumablePlan, band, ownership, professions, weaponKind)
+				for _, campRow in ipairs(campRows) do rowsOfBand[#rowsOfBand + 1] = campRow end
+				local stockedCount, plannedCount = Planner.CarryProgress(rowsOfBand)
+				row.nowChip:SetShown(isCurrent)
+				row.check:SetShown(isDone)
+				row.count:ClearAllPoints()
+				row.count:SetPoint("RIGHT", isDone and -32 or -12, 0)
+				row.count:SetText(isDone and "done" or isCurrent and (stockedCount .. " / " .. plannedCount) or (plannedCount .. " items"))
+				Style.SetTextColor(row.name, isDone and "faint" or "text")
+				Style.SetTextColor(row.count, isDone and "faint" or "textDim")
+			end
+		end
+		for index = rowIndex + 1, #bandRows do bandRows[index]:Hide() end
+		local band = bands[selectedBandIndex]
+		-- The next change after the level the band is shown at, wherever it is in the plan.
+		local nextLevel, switches = Planner.NextSwitch(consumablePlan, Planner.BandViewLevel(band, plan.level), weaponKind)
+		switchBlock:SetShown(nextLevel ~= nil)
+		leftCard:SetShown(isBandListShown)
+		mainCard:ClearAllPoints()
+		mainCard:SetPoint("TOPLEFT", isBandListShown and leftCard or panel, isBandListShown and "TOPRIGHT" or "TOPLEFT", isBandListShown and gap or 0, 0)
+		mainCard:SetPoint("BOTTOMRIGHT")
+		for _, line in ipairs(switchLines) do line:Hide() end
+		if nextLevel then
+			local switchY = bandY + 12
+			switchBlock:ClearAllPoints()
+			switchBlock:SetPoint("TOPLEFT", 16, -switchY)
+			switchBlock:SetPoint("BOTTOMRIGHT", -16, 16)
+			switchLevel:SetText("Level " .. nextLevel)
+			local cardHeight = leftCard:GetHeight()
+			local bottom = cardHeight > 0 and (cardHeight - switchY - 16) or math.huge
+			local y = 66
+			for index, switch in ipairs(switches) do
+				-- "Strength buff" reads as "Strength", "Weapon stone" as "Stone".
+				local shortName = switch.category.name:gsub(" buff$", ""):gsub(" elixir$", ""):gsub(" potion$", ""):gsub("^Weapon stone$", "Stone")
+				local label = shortName .. (weaponKind == nil and switch.pick.weapon and (", " .. switch.pick.weapon) or "")
+				local text = label .. ": " .. Style.Colorize("text", Planner.ConsumableName(switch.pick.itemIDs[1], switch.pick))
+				local height = Style.StringWidth(switchMeasure, text) > leftWidth - 32 and 42 or 22
+				-- The last line that fits counts the rest, unless this switch is the last one.
+				if index > 1 and y + height + (index < #switches and 22 or 0) > bottom then
+					local line = switchLineAt(index, y)
+					line:SetText("+" .. (#switches - index + 1) .. " more")
+					line:Show()
+					break
+				end
+				local line = switchLineAt(index, y)
+				line:SetText(text)
+				line:Show()
+				y = y + height
+			end
+		end
+
+		refreshCarry(plan, consumablePlan, band, ownership, professions, weaponKind)
+	end
+end

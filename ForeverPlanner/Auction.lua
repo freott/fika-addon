@@ -1,0 +1,1212 @@
+-- The Auction House through Auctionator's public API: its prices, and its Shopping tab for buy lists.
+-- MultiSearchAdvanced keeps one temporary list per addon and replaces it on the next search, so no lists pile up.
+
+local _, Planner = ...
+
+local function auctionatorApi()
+	return Auctionator and Auctionator.API and Auctionator.API.v1
+end
+
+----------------------------------------------------------------------------------------------------
+-- Auctionator's AH scan. The replicate scan (C_AuctionHouse.ReplicateItems) gets every listing in one request, at most
+-- once per 15 minutes; Auctionator's own Full Scan button runs the slower browse scan unless its option is on.
+----------------------------------------------------------------------------------------------------
+local replicateCooldown = 15 * 60
+local scanListener
+
+-- Either scan counts.
+function Planner.AuctionatorScanTime()
+	local state = Auctionator and Auctionator.SavedState
+	if not state then return nil end
+	local replicate, browse = state.TimeOfLastReplicateScan, state.TimeOfLastBrowseScan
+	if replicate and browse then return math.max(replicate, browse) end
+	return replicate or browse
+end
+
+function Planner.ScanWait()
+	local state = Auctionator and Auctionator.SavedState
+	local last = state and state.TimeOfLastReplicateScan
+	return last and math.max(0, replicateCooldown - (time() - last)) or 0
+end
+
+-- Listens from login, so a scan started from Auctionator's own button shows its progress too. While a scan runs,
+-- Auctionator's DB updates are left out (Planner.IsAuctionatorScanning): its end redraws for all prices once.
+function Planner.ListenToAuctionatorScans()
+	if scanListener or not (Auctionator and Auctionator.EventBus and Auctionator.FullScan and Auctionator.IncrementalScan) then return end
+	scanListener = {}
+	function scanListener:ReceiveEvent(eventName, progress)
+		local full, incremental = Auctionator.FullScan.Events, Auctionator.IncrementalScan.Events
+		if eventName == full.ScanProgress or eventName == incremental.ScanProgress then
+			Planner.scanProgress = progress
+		else
+			Planner.scanProgress = nil
+			Planner.priceVersion = Planner.priceVersion + 1
+			Planner.RequestRefresh("prices")
+		end
+		Planner.RequestRefresh("scan")
+	end
+	local full, incremental = Auctionator.FullScan.Events, Auctionator.IncrementalScan.Events
+	pcall(Auctionator.EventBus.Register, Auctionator.EventBus, scanListener, { full.ScanProgress, full.ScanComplete, full.ScanFailed,
+		incremental.ScanProgress, incremental.ScanComplete, incremental.ScanFailed })
+end
+
+function Planner.IsAuctionatorScanning()
+	return Planner.scanProgress ~= nil
+end
+
+-- Uses the browse scan where this client has no ReplicateItems. Progress (0 to 1) is in Planner.scanProgress.
+function Planner.StartAuctionatorScan()
+	local state = Auctionator and Auctionator.State
+	local hasReplicate = C_AuctionHouse and C_AuctionHouse.ReplicateItems
+	local frame = state and (hasReplicate and state.FullScanFrameRef or state.IncrementalScanFrameRef)
+	if not (frame and frame.InitiateScan) then return end
+	Planner.ListenToAuctionatorScans()
+	Planner.scanProgress = 0
+	pcall(frame.InitiateScan, frame)
+	Planner.RequestRefresh("scan")
+end
+
+function Planner.IsAuctionatorReady()
+	local api = auctionatorApi()
+	return api and api.MultiSearchAdvanced and true or false
+end
+
+-- Auctionator decodes a CBOR string on every price and age read, so each is cached until a price can change: a new
+-- Planner.priceVersion, or an AH search answer (its Selling tab saves a price without a DB update). false: no price.
+Planner.priceSearchCount = 0
+
+-- The one item each recent price change was about. An AH search answer changes only that item's price, so caches keep
+-- the others. A change without an entry (a DB update, a vendor, the AH closing) can be about any item.
+local changedItemByVersion, changedItemBySearch = {}, {}
+local keptChanges = 128
+local function notePriceChange(itemID)
+	Planner.priceVersion = Planner.priceVersion + 1
+	changedItemByVersion[Planner.priceVersion], changedItemByVersion[Planner.priceVersion - keptChanges] = itemID, nil
+end
+local function noteSearchAnswer(itemID)
+	Planner.priceSearchCount = Planner.priceSearchCount + 1
+	changedItemBySearch[Planner.priceSearchCount], changedItemBySearch[Planner.priceSearchCount - keptChanges] = itemID, nil
+end
+-- A set, or nil when any item's price may have changed.
+function Planner.PriceChangedItems(priceVersion, searchCount)
+	if not (priceVersion and searchCount) then return nil end
+	local items = {}
+	for version = priceVersion + 1, Planner.priceVersion do
+		local itemID = changedItemByVersion[version]
+		if not itemID then return nil end
+		items[itemID] = true
+	end
+	for count = searchCount + 1, Planner.priceSearchCount do
+		local itemID = changedItemBySearch[count]
+		if not itemID then return nil end
+		items[itemID] = true
+	end
+	return items
+end
+
+local priceCache = { byItemID = {}, byLink = {}, linksByItemID = {}, ageByItemID = {} }
+local function currentPriceCache()
+	if priceCache.priceVersion ~= Planner.priceVersion or priceCache.searchCount ~= Planner.priceSearchCount then
+		local changedItems = Planner.PriceChangedItems(priceCache.priceVersion, priceCache.searchCount)
+		if changedItems then
+			for itemID in pairs(changedItems) do
+				priceCache.byItemID[itemID], priceCache.ageByItemID[itemID] = nil, nil
+				for link in pairs(priceCache.linksByItemID[itemID] or {}) do priceCache.byLink[link] = nil end
+				priceCache.linksByItemID[itemID] = nil
+			end
+			priceCache.priceVersion, priceCache.searchCount = Planner.priceVersion, Planner.priceSearchCount
+		else
+			priceCache = { priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount, byItemID = {}, byLink = {}, linksByItemID = {},
+				ageByItemID = {} }
+		end
+	end
+	return priceCache
+end
+-- Auctionator counts ages in its own days (SCAN_DAY_0), so a new day reads them again.
+local scanDayZero = time({ year = 2020, month = 1, day = 1, hour = 0 })
+
+-- In copper, or nil when Auctionator has none or is not there.
+function Planner.AuctionPrice(itemID)
+	local cache = currentPriceCache()
+	local price = cache.byItemID[itemID]
+	if price == nil then
+		local api = auctionatorApi()
+		if not (api and api.GetAuctionPriceByItemID) then return nil end
+		local isRead, readPrice = pcall(api.GetAuctionPriceByItemID, Planner.addonName, itemID)
+		price = isRead and readPrice or false
+		cache.byItemID[itemID] = price
+	end
+	return price or nil
+end
+
+function Planner.AuctionPriceAge(itemID)
+	local cache = currentPriceCache()
+	local scanDay = math.floor((time() - scanDayZero) / 86400)
+	if cache.ageDay ~= scanDay then cache.ageDay, cache.ageByItemID = scanDay, {} end
+	local days = cache.ageByItemID[itemID]
+	if days == nil then
+		local api = auctionatorApi()
+		if not (api and api.GetAuctionAgeByItemID) then return nil end
+		local isRead, readDays = pcall(api.GetAuctionAgeByItemID, Planner.addonName, itemID)
+		days = isRead and readDays or false
+		cache.ageByItemID[itemID] = days
+	end
+	return days or nil
+end
+
+-- After a full AH scan: "never" when Auctionator never saw the item listed, "gone" when it was listed before but not
+-- in the last full scan or this visit's search. Nil when it is listed, no full scan can say, or the AH cannot sell it.
+function Planner.AuctionListingState(itemID)
+	-- Bind type 1 binds on pickup, 4 is a quest item.
+	local bindType = select(14, C_Item.GetItemInfo(itemID))
+	if bindType == 1 or bindType == 4 then return nil end
+	local _, _, _, isNoneNow = Planner.ItemAuctionPrice(itemID)
+	local price = Planner.AuctionPrice(itemID)
+	if isNoneNow then return price and "gone" or "never" end
+	local scanTime = Planner.AuctionatorScanTime()
+	if not scanTime then return nil end
+	if not price then return "never" end
+	local age = Planner.AuctionPriceAge(itemID)
+	local scanAge = math.floor((time() - scanDayZero) / 86400) - math.floor((scanTime - scanDayZero) / 86400)
+	if age and age > scanAge then return "gone" end
+	return nil
+end
+
+-- nothingReason is the view's own words for an empty list.
+function Planner.SearchBlocker(buyList, nothingReason)
+	if not Planner.IsAuctionatorReady() then return "Needs Auctionator" end
+	if #buyList == 0 then return nothingReason end
+	if not Planner.isAuctionHouseOpen then return "Open the Auction House" end
+	return nil
+end
+
+-- "14 Wild Steelbloom, 14 Stranglekelp". An alternative to the entry before it reads "or Rough Weightstone".
+local function buyText(buyList)
+	local text = ""
+	for index, entry in ipairs(buyList) do
+		if entry.isAlternative then
+			text = text .. " or " .. entry.name
+		else
+			text = text .. (index > 1 and ", " or "") .. (entry.count and (entry.count .. " ") or "") .. entry.name
+		end
+	end
+	return text
+end
+
+function Planner.SearchTooltip(blocker, buyList)
+	if blocker == "Needs Auctionator" then
+		return "Needs the addon Auctionator. Get it from CurseForge or Wago, then restart the game."
+	elseif blocker == "Open the Auction House" then
+		return "Searches for: " .. buyText(buyList)
+	elseif blocker then
+		return blocker .. "."
+	end
+	return "Opens in Auctionator: " .. buyText(buyList)
+end
+
+-- The count goes in the term's quantity field (shown as "x14"). An alternative item is searched without an amount, so
+-- the list does not ask for 20 of each. isExact false finds every item with the name in it.
+function Planner.BuySearchEntries(buyList, isExact)
+	local entries = {}
+	for _, entry in ipairs(buyList) do
+		entries[#entries + 1] = { label = entry.name, term = {
+			searchString = entry.name, isExact = isExact ~= false, categoryKey = "", quantity = not entry.isAlternative and entry.count or nil,
+		} }
+	end
+	return entries
+end
+
+function Planner.SearchAuctionHouse(buyList, isExact)
+	return Planner.SearchAuctionHouseAdvanced(Planner.BuySearchEntries(buyList, isExact))
+end
+
+-- A right-click on any item the planner shows: at the open AH its name, not exact, so its pattern is listed too.
+-- name: the guide's name while the item is not cached. Returns true when it searched.
+function Planner.SearchItemAtAuction(itemID, name)
+	if not Planner.isAuctionHouseOpen then return false end
+	local searchName = itemID and Planner.ItemName({ itemID = itemID, name = name }) or name
+	if not searchName then return false end
+	Planner.SearchAuctionHouse({ { name = searchName } }, false)
+	return true
+end
+
+-- For an item frame with no right-click of its own. getItemID(frame): the item it shows now, as frames are reused.
+function Planner.SearchItemOnRightClick(frame, getItemID)
+	frame:HookScript("OnMouseUp", function(self, button)
+		if button == "RightButton" then Planner.SearchItemAtAuction(getItemID(self)) end
+	end)
+end
+
+-- The deepest AH category (AuctionCategories, built by Blizzard_AuctionHouseUI) whose filter fits the item's class,
+-- subclass and slot. Nil before the AH has been opened.
+local function categoryFor(classID, subClassID, inventoryType)
+	if type(AuctionCategories) ~= "table" then return nil end
+	local function fits(category)
+		for _, filter in ipairs(category.filters or {}) do
+			if filter.classID == classID and (filter.subClassID == nil or filter.subClassID == subClassID)
+				and (filter.inventoryType == nil or filter.inventoryType == inventoryType) then
+				return true
+			end
+		end
+		return false
+	end
+	local function deepest(categories, prefix)
+		for _, category in ipairs(categories or {}) do
+			if category.name and fits(category) then
+				local path = prefix .. category.name
+				local deeper, deeperPath = deepest(category.subCategories, path .. "/")
+				if deeper then return deeper, deeperPath end
+				return category, path
+			end
+		end
+	end
+	return deepest(AuctionCategories, "")
+end
+
+-- The item's AH category as Auctionator keys it ("Armor/Cloth/Wrist"). Nil before the AH has been opened.
+function Planner.AuctionCategoryKey(itemID)
+	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
+	local inventoryType = C_Item.GetItemInventoryTypeByID and C_Item.GetItemInventoryTypeByID(itemID)
+	return select(2, categoryFor(classID, subClassID, inventoryType))
+end
+
+-- For a browse that ignores armor type: the slot's filters of each armor subclass. A slot no armor type has (a neck,
+-- a ring) keeps the item's own category. Nil before the AH has been opened.
+function Planner.AuctionSlotFilters(itemID, armorSubClassIDs)
+	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
+	local inventoryType = C_Item.GetItemInventoryTypeByID and C_Item.GetItemInventoryTypeByID(itemID)
+	local filters, seen = {}, {}
+	local function addFilters(category)
+		if not category or seen[category] then return end
+		seen[category] = true
+		for _, filter in ipairs(category.filters or {}) do filters[#filters + 1] = filter end
+	end
+	for _, armorSubClassID in ipairs(armorSubClassIDs) do
+		local category, key = categoryFor(classID, armorSubClassID, inventoryType)
+		-- A parent category ("Armor") also fits; only a category down to the slot counts.
+		if key and key:find("/.+/") then addFilters(category) end
+	end
+	if #filters == 0 then addFilters((categoryFor(classID, subClassID, inventoryType))) end
+	return #filters > 0 and filters or nil
+end
+
+-- Each distinct term once: the same term twice would buy both quantities.
+function Planner.SearchAuctionHouseAdvanced(entries)
+	local api = auctionatorApi()
+	if not (api and api.MultiSearchAdvanced) then
+		Planner.Print("this Auctionator has no advanced search. Update Auctionator.")
+		return false
+	end
+	local terms, termByKey = {}, {}
+	for _, entry in ipairs(entries) do
+		local term = entry.term
+		local key = table.concat({ term.searchString, tostring(term.isExact), term.categoryKey, tostring(term.minLevel), tostring(term.maxLevel) }, "|")
+		local known = termByKey[key]
+		if not known then
+			known = {}
+			for field, value in pairs(term) do known[field] = value end
+			termByKey[key] = known
+			terms[#terms + 1] = known
+		elseif term.quantity then
+			known.quantity = (known.quantity or 0) + term.quantity
+		end
+	end
+	if #terms == 0 then return false end
+	local isSearched, errorText = pcall(api.MultiSearchAdvanced, Planner.addonName, terms)
+	if not isSearched then Planner.Print("Auctionator could not search: " .. tostring(errorText)) end
+	return isSearched
+end
+
+----------------------------------------------------------------------------------------------------
+-- Prices for selling at the AH. Forever has the modern AH (C_AuctionHouse), and consumables are commodities.
+-- One commodity search per item gives the lowest listing for this visit.
+----------------------------------------------------------------------------------------------------
+local lowestListings, searchedItemIDs, searchQueue = {}, {}, {}
+-- The Gear tab's Check AH: one browse per random-suffix slot, one at a time, after the item searches.
+local browseQueue, pendingBrowse, answeredBrowses, gearCheck = {}, nil, {}, nil
+-- The Gear tab works out its slots again when this goes up.
+Planner.gearListingsVersion = 0
+-- The AH's own frame sends its searches without waiting for a free message, and the AH drops a message sent while it
+-- is busy: its list then says "Searching..." for good. So the planner sends nothing while one of them waits for its
+-- answer (at most 5 s), and sends a dropped one again. At open the frame searches your favorites.
+local isOpeningSearchPending, openingCount = false, 0
+-- The last search of the AH's frame (QueryItem) not answered yet: { searchContext, itemKey, byItemID, isDropped }.
+local blizzardSearch, isQueryItemHooked = nil, false
+function Planner.IsBlizzardSearchPending()
+	return isOpeningSearchPending or blizzardSearch ~= nil
+end
+-- Kept after the AH closes, until a reload, so the Professions tab can say "checked 3 min ago". false: none listed.
+local checkedPrices, checkedAt, answeredItemIDs = {}, {}, {}
+
+-- True when the lowest listing changed.
+local function rememberChecked(itemID, lowest)
+	local isChanged = lowest ~= lowestListings[itemID]
+	if isChanged then notePriceChange(itemID) end
+	Planner.RecordPrice(itemID, lowest)
+	lowestListings[itemID] = lowest
+	checkedPrices[itemID], checkedAt[itemID], answeredItemIDs[itemID] = lowest or false, time(), true
+	return isChanged
+end
+
+-- The AH sometimes answers with no results while there are listings; Auctionator then searches again too.
+local function isMissingAnswer(itemKey, isCommodity)
+	local auctionHouse = C_AuctionHouse
+	if not auctionHouse.HasSearchResults(itemKey) then return true end
+	if isCommodity then
+		return not auctionHouse.HasFullCommoditySearchResults(itemKey.itemID) and auctionHouse.GetCommoditySearchResultsQuantity(itemKey.itemID) == 0
+	end
+	return not auctionHouse.HasFullItemSearchResults(itemKey) and auctionHouse.GetItemSearchResultsQuantity(itemKey) == 0
+end
+
+-- A search for an item whose key info is not loaded yet is often ignored, so that item waits for
+-- ITEM_KEY_ITEM_INFO_RECEIVED.
+local answerBrowse
+local function sendQueuedSearches()
+	local auctionHouse = C_AuctionHouse
+	if not (auctionHouse and auctionHouse.SendSearchQuery and Planner.isAuctionHouseOpen) or isOpeningSearchPending then return end
+	if blizzardSearch then
+		if blizzardSearch.isDropped and auctionHouse.IsThrottledMessageSystemReady() and AuctionHouseFrame:IsShown() then
+			AuctionHouseFrame:QueryItem(blizzardSearch.searchContext, blizzardSearch.itemKey, blizzardSearch.byItemID)
+		end
+		return
+	end
+	local priceSort = { { sortOrder = Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } }
+	local index = 1
+	while index <= #searchQueue and auctionHouse.IsThrottledMessageSystemReady() do
+		local keyInfo = auctionHouse.GetItemKeyInfo(auctionHouse.MakeItemKey(searchQueue[index]))
+		if not keyInfo then
+			index = index + 1
+		else
+			local itemID = table.remove(searchQueue, index)
+			-- Gear gets the sell search with item level and suffix cleared, like a purchase.
+			if keyInfo.isEquipment then
+				pcall(auctionHouse.SendSellSearchQuery, { itemID = itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, priceSort, false)
+			else
+				pcall(auctionHouse.SendSearchQuery, auctionHouse.MakeItemKey(itemID), priceSort, false)
+			end
+			-- Some searches never get an answer, so after 10 seconds one counts as done. Only this search: the same item
+			-- searched again on the next AH visit waits for its own answer.
+			local searched = {}
+			searchedItemIDs[itemID] = searched
+			C_Timer.After(10, function()
+				if searchedItemIDs[itemID] == searched and not answeredItemIDs[itemID] then
+					answeredItemIDs[itemID] = true
+					if checkedPrices[itemID] == nil then checkedPrices[itemID] = false end
+					Planner.RequestRefresh("prices")
+				end
+			end)
+		end
+	end
+	-- Browses go one at a time: each answer replaces the AH's browse results.
+	if not pendingBrowse and browseQueue[1] and index > #searchQueue and auctionHouse.SendBrowseQuery and auctionHouse.IsThrottledMessageSystemReady() then
+		local browse = table.remove(browseQueue, 1)
+		pendingBrowse = browse
+		pcall(auctionHouse.SendBrowseQuery, { searchString = browse.phrase, minLevel = browse.minLevel, maxLevel = browse.maxLevel, filters = {},
+			itemClassFilters = Planner.AuctionSlotFilters(browse.itemID, browse.armorSubClassIDs) or {}, sorts = priceSort })
+		C_Timer.After(10, function()
+			if pendingBrowse == browse then answerBrowse() end
+		end)
+	end
+end
+
+answerBrowse = function()
+	answeredBrowses[pendingBrowse.key] = true
+	pendingBrowse = nil
+	Planner.gearListingsVersion = Planner.gearListingsVersion + 1
+	sendQueuedSearches()
+	Planner.RequestRefresh("listings")
+end
+
+local function searchAgain(itemID)
+	if answeredItemIDs[itemID] then return end
+	for _, queuedItemID in ipairs(searchQueue) do
+		if queuedItemID == itemID then return end
+	end
+	searchQueue[#searchQueue + 1] = itemID
+	sendQueuedSearches()
+end
+
+function Planner.ListingSearchProgress(itemIDs)
+	local answered, searched = 0, 0
+	for _, itemID in ipairs(itemIDs) do
+		if searchedItemIDs[itemID] then searched = searched + 1 end
+		if answeredItemIDs[itemID] then answered = answered + 1 end
+	end
+	return answered, searched
+end
+
+-- isQuiet: the Selling checks (Selling.lua), which search every 10 s; their answers redraw only a changed price.
+local quietItemIDs = {}
+function Planner.SearchLowestListings(itemIDs, isAgain, isQuiet)
+	for _, itemID in ipairs(itemIDs) do
+		quietItemIDs[itemID] = isQuiet or nil
+		if isAgain and answeredItemIDs[itemID] then searchedItemIDs[itemID], answeredItemIDs[itemID] = nil, nil end
+		if not searchedItemIDs[itemID] then
+			searchedItemIDs[itemID] = true
+			searchQueue[#searchQueue + 1] = itemID
+		end
+	end
+	sendQueuedSearches()
+end
+
+-- Only at the AH, from a click.
+function Planner.StartGearCheck(requests)
+	if not Planner.isAuctionHouseOpen then return false end
+	local browseKeys = {}
+	for _, browse in ipairs(requests.browses) do
+		browseKeys[#browseKeys + 1] = browse.key
+		answeredBrowses[browse.key] = nil
+		local isQueued = pendingBrowse ~= nil and pendingBrowse.key == browse.key
+		for _, queued in ipairs(browseQueue) do isQueued = isQueued or queued.key == browse.key end
+		if not isQueued then browseQueue[#browseQueue + 1] = browse end
+	end
+	gearCheck = { itemIDs = requests.itemIDs, browseKeys = browseKeys }
+	Planner.gearListingsVersion = Planner.gearListingsVersion + 1
+	Planner.SearchLowestListings(requests.itemIDs, true)
+	sendQueuedSearches()
+	return true
+end
+
+function Planner.GearCheckProgress()
+	if not gearCheck then return nil end
+	local answered = Planner.ListingSearchProgress(gearCheck.itemIDs)
+	for _, key in ipairs(gearCheck.browseKeys) do
+		if answeredBrowses[key] then answered = answered + 1 end
+	end
+	return answered, #gearCheck.itemIDs + #gearCheck.browseKeys
+end
+
+function Planner.IsGearBrowseAnswered(key)
+	return answeredBrowses[key] == true
+end
+
+-- The lowest listing minus 1 copper (down to a whole silver where this AH takes no copper), else Auctionator's price.
+-- The second value says which: "listing" or "auctionator".
+function Planner.SellPrice(itemID)
+	local lowest = lowestListings[itemID]
+	if lowest then
+		local auctionHouse = C_AuctionHouse
+		local step = auctionHouse and auctionHouse.SupportsCopperValues and not auctionHouse.SupportsCopperValues() and 100 or 1
+		return math.floor((lowest - 1) / step) * step, "listing"
+	end
+	local price = Planner.AuctionPrice(itemID)
+	return price, price and "auctionator" or nil
+end
+
+-- Auctionator saves the price of an item its own search found, so an item the planner read since the last price
+-- change may have changed.
+local function isPriceRead(itemID)
+	return priceCache.byItemID[itemID] ~= nil or priceCache.linksByItemID[itemID] ~= nil
+end
+
+function Planner.HandleSellEvent(event, ...)
+	if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+		noteSearchAnswer((...))
+	elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
+		local itemKey = ...
+		noteSearchAnswer(itemKey and itemKey.itemID)
+	elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
+		Planner.priceSearchCount = Planner.priceSearchCount + 1
+	end
+	if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+		local itemID = ...
+		if searchedItemIDs[itemID] and isMissingAnswer(C_AuctionHouse.MakeItemKey(itemID), true) then
+			searchAgain(itemID)
+		elseif searchedItemIDs[itemID] then
+			local isRead, result = pcall(C_AuctionHouse.GetCommoditySearchResultInfo, itemID, 1)
+			return rememberChecked(itemID, isRead and result and result.unitPrice or nil) or not quietItemIDs[itemID]
+		end
+		return isPriceRead(itemID)
+	elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
+		-- Patterns are items, not commodities: the lowest buyout of their listings.
+		local itemKey = ...
+		if itemKey and searchedItemIDs[itemKey.itemID] and (itemKey.itemSuffix or 0) == 0 and isMissingAnswer(itemKey, false) then
+			searchAgain(itemKey.itemID)
+		elseif itemKey and searchedItemIDs[itemKey.itemID] and (itemKey.itemSuffix or 0) == 0 then
+			local lowest
+			local isCounted, count = pcall(C_AuctionHouse.GetNumItemSearchResults, itemKey)
+			for index = 1, isCounted and count or 0 do
+				local isRead, result = pcall(C_AuctionHouse.GetItemSearchResultInfo, itemKey, index)
+				local buyout = isRead and result and result.buyoutAmount
+				if buyout and buyout > 0 and (not lowest or buyout < lowest) then lowest = buyout end
+			end
+			return rememberChecked(itemKey.itemID, lowest) or not quietItemIDs[itemKey.itemID]
+		end
+		return itemKey ~= nil and isPriceRead(itemKey.itemID)
+	elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
+		return true
+	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
+		sendQueuedSearches()
+	elseif event == "AUCTION_HOUSE_CLOSED" then
+		lowestListings, searchedItemIDs, searchQueue, answeredItemIDs, quietItemIDs = {}, {}, {}, {}, {}
+		browseQueue, pendingBrowse, answeredBrowses, gearCheck = {}, nil, {}, nil
+		Planner.priceVersion = Planner.priceVersion + 1
+		return true
+	end
+	return false
+end
+
+----------------------------------------------------------------------------------------------------
+-- Gear listings from the AH's browse results with a random suffix. The game fires the results of any browse (also
+-- Auctionator's) for every addon, so reading them sends no query. Listings add up until the AH closes.
+----------------------------------------------------------------------------------------------------
+local gearListings = {}
+
+local function listingKey(itemKey)
+	return itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
+end
+
+-- AUCTION_HOUSE_BROWSE_RESULTS_UPDATED has no payload, so all results are read again, like Blizzard's own frame does.
+local function rememberListings(browseResults)
+	local now, listings = GetTime(), gearListings
+	if browseResults and browseResults[1] then Planner.gearListingsVersion = Planner.gearListingsVersion + 1 end
+	for _, result in ipairs(browseResults or {}) do
+		local itemKey, price = result.itemKey, result.minPrice
+		if itemKey and (itemKey.itemSuffix or 0) ~= 0 and price and price > 0 then
+			-- Written out: a page has 50 results.
+			local key = itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
+			local listing = listings[key]
+			if listing then
+				listing.itemKey, listing.price, listing.seenAt = itemKey, price, now
+			else
+				listings[key] = { itemKey = itemKey, price = price, seenAt = now }
+			end
+		end
+	end
+end
+
+-- { itemKey, price (the lowest buyout), seenAt (GetTime) } by item key.
+function Planner.GearListings()
+	return gearListings
+end
+
+-- A browse's first answer is read once: its next pages come with BROWSE_RESULTS_ADDED. During Auctionator's browse
+-- scan BROWSE_RESULTS_UPDATED fires again and again, and a read of every result took up to 86 ms each time.
+local isBrowseRead = false
+if hooksecurefunc and C_AuctionHouse then
+	for _, functionName in ipairs({ "SendBrowseQuery", "SearchForFavorites" }) do
+		if C_AuctionHouse[functionName] then hooksecurefunc(C_AuctionHouse, functionName, function() isBrowseRead = false end) end
+	end
+end
+
+local function endBlizzardSearch()
+	blizzardSearch = nil
+	Planner.SendWaitingBuySearch()
+	sendQueuedSearches()
+	Planner.SellingAuctionReady()
+end
+
+local function noteBlizzardSearch(_, searchContext, itemKey, byItemID)
+	local search = { searchContext = searchContext, itemKey = itemKey, byItemID = byItemID }
+	blizzardSearch = search
+	C_Timer.After(5, function()
+		if blizzardSearch == search then endBlizzardSearch() end
+	end)
+end
+
+local function endOpeningSearch()
+	isOpeningSearchPending = false
+	Planner.SendWaitingBuySearch()
+	if not isQueryItemHooked and AuctionHouseFrame and AuctionHouseFrame.QueryItem then
+		isQueryItemHooked = true
+		hooksecurefunc(AuctionHouseFrame, "QueryItem", Planner.Measured("hook:AH frame search", noteBlizzardSearch))
+	end
+	sendQueuedSearches()
+	Planner.StartSellingChecks()
+end
+
+function Planner.HandleListingEvent(event, ...)
+	if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then
+		local opening = openingCount + 1
+		openingCount = opening
+		isOpeningSearchPending = C_AuctionHouse.HasFavorites() and true or false
+		if not isOpeningSearchPending then
+			Planner.ReadFavorites({})
+			C_Timer.After(0, endOpeningSearch)
+		else
+			C_Timer.After(5, function()
+				if openingCount == opening and isOpeningSearchPending then endOpeningSearch() end
+			end)
+		end
+	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+		if not isBrowseRead then
+			local browseResults = C_AuctionHouse.GetBrowseResults()
+			isBrowseRead = browseResults[1] ~= nil
+			rememberListings(browseResults)
+		end
+		if isOpeningSearchPending then
+			Planner.ReadFavorites(C_AuctionHouse.GetBrowseResults())
+			endOpeningSearch()
+		elseif pendingBrowse then
+			answerBrowse()
+		end
+	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+		rememberListings(...)
+	elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then
+		local answer = ...
+		local answerItemID = type(answer) == "table" and answer.itemID or answer
+		if blizzardSearch and blizzardSearch.itemKey.itemID == answerItemID then endBlizzardSearch() end
+	elseif event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" then
+		if blizzardSearch then blizzardSearch.isDropped = true end
+	elseif event == "AUCTION_HOUSE_CLOSED" then
+		isOpeningSearchPending, isBrowseRead, blizzardSearch = false, false, nil
+		-- A scan stops with the AH, also when Auctionator sends no end: DB updates count again.
+		Planner.scanProgress = nil
+		gearListings = {}
+		Planner.gearListingsVersion = Planner.gearListingsVersion + 1
+	end
+end
+
+----------------------------------------------------------------------------------------------------
+-- Prices for the planner's rows: this visit's lowest listing, else Auctionator's. Auctionator saves a price from every
+-- AH browse and a vendor's price when its window opens (unlimited stock only).
+----------------------------------------------------------------------------------------------------
+-- The third value is when (time()) for the planner's own check. The fourth is true when that check found none for sale;
+-- the price is then Auctionator's older one. The age is read only with isAgeRead.
+function Planner.ItemAuctionPrice(itemID, isAgeRead)
+	local isNewer = (checkedAt[itemID] or 0) > (Planner.AuctionatorScanTime() or 0)
+	if lowestListings[itemID] and isNewer then return lowestListings[itemID], 0, checkedAt[itemID] end
+	if checkedPrices[itemID] and isNewer then return checkedPrices[itemID], 0, checkedAt[itemID] end
+	local price = Planner.AuctionPrice(itemID)
+	return price, price and isAgeRead and Planner.AuctionPriceAge(itemID) or nil, nil, checkedPrices[itemID] == false and isNewer
+end
+
+-- By link, so a random suffix counts.
+function Planner.ItemLinkAuctionPrice(itemLink, itemID)
+	if lowestListings[itemID] then return lowestListings[itemID] end
+	local api = auctionatorApi()
+	if not (api and api.GetAuctionPriceByItemLink) then return nil end
+	local cache = currentPriceCache()
+	local price = cache.byLink[itemLink]
+	if price == nil then
+		local isRead, readPrice = pcall(api.GetAuctionPriceByItemLink, Planner.addonName, itemLink)
+		price = isRead and readPrice or false
+		cache.byLink[itemLink] = price
+		local links = cache.linksByItemID[itemID]
+		if not links then
+			links = {}
+			cache.linksByItemID[itemID] = links
+		end
+		links[itemLink] = true
+	end
+	return price or nil
+end
+
+function Planner.VendorPrice(itemID)
+	local api = auctionatorApi()
+	if not (api and api.GetVendorPriceByItemID) then return nil end
+	local isRead, price = pcall(api.GetVendorPriceByItemID, Planner.addonName, itemID)
+	return isRead and price or nil
+end
+
+-- The age (nil for a vendor price) only with isAgeRead. The AH price counts when the AH is cheaper, or no vendor
+-- price is saved yet.
+function Planner.ReagentPrice(reagent, isAgeRead)
+	local auctionPrice, age = Planner.ItemAuctionPrice(reagent.itemID, isAgeRead)
+	local vendorPrice = reagent.vendor and Planner.VendorPrice(reagent.itemID)
+	if vendorPrice and not (reagent.isAuctionCheaper and auctionPrice and auctionPrice < vendorPrice) then return vendorPrice, nil end
+	return auctionPrice, auctionPrice and age
+end
+
+function Planner.IsBoughtAtAuction(row)
+	return not row.vendor or row.isAuctionCheaper == true
+end
+
+-- Reagents you have count too (you could sell them).
+function Planner.CraftCost(rows)
+	local cost = { craft = 0, toBuy = 0, maxAge = 0 }
+	for _, row in ipairs(rows) do
+		local price, age = Planner.ReagentPrice(row, true)
+		if price then
+			cost.craft = cost.craft + price * row.need
+			cost.toBuy = cost.toBuy + price * row.buy
+			cost.maxAge = math.max(cost.maxAge, age or 0)
+		elseif not cost.unpriced then
+			cost.unpriced = row
+		end
+	end
+	return cost
+end
+
+-- A craft's AH sales must earn this much more than the vendor in all, or a few copper each is not worth posting.
+local minAuctionGain = 4000
+
+-- "ah" when the AH price after the 5% cut is at least the margin (15% by default) above the vendor sell price, to pay
+-- for the deposit and the effort; above a disenchant's worth (restWay "de") any amount will do, since its materials
+-- sell at AH too. With auctionCount (the crafts sold at AH, not All) they must also earn 40s more in all. Else
+-- "vendor": the rest way.
+function Planner.SellWay(auctionNet, restValue, auctionCount, restWay)
+	if not auctionNet then return restValue and "vendor" or nil end
+	if not restValue then return "ah" end
+	local isOverMargin
+	if restWay == "de" then
+		isOverMargin = auctionNet > restValue
+	else
+		isOverMargin = auctionNet >= restValue * (1 + ForeverPlannerDB.settings.auctionMarginOverVendor)
+	end
+	local isWorthPosting = not (auctionCount and auctionCount < math.huge) or (auctionNet - restValue) * auctionCount >= minAuctionGain
+	return isOverMargin and isWorthPosting and "ah" or "vendor"
+end
+
+-- A craft never listed at AH is guessed to earn its reagents plus the markup (half by default), after the cut.
+-- Like Auctionator's "Profit", with the rest way added. Returns the value (nil without any price), "ah", "vendor" or
+-- "de", the AH price after the cut, the vendor's sell price, whether the AH price is the never-listed guess (only with
+-- reagentCost, the craft's reagents in copper), the rest value and the rest way ("vendor" or "de"). The rest way reads
+-- the item's bind type: a bind on pickup item counts as soulbound (a craft needs the crafter's own Enchanting).
+-- auctionCount: the crafts sold at AH, for SellWay.
+function Planner.SaleValue(itemID, reagentCost, auctionCount)
+	local auctionPrice = Planner.ItemAuctionPrice(itemID)
+	local isGuess = not auctionPrice and reagentCost ~= nil and Planner.AuctionListingState(itemID) == "never"
+	if isGuess then auctionPrice = reagentCost * (1 + ForeverPlannerDB.settings.neverListedMarkup) / (1 - Planner.auctionCut) end
+	local vendorSellPrice, _, _, bindType = select(11, C_Item.GetItemInfo(itemID))
+	vendorSellPrice = vendorSellPrice and vendorSellPrice > 0 and vendorSellPrice or nil
+	local restValue, restWay = Planner.RestWay(itemID, vendorSellPrice, bindType == 1)
+	local auctionNet = auctionPrice and auctionPrice * (1 - Planner.auctionCut)
+	local sellsTo = Planner.SellWay(auctionNet, restValue, auctionCount, restWay)
+	-- A never-listed guess never beats a known disenchant worth.
+	if sellsTo == "vendor" or (isGuess and restWay == "de") then sellsTo = restWay end
+	return sellsTo == "ah" and auctionNet or restValue, sellsTo, auctionNet, vendorSellPrice, isGuess, restValue, restWay
+end
+
+-- A catch you open (Planner.catchContents): what one is worth on average, each content item's chance times its average
+-- count at today's SaleValue, plus average coins; items: { { itemID, chance, worth } }. nil for any other item.
+local containerValues = {}
+function Planner.ContainerValue(itemID)
+	local contents = Planner.catchContents and Planner.catchContents[itemID]
+	if not contents then return nil end
+	-- A content's value can be a disenchant's worth: the disenchant version is part of the key.
+	local disenchantVersion = Planner.DisenchantVersion()
+	if containerValues.version ~= Planner.priceVersion or containerValues.disenchantVersion ~= disenchantVersion then
+		containerValues = { version = Planner.priceVersion, disenchantVersion = disenchantVersion }
+	end
+	local cached = containerValues[itemID]
+	if cached then return cached end
+	cached = { average = (contents.coinsMin + contents.coinsMax) / 2, items = {} }
+	local items = contents.items
+	for index = 1, #items, 4 do
+		local contentID, chance, countMin, countMax = items[index], items[index + 1], items[index + 2], items[index + 3]
+		local value = Planner.SaleValue(contentID)
+		local worth = value and value * chance / 100 * (countMin + countMax) / 2
+		cached.average = cached.average + (worth or 0)
+		cached.items[#cached.items + 1] = { itemID = contentID, chance = chance, worth = worth }
+	end
+	containerValues[itemID] = cached
+	return cached
+end
+
+-- What a catch is worth: a container's average contents, else its SaleValue.
+function Planner.CatchValue(itemID)
+	local container = Planner.ContainerValue(itemID)
+	if container then return container.average > 0 and container.average or nil end
+	return (Planner.SaleValue(itemID))
+end
+
+-- A vendor (Auctionator's saved price, else the data's) unless the AH sells it for less. Returns the price and the place.
+function Planner.BuyPrice(itemID, isVendorItem, dataVendorPrice)
+	local auctionPrice = Planner.ItemAuctionPrice(itemID)
+	local vendorPrice = isVendorItem and (Planner.VendorPrice(itemID) or dataVendorPrice) or nil
+	if vendorPrice and not (auctionPrice and auctionPrice < vendorPrice) then return vendorPrice, "vendor" end
+	if auctionPrice then return auctionPrice, "ah" end
+end
+
+function Planner.PriceAgeText(days)
+	if days and days >= 2 then return "AH prices up to " .. days .. " days old" end
+end
+
+-- Like "388 at the AH · 6s 93c each". Also the line total in copper and whether to buy at the AH. A vendor reagent the
+-- AH sells for less counts as an AH one. "4 bought, in your mail" when the mail covers the rest; nil when you have enough.
+function Planner.ReagentBuyText(row)
+	if row.buy == 0 then
+		if (row.inMail or 0) > 0 then return row.inMail .. " bought, in your mail", nil, false end
+		return nil
+	end
+	local price, age = Planner.ReagentPrice(row, true)
+	local isAtAuction = Planner.IsBoughtAtAuction(row) and not (row.vendor and price and age == nil)
+	local priceText = price and (Planner.Style.GoldText(price) .. " each") or "no price yet"
+	return row.buy .. (isAtAuction and " at AH · " or " from a vendor · ") .. priceText, price and price * row.buy, isAtAuction
+end
+
+----------------------------------------------------------------------------------------------------
+-- Buying from a planner row, like Blizzard_AuctionHouseBuyDialog.lua. Both purchase calls need a hardware event, so they
+-- run only in a click, never in combat. ItemsInMail counts bought items until taken, so a row does not offer it again.
+----------------------------------------------------------------------------------------------------
+local purchase, isStartingOwnPurchase
+-- A real total this much above what the row showed gets a warning in the dialog.
+local priceWarningRatio = 1.2
+local answerSeconds = 10
+
+-- state: "quoting", "searching", "confirm", "buying" or "failed". itemKey: a listing with its suffix from the Gear panel.
+function Planner.Purchase()
+	return purchase
+end
+
+local function isActive()
+	return purchase ~= nil and purchase.state ~= "failed"
+end
+
+function Planner.BuyBlocker()
+	if not Planner.isAuctionHouseOpen then return "Open the Auction House" end
+	if InCombatLockdown() then return "Not in combat" end
+	if isActive() then return "Finish the other purchase first" end
+end
+
+function Planner.IsPriceJump(shownTotal, totalPrice)
+	return shownTotal ~= nil and shownTotal > 0 and totalPrice > shownTotal * priceWarningRatio
+end
+
+local function isCommodity(itemID)
+	local info = C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(itemID))
+	if info then return info.isCommodity end
+	-- Not loaded yet: commodities are the items that stack.
+	return (select(8, C_Item.GetItemInfo(itemID)) or 1) > 1
+end
+
+-- The Buy buttons a redraw grayed during the purchase come back with the next one.
+local function fail(message)
+	purchase.state, purchase.message = "failed", message
+	Planner.ShowBuyDialog()
+	Planner.RequestRefresh("buy")
+end
+
+local function failUnlessAnswered(state, message)
+	local waiting = purchase
+	waiting.requestNumber = (waiting.requestNumber or 0) + 1
+	local requestNumber = waiting.requestNumber
+	C_Timer.After(answerSeconds, function()
+		if purchase == waiting and waiting.state == state and waiting.requestNumber == requestNumber then fail(waiting.errorMessage or message) end
+	end)
+end
+
+-- Each entry keeps the bag count it last saw: what the bags gain came from the mail. Runs on every bag update, so a
+-- closed window misses nothing.
+function Planner.ItemsInMail()
+	local planSettings = Planner.PlanSettings()
+	local bought = planSettings.boughtInMail or {}
+	local counts = {}
+	if next(bought) == nil then return counts end
+	local bagCounts = Planner.CountBagItems()
+	for itemID, entry in pairs(bought) do
+		local bags = bagCounts[itemID] or 0
+		entry.count = entry.count - math.max(0, bags - entry.bagCount)
+		entry.bagCount = bags
+		if entry.count > 0 then counts[itemID] = entry.count else bought[itemID] = nil end
+	end
+	return counts
+end
+
+-- Gear mailed to a saved character counts as that character's until its own mailbox is read. MAIL_SEND_SUCCESS keeps
+-- the noted attachments, MAIL_FAILED drops them.
+local pendingSentMail
+
+function Planner.SentMailCounts(guid)
+	return ForeverPlannerDB.sentMail and ForeverPlannerDB.sentMail[guid]
+end
+
+-- The full name (with or without the realm), else a first name only one saved character has. Nil for anyone else.
+function Planner.SavedCharacterGUID(recipientName)
+	if not recipientName or recipientName == "" then return nil end
+	local function normalized(text) return (text:lower():gsub("[%s%-]", "")) end
+	local wanted = normalized(recipientName)
+	local byFirstName, firstNameCount = nil, 0
+	local ownGUID = UnitGUID("player")
+	for guid, character in pairs(ForeverPlannerDB.characters) do
+		if guid ~= ownGUID then
+			local fullName = character.fullName or character.name
+			if fullName and (normalized(fullName) == wanted or (character.realm and normalized(fullName .. character.realm) == wanted)) then return guid end
+			if character.name and normalized(character.name) == wanted then byFirstName, firstNameCount = guid, firstNameCount + 1 end
+		end
+	end
+	return firstNameCount == 1 and byFirstName or nil
+end
+
+local function noteSentMail(recipientName)
+	pendingSentMail = nil
+	local guid = Planner.SavedCharacterGUID(recipientName)
+	if not guid then return end
+	local items = {}
+	for index = 1, ATTACHMENTS_MAX_SEND or 12 do
+		local _, itemID, _, count = GetSendMailItem(index)
+		if itemID then items[itemID] = (items[itemID] or 0) + (count or 1) end
+	end
+	if next(items) then pendingSentMail = { guid = guid, items = items } end
+end
+
+-- Only a click sends mail, so the hook runs after the game's SendMail.
+function Planner.HookSendMail()
+	if SendMail and hooksecurefunc then hooksecurefunc("SendMail", Planner.Measured("hook:send mail", noteSentMail)) end
+end
+
+function Planner.HandleMailEvent(event)
+	local sent = pendingSentMail
+	pendingSentMail = nil
+	if event ~= "MAIL_SEND_SUCCESS" or not sent then return end
+	ForeverPlannerDB.sentMail = ForeverPlannerDB.sentMail or {}
+	local counts = ForeverPlannerDB.sentMail[sent.guid] or {}
+	ForeverPlannerDB.sentMail[sent.guid] = counts
+	for itemID, count in pairs(sent.items) do counts[itemID] = (counts[itemID] or 0) + count end
+	Planner.bagsVersion = Planner.bagsVersion + 1
+	Planner.RequestRefresh("mail")
+end
+
+local function recordBought(itemID, count)
+	Planner.ItemsInMail()
+	local planSettings = Planner.PlanSettings()
+	planSettings.boughtInMail = planSettings.boughtInMail or {}
+	local entry = planSettings.boughtInMail[itemID] or { count = 0, bagCount = Planner.CountBagItems()[itemID] or 0 }
+	entry.count = entry.count + count
+	planSettings.boughtInMail[itemID] = entry
+	Planner.bagsVersion = Planner.bagsVersion + 1
+end
+
+local function succeed()
+	recordBought(purchase.itemID, purchase.count)
+	-- The listing's price was this auction's; the next one costs more, so the panel drops it until a new search.
+	if purchase.itemKey then
+		gearListings[listingKey(purchase.itemKey)] = nil
+		Planner.gearListingsVersion = Planner.gearListingsVersion + 1
+	end
+	Planner.Print(string.format("bought %s for %s. In your mail.",
+		purchase.count > 1 and (purchase.count .. " " .. purchase.name) or purchase.name, Planner.Style.GoldText(purchase.totalPrice)))
+	PlaySound(SOUNDKIT.LOOT_WINDOW_COIN_SOUND)
+	purchase = nil
+	Planner.ShowBuyDialog()
+	Planner.RequestRefresh("buy")
+	Planner.RequestRefresh("bags")
+end
+
+-- Gear gets the sell search with item level and suffix cleared. Patterns search their own item key: a sell search with
+-- the item level MakeItemKey fills in gets an empty answer. Waits while the AH is busy or the key info is not loaded.
+local function sendItemSearch()
+	local auctionHouse = C_AuctionHouse
+	local searchKey = purchase.itemKey or auctionHouse.MakeItemKey(purchase.itemID)
+	local keyInfo = auctionHouse.GetItemKeyInfo(searchKey)
+	-- A search of the AH's own frame goes first: a message sent before its answer leaves it on "Searching...".
+	purchase.isSearchWaiting = not (auctionHouse.IsThrottledMessageSystemReady() and keyInfo) or Planner.IsBlizzardSearchPending()
+	if purchase.isSearchWaiting then return end
+	local sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }
+	if not purchase.itemKey and keyInfo.isEquipment then
+		auctionHouse.SendSellSearchQuery({ itemID = purchase.itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, sorts, true)
+	else
+		auctionHouse.SendSearchQuery(searchKey, sorts, true)
+	end
+end
+
+-- A Buy search that waited for the AH's own search goes now.
+function Planner.SendWaitingBuySearch()
+	if purchase and purchase.state == "searching" and purchase.isSearchWaiting then sendItemSearch() end
+end
+
+-- shownTotal: the total the row showed, or nil. itemKey: buy that listing's item and suffix only.
+function Planner.StartPurchase(request)
+	if Planner.BuyBlocker() then return false end
+	purchase = { itemID = request.itemID, itemKey = request.itemKey, name = request.name, count = request.count, shownTotal = request.shownTotal,
+		vendorTotal = request.vendorTotal, isCommodity = not request.itemKey and isCommodity(request.itemID) }
+	if purchase.isCommodity then
+		purchase.state = "quoting"
+		isStartingOwnPurchase = true
+		C_AuctionHouse.StartCommoditiesPurchase(request.itemID, request.count)
+		isStartingOwnPurchase = false
+		failUnlessAnswered("quoting", "The Auction House did not answer. Try again.")
+	else
+		purchase.state, purchase.count = "searching", 1
+		sendItemSearch()
+		failUnlessAnswered("searching", "The Auction House did not answer. Try again.")
+	end
+	Planner.ShowBuyDialog()
+	return true
+end
+
+-- COMMODITY_PRICE_UPDATED does not say which item. When Auctionator or the AH's own frame starts a quote, it is no
+-- longer ours, so a Buy would confirm the wrong price.
+if hooksecurefunc and C_AuctionHouse and C_AuctionHouse.SetFavoriteItem then
+	hooksecurefunc(C_AuctionHouse, "SetFavoriteItem", Planner.Measured("hook:favorite item", function(itemKey, isFavorite)
+		Planner.NoteFavorite(itemKey, isFavorite)
+	end))
+end
+if hooksecurefunc and C_AuctionHouse and C_AuctionHouse.StartCommoditiesPurchase then
+	hooksecurefunc(C_AuctionHouse, "StartCommoditiesPurchase", function()
+		if isStartingOwnPurchase or not (purchase and purchase.isCommodity) then return end
+		if purchase.state == "quoting" or purchase.state == "confirm" then
+			fail("Another purchase started at the Auction House. Nothing was bought.")
+		end
+	end)
+end
+
+function Planner.ConfirmPurchase()
+	if not (purchase and purchase.state == "confirm") or InCombatLockdown() or purchase.totalPrice > GetMoney() then return end
+	purchase.state = "buying"
+	if purchase.isCommodity then
+		C_AuctionHouse.ConfirmCommoditiesPurchase(purchase.itemID, purchase.count)
+	else
+		C_AuctionHouse.PlaceBid(purchase.auctionID, purchase.totalPrice)
+	end
+	failUnlessAnswered("buying", "No answer from the Auction House. Look in your mail before you buy again.")
+	Planner.ShowBuyDialog()
+end
+
+-- A purchase already sent keeps waiting for its answer, so it is still counted.
+function Planner.CancelPurchase()
+	if not purchase or purchase.state == "buying" then return end
+	if purchase.isCommodity and (purchase.state == "quoting" or purchase.state == "confirm") then C_AuctionHouse.CancelCommoditiesPurchase() end
+	purchase = nil
+	Planner.ShowBuyDialog()
+	Planner.RequestRefresh("buy")
+end
+
+local function cheapestListing(itemKey)
+	local cheapest
+	for index = 1, C_AuctionHouse.GetNumItemSearchResults(itemKey) do
+		local result = C_AuctionHouse.GetItemSearchResultInfo(itemKey, index)
+		if result and result.buyoutAmount and not result.containsOwnerItem and (not cheapest or result.buyoutAmount < cheapest.buyoutAmount) then
+			cheapest = result
+		end
+	end
+	return cheapest
+end
+
+function Planner.HandleBuyEvent(event, ...)
+	if event == "BAG_UPDATE_DELAYED" then
+		Planner.ItemsInMail()
+		return
+	end
+	if not purchase then return end
+	local state = purchase.state
+	if event == "AUCTION_HOUSE_CLOSED" or event == "PLAYER_REGEN_DISABLED" then
+		if state == "buying" then return end
+		Planner.CancelPurchase()
+	elseif (event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" or event == "ITEM_KEY_ITEM_INFO_RECEIVED") and state == "searching" and purchase.isSearchWaiting then
+		sendItemSearch()
+	elseif event == "COMMODITY_PRICE_UPDATED" and purchase.isCommodity and (state == "quoting" or state == "confirm" or state == "buying") then
+		purchase.unitPrice, purchase.totalPrice = ...
+		-- After Buy the server answers a changed price this way and buys nothing, so the user confirms again.
+		if state == "buying" then purchase.isPriceChanged = true end
+		purchase.state = "confirm"
+		-- The server holds the price a short time; a Buy after that would fail. A new price starts a new time.
+		purchase.quoteNumber = (purchase.quoteNumber or 0) + 1
+		local quoted, quoteNumber, seconds = purchase, purchase.quoteNumber, C_AuctionHouse.GetQuoteDurationRemaining()
+		if seconds > 0 then
+			C_Timer.After(seconds, function()
+				if purchase == quoted and quoted.state == "confirm" and quoted.quoteNumber == quoteNumber then
+					C_AuctionHouse.CancelCommoditiesPurchase()
+					fail("The price ran out. Click Buy again for a new one.")
+				end
+			end)
+		end
+		Planner.ShowBuyDialog()
+	elseif event == "COMMODITY_PRICE_UNAVAILABLE" and purchase.isCommodity and (state == "quoting" or state == "confirm" or state == "buying") then
+		-- Fewer listed than the path needs: quote what is listed, once.
+		local isRead, listed = pcall(C_AuctionHouse.GetCommoditySearchResultsQuantity, purchase.itemID)
+		if state == "quoting" and not purchase.isReduced and isRead and listed and listed > 0 and listed < purchase.count then
+			local share = listed / purchase.count
+			purchase.count, purchase.isReduced = listed, true
+			purchase.shownTotal = purchase.shownTotal and math.floor(purchase.shownTotal * share + 0.5)
+			purchase.vendorTotal = purchase.vendorTotal and math.floor(purchase.vendorTotal * share + 0.5)
+			isStartingOwnPurchase = true
+			C_AuctionHouse.StartCommoditiesPurchase(purchase.itemID, listed)
+			isStartingOwnPurchase = false
+			failUnlessAnswered("quoting", "The Auction House did not answer. Try again.")
+			Planner.ShowBuyDialog()
+			return
+		end
+		fail("Not that many for sale now. Nothing was bought.")
+	elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and state == "searching" then
+		local itemKey = ...
+		-- A listing is its full item key: another item level of the same item and suffix is another listing.
+		if itemKey.itemID ~= purchase.itemID or (purchase.itemKey and (itemKey.itemSuffix ~= purchase.itemKey.itemSuffix
+			or itemKey.itemLevel ~= purchase.itemKey.itemLevel)) then return end
+		if isMissingAnswer(itemKey, false) then
+			sendItemSearch()
+			return
+		end
+		local cheapest = cheapestListing(itemKey)
+		if not purchase.itemKey then rememberChecked(purchase.itemID, cheapest and cheapest.buyoutAmount) end
+		if not cheapest then
+			fail("No listing with a buyout from another player now.")
+			return
+		end
+		purchase.auctionID, purchase.totalPrice, purchase.unitPrice = cheapest.auctionID, cheapest.buyoutAmount, cheapest.buyoutAmount
+		purchase.state = "confirm"
+		Planner.ShowBuyDialog()
+	elseif event == "COMMODITY_PURCHASE_SUCCEEDED" and state == "buying" and purchase.isCommodity then
+		succeed()
+	elseif event == "COMMODITY_PURCHASE_FAILED" and (state == "buying" or state == "confirm") and purchase.isCommodity then
+		fail("The purchase failed. Nothing was bought.")
+	elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and state == "buying" and ... == purchase.auctionID then
+		succeed()
+	elseif event == "AUCTION_HOUSE_SHOW_ERROR" and state == "buying" and not purchase.isCommodity then
+		-- The AH can show its error and still sell, so keep waiting for the purchase.
+		purchase.errorMessage = "The Auction House showed an error. It may still have sold: look in your mail before you buy again."
+	end
+end
+
+----------------------------------------------------------------------------------------------------
+-- Posting from the Sell view, at the tile's price, for the shortest duration. PostCommodity and PostItem need a hardware event, so
+-- they run only in the click, never in combat. AH close or combat cancels a post not sent yet.
+----------------------------------------------------------------------------------------------------
+local post
+-- The shortest duration (AUCTION_DURATION_ONE): the smallest deposit.
+local postDuration = 1
+
+-- state: "confirm", "posting" or "failed".
+function Planner.Post()
+	return post
+end
+
+function Planner.PostBlocker()
+	if not Planner.isAuctionHouseOpen then return "Open the Auction House" end
+	if InCombatLockdown() then return "Not in combat" end
+	if post and post.state == "posting" then return "Wait for the other post" end
+end
+
+local function failPost(message)
+	post.state, post.message = "failed", message
+	Planner.ShowPostDialog()
+end
+
+function Planner.StartPost(request)
+	if Planner.PostBlocker() then return false end
+	post = { itemID = request.itemID, name = request.name, count = request.count, unitPrice = request.unitPrice, state = "confirm" }
+	Planner.ShowPostDialog()
+	return true
+end
+
+function Planner.ConfirmPost()
+	if not (post and post.state == "confirm") or InCombatLockdown() or not Planner.isAuctionHouseOpen then return end
+	local itemLocation = Planner.ItemBagLocation(post.itemID)
+	if not itemLocation then
+		failPost("No " .. post.name .. " in your bags now. Nothing was posted.")
+		return
+	end
+	post.state = "posting"
+	if isCommodity(post.itemID) then
+		C_AuctionHouse.PostCommodity(itemLocation, postDuration, post.count, post.unitPrice)
+	else
+		C_AuctionHouse.PostItem(itemLocation, postDuration, post.count, nil, post.unitPrice)
+	end
+	local posting = post
+	C_Timer.After(answerSeconds, function()
+		if post == posting and posting.state == "posting" then failPost("No answer from the Auction House. Look at your auctions before you post again.") end
+	end)
+	Planner.ShowPostDialog()
+end
+
+-- A post already sent keeps waiting for its answer.
+function Planner.CancelPost()
+	if not post or post.state == "posting" then return end
+	post = nil
+	Planner.ShowPostDialog()
+end
+
+function Planner.HandlePostEvent(event)
+	if not post then return end
+	if event == "AUCTION_HOUSE_CLOSED" or event == "PLAYER_REGEN_DISABLED" then
+		Planner.CancelPost()
+	elseif event == "AUCTION_HOUSE_AUCTION_CREATED" and post.state == "posting" then
+		Planner.Print(string.format("posted %d %s at %s each.", post.count, post.name, Planner.Style.GoldText(post.unitPrice)))
+		post = nil
+		Planner.ShowPostDialog()
+		Planner.RequestRefresh("buy")
+	elseif event == "AUCTION_HOUSE_POST_ERROR" and post.state == "posting" then
+		failPost("The Auction House said no. Nothing was posted.")
+	end
+end

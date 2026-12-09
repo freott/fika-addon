@@ -1,0 +1,1249 @@
+-- Consumables logic for the Consumables tab: what to carry at a level (the class page's consumables block), what
+-- the planned character has, the next switch and what it outleveled. No frames here, so the offline test can run it.
+
+local _, Planner = ...
+
+-- The secondary profession a group can need, by skill line.
+local skillLineByProfession = { ["First Aid"] = 129 }
+local secondarySkillLines = { [129] = true, [185] = true, [356] = true } -- First Aid, Cooking, Fishing
+
+function Planner.ConsumablePlan(classFile)
+	return Planner.consumablePlans[classFile]
+end
+
+-- The level the tab shows a band at: your level inside it, else its first level (or its last for a band you
+-- passed), so a later band shows what you start it with.
+function Planner.BandViewLevel(band, level)
+	return math.max(band.minLevel, math.min(band.maxLevel, level))
+end
+
+-- Whether the planned character knows a secondary profession: true, false, or nil when its saved professions
+-- hold no secondary profession at all (this client may not list them), so the tab does not claim it is missing.
+function Planner.KnowsProfession(professions, professionName)
+	local wantedSkillLine, hasSecondary = skillLineByProfession[professionName], false
+	for _, profession in ipairs(professions or {}) do
+		if profession.skillLine == wantedSkillLine then return true end
+		hasSecondary = hasSecondary or secondarySkillLines[profession.skillLine] or false
+	end
+	if hasSecondary then return false end
+	return nil
+end
+
+-- The planned character's skill in a secondary profession, or nil when its saved professions do not list it.
+function Planner.ProfessionRank(professions, professionName)
+	local wantedSkillLine = skillLineByProfession[professionName]
+	for _, profession in ipairs(professions or {}) do
+		if profession.skillLine == wantedSkillLine then return profession.rank end
+	end
+end
+
+-- The weapon type each stone fits, by weapon subclass (game files: weaponSubclassMask of stones 33219 and 9264).
+-- Sharp: axes, polearms, swords, daggers. Blunt: maces, staves, fist weapons.
+local weaponKindBySubclass = {
+	[0] = "sharp", [1] = "sharp", [6] = "sharp", [7] = "sharp", [8] = "sharp", [15] = "sharp",
+	[4] = "blunt", [5] = "blunt", [10] = "blunt", [13] = "blunt",
+}
+
+local function weaponKindOf(itemID)
+	local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(itemID)
+	return classID == Enum.ItemClass.Weapon and weaponKindBySubclass[subclassID] or nil
+end
+
+-- "sharp" or "blunt" for the planned character's main hand. nil when there is none (or no stone fits), when its bags
+-- hold a weapon of the other type, or for a class plan; then the tab shows both stones.
+function Planner.MainHandWeaponKind(plan)
+	local mainHandID, bagItems
+	if plan.character then
+		for _, worn in ipairs(plan.character.equipment or {}) do
+			if worn.slot == INVSLOT_MAINHAND then mainHandID = worn.id end
+		end
+		bagItems = plan.character.bags
+	elseif not plan.isClassPlan then
+		mainHandID = GetInventoryItemID("player", INVSLOT_MAINHAND)
+		bagItems = Planner.BagItems()
+	end
+	local mainHandKind = mainHandID and weaponKindBySubclass[select(7, C_Item.GetItemInfoInstant(mainHandID))]
+	for _, item in ipairs(mainHandKind and bagItems or {}) do
+		local kind = weaponKindOf(item.id)
+		if kind and kind ~= mainHandKind then return nil end
+	end
+	return mainHandKind
+end
+
+-- A stone for one weapon type is left out when the main hand is the other type.
+local function fitsWeaponKind(pick, weaponKind)
+	return pick.weapon == nil or weaponKind == nil or pick.weapon == weaponKind
+end
+
+-- The weapon types to plan for: the main hand's, or both when it is not known.
+local function weaponKindsFor(weaponKind)
+	return weaponKind and { weaponKind } or { "sharp", "blunt" }
+end
+
+local function countOf(itemIDs, counts)
+	local total = 0
+	for _, itemID in ipairs(itemIDs or {}) do total = total + ((counts or {})[itemID] or 0) end
+	return total
+end
+
+-- How many of a pick to carry: the category's count, or its hours divided by the pick's buff length
+-- (Data/BuffMinutes.lua): 5 hours are 10 scrolls of 30 minutes.
+function Planner.CarryCount(category, pick)
+	if category.carry then return category.carry end
+	return math.ceil(category.carryHours * 60 / (Planner.buffMinutes[pick.itemIDs[1]] or 30))
+end
+
+-- The best pick of a skill-based category (bandages) for this skill, over the whole plan, or nil.
+local function pickForSkill(consumablePlan, categoryName, skill, level)
+	local best
+	for _, band in ipairs(consumablePlan.bands) do
+		for _, pick in ipairs(band.picks) do
+			if pick.category == categoryName and pick.skill and pick.skill <= skill and (not best or pick.skill > best.skill) then best = pick end
+		end
+	end
+	return best
+end
+
+-- The carry settings of a plan, kept on the planned character: plans[characterGUID] for a saved character planned from
+-- another one (plan.characterGUID), else the logged-in character's. So what you set for an alt from your main is there
+-- when you log in on the alt. Settings made for another class before they lived on the planned character move to the
+-- first saved character of that class that has none set: the logged-in one keeps its own class's.
+local function isEmptySetting(value)
+	if type(value) ~= "table" then return value == nil end
+	for _, inner in pairs(value) do
+		if not isEmptySetting(inner) then return false end
+	end
+	return true
+end
+local function carrySettings(field, classFile, characterGUID, makeEmpty)
+	local planSettings = Planner.PlanSettings(characterGUID)
+	planSettings[field] = planSettings[field] or {}
+	if characterGUID and isEmptySetting(planSettings[field][classFile]) and select(2, UnitClass("player")) ~= classFile then
+		local own = Planner.PlanSettings()
+		local old = own ~= planSettings and own[field] and own[field][classFile]
+		if not isEmptySetting(old) then planSettings[field][classFile], own[field][classFile] = old, nil end
+	end
+	planSettings[field][classFile] = planSettings[field][classFile] or makeEmpty()
+	return planSettings[field][classFile]
+end
+
+-- The player's own counts for a class (on the planned character, see carrySettings): category name (or "camp:" and the
+-- camp's name) to how many to carry. A count equal to the default is not kept.
+function Planner.CarryCounts(classFile, characterGUID)
+	return carrySettings("carryCounts", classFile, characterGUID, function() return {} end)
+end
+
+function Planner.SetCarryCount(classFile, countKey, count, defaultCount, characterGUID)
+	count = math.max(0, count)
+	Planner.CarryCounts(classFile, characterGUID)[countKey] = count ~= defaultCount and count or nil
+	Planner.planVersion = Planner.planVersion + 1
+end
+
+-- On the planned character (see carrySettings): removed, a set of count keys (category name, "Weapon stone:sharp" or
+-- "camp:" and the camp's name), and added, a list of { itemID, name, effect, group, count }.
+function Planner.CarryChanges(classFile, characterGUID)
+	return carrySettings("carryChanges", classFile, characterGUID, function() return { removed = {}, added = {} } end)
+end
+
+-- Removes a carry or camp row: an added item leaves the list, a plan row is kept out until it is added back.
+function Planner.RemoveCarryRow(classFile, row, characterGUID)
+	local carryChanges = Planner.CarryChanges(classFile, characterGUID)
+	if row.addedItem then
+		for index, added in ipairs(carryChanges.added) do
+			if added == row.addedItem then table.remove(carryChanges.added, index) end
+		end
+	else
+		carryChanges.removed[row.countKey] = true
+		-- An added item the plan row shows too goes with it, so one x clears the tile.
+		for _, tied in ipairs(row.tiedAdded or {}) do
+			for index, added in ipairs(carryChanges.added) do
+				if added == tied then table.remove(carryChanges.added, index) end
+			end
+			Planner.CarryCounts(classFile, characterGUID)["item:" .. tied.itemID] = nil
+		end
+	end
+	Planner.CarryCounts(classFile, characterGUID)[row.countKey] = nil
+	Planner.planVersion = Planner.planVersion + 1
+end
+
+-- Adds a suggestion or a searched item: a removed plan row comes back, anything else is added with its count. It shows
+-- in the group of its item type. item: { itemID, name, effect, count, removedKey, defaultCount, addedLevel }: the band
+-- level it was added at, so it moves up only to stronger items of later levels. Adding it again sets that level anew.
+function Planner.AddCarryItem(classFile, item, characterGUID)
+	local carryChanges = Planner.CarryChanges(classFile, characterGUID)
+	if item.removedKey then
+		carryChanges.removed[item.removedKey] = nil
+		Planner.SetCarryCount(classFile, item.removedKey, item.count, item.defaultCount, characterGUID)
+		return
+	end
+	for _, added in ipairs(carryChanges.added) do
+		if added.itemID == item.itemID then
+			added.addedLevel = item.addedLevel
+			Planner.planVersion = Planner.planVersion + 1
+			return
+		end
+	end
+	carryChanges.added[#carryChanges.added + 1] = { itemID = item.itemID, name = item.name, effect = item.effect, count = item.count, addedLevel = item.addedLevel }
+	Planner.planVersion = Planner.planVersion + 1
+end
+
+-- The tab's groups in fixed order, by the item's type in the game files (Data/ConsumableNames.lua), not by the plan's
+-- category, which can be a scroll in one band and an elixir in another.
+Planner.consumableGroups = {
+	{ key = "food", name = "Food and drink" }, { key = "elixir", name = "Elixirs" }, { key = "flask", name = "Flasks" },
+	{ key = "scroll", name = "Scrolls" }, { key = "potion", name = "Potions" }, { key = "weapon", name = "Weapon buffs" },
+	{ key = "reagent", name = "Reagents" }, { key = "camp", name = "Camp" }, { key = "bandage", name = "Bandages" },
+}
+local groupBySubclass = { [1] = "potion", [2] = "elixir", [3] = "flask", [4] = "scroll", [5] = "food", [6] = "weapon", [7] = "bandage" }
+
+local consumableByID
+local function consumableEntry(itemID)
+	if not consumableByID then
+		consumableByID = {}
+		for _, entry in ipairs(Planner.consumableNames) do consumableByID[entry[1]] = entry end
+	end
+	return consumableByID[itemID]
+end
+
+local campByItemID
+local function campOfItem(itemID)
+	if not campByItemID then
+		campByItemID = {}
+		for _, camp in ipairs(Planner.camps) do campByItemID[camp.itemID] = camp end
+	end
+	return campByItemID[itemID]
+end
+local function isCampItem(itemID) return campOfItem(itemID) ~= nil end
+
+-- Whether the planned character has a camp object's profession, and its skill there. Cooking counts while the saved
+-- professions list no secondary one (not read yet), without a skill.
+local function campProfession(camp, professions)
+	local listsSecondary = false
+	for _, profession in ipairs(professions or {}) do
+		if profession.skillLine == camp.skillLine then return true, profession.rank or 0 end
+		listsSecondary = listsSecondary or secondarySkillLines[profession.skillLine] or false
+	end
+	return camp.profession == "Cooking" and not listsSecondary, nil
+end
+
+-- The group key of an item: a camp object is "camp"; else its group in the game files, or for an item the list does
+-- not hold (Dark Rune is a trade good) its consumable subclass, anything else "reagent".
+function Planner.ItemGroup(itemID)
+	if isCampItem(itemID) then return "camp" end
+	local entry = consumableEntry(itemID)
+	if entry then return entry[4] end
+	local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(itemID)
+	return classID == Enum.ItemClass.Consumable and groupBySubclass[subclassID] or "reagent"
+end
+
+-- The short effect of an item: the plan's text for it in any class plan, else a food's Well Fed buff, else nil.
+local effectByID
+-- Lower case stat words in short; the rest stays as the game says it, in lower case, so "Spell Healing" and
+-- "healing done by spells and effects" end in one section.
+local shortStatWords = {
+	{ "^healing done by spells and effects$", "healing" }, { "^healing done$", "healing" }, { "^spell healing$", "healing" },
+	{ "^damage done by magical spells and effects$", "spell damage" }, { "^maximum health$", "max health" }, { "^maximum mana$", "max mana" },
+	{ "^(%a+) spell damage$", "spell %1 damage" }, { "^melee attack power$", "AP" }, { "^attack power$", "AP" }, { "^chance to critically hit$", "crit" }, { "^chance to get a critical hit$", "crit" },
+	{ "strength", "Str" }, { "agility", "Agi" }, { "stamina", "Sta" }, { "intellect", "Int" }, { "spirit", "Spi" },
+}
+local function shortStats(stats)
+	stats = stats:lower():gsub("^your ", ""):gsub("^the target's ", ""):gsub("^the player's ", "")
+	for _, rule in ipairs(shortStatWords) do stats = stats:gsub(rule[1], rule[2]) end
+	return stats
+end
+-- A use spell's description in short: "Increases Intellect and Spirit by 18 for 1 hour." -> "+18 Int and Spi, 1 hour".
+-- nil when no rule fits: then the item shows under Other.
+function Planner.ShortEffect(description)
+	local text = description:gsub("%s+", " "):gsub("^%s+", ""):gsub("%.%s*$", "")
+	-- "Drink to increase your Spirit by 3. Lasts for 30 min." reads as "Increase your Spirit by 3 for 30 min".
+	text = text:gsub("^Drink to (%a)", string.upper):gsub("%. Lasts for ", " for "):gsub("%. Lasts ", " for ")
+	-- Only the first sentence: flasks add "You can only have the effect of one flask at a time". Battleground
+	-- draughts are left out: they work only there.
+	if text:find("Battlegrounds") then return nil end
+	text = text:gsub("%. .*$", "")
+	-- Firewater: "Increases your melee attack power by 35 and size for 20 min".
+	text = text:gsub(" and size for ", " for ")
+	-- "Strength by 25 and chance to critically hit by 2%": the first stat leads, like the plan's "+25 Str, +2% crit".
+	local firstStats, firstAmount, secondStats, secondAmount, bothDuration = text:match("^Increases? (.-) by (%d+) and (.-) by (%d+%%?) for (.+)$")
+	if firstStats then
+		return "+" .. firstAmount .. " " .. shortStats(firstStats) .. ", +" .. secondAmount .. " " .. shortStats(secondStats) .. ", " .. bothDuration
+	end
+	local stats, amount, duration = text:match("^Increases? (.-) by up to (%d+%%?) for (.+)$")
+	if not stats then stats, amount, duration = text:match("^Increases? (.-) by (%d+%%?) for (.+)$") end
+	-- "Gain 25 Agility and Intellect for 30 min", "Gain 400 Maximum Health and 500 Armor for 30 min".
+	if not stats then
+		local healthAmount, healthStat, armorAmount, armorStat, gainDuration = text:match("^Gain (%d+) (%a[%a ]-) and (%d+) (%a+) for (.+)$")
+		if healthAmount then return "+" .. healthAmount .. " " .. shortStats(healthStat) .. ", +" .. armorAmount .. " " .. shortStats(armorStat) .. ", " .. gainDuration end
+		amount, stats, duration = text:match("^Gain (%d+) (.-) for (.+)$")
+	end
+	if stats and not stats:find(" by %d") and not stats:find("%.") then return "+" .. amount .. " " .. shortStats(stats) .. ", " .. duration end
+	local perFive, regenKind, regenDuration = text:match("^Regenerates? (%d+) (%a+) every 5 sec for (.+)$")
+	if not perFive then perFive, regenKind, regenDuration = text:match("^Regenerates? (%d+) (%a+) per 5 sec for (.+)$") end
+	if perFive then return "+" .. perFive .. " " .. regenKind .. " per 5 sec, " .. regenDuration end
+	-- Only a plain restore: not the Discolored ones that hurt you after, not the Battleground draughts.
+	local low, high, kind = text:match("^Restores (%d+) to (%d+) (%a+)$")
+	if not low then low, high, kind = text:match("^Restores (%d+) to (%d+) (%a+ and %a+)$") end
+	if low then return low .. "-" .. high .. " " .. kind end
+	local total, overKind, seconds = text:match("^Restores (%d+) (%a+) over (%d+ sec)$")
+	if total then return total .. " " .. overKind:lower() .. " over " .. seconds end
+	return nil
+end
+
+-- The effect as the game says it now, from the item's use spell, so a patch changes it too. nil until the item and
+-- spell data are loaded (they load on request) or when Planner.ShortEffect has no rule for it.
+local gameEffects, requestedSpellIDs = {}, {}
+function Planner.GameEffect(itemID)
+	if gameEffects[itemID] ~= nil then return gameEffects[itemID] or nil end
+	local _, spellID = C_Item.GetItemSpell(itemID)
+	if not spellID then
+		Planner.RequestItemData(itemID)
+		return nil
+	end
+	local description = C_Spell.GetSpellDescription(spellID)
+	if not description or description == "" then
+		-- Ask once: a loaded spell can have no text, and each answer redraws the list, which would ask again forever.
+		if not requestedSpellIDs[spellID] then
+			requestedSpellIDs[spellID] = true
+			C_Spell.RequestLoadSpellData(spellID)
+		end
+		return nil
+	end
+	gameEffects[itemID] = Planner.ShortEffect(description) or false
+	return gameEffects[itemID] or nil
+end
+
+-- Food: the Well Fed buff from the game files (the game's text is the health it restores). Others: the game's own
+-- text, else the plan's.
+function Planner.ConsumableEffect(itemID)
+	if not effectByID then
+		effectByID = {}
+		for _, consumablePlan in pairs(Planner.consumablePlans) do
+			for _, band in ipairs(consumablePlan.bands) do
+				for _, pick in ipairs(band.picks) do effectByID[pick.itemIDs[1]] = effectByID[pick.itemIDs[1]] or pick.effect end
+				for _, alt in ipairs(band.alts or {}) do effectByID[alt.itemIDs[1]] = effectByID[alt.itemIDs[1]] or alt.effect end
+			end
+		end
+	end
+	local entry = consumableEntry(itemID)
+	if entry and entry[4] == "food" and entry[5] then return entry[5] end
+	return Planner.GameEffect(itemID) or effectByID[itemID] or (entry and entry[5])
+end
+
+-- How many to carry of an item added to a group: one full stack, or before the client knows the item 5 hours of an
+-- elixir, flask or scroll, else the group's count.
+local groupCarry = { food = { carry = 20 }, elixir = { carryHours = 5 }, flask = { carryHours = 5 }, scroll = { carryHours = 5 },
+	potion = { carry = 5 }, weapon = { carry = 10 }, reagent = { carry = 20 }, camp = { carry = 5 }, bandage = { carry = 10 } }
+function Planner.GroupCarryCount(groupKey, itemID)
+	local stackSize = select(8, C_Item.GetItemInfo(itemID))
+	if stackSize and stackSize > 1 then return stackSize end
+	return Planner.CarryCount(groupCarry[groupKey], { itemIDs = { itemID } })
+end
+
+-- An item name's family and tier: "Elixir of Minor Defense" is "Elixir of Defense" tier 11, "Scroll of Stamina III"
+-- is "Scroll of Stamina" tier 33. Minor < Lesser < no word < Greater < Superior < Major.
+local tierByWord = { Minor = 1, Lesser = 2, Greater = 4, Superior = 5, Major = 6 }
+local tierByNumeral = { II = 2, III = 3, IV = 4, V = 5, VI = 6 }
+local function nameFamily(name)
+	local base, numeral = name:match("^(.-) ([IV]+)$")
+	local numeralTier = base and tierByNumeral[numeral]
+	if not numeralTier then base, numeralTier = name, 1 end
+	local wordTier, words = 3, {}
+	for word in base:gmatch("%S+") do
+		if tierByWord[word] then wordTier = tierByWord[word] else words[#words + 1] = word end
+	end
+	return table.concat(words, " "), wordTier * 10 + numeralTier
+end
+
+-- Every class plan's pick ids: of two game-file items with one name, the one a plan uses is the real one.
+local function planPickIDs()
+	local ids = {}
+	for _, consumablePlan in pairs(Planner.consumablePlans) do
+		for _, band in ipairs(consumablePlan.bands) do
+			for _, pick in ipairs(band.picks) do ids[pick.itemIDs[1]] = true end
+		end
+	end
+	return ids
+end
+
+-- Family key ("potion:Mana Potion") to its items { itemID, level, tier }, one per name: the plan's id, else the one
+-- with the highest required level (the level 1 copies are not the AH ones).
+local familyItems
+local function itemsByFamily()
+	if familyItems then return familyItems end
+	familyItems = {}
+	local planIDs, byName = planPickIDs(), {}
+	for _, entry in ipairs(Planner.consumableNames) do
+		local kept = byName[entry[2]]
+		local isBetter = not kept or (planIDs[entry[1]] and not planIDs[kept[1]]) or (planIDs[entry[1]] == planIDs[kept[1]] and entry[3] > kept[3])
+		if isBetter then byName[entry[2]] = entry end
+	end
+	for name, entry in pairs(byName) do
+		local family, tier = nameFamily(name)
+		local key = entry[4] .. ":" .. family
+		familyItems[key] = familyItems[key] or {}
+		table.insert(familyItems[key], { itemID = entry[1], level = entry[3], tier = tier })
+	end
+	return familyItems
+end
+
+-- An item's family key and tier, or nil for an item the game-file list lacks. Static data: cached for good.
+local familyByItemID = {}
+local function familyOf(itemID)
+	local known = familyByItemID[itemID]
+	if not known then
+		local entry = consumableEntry(itemID)
+		if entry then
+			local family, tier = nameFamily(entry[2])
+			known = { entry[4] .. ":" .. family, tier }
+		else
+			known = {}
+		end
+		familyByItemID[itemID] = known
+	end
+	return known[1], known[2]
+end
+
+-- The strongest item of an item's family usable at a level, never weaker than the item, and only one that needs a
+-- level above fromLevel: a Lesser Troll's Blood Elixir added at 12 is a Troll's Blood Elixir from level 26, one added at
+-- 30 stays what it is. fromLevel nil (added before the level was kept): it stays.
+function Planner.StrongestOfFamily(itemID, level, fromLevel)
+	local key, tier = familyOf(itemID)
+	local best = itemID
+	for _, item in ipairs(key and itemsByFamily()[key] or {}) do
+		if item.tier > tier and item.level <= level and item.level > (fromLevel or level) then best, tier = item.itemID, item.tier end
+	end
+	return best
+end
+
+local function carryRow(category, pick, ownership, need, defaultNeed, countKey)
+	local carriedBags = ownership.carriedBags or ownership.bags
+	local bags, bank, inMail = countOf(pick.itemIDs, carriedBags), countOf(pick.itemIDs, ownership.bank), countOf(pick.itemIDs, ownership.inMail or {})
+	return {
+		category = category, pick = pick, bags = bags, bank = bank, inMail = inMail, have = bags + bank + inMail,
+		need = need, defaultNeed = defaultNeed, countKey = countKey,
+		mailCount = ownership.loggedInBags and countOf(pick.itemIDs, ownership.loggedInBags) or nil,
+		craftRecipe = (ownership.craftRecipes or {})[pick.itemIDs[1]],
+		group = Planner.ItemGroup(pick.itemIDs[1]), isBlocked = false,
+	}
+end
+
+-- One row per category with a pick at this level (two stone rows when weaponKind is nil): pick, have, mailCount,
+-- need, group, isBlocked, weapon. Removed rows go to the second list; added items get a row after the plan's.
+function Planner.CarryRows(consumablePlan, band, level, ownership, professions, weaponKind, ownCounts, carryChanges)
+	local rows, removedRows = {}, {}
+	local removed = carryChanges and carryChanges.removed or {}
+	for _, category in ipairs(consumablePlan.categories) do
+		local shownPicks = {}
+		local skill = category.needs and Planner.ProfessionRank(professions, category.needs)
+		for _, kind in ipairs(weaponKindsFor(weaponKind)) do
+			local pick
+			for _, candidate in ipairs(band.picks) do
+				if candidate.category == category.name and candidate.level <= level and fitsWeaponKind(candidate, kind) then pick = candidate end
+			end
+			if pick and pick.skill and skill then pick = pickForSkill(consumablePlan, category.name, skill, level) or pick end
+			if pick and pick ~= shownPicks[#shownPicks] then shownPicks[#shownPicks + 1] = pick end
+		end
+		for _, pick in ipairs(shownPicks) do
+			local defaultNeed = Planner.CarryCount(category, pick)
+			local weapon = weaponKind == nil and pick.weapon or nil
+			-- Two stone rows side by side each keep their own count and removal.
+			local countKey = weapon and (category.name .. ":" .. weapon) or category.name
+			local row = carryRow(category, pick, ownership, (ownCounts or {})[countKey] or defaultNeed, defaultNeed, countKey)
+			row.isBlocked = category.needs ~= nil and Planner.KnowsProfession(professions, category.needs) == false
+			row.weapon = weapon
+			local shownRows = removed[countKey] and removedRows or rows
+			shownRows[#shownRows + 1] = row
+		end
+	end
+	for _, added in ipairs(carryChanges and carryChanges.added or {}) do
+		local countKey = "item:" .. added.itemID
+		local category = { name = countKey, carry = added.count }
+		local shownID = Planner.StrongestOfFamily(added.itemID, level, added.addedLevel)
+		local vendorPrice = Planner.VendorPrice(shownID)
+		local pick = { category = countKey, level = 0, itemIDs = { shownID }, name = added.name, effect = added.effect or "",
+			source = vendorPrice and vendorPrice > 0 and "vendor" or "ah" }
+		if shownID ~= added.itemID then pick.name, pick.effect = consumableEntry(shownID)[2], Planner.ConsumableEffect(shownID) or "" end
+		local row = carryRow(category, pick, ownership, (ownCounts or {})[countKey] or added.count, added.count, countKey)
+		row.addedItem = added
+		row.isBlocked = row.group == "bandage" and Planner.KnowsProfession(professions, "First Aid") == false
+		rows[#rows + 1] = row
+	end
+	-- Plan rows: one per family (Minor and Lesser Mana Potion), the strongest. An added row never shows an item twice (the
+	-- plan row stays), hides the weaker plan rows of its family, and is never hidden by a stronger one: the player picked
+	-- the cheaper Frenzy Potion over the plan's Major Frenzy Potion.
+	local keptRows, bestByFamily, shownItemIDs = {}, {}, {}
+	local function familyKey(row)
+		local itemID = row.pick.itemIDs[1]
+		local key, tier = familyOf(itemID)
+		return key or ("item:" .. itemID), tier or 0
+	end
+	for _, row in ipairs(rows) do
+		if not row.addedItem then
+			local key, tier = familyKey(row)
+			local best = bestByFamily[key]
+			if not best then
+				bestByFamily[key] = { tier = tier, index = #keptRows + 1 }
+				keptRows[#keptRows + 1] = row
+			elseif tier > best.tier then
+				keptRows[best.index], best.tier = row, tier
+			end
+		end
+	end
+	local addedTiers = {}
+	for _, row in ipairs(keptRows) do shownItemIDs[row.pick.itemIDs[1]] = row end
+	for _, row in ipairs(rows) do
+		local itemID = row.pick.itemIDs[1]
+		local shownRow = shownItemIDs[itemID]
+		if row.addedItem and shownRow and not shownRow.addedItem then
+			shownRow.tiedAdded = shownRow.tiedAdded or {}
+			table.insert(shownRow.tiedAdded, row.addedItem)
+		elseif row.addedItem and not shownRow then
+			shownItemIDs[itemID] = row
+			local key, tier = familyKey(row)
+			addedTiers[key] = math.max(addedTiers[key] or 0, tier)
+			keptRows[#keptRows + 1] = row
+		end
+	end
+	local shownRows = {}
+	for _, row in ipairs(keptRows) do
+		local key, tier = familyKey(row)
+		if row.addedItem or not addedTiers[key] or tier >= addedTiers[key] then shownRows[#shownRows + 1] = row end
+	end
+	return shownRows, removedRows
+end
+
+-- The carry rows and the camp rows of a band, with the player's own counts and changes: what the tab and the refill
+-- notice show. Then the removed carry and camp rows, for the add field.
+function Planner.BandRows(plan, consumablePlan, band, ownership, professions, weaponKind)
+	local ownCounts, carryChanges = Planner.CarryCounts(plan.classFile, plan.characterGUID), Planner.CarryChanges(plan.classFile, plan.characterGUID)
+	local level = Planner.BandViewLevel(band, plan.level)
+	local rows, removedRows = Planner.CarryRows(consumablePlan, band, level, ownership, professions, weaponKind, ownCounts, carryChanges)
+	local campRows, removedCampRows = Planner.CampRows(Planner.camps, ownership, professions, ownCounts, Planner.PreferredCamps(band, level), carryChanges.removed)
+	return rows, campRows, removedRows, removedCampRows
+end
+
+-- Packs the groups on a grid, left to right; a group that does not fit starts a new line, and the last group of a full
+-- line stretches to its end. Returns per group { line, column (from 0), span }.
+function Planner.PackGroups(spans, columns)
+	local placed, line, used = {}, 1, 0
+	for index, span in ipairs(spans) do
+		if used > 0 and used + span > columns then
+			placed[index - 1].span = columns - placed[index - 1].column
+			line, used = line + 1, 0
+		end
+		placed[index] = { line = line, column = used, span = span }
+		used = used + span
+	end
+	return placed
+end
+
+-- What the add field suggests for a group (nil for all): its removed rows, then the band's alt lines not shown
+-- already, then for food the Well Fed foods of the game files.
+function Planner.AddSuggestions(consumablePlan, band, level, groupKey, shownRows, removedRows)
+	local suggestions, shownIDs = {}, {}
+	local function isInGroup(itemID) return groupKey == nil or Planner.ItemGroup(itemID) == groupKey end
+	for _, row in ipairs(shownRows) do
+		for _, itemID in ipairs(row.pick and row.pick.itemIDs or {}) do shownIDs[itemID] = true end
+	end
+	for _, row in ipairs(removedRows) do
+		local itemID = row.camp and row.camp.itemID or row.pick.itemIDs[1]
+		if isInGroup(itemID) then
+			suggestions[#suggestions + 1] = {
+				itemID = itemID, name = row.camp and row.camp.name or row.pick.name, effect = row.camp and row.camp.profession or row.pick.effect,
+				count = row.need, defaultCount = row.defaultNeed, removedKey = row.countKey,
+			}
+			shownIDs[itemID] = true
+		end
+	end
+	local categoryByName = {}
+	for _, category in ipairs(consumablePlan.categories) do categoryByName[category.name] = category end
+	for _, alt in ipairs(band.alts or {}) do
+		if alt.level <= level and isInGroup(alt.itemIDs[1]) and not shownIDs[alt.itemIDs[1]] then
+			shownIDs[alt.itemIDs[1]] = true
+			suggestions[#suggestions + 1] = { itemID = alt.itemIDs[1], name = alt.name, effect = alt.effect, count = Planner.CarryCount(categoryByName[alt.category], alt) }
+		end
+	end
+	return suggestions
+end
+
+-- Whether a class can use an item: the game files' class mask (warrior 1, paladin 2, hunter 4, rogue 8, priest 16,
+-- shaman 64, mage 128, warlock 256, druid 1024), or every class without one.
+local classBits = { WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16, SHAMAN = 64, MAGE = 128, WARLOCK = 256, DRUID = 1024 }
+local function isForClass(entry, classFile)
+	local bit = classBits[classFile]
+	return not (entry.classes and bit) or math.floor(entry.classes / bit) % 2 == 1
+end
+
+-- What a short effect gives: "restore" (health or mana at once) or "stat" (a buff), with the section key, title,
+-- amount and the stats' gear weight keys. nil when no rule fits.
+local statTitles = { Str = "Strength", Agi = "Agility", Sta = "Stamina", Int = "Intellect", Spi = "Spirit", AP = "Attack power" }
+local statWeightKeys = {
+	Str = { "ITEM_MOD_STRENGTH_SHORT" }, Agi = { "ITEM_MOD_AGILITY_SHORT" }, Sta = { "ITEM_MOD_STAMINA_SHORT" },
+	Int = { "ITEM_MOD_INTELLECT_SHORT" }, Spi = { "ITEM_MOD_SPIRIT_SHORT" }, AP = { "ITEM_MOD_ATTACK_POWER_SHORT" },
+	["spell damage"] = { "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT", "ITEM_MOD_SPELL_POWER_SHORT" }, crit = { "ITEM_MOD_CRIT_RATING_SHORT" },
+	hit = { "ITEM_MOD_HIT_RATING_SHORT" }, ["mana per 5 sec"] = { "ITEM_MOD_POWER_REGEN0_SHORT" }, healing = { "ITEM_MOD_SPELL_HEALING_DONE_SHORT" },
+}
+local function effectSection(effect)
+	if not effect then return nil end
+	local amount, kind = effect:match("^(%d+) (%a+) over ")
+	if not amount then amount, kind = effect:match("^%d+%-(%d+) (%a+)$") end
+	if amount and (kind == "health" or kind == "mana") then return { kind = "restore", key = kind, amount = tonumber(amount) } end
+	-- "+28 AP, 30 sec", the plan's "+28 AP for 30 sec" or "+28 AP": the stats before the comma or the duration. A
+	-- percent buff ("+50% run speed") is not an amount to compare: Other.
+	local statAmount, stats = effect:match("^%+(%d+) (.-), ")
+	if not statAmount then statAmount, stats = effect:match("^%+(%d+) (.-) for %d") end
+	if not statAmount then statAmount, stats = effect:match("^%+(%d+) ([^%%]+)$") end
+	if not statAmount then return nil end
+	local titles, weightKeys = {}, {}
+	for part in (stats .. " and "):gmatch("(.-) and ") do
+		titles[#titles + 1] = statTitles[part] or part
+		-- "spell fire damage" or "fire spell damage": the school's gear weight.
+		local school = part:match("^spell (%a+) damage$") or part:match("^(%a+) spell damage$")
+		weightKeys[#weightKeys + 1] = school and { "ITEM_MOD_" .. school:upper() .. "_DAMAGE_DONE_SHORT" } or statWeightKeys[part] or {}
+	end
+	local title = table.concat(titles, " and ")
+	return { kind = "stat", key = stats:lower(), title = title:sub(1, 1):upper() .. title:sub(2), amount = tonumber(statAmount), weightKeys = weightKeys }
+end
+
+-- What one point of a section's stats is worth to the class: each stat's best gear weight, summed.
+local function statWorth(weightKeys, weights)
+	local worth = 0
+	for _, keys in ipairs(weightKeys) do
+		local best = 0
+		for _, key in ipairs(keys) do best = math.max(best, weights[key] or 0) end
+		worth = worth + best
+	end
+	return worth
+end
+
+-- The cheaper way to buy one: its price and "vendor" or "ah", or nil.
+local function cheaperPrice(itemID)
+	local auctionPrice, vendorPrice = Planner.ItemAuctionPrice(itemID), Planner.VendorPrice(itemID)
+	if vendorPrice and vendorPrice > 0 and (not auctionPrice or vendorPrice <= auctionPrice) then return vendorPrice, "vendor" end
+	if auctionPrice then return auctionPrice, "ah" end
+	return nil
+end
+
+local function byPriceThenName(first, second)
+	if (first.price ~= nil) ~= (second.price ~= nil) then return first.price ~= nil end
+	if first.price and first.price ~= second.price then return first.price < second.price end
+	return first.name < second.name
+end
+
+-- An item the add field takes by id or link: one of the game-file consumables, a camp object, a plan's pick (Dark Rune
+-- is a trade good) or what the client calls a consumable. Not Linen Cloth or a sword.
+local function isConsumableItem(itemID)
+	if consumableEntry(itemID) or isCampItem(itemID) or planPickIDs()[itemID] then return true end
+	local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(itemID)
+	return classID == Enum.ItemClass.Consumable
+end
+
+-- The add field's list as sections { key, kind, title, choices, isFolded }: what the class can use and the AH, a vendor
+-- or its crafting gives. Health and mana: the best amount, cheapest first; stats: by what the gear weights make them worth.
+function Planner.AddChoices(context, groupKey, text)
+	local carriedRows = {}
+	for _, row in ipairs(context.shownRows) do
+		for _, itemID in ipairs(row.pick and row.pick.itemIDs or { row.camp and row.camp.itemID }) do carriedRows[itemID] = carriedRows[itemID] or row end
+		-- An added item that moved up is still checked under its own name: a click takes it off.
+		if row.addedItem then carriedRows[row.addedItem.itemID] = carriedRows[row.addedItem.itemID] or row end
+	end
+	local function choice(itemID, name, level, count)
+		local price, priceSource = cheaperPrice(itemID)
+		local item = { itemID = itemID, name = name, level = level, effect = Planner.ConsumableEffect(itemID), isCarried = carriedRows[itemID] ~= nil,
+			carriedRow = carriedRows[itemID], count = count or Planner.GroupCarryCount(Planner.ItemGroup(itemID), itemID), price = price, priceSource = priceSource }
+		local camp = campOfItem(itemID)
+		if camp then
+			local _, rank = campProfession(camp, context.professions)
+			-- The section names the profession; the object's own tooltip says what it does.
+			item.camp, item.effect, item.missingSkill = camp, nil, rank and rank < camp.skill and ("Skill " .. camp.skill) or nil
+		end
+		return item
+	end
+	-- Camp objects only of the character's own professions.
+	local function isCampShown(itemID)
+		local camp = campOfItem(itemID)
+		return not camp or campProfession(camp, context.professions)
+	end
+	text = strtrim(text or "")
+	if text ~= "" then
+		local choices = {}
+		local isOneItem = text:match("^%d+$") or text:match("item[=:]%d+")
+		for _, result in ipairs(Planner.SearchConsumables(text, 200)) do
+			if isOneItem and isConsumableItem(result.itemID) or not isOneItem and (groupKey == nil or Planner.ItemGroup(result.itemID) == groupKey) and isCampShown(result.itemID) then
+				choices[#choices + 1] = choice(result.itemID, result.name, result.level)
+			end
+		end
+		return { { key = "search", kind = "search", choices = choices } }
+	end
+
+	local candidates, listedIDs, listedNames = {}, {}, {}
+	for _, suggestion in ipairs(Planner.AddSuggestions(context.consumablePlan, context.band, context.level, groupKey, context.shownRows, context.removedRows)) do
+		local entry = consumableEntry(suggestion.itemID)
+		suggestion.level = entry and entry[3] or 0
+		suggestion.isCarried, suggestion.camp = false, campOfItem(suggestion.itemID)
+		if suggestion.camp then suggestion.effect = nil end
+		suggestion.price, suggestion.priceSource = cheaperPrice(suggestion.itemID)
+		candidates[#candidates + 1] = suggestion
+		listedIDs[suggestion.itemID], listedNames[suggestion.name] = true, true
+	end
+	local entries = {}
+	for _, entry in ipairs(Planner.consumableNames) do
+		local entryGroup = isCampItem(entry[1]) and "camp" or entry[4]
+		if (groupKey == nil or entryGroup == groupKey) and entry[3] <= context.band.maxLevel and isForClass(entry, context.classFile) and not listedIDs[entry[1]]
+			and not (entryGroup == "bandage" and context.isBandageHidden) then
+			entries[#entries + 1] = entry
+		end
+	end
+	table.sort(entries, function(first, second)
+		if first[3] ~= second[3] then return first[3] > second[3] end
+		if first[2] ~= second[2] then return first[2] < second[2] end
+		-- The carried one of two items with one name.
+		return (carriedRows[first[1]] and 1 or 0) > (carriedRows[second[1]] and 1 or 0)
+	end)
+	local craftRecipes = context.craftRecipes or {}
+	for _, entry in ipairs(entries) do
+		local itemID = entry[1]
+		-- Only what the character can get: game-file items no one sells or makes stay out. Every camp object of its
+		-- professions shows: most have no AH price.
+		local isCamp = isCampItem(itemID)
+		if not listedNames[entry[2]] and (isCamp and isCampShown(itemID)
+			or not isCamp and (not context.isFiltered or carriedRows[itemID] or craftRecipes[itemID] or cheaperPrice(itemID))) then
+			listedNames[entry[2]] = true
+			candidates[#candidates + 1] = choice(itemID, entry[2], entry[3])
+		end
+	end
+
+	local weights = context.weights
+	local isManaFirst = weights and ((weights.ITEM_MOD_INTELLECT_SHORT or 0) > 0 or (weights.ITEM_MOD_POWER_REGEN0_SHORT or 0) > 0) or false
+	local groupOrder, groupNames = {}, {}
+	for index, group in ipairs(Planner.consumableGroups) do groupOrder[group.key], groupNames[group.key] = index, group.name end
+	local sections, sectionByKey = {}, {}
+	for _, item in ipairs(candidates) do
+		local itemGroup = Planner.ItemGroup(item.itemID)
+		local camp = itemGroup == "camp" and campOfItem(item.itemID)
+		local effect = not camp and effectSection(item.effect) or nil
+		item.amount = effect and effect.amount
+		local key = (groupKey == nil and (itemGroup .. ":") or "") .. (camp and ("camp:" .. camp.profession) or effect and (effect.kind .. ":" .. effect.key) or "other")
+		local section = sectionByKey[key]
+		if not section then
+			section = { key = key, kind = camp and "camp" or effect and effect.kind or "other", groupKey = itemGroup, effect = effect, choices = {}, worth = 0,
+				title = camp and camp.profession or nil }
+			sectionByKey[key] = section
+			sections[#sections + 1] = section
+		end
+		section.choices[#section.choices + 1] = item
+	end
+	local sectionCounts = {}
+	for _, section in ipairs(sections) do
+		local choices = section.choices
+		if section.kind == "restore" then
+			local best = 0
+			for _, item in ipairs(choices) do best = math.max(best, item.amount) end
+			local kept = {}
+			for _, item in ipairs(choices) do
+				if item.amount == best or item.isCarried or item.removedKey then kept[#kept + 1] = item end
+			end
+			table.sort(kept, byPriceThenName)
+			section.choices, section.title = kept, best .. " " .. section.effect.key
+			section.rank = (section.effect.key == "mana") == isManaFirst and 1 or 2
+		elseif section.kind == "stat" then
+			table.sort(choices, function(first, second)
+				if first.amount ~= second.amount then return first.amount > second.amount end
+				return byPriceThenName(first, second)
+			end)
+			section.title, section.rank = section.effect.title, 3
+			section.worth = weights and statWorth(section.effect.weightKeys, weights) * choices[1].amount or 0
+			local hasCarried = false
+			for _, item in ipairs(choices) do hasCarried = hasCarried or item.isCarried end
+			section.isFolded = weights ~= nil and section.worth <= 0 and not hasCarried
+		elseif section.kind == "camp" then
+			-- A profession's objects by the skill they need: the campfire or tier 1, then the blueprints.
+			table.sort(choices, function(first, second)
+				if first.camp.skill ~= second.camp.skill then return first.camp.skill < second.camp.skill end
+				return first.name < second.name
+			end)
+			section.rank = 4
+		else
+			table.sort(choices, function(first, second)
+				if first.level ~= second.level then return first.level > second.level end
+				return first.name < second.name
+			end)
+			section.rank = 4
+		end
+		sectionCounts[section.groupKey] = (sectionCounts[section.groupKey] or 0) + 1
+	end
+	for _, section in ipairs(sections) do
+		-- "Other" needs no title when it is the group's only section (Camp, Reagents).
+		if section.kind == "other" and sectionCounts[section.groupKey] > 1 then section.title = "Other" end
+		if groupKey == nil and section.title then section.title = groupNames[section.groupKey] .. " · " .. section.title end
+	end
+	table.sort(sections, function(first, second)
+		if (first.isFolded or false) ~= (second.isFolded or false) then return not first.isFolded end
+		if groupOrder[first.groupKey] ~= groupOrder[second.groupKey] then return groupOrder[first.groupKey] < groupOrder[second.groupKey] end
+		if first.rank ~= second.rank then return first.rank < second.rank end
+		if first.worth ~= second.worth then return first.worth > second.worth end
+		return (first.title or "") < (second.title or "")
+	end)
+	return sections
+end
+
+-- Items for the add field's search: an item id, a Wowhead link or an item link finds that item; else names that hold
+-- the text, the ones that start with it first, at most maxCount.
+function Planner.SearchConsumables(text, maxCount)
+	text = strtrim(text or "")
+	local itemID = tonumber(text:match("^(%d+)$") or text:match("item[=:](%d+)"))
+	if itemID then
+		local name = C_Item.GetItemInfo(itemID)
+		if not name then
+			Planner.RequestItemData(itemID)
+			for _, entry in ipairs(Planner.consumableNames) do
+				if entry[1] == itemID then name = entry[2] end
+			end
+		end
+		return { { itemID = itemID, name = name or ("Item " .. itemID), level = 0 } }
+	end
+	if #text < 2 then return {} end
+	local wanted = text:lower()
+	local starts, contains = {}, {}
+	for _, entry in ipairs(Planner.consumableNames) do
+		local position = entry[2]:lower():find(wanted, 1, true)
+		if position then
+			local results = position == 1 and starts or contains
+			results[#results + 1] = { itemID = entry[1], name = entry[2], level = entry[3], effect = entry[5] }
+		end
+	end
+	for _, result in ipairs(contains) do starts[#starts + 1] = result end
+	for index = maxCount + 1, #starts do starts[index] = nil end
+	return starts
+end
+
+-- The camp objects the band's plan wants at this level, best first (its camp line), or nil when it names none.
+function Planner.PreferredCamps(band, level)
+	local names
+	for _, step in ipairs(band.camps or {}) do
+		if step.level <= level then names = step.names end
+	end
+	return names
+end
+
+-- How many camps to carry when the player set no count of their own.
+Planner.campCount = 5
+
+local function ownedCount(itemID, ownership)
+	return ((ownership.carriedBags or ownership.bags)[itemID] or 0) + (ownership.bank[itemID] or 0) + ((ownership.inMail or {})[itemID] or 0)
+end
+
+-- One row per camp object the character can place: the Basic Campfire with Cooking, and each tier 1 object of a
+-- profession at its skill. One object per camp, so only the first preferred one the character can place shows.
+function Planner.CampRows(camps, ownership, professions, ownCounts, preferredNames, removed)
+	local rows, removedRows = {}, {}
+	local function canPlace(camp)
+		local hasProfession, rank = campProfession(camp, professions)
+		return not camp.isBlueprint and hasProfession and (rank == nil or rank >= camp.skill)
+	end
+	local chosenName
+	for _, name in ipairs(preferredNames or {}) do
+		for _, camp in ipairs(camps) do
+			if not chosenName and camp.name == name and camp.profession ~= "Cooking" and canPlace(camp) then chosenName = name end
+		end
+	end
+	for _, camp in ipairs(camps) do
+		local isShown = canPlace(camp) and (chosenName == nil or camp.profession == "Cooking" or camp.name == chosenName)
+		if isShown then
+			local countKey = "camp:" .. camp.name
+			local need = (ownCounts or {})[countKey] or Planner.campCount
+			local kits, fromReagents = ownedCount(camp.itemID, ownership), math.huge
+			for _, reagent in ipairs(camp.reagents) do
+				local owned = ownedCount(reagent.itemID, ownership)
+				local placements = reagent.isKept and (owned >= reagent.count and math.huge or 0) or math.floor(owned / reagent.count)
+				fromReagents = math.min(fromReagents, placements)
+			end
+			local toMake = math.max(0, need - kits)
+			local reagents = {}
+			for _, reagent in ipairs(camp.reagents) do
+				local reagentNeed = reagent.isKept and (toMake > 0 and reagent.count or 0) or reagent.count * toMake
+				reagents[#reagents + 1] = { reagent = reagent, have = ownedCount(reagent.itemID, ownership), need = reagentNeed }
+			end
+			local shownRows = (removed or {})[countKey] and removedRows or rows
+			shownRows[#shownRows + 1] = {
+				camp = camp, kits = kits, have = kits + (fromReagents == math.huge and 0 or fromReagents), need = need,
+				defaultNeed = Planner.campCount, countKey = countKey, reagents = reagents, isBlocked = false, group = "camp",
+			}
+		end
+	end
+	return rows, removedRows
+end
+
+-- What one made item costs: its reagents at Planner.ReagentPrice (a kept one like Flint and Tinder left out), divided
+-- by how many one craft makes. Nil while a reagent has no price.
+function Planner.CraftCostEach(reagents, made)
+	local cost = 0
+	for _, reagent in ipairs(reagents) do
+		if not reagent.isKept then
+			local price = Planner.ReagentPrice(reagent)
+			if not price then return nil end
+			cost = cost + price * reagent.count
+		end
+	end
+	return cost / (made or 1)
+end
+
+-- What the camp rows still need of each material, all camps together: item id to { reagent, short }.
+function Planner.CampShortages(campRows, ownership)
+	local needs, order = {}, {}
+	for _, row in ipairs(campRows) do
+		for _, part in ipairs(row.reagents) do
+			local itemID = part.reagent.itemID
+			if not needs[itemID] then
+				needs[itemID] = { reagent = part.reagent, need = 0 }
+				order[#order + 1] = itemID
+			end
+			-- A kept material is needed once, however many camps use it.
+			needs[itemID].need = part.reagent.isKept and math.max(needs[itemID].need, part.need) or needs[itemID].need + part.need
+		end
+	end
+	local shortages = {}
+	for _, itemID in ipairs(order) do
+		local short = needs[itemID].need - ownedCount(itemID, ownership)
+		if short > 0 then shortages[#shortages + 1] = { reagent = needs[itemID].reagent, short = short } end
+	end
+	return shortages
+end
+
+-- "full", "short" or "low" (under half of the need): the color of a row's fill bar.
+function Planner.FillState(row)
+	if row.have >= row.need then return "full" end
+	return row.have * 2 < row.need and "low" or "short"
+end
+
+-- The rows to refill: under half of their need, not blocked.
+function Planner.RefillRows(rows)
+	local refillRows = {}
+	for _, row in ipairs(rows) do
+		if not row.isBlocked and Planner.FillState(row) == "low" then refillRows[#refillRows + 1] = row end
+	end
+	return refillRows
+end
+
+-- The rows under half for the logged-in character at its level, its own plan (not "Plan for"): for the refill notice.
+function Planner.RefillRowsNow()
+	local plan = Planner.ResolvePlan(true)
+	local consumablePlan = Planner.ConsumablePlan(plan.classFile)
+	if not consumablePlan then return {} end
+	local band = consumablePlan.bands[1]
+	for _, candidate in ipairs(consumablePlan.bands) do
+		if candidate.minLevel <= plan.level then band = candidate end
+	end
+	local rows, campRows = Planner.BandRows(plan, consumablePlan, band, Planner.CollectOwnership(plan), Planner.ReadProfessions(),
+		Planner.MainHandWeaponKind(plan))
+	for _, campRow in ipairs(campRows) do rows[#rows + 1] = campRow end
+	return Planner.RefillRows(rows)
+end
+
+-- Full rows and planned rows; a blocked row is not planned.
+function Planner.CarryProgress(rows)
+	local stockedCount, plannedCount = 0, 0
+	for _, row in ipairs(rows) do
+		if not row.isBlocked then
+			plannedCount = plannedCount + 1
+			if row.have >= row.need then stockedCount = stockedCount + 1 end
+		end
+	end
+	return stockedCount, plannedCount
+end
+
+-- The pick of each category at a level for one weapon type, over all bands: the last one that starts at or below it.
+local function picksAt(consumablePlan, level, weaponKind)
+	local current = {}
+	for _, band in ipairs(consumablePlan.bands) do
+		for _, pick in ipairs(band.picks) do
+			if pick.level <= level and fitsWeaponKind(pick, weaponKind) then current[pick.category] = pick end
+		end
+	end
+	return current
+end
+
+-- The next level where a pick really changes (a band's first picks that repeat the last band's are no change):
+-- the level and { pick, replaced } each, in the plan's category order.
+function Planner.NextSwitch(consumablePlan, level, weaponKind)
+	-- With no weapon known both stone types are planned: each keeps its own slot.
+	local function picksByKey(atLevel)
+		local current = {}
+		for _, band in ipairs(consumablePlan.bands) do
+			for _, pick in ipairs(band.picks) do
+				if pick.level <= atLevel and fitsWeaponKind(pick, weaponKind) then current[pick.category .. (pick.weapon or "")] = pick end
+			end
+		end
+		return current
+	end
+	local before = picksByKey(level)
+	local levels = {}
+	for _, band in ipairs(consumablePlan.bands) do
+		for _, pick in ipairs(band.picks) do
+			if pick.level > level and fitsWeaponKind(pick, weaponKind) then levels[pick.level] = true end
+		end
+	end
+	local sortedLevels = {}
+	for switchLevel in pairs(levels) do sortedLevels[#sortedLevels + 1] = switchLevel end
+	table.sort(sortedLevels)
+	for _, switchLevel in ipairs(sortedLevels) do
+		local after = picksByKey(switchLevel)
+		local switches = {}
+		for _, category in ipairs(consumablePlan.categories) do
+			for _, weapon in ipairs({ "", "sharp", "blunt" }) do
+				local old, new = before[category.name .. weapon], after[category.name .. weapon]
+				if new and (not old or old.itemIDs[1] ~= new.itemIDs[1]) then switches[#switches + 1] = { pick = new, replaced = old, category = category } end
+			end
+		end
+		if #switches > 0 then return switchLevel, switches end
+		before = after
+	end
+	return nil
+end
+
+-- The plan's items the character has outleveled: no category carries them now and no later pick brings them back. A
+-- stone for the other weapon type counts too (isOtherWeapon). By item id: its last pick and the pick that replaced it.
+function Planner.OutleveledItems(consumablePlan, level, weaponKind)
+	local currentByKind, currentIDs, laterIDs, lastPick = {}, {}, {}, {}
+	for _, kind in ipairs(weaponKindsFor(weaponKind)) do
+		currentByKind[kind] = picksAt(consumablePlan, level, kind)
+		for _, pick in pairs(currentByKind[kind]) do
+			for _, itemID in ipairs(pick.itemIDs) do currentIDs[itemID] = true end
+		end
+	end
+	for _, band in ipairs(consumablePlan.bands) do
+		for _, pick in ipairs(band.picks) do
+			for _, itemID in ipairs(pick.itemIDs) do
+				if pick.level > level and fitsWeaponKind(pick, weaponKind) then laterIDs[itemID] = true end
+				if pick.level <= level then lastPick[itemID] = pick end
+			end
+		end
+	end
+	local outleveled = {}
+	for itemID, pick in pairs(lastPick) do
+		if not currentIDs[itemID] and not laterIDs[itemID] then
+			local current = currentByKind[weaponKind or pick.weapon or "sharp"]
+			outleveled[itemID] = { pick = pick, replacedBy = current[pick.category], isOtherWeapon = not fitsWeaponKind(pick, weaponKind) }
+		end
+	end
+	return outleveled
+end
+
+-- Never sold: Swiftness Potion, Cozy Sleeping Bag, Camp Tent, and the Salt Shaker, a Leatherworking tool with a cooldown.
+Planner.neverSoldIDs = { [2459] = true, [211527] = true, [279978] = true, [15846] = true }
+
+-- The items the player marked "never sell" (right-click in the Sell view), for the whole account. A set of item ids.
+function Planner.NeverSellIDs()
+	return ForeverPlannerDB.settings.neverSellItemIDs
+end
+
+function Planner.ToggleNeverSell(itemID)
+	local neverSell = Planner.NeverSellIDs()
+	neverSell[itemID] = not neverSell[itemID] or nil
+	Planner.SellMarksKeepChanged()
+	Planner.RequestRefresh()
+end
+
+-- Whether the player removed a pick's row: its category, or the stone row of its weapon type.
+local function isPickRemoved(pick, removed)
+	return removed[pick.category] or (pick.weapon ~= nil and removed[pick.category .. ":" .. pick.weapon]) or false
+end
+
+-- The consumables the plan keeps at this level: picks not outleveled and not removed, added items, camp objects not
+-- removed, and the never sold ones. A set of item ids.
+function Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChanges, professions)
+	local removed, kept = carryChanges.removed, {}
+	-- A bandage goes by First Aid skill, not level: the one the Carry view asks for is not for sale.
+	for _, category in ipairs(consumablePlan.categories) do
+		local skill = category.needs and not removed[category.name] and Planner.ProfessionRank(professions, category.needs)
+		local skillPick = skill and pickForSkill(consumablePlan, category.name, skill, level)
+		for _, itemID in ipairs(skillPick and skillPick.itemIDs or {}) do kept[itemID] = true end
+	end
+	local outleveled = Planner.OutleveledItems(consumablePlan, level, weaponKind)
+	for _, band in ipairs(consumablePlan.bands) do
+		for _, pick in ipairs(band.picks) do
+			if not isPickRemoved(pick, removed) then
+				for _, itemID in ipairs(pick.itemIDs) do
+					if not outleveled[itemID] then kept[itemID] = true end
+				end
+			end
+		end
+	end
+	for _, added in ipairs(carryChanges.added) do
+		kept[added.itemID], kept[Planner.StrongestOfFamily(added.itemID, level, added.addedLevel)] = true, true
+	end
+	for _, camp in ipairs(Planner.camps) do
+		if not removed["camp:" .. camp.name] then kept[camp.itemID] = true end
+	end
+	for itemID in pairs(Planner.neverSoldIDs) do kept[itemID] = true end
+	return kept
+end
+
+-- The Auction House keeps 5% of a sale.
+Planner.auctionCut = 0.05
+
+-- "vendor", "ah", "noPrice" (no AH price yet: your own elixirs are worth more than vendor copper) or "none". A vendor
+-- sold item needs no AH price: it goes back to a vendor. AH only when it pays enough more for all count of them, by the
+-- Professions tab's rule (Planner.SellWay). Returns the AH price after the cut too.
+function Planner.SellAdvice(auctionPrice, vendorPrice, isVendorItem, count)
+	local auctionNet = auctionPrice and math.floor(auctionPrice * (1 - Planner.auctionCut))
+	local vendorPays = vendorPrice and vendorPrice > 0
+	if not auctionNet and not isVendorItem then return vendorPays and "noPrice" or "none", nil end
+	if not auctionNet or auctionNet <= 0 then return vendorPays and "vendor" or "none", auctionNet end
+	return Planner.SellWay(auctionNet, vendorPays and vendorPrice or nil, count or 1), auctionNet
+end
+
+-- One row per bag consumable the plan does not keep: outleveled picks, removed picks ("removed"), and game-file
+-- consumables the plan never names ("notInPlan", only when someone buys them). Every one can be sold at once.
+function Planner.SellRows(consumablePlan, level, ownership, priceOf, vendorPriceOf, weaponKind, carryChanges, professions)
+	local kept = Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChanges, professions)
+	local outleveled = Planner.OutleveledItems(consumablePlan, level, weaponKind)
+	local planPicks = {}
+	for _, band in ipairs(consumablePlan.bands) do
+		for _, pick in ipairs(band.picks) do
+			for _, itemID in ipairs(pick.itemIDs) do planPicks[itemID] = planPicks[itemID] or pick end
+		end
+	end
+	local rows = {}
+	for itemID, count in pairs(ownership.bags) do
+		local entry = consumableEntry(itemID)
+		-- A reagent no plan names is not for sale: the game files mark no class on Maple Seed, Holy Candle or Soul Shard.
+		if count > 0 and not kept[itemID] and (outleveled[itemID] or planPicks[itemID] or entry and entry[4] ~= "reagent") then
+			local row = { itemID = itemID, count = count }
+			if outleveled[itemID] then
+				row.pick, row.replacedBy, row.isOtherWeapon = outleveled[itemID].pick, outleveled[itemID].replacedBy, outleveled[itemID].isOtherWeapon
+			elseif planPicks[itemID] then
+				row.pick, row.reason = planPicks[itemID], "removed"
+			else
+				row.pick, row.reason = { itemIDs = { itemID }, name = entry[2], level = entry[3] }, "notInPlan"
+			end
+			row.vendorPrice = vendorPriceOf(itemID)
+			row.auctionPrice, row.priceSource = priceOf(itemID)
+			row.best, row.auctionNet = Planner.SellAdvice(row.auctionPrice, row.vendorPrice, row.pick.source == "vendor", count)
+			row.isNeverSold = Planner.NeverSellIDs()[itemID] or false
+			if row.isNeverSold or not row.reason or row.best ~= "none" then rows[#rows + 1] = row end
+		end
+	end
+	table.sort(rows, function(left, right)
+		if left.pick.level ~= right.pick.level then return left.pick.level < right.pick.level end
+		return left.itemID < right.itemID
+	end)
+	return rows
+end
+
+-- Why a consumable your plan does not keep is for sale (a SellRows row).
+function Planner.SellWhyText(row)
+	if row.isOtherWeapon then
+		return "For " .. row.pick.weapon .. " weapons, yours is " .. (row.pick.weapon == "sharp" and "blunt" or "sharp")
+	end
+	if row.reason == "removed" then return "You removed it from your consumables" end
+	if row.reason == "notInPlan" or not row.replacedBy then return "Not in your consumables plan" end
+	return "Outdated: you use " .. Planner.ConsumableName(row.replacedBy.itemIDs[1], row.replacedBy) .. " from " .. row.replacedBy.level
+end
+
+-- The name of a consumable: the client's, else the plan's name for the pick it belongs to.
+function Planner.ConsumableName(itemID, pick)
+	local name = C_Item.GetItemInfo(itemID)
+	if name then return name end
+	return pick.itemIDs[1] == itemID and pick.name or ("item " .. itemID)
+end
+
+-- The unlocked bag stacks of these item ids: { bag, slot, itemID } each. The reagent bag (NUM_BAG_SLOTS + 1) counts:
+-- Waylaid Crates are crafting reagents and go there.
+local function bagSlots(itemIDs)
+	local slots = {}
+	for bag = 0, NUM_BAG_SLOTS + 1 do
+		for slot = 1, C_Container.GetContainerNumSlots(bag) do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			if info and itemIDs[info.itemID] and not info.isLocked then
+				slots[#slots + 1] = { bag = bag, slot = slot, itemID = info.itemID, isBound = info.isBound }
+			end
+		end
+	end
+	return slots
+end
+
+-- Where the first unlocked stack of an item that is not soulbound is in the bags, as an ItemLocation for a post, or nil.
+function Planner.ItemBagLocation(itemID)
+	for _, slot in ipairs(bagSlots({ [itemID] = true })) do
+		if not slot.isBound then return ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot) end
+	end
+end
+
+-- The bag and slot of an unlocked copy of an item, soulbound copies first (they can never be posted), for the
+-- Disenchant button. Read once per bags version and item.
+local slotByItem = {}
+function Planner.ItemBagSlot(itemID)
+	if slotByItem.bagsVersion ~= Planner.bagsVersion then slotByItem = { bagsVersion = Planner.bagsVersion } end
+	local found = slotByItem[itemID]
+	if found == nil then
+		found = false
+		for _, slot in ipairs(bagSlots({ [itemID] = true })) do
+			if not found or (slot.isBound and not found.isBound) then found = slot end
+		end
+		slotByItem[itemID] = found
+	end
+	if found then return found.bag, found.slot end
+end
+
+-- The bag item's own link, or nil when it is not in the bags: random suffix gear ("of Agility") shows its real stats.
+-- A copy that is not soulbound first (the one you can post), locked ones too. One bag scan per bags version for every item.
+local linkByItem = {}
+function Planner.BagItemLink(itemID)
+	if linkByItem.bagsVersion ~= Planner.bagsVersion then
+		local found = {}
+		for bag = 0, NUM_BAG_SLOTS + 1 do
+			for slot = 1, C_Container.GetContainerNumSlots(bag) do
+				local info = C_Container.GetContainerItemInfo(bag, slot)
+				local best = info and info.itemID and found[info.itemID]
+				if info and info.itemID and info.hyperlink and (not best or (best.isBound and not info.isBound)) then found[info.itemID] = info end
+			end
+		end
+		linkByItem = { bagsVersion = Planner.bagsVersion }
+		for id, info in pairs(found) do linkByItem[id] = info.hyperlink end
+	end
+	return linkByItem[itemID]
+end
+
+-- The item's game tooltip on GameTooltip: the copy in the bags when there is one, else the plain item.
+function Planner.SetItemTooltip(itemID)
+	local link = Planner.BagItemLink(itemID)
+	if link then GameTooltip:SetHyperlink(link) else GameTooltip:SetItemByID(itemID) end
+end
+
+-- Sells the bag stacks of these item ids to the open vendor, one stack at a time. counts (item id to a count, optional)
+-- sells at most that many: the last stack is split and only its share sold.
+function Planner.SellToVendor(itemIDs, counts)
+	if InCombatLockdown() then return 0 end
+	local slots = bagSlots(itemIDs)
+	-- Soulbound copies first: they cannot go to AH, so the vendor share takes them before the others.
+	local unboundSlots = {}
+	for index = #slots, 1, -1 do
+		if not slots[index].isBound then table.insert(unboundSlots, 1, table.remove(slots, index)) end
+	end
+	for _, slot in ipairs(unboundSlots) do slots[#slots + 1] = slot end
+	local left = {}
+	for itemID, count in pairs(counts or {}) do left[itemID] = count end
+	local index = 0
+	local function sellNext()
+		index = index + 1
+		local entry = slots[index]
+		-- Never use an item away from the vendor: with no vendor open it would drink the potion. A fight stops the sale.
+		if not entry or not Planner.isMerchantOpen or (MerchantFrame and not MerchantFrame:IsShown()) or InCombatLockdown() then return end
+		local info = C_Container.GetContainerItemInfo(entry.bag, entry.slot)
+		local share = left[entry.itemID]
+		if info and info.itemID == entry.itemID and share ~= 0 then
+			if share and share < info.stackCount then
+				C_Container.SplitContainerItem(entry.bag, entry.slot, share)
+				SellCursorItem()
+				left[entry.itemID] = 0
+			else
+				C_Container.UseContainerItem(entry.bag, entry.slot)
+				if share then left[entry.itemID] = share - info.stackCount end
+			end
+		end
+		C_Timer.After(0.2, sellNext)
+	end
+	sellNext()
+	return #slots
+end

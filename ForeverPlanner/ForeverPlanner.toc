@@ -1,0 +1,72 @@
+## Interface: 16001
+## Title: Fika Planner
+## Notes: Profession routes, a gear plan and a consumables plan with Auction House searches, macro find and replace, and a character export for AI chat. Type /fp to open it.
+## Author: freott
+## Version: 3.203.1
+## IconTexture: Interface\Icons\INV_Misc_Book_11
+## OptionalDeps: Auctionator, Fika
+## SavedVariables: ForeverPlannerDB, ForeverExportDB
+ForeverPlanner.lua
+Style.lua
+Data\Alchemy.lua
+Data\Leatherworking.lua
+Data\Tailoring.lua
+Data\Cooking.lua
+Data\FirstAid.lua
+Data\Fishing.lua
+Data\Gear.lua
+Data\Consumables.lua
+Data\Crates.lua
+Data\Disenchant.lua
+Data\Talents.lua
+Data\BuffMinutes.lua
+Data\ConsumableNames.lua
+Data\Vendors.lua
+Route.lua
+GearPlan.lua
+Auction.lua
+Disenchant.lua
+Path.lua
+Favor.lua
+Characters.lua
+Consumables.lua
+Talents.lua
+TalentHighlight.lua
+Macros.lua
+Export.lua
+GameReagents.lua
+SkillUpLog.lua
+History.lua
+Selling.lua
+AuctionResults.lua
+MadeLog.lua
+ProfitLog.lua
+Trends.lua
+Window.lua
+BuyDialog.lua
+CraftBar.lua
+ShoppingList.lua
+FishingSession.lua
+FishingKey.lua
+ProfessionsTab.lua
+GearTab.lua
+ConsumablesTab.lua
+SellingTab.lua
+TalentsTab.lua
+SellMarks.lua
+Chart.lua
+ProfitChart.lua
+CharactersTab.lua
+People.lua
+PeopleOnline.lua
+PeopleTab.lua
+TrendsTab.lua
+ToolsTab.lua
+Settings.lua
+FishingKeyPage.lua
+ReadyNotice.lua
+CraftNotice.lua
+MiniPlanner.lua
+OpenButton.lua
+Minimap.lua
+LayoutDump.lua

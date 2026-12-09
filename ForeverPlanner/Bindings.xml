@@ -1,0 +1,6 @@
+<Bindings>
+	<Binding name="FOREVERPLANNER_SELLING_NEXT" header="FOREVERPLANNER" category="Fika">
+		ForeverPlanner_SellingNext()
+	</Binding>
+	<Binding name="CLICK ForeverPlannerFishingButton:LeftButton" category="Fika"/>
+</Bindings>

@@ -1,0 +1,206 @@
+-- What's new: the release notes of the last versions (Data/PatchNotes.lua). Fika Planner's info button and the
+-- settings page open them all; after an update the popup shows the new ones at login, unless the player turned it off
+-- (FikaDB.showWhatsNewOnUpdate). What was seen is account-wide (FikaDB.lastSeenVersion).
+local _, fika = ...
+local style = fika.style
+local popup
+local width, maxHeight, titleHeight, footerHeight, gap = 520, 680, 40, 64, 16
+local monthNames = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+
+-- "27 Nov" from a "YYYY-MM-DD" date.
+local function dayText(isoDate)
+    local month, day = isoDate:match("^%d+-(%d+)-(%d+)")
+    if not month then return isoDate end
+    return tonumber(day) .. " " .. monthNames[tonumber(month)]
+end
+
+-- Frames for the rows, made once and filled again on each show: one list per kind, hidden when not used.
+local pools = {}
+local function take(kind, create)
+    local pool = pools[kind]
+    pool.used = pool.used + 1
+    local item = pool[pool.used]
+    if not item then
+        item = create()
+        pool[pool.used] = item
+    end
+    item:ClearAllPoints()
+    item:Show()
+    return item
+end
+
+-- newSince: the last version seen before this show, for the NEW chips; false for none. Each release is a card.
+local function render(releases, newSince)
+    for _, pool in pairs(pools) do
+        for index = 1, pool.used do pool[index]:Hide() end
+        pool.used = 0
+    end
+    local content = popup.scroll.content
+    local cardWidth = width - 2 * gap - 14
+    local textWidth = cardWidth - 2 * gap
+    local y = 0
+    for releaseIndex, release in ipairs(releases) do
+        if releaseIndex > 1 then y = y - gap end
+        local card = take("card", function() return style.Card(content) end)
+        card:SetPoint("TOPLEFT", 0, y)
+        card:SetWidth(cardWidth)
+        local function place(kind, create, point, x, cardY)
+            local item = take(kind, create)
+            item:SetParent(card)
+            item:SetPoint(point, x, cardY)
+            return item
+        end
+        local version = place("version", function() return style.Text(content, 18, "title", true) end, "TOPLEFT", gap, -gap)
+        version:SetText(release.version)
+        if newSince ~= false and fika.IsNewerVersion(release.version, newSince) then
+            local chip = take("newChip", function()
+                local newChip = style.Chip(content)
+                newChip:Set("gold", "NEW")
+                return newChip
+            end)
+            chip:SetParent(card)
+            chip:SetPoint("LEFT", version, "RIGHT", 10, 0)
+        end
+        local date = place("date", function() return style.Text(content, 14, "textDim") end, "TOPRIGHT", -gap, -gap - 2)
+        date:SetText(dayText(release.date))
+        local cardY = -gap - 24 - 12
+        for entryIndex, entry in ipairs(release.entries) do
+            if entryIndex > 1 then
+                local line = place("line", function() return style.Hairline(content, 0.14) end, "TOPLEFT", gap, cardY - 16)
+                line:SetPoint("TOPRIGHT", card, "TOPRIGHT", -gap, cardY - 16)
+                cardY = cardY - 33
+            end
+            local author = place("author", function() return style.Text(content, 14, "textDim") end, "TOPRIGHT", -gap, cardY - 1)
+            author:SetText(entry.author)
+            local title = place("title", function() return style.Wrap(style.Text(content, 16, "text")) end, "TOPLEFT", gap, cardY)
+            title:SetWidth(textWidth - 100)
+            title:SetText(entry.title)
+            cardY = cardY - math.max(20, title:GetStringHeight()) - 6
+            -- The chips wrap to a new line when the next one does not fit.
+            local x = 0
+            for _, addonName in ipairs(entry.addons) do
+                local chip = take("addonChip", function() return style.Chip(content) end)
+                chip:SetParent(card)
+                chip:Set(fika.chipKinds[addonName] or "neutral", addonName)
+                if x > 0 and x + chip:GetWidth() > textWidth then
+                    x = 0
+                    cardY = cardY - 24 - 6
+                end
+                chip:SetPoint("TOPLEFT", gap + x, cardY)
+                x = x + chip:GetWidth() + 6
+            end
+            cardY = cardY - 24 - 8
+            if entry.text ~= "" then
+                local text = place("text", function() return style.Wrap(style.Text(content, 16, "textDim")) end, "TOPLEFT", gap, cardY)
+                text:SetWidth(textWidth)
+                text:SetSpacing(4)
+                text:SetText(entry.text)
+                -- Before its font has loaded a text measures 0 high; one line keeps the card from closing over it.
+                cardY = cardY - math.max(20, text:GetStringHeight())
+            end
+        end
+        local cardHeight = -cardY + gap
+        card:SetHeight(cardHeight)
+        y = y - cardHeight
+    end
+    local contentHeight = -y
+    popup:SetHeight(math.min(maxHeight, titleHeight + gap + contentHeight + gap + footerHeight))
+    popup.scroll:SetContentHeight(contentHeight)
+    popup.scroll:ScrollToTop()
+end
+
+local function createPopup()
+    pools = { card = { used = 0 }, line = { used = 0 }, version = { used = 0 }, newChip = { used = 0 }, date = { used = 0 },
+        author = { used = 0 }, title = { used = 0 }, addonChip = { used = 0 }, text = { used = 0 } }
+    popup = CreateFrame("Frame", "FikaWhatsNew", UIParent)
+    popup:SetSize(width, maxHeight)
+    popup:SetFrameStrata("DIALOG")
+    popup:SetClampedToScreen(true)
+    popup:EnableMouse(true)
+    popup:SetMovable(true)
+    popup:RegisterForDrag("LeftButton")
+    popup:SetScript("OnDragStart", popup.StartMoving)
+    popup:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        style.SnapToPixel(self)
+    end)
+    style.RoundedFill(popup, 10, "window", 1)
+    style.RoundedBorder(popup, 10, "white", 0.09)
+    style.Shadow(popup, 24, 10)
+    -- Escape closes it.
+    tinsert(UISpecialFrames, "FikaWhatsNew")
+    popup:Hide()
+
+    local appIcon = popup:CreateTexture(nil, "ARTWORK")
+    appIcon:SetTexture("Interface\\Icons\\INV_Drink_04")
+    appIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    appIcon:SetSize(20, 20)
+    appIcon:SetPoint("TOPLEFT", gap, -10)
+    local title = style.Text(popup, 16, "title", true)
+    title:SetPoint("LEFT", appIcon, "RIGHT", 8, 0)
+    title:SetText("Fika")
+    local viewName = style.Text(popup, 16, "textDim")
+    viewName:SetPoint("LEFT", title, "RIGHT", 8, 0)
+    viewName:SetText("What's new")
+    local closeButton = style.GlyphButton(popup, "close", function() popup:Hide() end)
+    closeButton:SetPoint("TOPRIGHT", -6, -6)
+    local titleLine = style.Hairline(popup)
+    titleLine:SetPoint("TOPLEFT", 0, -titleHeight)
+    titleLine:SetPoint("TOPRIGHT", 0, -titleHeight)
+
+    popup.scroll = style.ScrollArea(popup)
+    popup.scroll:SetPoint("TOPLEFT", gap, -titleHeight - gap)
+    popup.scroll:SetPoint("BOTTOMRIGHT", -gap - 14, footerHeight + gap)
+
+    local footerLine = style.Hairline(popup)
+    footerLine:SetPoint("BOTTOMLEFT", 0, footerHeight)
+    footerLine:SetPoint("BOTTOMRIGHT", 0, footerHeight)
+    popup.showAtLogin = style.Checkbox(popup, function(isChecked) fika.SetShowWhatsNewOnUpdate(isChecked) end)
+    popup.showAtLogin:SetPoint("BOTTOMLEFT", gap, 23)
+    local label = style.Text(popup, 16, "text")
+    label:SetPoint("LEFT", popup.showAtLogin, "RIGHT", 10, 0)
+    label:SetText("Show at login after an update")
+    popup.closeFooter = style.Button(popup, "Got it", "primary", function() popup:Hide() end)
+    popup.closeFooter:SetPoint("BOTTOMRIGHT", -gap, 12)
+end
+
+function fika.SetShowWhatsNewOnUpdate(isOn)
+    FikaDB.showWhatsNewOnUpdate = isOn
+    if popup then popup.showAtLogin:SetChecked(isOn) end
+    if fika.RefreshSettingsPage then fika.RefreshSettingsPage() end
+end
+
+-- isUpdate: the popup at login, with only the versions the player has not seen. Otherwise every version, the unseen
+-- ones marked NEW. Both mark them all as seen.
+function fika.ShowWhatsNew(isUpdate)
+    local notes = fika.patchNotes or {}
+    if not popup then createPopup() end
+    local seenBefore = FikaDB.lastSeenVersion
+    local releases = notes
+    if isUpdate then
+        releases = {}
+        for _, release in ipairs(notes) do
+            if fika.IsNewerVersion(release.version, seenBefore) then releases[#releases + 1] = release end
+        end
+    end
+    -- No notes to show: no popup, and nothing is marked seen.
+    if #releases == 0 then return end
+    if notes[1] then FikaDB.lastSeenVersion = notes[1].version end
+    popup.showAtLogin:SetChecked(FikaDB.showWhatsNewOnUpdate)
+    popup.closeFooter:SetLabel(isUpdate and "Got it" or "Close")
+    -- The login popup marks nothing NEW: everything on it is.
+    -- The planner's scale, so the popup matches its window; the corner sits on a whole pixel.
+    popup:SetScale(style.PixelScale())
+    popup:ClearAllPoints()
+    popup:SetPoint("TOP", UIParent, "TOP", 0, -120 / popup:GetScale())
+    render(releases, not isUpdate and seenBefore)
+    popup:Show()
+    style.SnapToPixel(popup)
+    fika.NotifySeenChanged()
+end
+
+function fika.ToggleWhatsNew()
+    if popup and popup:IsShown() then popup:Hide() else fika.ShowWhatsNew(false) end
+end
+
+function fika.IsWhatsNewShown() return popup ~= nil and popup:IsShown() end

@@ -1,0 +1,80 @@
+Last checked: 2026-11-24
+
+# Fika Planner
+
+An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the buff reminder and the consumable bar; Fika Tweaks holds small changes to other addons; Fika holds What's new and turns each of them on or off.
+
+Profession routes: Alchemy, Leatherworking and Tailoring (1 to 300). Gear plans: Enhancement Shaman, Affliction Warlock, Arcane Mage. Consumables: Shaman, Rogue, Druid, Priest, Warlock, Mage. Talents: every class but Rogue. Other professions show "No path yet", other classes an empty plan.
+
+## What you need
+
+- WoW Forever.
+- [Auctionator](https://www.curseforge.com/wow/addons/auctionator) for Auction House searches and prices. Without it the planner works, but the AH buttons say "Needs Auctionator".
+
+## Install
+
+1. Ask the player for `ForeverPlanner-<version>.zip` (the GitHub repository is private).
+2. Close the game.
+3. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`. You now have the folders `ForeverPlanner`, `ForeverHUD`, `AddonTweaks` and `Fika` there.
+4. Start the game. At character select, check that Fika Planner, Fika HUD, Fika Tweaks and Fika are on in the AddOns list.
+
+## Update
+
+- Delete the old `ForeverPlanner`, `ForeverHUD`, `AddonTweaks`, `Fika` and `EUITweaks` folders, then install the new zip the same way. Restart the game.
+- With GitHub access: run `tools/update-addon.ps1` with the game closed. It does this for you.
+- With GitHub access, automatic: run `tools/watch-addon-updates.ps1` once. From then on each new version installs as soon as it comes out, and a Windows popup says to type /reload (or restart the game when it has new files). If your addon folders are links (junctions) into a git checkout of this repo, it runs `git pull --ff-only` there instead, only on a clean `main`, and links any new addon folder. Run it from the checkout's `tools` folder.
+- Had the old Forever Export addon? Delete its `ForeverExport` folder. `update-addon.ps1` does that too and moves its saved data.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/fp` or `/planner` | Opens or closes the window. The minimap button does the same. |
+| `/fp minimap` | Hides or shows the minimap button. |
+| `/fp macros` | Opens the window on Tools: macro find and replace. |
+| `/fp perf` | Opens a performance report to copy (Ctrl+C) and paste in the AI chat. |
+| `/fp perf reset` | Starts the counts of `/fp perf` again from zero. |
+| `/fp dump` | Opens a layout report of the open window's tab to copy and paste in the AI chat: cut texts and texts out of place. |
+| `/fe` | Exports your character as text to paste into an AI chat. |
+| `/fe prof`, `/fe gear`, `/fe quests`, `/fe macros` | Exports only that part: professions, gear and talents, quests, or macros. |
+| `/fe sort` | Sorts the gear in your bags by required level. |
+| `/fe mail <name>` | With a mailbox open: attaches the lowest-level gear in your bags (up to 12 items) for that character. |
+
+## Tabs
+
+Open your bank and mailbox once on each character, so the planner knows what is there.
+
+- **Professions**: the cheapest path from your skill, a shopping list, and one button that buys, trains and crafts. "Make gold" lists recipes by profit. [How it works](../spec/professions.md)
+- **Selling**: every craft and catch of your characters, the consumables you no longer need, gray junk and any item you add. First in line at AH, the rest to a vendor, or kept. One button posts or cancels the next one (bind a key to it in Key Bindings > AddOns); at a vendor one button sells the vendor share and the junk. [How it works](../spec/selling.md)
+- **Gear**: the best piece per slot for each level band, its price and where to get it, and a shopping list that buys at the AH. [How it works](../spec/gear.md)
+- **Consumables**: what to carry per level band, with have/need per item and Buy. What you do not need shows up in Selling. [How it works](../spec/consumables.md)
+- **Talents**: the talent order for your class, and a glow on the next talent in the game's talent window. [How it works](../spec/talents.md)
+- **Characters**: level, gold, professions and craft cooldowns of every character on your account, and "Find an item". [How it works](../spec/characters.md)
+- **People**: players you want to remember, like a crafter with a rare recipe or a mage with portals: name, tags, a note and whether they are online (guild, friends, group, a Check button, or when you last saw them). Add with the Add button, or right-click a name and pick "Save to People". The list is shared with your guild and Battle.net friends who have the planner. [How it works](../spec/people.md)
+- **Tools**: export, bag sort, gear mail and macro find and replace. [How it works](../spec/window.md)
+
+The character picker left of the tabs plans for another of your characters or a class without one. [Window](../spec/window.md), [Auction House](../spec/auction.md).
+
+"Scale" in the title bar sets the window size. Settings: Options > AddOns > Fika Planner.
+
+## Fika HUD: buff reminder and consumable bar
+
+Out of combat, icons above your action bars for buffs you are missing and carry an item for. Click one to use it. Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: Options > AddOns > Fika > Fika HUD. [How it works](../spec/forever-hud.md)
+
+## Fika Tweaks
+
+Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides empty items, its Cooldown Manager gets a health and a mana potion (in its Potions & Healthstone menu), and Angleur's One Key cast starts on key down. Settings: Options > AddOns > Fika > Fika Tweaks. [How it works](../spec/addon-tweaks.md)
+
+## Fika
+
+What's new in all our addons: a popup at login after an update, and the info button in the planner's title bar. Its page, Options > AddOns > Fika or `/fika`, turns each addon on or off (after a reload). [How it works](../spec/fika.md)
+
+## Font
+
+The window uses Noto Sans Regular and SemiBold (`media/notosans.ttf`, `media/notosanssb.ttf`) by the Noto Project Authors, under the SIL Open Font License 1.1 (`media/OFL-NotoSans.txt`). Other client languages than the Latin ones use the game's own font.
+
+## Sources
+
+- Plan data: the guide and class pages, turned into `Data/*.lua` by `tools/addon-data.py`: [spec/data.md](../spec/data.md).
+- Auction House searches and prices use Auctionator's public API (`Auctionator.API.v1.MultiSearchAdvanced`, `GetAuctionPriceByItemID`, `GetAuctionAgeByItemID`, `GetVendorPriceByItemID`, `RegisterForDBUpdate`), read in its source on 2026-11-20 and 2026-11-22. Buying uses the game's own calls (`C_AuctionHouse.StartCommoditiesPurchase`, `ConfirmCommoditiesPurchase`, `SendSellSearchQuery`, `PlaceBid`), checked in the 1.60.1 UI source (Blizzard_AuctionHouseBuyDialog) on 2026-11-22. Selling uses `C_AuctionHouse.SendSearchQuery` and `AuctionHouseFrame:SetPostItem`, checked in the 1.60.1 UI source on 2026-11-20. Auctionator has no public API to fill its Selling tab, or to delete a saved shopping list: delete old "Planner: ..." lists by hand in Auctionator.
+- The profession window (`TRADE_SKILL_SHOW`, `ProfessionsFrame`, `C_TradeSkillUI.GetBaseProfessionInfo`, `C_TradeSkillUI.OpenRecipe`, `CreateMultipleInputBox`) was checked in the 1.60.1 UI source (Blizzard_Professions with its Forever files) on 2026-11-20.
