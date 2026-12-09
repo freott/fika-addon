@@ -1,8 +1,9 @@
 ## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
 ## Title: Fika HUD
+## Group: Fika
 ## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
 ## Notes: A buff reminder, a consumable bar, and Pet is idle and Aspect missing texts.
-## Version: 1.24.0
+## Version: 1.24.1
 ## OptionalDeps: Fika
 ## SavedVariables: ForeverHUDDB, EUITweaksDB
 

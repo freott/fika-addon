@@ -1,8 +1,9 @@
 ## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
 ## Title: Fika Tweaks
+## Group: Fika
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## Notes: Small changes to other addons: EllesmereUI's Quickdraw and Cooldown Manager, and Angleur.
-## Version: 1.6.2
+## Version: 1.6.3
 ## OptionalDeps: Fika, EllesmereUI, EllesmereUIQuickdraw, EllesmereUICooldownManager, Angleur
 ## SavedVariables: AddonTweaksDB
 

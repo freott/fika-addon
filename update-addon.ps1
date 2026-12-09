@@ -58,7 +58,7 @@ Write-Host "  Downloading the latest release..." -ForegroundColor DarkGray
 # The public mirror of the releases, so no GitHub login is needed. The ProgressPreference makes the download fast.
 $ProgressPreference = "SilentlyContinue"
 foreach ($fileName in "ForeverPlanner.zip", "update-addon.ps1", "watch-addon-updates.ps1") {
-	Invoke-WebRequest -UseBasicParsing "https://github.com/freott/fika-planner/releases/latest/download/$fileName" -OutFile (Join-Path $downloadFolder $fileName)
+	Invoke-WebRequest -UseBasicParsing "https://github.com/freott/fika-addon/releases/latest/download/$fileName" -OutFile (Join-Path $downloadFolder $fileName)
 }
 $zipFile = Get-Item (Join-Path $downloadFolder "ForeverPlanner.zip")
 
@@ -122,7 +122,7 @@ Write-Host $line -ForegroundColor DarkGray
 # The notes of every release after the Fika Planner you had, oldest first.
 $oldPlannerVersion = $addons[0].OldVersion
 # Notes are a bonus: a failed fetch (GitHub's hourly limit) must not stop the script before it updates itself below.
-$releases = try { Invoke-RestMethod "https://api.github.com/repos/freott/fika-planner/releases?per_page=50" } catch { @() }
+$releases = try { Invoke-RestMethod "https://api.github.com/repos/freott/fika-addon/releases?per_page=50" } catch { @() }
 $newReleases = foreach ($release in $releases) {
 	if ($release.tag_name -match "^forever-planner-(\d+\.\d+\.\d+)$") {
 		$releaseVersion = [version]$Matches[1]

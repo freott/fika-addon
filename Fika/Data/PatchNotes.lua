@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.203.3", date = "2026-12-09", entries = {
+		{ title = "Grouped under Fika", author = "Fredrik", text = "Fika Planner, Fika HUD and Fika Tweaks now sit under Fika in the AddOn list.", addons = { "Fika Planner", "Fika HUD", "Fika Tweaks" } },
+	} },
 	{ version = "3.203.2", date = "2026-12-09", entries = {
 		{ title = "Public download link", author = "Fredrik", text = "Updates now download from a public link, so friends need no GitHub login.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.189.3", date = "2026-12-06", entries = {
 		{ title = "Labeled reagent warning", author = "Fredrik", text = "The warning icon on Professions steps is now a pill that says how much gold the reagents cost.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.189.2", date = "2026-12-06", entries = {
-		{ title = "Fishing gear swap back", author = "Fredrik", text = "After fishing, your own weapon and gear go back on again without a Lua error.", addons = { "Fika Planner" } },
 	} },
 }

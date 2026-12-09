@@ -14,7 +14,7 @@ $ErrorActionPreference = "Stop"
 # Some Windows PowerShell 5.1 setups offer only TLS 1.0, which GitHub refuses.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-# Same topic as in freott/fika-planner's .github/workflows/release.yml. The topic name is the only key: a stranger who posts to it only starts
+# Same topic as in freott/fika-addon's .github/workflows/release.yml. The topic name is the only key: a stranger who posts to it only starts
 # an update from GitHub, since the message text is never used.
 $topic = "forever-planner-2ebf8f14cb52120b"
 $updateScript = Join-Path $PSScriptRoot "update-addon.ps1"
@@ -124,7 +124,7 @@ function Install-Update {
 		Update-LinkedCheckout $checkout
 	} else {
 		if (-not (Test-Path $updateScript)) {
-			Invoke-WebRequest -UseBasicParsing "https://github.com/freott/fika-planner/releases/latest/download/update-addon.ps1" -OutFile $updateScript
+			Invoke-WebRequest -UseBasicParsing "https://github.com/freott/fika-addon/releases/latest/download/update-addon.ps1" -OutFile $updateScript
 		}
 		# A child process: update-addon.ps1 ends with exit, and its errors must not stop the watcher.
 		Start-Process powershell.exe -Wait -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError "$logFile.errors" `
@@ -139,7 +139,7 @@ function Install-Update {
 	$action = if ($hasNewFiles) { "Restart the game: new files" } else { "Type /reload" }
 	# The release notes: one "- <note> (<name>)" line per change.
 	# A failed fetch (GitHub's hourly limit) only leaves the notes out: the popup must still come.
-	$release = try { Invoke-RestMethod "https://api.github.com/repos/freott/fika-planner/releases/tags/forever-planner-$newVersion" } catch { $null }
+	$release = try { Invoke-RestMethod "https://api.github.com/repos/freott/fika-addon/releases/tags/forever-planner-$newVersion" } catch { $null }
 	$notes = @($release.body -split "`n" | Where-Object { $_ -match "^- " } | ForEach-Object { ($_ -replace "^- ", "").Trim() })
 	$shownNotes = @($notes | Select-Object -First 2)
 	if ($notes.Count -gt 2) { $shownNotes[1] = $shownNotes[1] + " and $($notes.Count - 2) more" }
