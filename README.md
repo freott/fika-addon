@@ -4,7 +4,7 @@ Addons for WoW Forever: Fika Planner (`/fp`), Fika HUD, Fika Tweaks and Fika. Wh
 
 ## Install
 
-1. Download **[ForeverPlanner.zip](https://github.com/freott/fika-planner/releases/latest/download/ForeverPlanner.zip)**. The link always gives the newest version.
+1. Download **[ForeverPlanner.zip](https://github.com/freott/fika-addon/releases/latest/download/ForeverPlanner.zip)**. The link always gives the newest version.
 2. Close the game.
 3. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`. You now have the folders `ForeverPlanner`, `ForeverHUD`, `AddonTweaks` and `Fika` there.
 4. Start the game.
@@ -17,11 +17,11 @@ By hand: delete the four folders and install the new zip from the same link.
 
 Automatic:
 
-1. Download [watch-addon-updates.ps1](https://github.com/freott/fika-planner/releases/latest/download/watch-addon-updates.ps1) into a folder you keep, like `Documents\Fika`.
+1. Download [watch-addon-updates.ps1](https://github.com/freott/fika-addon/releases/latest/download/watch-addon-updates.ps1) into a folder you keep, like `Documents\Fika`.
 2. Right-click it, then **Run with PowerShell**. If it asks about the execution policy, type `Y`. If your game is not in `C:\Program Files (x86)\World of Warcraft`, it asks for your `AddOns` folder.
 
 From then on each new version installs by itself, also after a restart, and a Windows popup says to type /reload.
 
 To stop it, delete `Fika Planner updates` in the Windows startup folder (`shell:startup`).
 
-Changes per version: [Releases](https://github.com/freott/fika-planner/releases).
+Changes per version: [Releases](https://github.com/freott/fika-addon/releases).
