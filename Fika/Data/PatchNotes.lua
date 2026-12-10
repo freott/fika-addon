@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.211.1", date = "2026-12-10", entries = {
+		{ title = "Settings without cost", author = "Fredrik", text = "The settings panel no longer shows a gold change next to the setting you moved.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.211.0", date = "2026-12-10", entries = {
 		{ title = "Buy on each row", author = "Fredrik", text = "The shopping list is a table, and at AH each row has its own Buy with an arrow that opens the listings and an amount to buy.", addons = { "Fika Planner" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.193.6", date = "2026-12-06", entries = {
 		{ title = "Sticky Selling heads", author = "Fredrik", text = "The Selling table's column heads stay in place while you scroll the rows.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.193.5", date = "2026-12-06", entries = {
-		{ title = "All moonwells listed", author = "Fredrik", text = "The Mooncloth guide lists every moonwell you can use, closest first, in a list that scrolls.", addons = { "Fika Planner" } },
 	} },
 }
