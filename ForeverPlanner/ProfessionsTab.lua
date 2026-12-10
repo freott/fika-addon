@@ -2791,6 +2791,11 @@ local function createAuctionSalesChip(card, onChange)
 	top = addSlider("auctionSalesStackable", "%s of each stackable item", top, auctionCountSteps, maxCountText)
 	top = addSlider("auctionMarginOverVendor", "Only when AH pays %s more than a vendor", top, marginSteps, percentText)
 	top = addSlider("neverListedMarkup", "Not listed at AH: count on %s profit", top, markupSteps, function(markup) return "+" .. percentText(markup) end)
+	-- Per character, not in ForeverPlannerDB.settings: the setting call is a no-op, Planner.SetDisenchantCounted saves it.
+	top = addToggle("Count disenchanting", top + 4, function() return Planner.IsDisenchantCounted() end,
+		function(_, isChecked) Planner.SetDisenchantCounted(isChecked) end,
+		{ "Count disenchanting", "Off: crafts and gear go to a vendor or AH, and no DE marks in the bags.\n\n"
+			.. "For this character only. It starts on when the character has or plans Enchanting." })
 	top = addSection("Skip", top + 4)
 	top = addSlider("maxCraftCost", function(copper)
 		return copper < 0 and Style.Colorize("text", "No crafts by cost") or ("Crafts over " .. Style.Colorize("text", goldText(copper)) .. " to make")

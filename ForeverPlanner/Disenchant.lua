@@ -62,11 +62,31 @@ local function ownEnchanting()
 	return enchanting.skill
 end
 
--- Goes up when a material price or the enchanter state (the ignore setting, this character's Enchanting) may have
+-- Count disenchanting (the Professions settings), per character by GUID in ForeverPlannerDB.countDisenchanting: the
+-- character's own choice, else on when it has or plans Enchanting. Kept until planVersion changes (a choice bumps it).
+local counted = {}
+function Planner.IsDisenchantCounted()
+	if counted.planVersion ~= Planner.planVersion then
+		local choices = ForeverPlannerDB.countDisenchanting
+		local choice = choices and choices[UnitGUID("player")]
+		if choice == nil then choice = ownEnchanting() ~= false end
+		counted.planVersion, counted.isCounted = Planner.planVersion, choice
+	end
+	return counted.isCounted
+end
+
+function Planner.SetDisenchantCounted(isCounted)
+	ForeverPlannerDB.countDisenchanting = ForeverPlannerDB.countDisenchanting or {}
+	ForeverPlannerDB.countDisenchanting[UnitGUID("player")] = isCounted == true
+	Planner.planVersion = Planner.planVersion + 1
+	Planner.RequestRefresh("plan")
+end
+
+-- Goes up when a material price or the enchanter state (Count disenchanting, this character's Enchanting) may have
 -- changed. Band worths, tooltip texts and the sell marks of gear drop then.
 local versionState = { version = 0 }
 function Planner.DisenchantVersion()
-	local isIgnored = ForeverPlannerDB.settings.ignoreDisenchanting
+	local isIgnored = not Planner.IsDisenchantCounted()
 	if versionState.priceVersion == Planner.priceVersion and versionState.searchCount == Planner.priceSearchCount
 		and versionState.planVersion == Planner.planVersion and versionState.isIgnored == isIgnored then
 		return versionState.version
@@ -88,17 +108,17 @@ function Planner.DisenchantVersion()
 	return versionState.version
 end
 
--- What CanDisenchant reads besides the item, for the path signature: "off" with Ignore disenchanting, else this
+-- What CanDisenchant reads besides the item, for the path signature: "off" without Count disenchanting, else this
 -- character's Enchanting (its skill, true when only planned, false without it). Material prices are in priceVersion.
 function Planner.DisenchantState()
-	if ForeverPlannerDB.settings.ignoreDisenchanting then return "off" end
+	if not Planner.IsDisenchantCounted() then return "off" end
 	return ownEnchanting()
 end
 
 -- Gear that is not soulbound counts: an alt or a friend can disenchant it. Soulbound gear cannot be mailed, so it
 -- counts only when this character has Enchanting at the band's skill, or plans it.
 function Planner.CanDisenchant(itemID, isBound)
-	if ForeverPlannerDB.settings.ignoreDisenchanting then return false end
+	if not Planner.IsDisenchantCounted() then return false end
 	local band = bandOf(itemID)
 	if not band then return false end
 	if not isBound then return true end

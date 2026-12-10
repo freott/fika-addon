@@ -708,7 +708,7 @@ local function rowState(itemID, bags, boundCount, source)
 	-- It only raises: a lower count would send posted room to a vendor or turn a post into a cancel.
 	if isOverridden then stock = math.max(stock, overrideStockOf(itemID)) end
 	local ownWay = Planner.NeverSellIDs()[itemID] and "keep" or data.ways[itemID]
-	-- Your Disenchant holds only while the item can be disenchanted (not with Ignore disenchanting).
+	-- Your Disenchant holds only while the item can be disenchanted (only with Count disenchanting).
 	if ownWay == "de" and not Planner.CanDisenchant(itemID, false) then ownWay = nil end
 	local way = ownWay or defaultWay
 	-- The carry plan keeps its count first, soulbound copies first: they can be used, never posted.

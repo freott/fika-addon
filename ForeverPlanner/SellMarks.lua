@@ -84,7 +84,7 @@ local function syncCaches()
 		cacheKeys.priceVersion, cacheKeys.priceSearchCount, cacheKeys.hiddenVersion = Planner.priceVersion, Planner.priceSearchCount, hiddenVersion
 	end
 	-- A material price or the enchanter state changed: only the marks of gear that can be disenchanted go. It reads only
-	-- prices and the plan (the Ignore disenchanting setting bumps planVersion too).
+	-- prices and the plan (Count disenchanting bumps planVersion too).
 	local disenchantVersion = (isStockChanged or isPriceChanged) and Planner.DisenchantVersion()
 	if disenchantVersion and cacheKeys.disenchantVersion ~= disenchantVersion then
 		for link, mark in pairs(markByLink) do

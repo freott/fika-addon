@@ -50,7 +50,7 @@ Planner.settingDefaults = { windowScale = 1, isMinimapButtonHidden = false, open
 	auctionSalesGear = 5, auctionSalesStackable = 20, sellingOverrideEach = 2, sellingOverrideStackable = 20, minSkillUpChance = 0.33, auctionMarginOverVendor = 0.15, neverListedMarkup = 0.5,
 	maxCraftCost = 100000, buysSpareReagents = true, includeLimitedPatterns = false, includeDropPatterns = false, onlyCityTrainers = false,
 	skipPriceSpikes = false, sellingPostDuration = 1, isAuctionChecksOff = false,
-	showPeopleInTooltips = true, showDisenchantInTooltips = true, ignoreDisenchanting = false }
+	showPeopleInTooltips = true, showDisenchantInTooltips = true }
 -- A fixed share, not a slider: a slider for it could not be explained.
 Planner.spareReagentChance = 0.9
 

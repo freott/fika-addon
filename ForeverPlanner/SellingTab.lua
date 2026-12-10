@@ -1209,7 +1209,7 @@ local wayIndex = { ah = 1, vendor = 2, de = 3, keep = 4 }
 -- Why Disenchant cannot be picked for a row, nil when it can.
 local function disenchantOffReason(row)
 	if not row.isDisenchantable then return "Cannot be disenchanted" end
-	if ForeverPlannerDB.settings.ignoreDisenchanting then return "Ignore disenchanting is on in the settings" end
+	if not Planner.IsDisenchantCounted() then return "Count disenchanting is off in the Professions settings" end
 	if row.bags > 0 and row.boundCount >= row.bags and not Planner.CanDisenchant(row.itemID, true) then
 		return "Soulbound: disenchant it on a character with Enchanting"
 	end

@@ -38,11 +38,6 @@ function Planner.RegisterSettings()
 		"A saved player's tags and note. Off: no planner code runs on unit tooltips after a /reload.")
 	Settings.CreateCheckbox(settingsCategory, addSetting("showDisenchantInTooltips", "AH usual and Disenchant lines in item tooltips", Planner.HookDisenchantTooltip),
 		"AH usual and the price now against it. What the materials of one disenchant sell for at AH, after the cut. Hold Shift for each material. Off: no planner code runs on item tooltips after a /reload.")
-	Settings.CreateCheckbox(settingsCategory, addSetting("ignoreDisenchanting", "Ignore disenchanting", function()
-		Planner.planVersion = Planner.planVersion + 1
-		Planner.RequestRefresh("plan")
-	end),
-		"On: no disenchanting in bag marks, Selling or the Professions path. Off: gear that is not soulbound counts (an alt or a friend can disenchant it); soulbound gear only when this character has or plans Enchanting.")
 	-- A button row: the ready notice to look at and move.
 	if CreateSettingsButtonInitializer and SettingsPanel and SettingsPanel.GetLayout then
 		local layout = SettingsPanel:GetLayout(settingsCategory)
