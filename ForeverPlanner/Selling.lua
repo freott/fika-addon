@@ -46,6 +46,9 @@ local frozenOrder, frozenCount = nil, 0
 -- At AH each row keeps the group of the visit's first view ("todo" or "rest"), so a post never moves a row.
 local frozenGroup = {}
 local lastNeedsVersion
+-- While the mouse is over the table no row moves (Planner.SetSellingListHeld): shownPlaces is the last view's itemID
+-- to { index, group }; isHeldBehind is true when a held view kept rows from their new place or kept new rows back.
+local isListHeld, isHeldBehind, shownPlaces = false, false, {}
 -- Each item's state at its last check, for the notice while you craft.
 local lastKinds = {}
 local tracked = {}
@@ -707,8 +710,9 @@ local function rowState(itemID, bags, boundCount, source)
 	local defaultWay, guessPrice, restWay = ruleWay(itemID, source, stock, canVendor)
 	local ownStock = stock
 	local isOverridden = isStockOverride and Planner.isAuctionHouseOpen
-	-- It only raises: a lower count would send posted room to a vendor or turn a post into a cancel.
-	if isOverridden then stock = math.max(stock, overrideStockOf(itemID)) end
+	-- It sets the count both ways, like Duration. A lower count leaves the rest in the bags: the vendor and disenchant
+	-- shares follow the item's own stock.
+	if isOverridden then stock = overrideStockOf(itemID) end
 	local ownWay = Planner.NeverSellIDs()[itemID] and "keep" or data.ways[itemID]
 	-- Your Disenchant holds only while the item can be disenchanted (only with Count disenchanting).
 	if ownWay == "de" and not Planner.CanDisenchant(itemID, false) then ownWay = nil end
@@ -720,9 +724,10 @@ local function rowState(itemID, bags, boundCount, source)
 	local free = bags - carryKeep - professionKeep
 	local freeBound = math.max(0, boundCount - carryKeep - professionKeep)
 	local ahShare = way == "ah" and math.min(free - freeBound, math.max(0, stock - ahCount)) or 0
+	local ownShare = way == "ah" and math.min(free - freeBound, math.max(0, ownStock - ahCount)) or 0
 	-- The rest is disenchanted when that is the way (or AH's rest way); a soulbound copy only on a character that can
 	-- disenchant it (Planner.CanDisenchant), else it goes to a vendor.
-	local restCount = way == "keep" and 0 or (free - ahShare)
+	local restCount = way == "keep" and 0 or (free - math.max(ahShare, ownShare))
 	local disenchantCount = 0
 	if way == "de" or (way == "ah" and restWay == "de") then
 		local restBound = math.min(freeBound, restCount)
@@ -775,17 +780,16 @@ local function rowState(itemID, bags, boundCount, source)
 	local isCheckDue = not ForeverPlannerDB.settings.isAuctionChecksOff
 	local postPrice = ahShare > 0 and (check or (row.kind == "notListed" and not isCheckDue)) and (lowest or Planner.AuctionPrice(itemID) or guessPrice)
 	if postPrice then
-		row.postPrice, row.postCount = postPrice, math.min(ahShare, row.perPost or ahShare)
+		-- The override posts its whole count in one click, whatever the item's Per post.
+		row.postPrice, row.postCount = postPrice, isOverridden and ahShare or math.min(ahShare, row.perPost or ahShare)
 		-- With the override: what the item's own stock would post, for the row's "Post 1 -> 2".
-		if isOverridden then
-			local ownShare = way == "ah" and math.min(free - freeBound, math.max(0, ownStock - ahCount)) or 0
-			row.ownPostCount = math.min(ownShare, row.perPost or ownShare)
-		end
+		if isOverridden then row.ownPostCount = math.min(ownShare, row.perPost or ownShare) end
 		row.isGuessPrice = not lowest and not Planner.AuctionPrice(itemID)
 		local vendorPrice = vendorSellPrice(itemID)
 		row.isUnderVendor = vendorPrice ~= nil and postPrice * (1 - Planner.auctionCut) < vendorPrice
 		row.rowAction = "post"
-	elseif ownedByItem and highest and row.kind ~= "first" and (check or not isCheckDue) then
+	-- A lower override never turns the item's own post into a cancel: that would lose the deposit.
+	elseif ownedByItem and highest and row.kind ~= "first" and (check or not isCheckDue) and not (isOverridden and ownShare > 0) then
 		row.cancelAuction, row.rowAction = highest, "cancel"
 	end
 	-- Disenchant counts when a copy in the bags can be disenchanted here: all soulbound only on an enchanter.
@@ -793,12 +797,12 @@ local function rowState(itemID, bags, boundCount, source)
 	row.worth = auctionWorth(itemID, postPrice or row.valueNow, canVendor and vendorSellPrice(itemID) or nil,
 		Planner.CanDisenchant(itemID, isAllBound) and disenchantWorth or nil, restWay)
 	-- A post count of None: the row waits for you, nothing to do now (also no cancel: it would lose the deposit).
-	local isNoneToPost = row.perPost == 0
+	local isNoneToPost = row.perPost == 0 and not isOverridden
 	if row.kind and row.kind ~= "first" and row.kind ~= "vendor" and row.kind ~= "disenchant" and row.kind ~= "kept" and not isNoneToPost then
 		row.nextKind = row.rowAction
 	end
 	-- Override AH stock: a first row the override gave more to post needs that post too.
-	if row.kind == "first" and row.ownPostCount and row.postCount > row.ownPostCount then row.nextKind = "post" end
+	if row.kind == "first" and isOverridden and ahShare > ownShare then row.nextKind = "post" end
 	-- Disenchanting comes after a post or cancel, and only where this character knows the spell.
 	row.canCastDisenchant = disenchantCount > 0 and IsPlayerSpell(disenchantSpellID) and Planner.HasDisenchantSkill(itemID)
 	if not row.nextKind and row.canCastDisenchant then row.nextKind = "disenchant" end
@@ -1069,6 +1073,26 @@ function Planner.SellingRows()
 			for index, row in ipairs(rows) do frozenOrder[row.itemID] = index end
 		end
 	end
+	-- Held: every row shown keeps its place and group, new rows wait (still checked). Rows still change in place.
+	local allRows = rows
+	if isListHeld then
+		local heldRows = {}
+		for index, row in ipairs(rows) do
+			local place = shownPlaces[row.itemID]
+			if place then
+				if place.index ~= index or place.group ~= row.group then isHeldBehind = true end
+				row.group = place.group
+				heldRows[#heldRows + 1] = row
+			else
+				isHeldBehind = true
+			end
+		end
+		table.sort(heldRows, function(first, second) return shownPlaces[first.itemID].index < shownPlaces[second.itemID].index end)
+		rows = heldRows
+	else
+		shownPlaces = {}
+		for index, row in ipairs(rows) do shownPlaces[row.itemID] = { index = index, group = row.group } end
+	end
 	-- By the vendor share, not the count, so a row stays put while you drag its slider.
 	table.sort(vendorRows, function(first, second)
 		if first.hasShare ~= second.hasShare then return first.hasShare end
@@ -1097,9 +1121,11 @@ function Planner.SellingRows()
 			actionRows[#actionRows + 1] = row
 			row.actionIndex = #actionRows
 		end
+		if row.itemID == pickedItemID then picked = row end
+	end
+	for _, row in ipairs(allRows) do
 		if row.isSearched then searchedItemIDs[#searchedItemIDs + 1] = row.itemID end
 		if row.ahCount > 0 then isListed[row.itemID] = true end
-		if row.itemID == pickedItemID then picked = row end
 	end
 	-- The button does the picked row's Next, else the first row's that has one. Away from AH only a disenchant can go:
 	-- the picked row when it is one, else the first.
@@ -1143,7 +1169,7 @@ function Planner.SellingRows()
 	-- Read only by the Selling tab's bag tray: the badge on other tabs builds the rows without it.
 	function view.BagItems()
 		local hasRow = {}
-		for _, row in ipairs(rows) do hasRow[row.itemID] = true end
+		for _, row in ipairs(allRows) do hasRow[row.itemID] = true end
 		return bagItems(rowsKey, bagCounts, hasRow)
 	end
 	viewCache = { key = cacheKey, rowsKey = rowsKey, view = view, rowItems = rowItems, rowCache = rowCache, priceVersion = Planner.priceVersion,
@@ -1786,6 +1812,16 @@ function Planner.SetSellingStockOverride(isOn)
 	overrideChanged()
 end
 
+-- The table holds its rows while the mouse is over it; let go, it takes the new order once.
+function Planner.SetSellingListHeld(isHeld)
+	if isHeld == isListHeld then return end
+	isListHeld = isHeld
+	if not isHeld and isHeldBehind then
+		isHeldBehind = false
+		changed()
+	end
+end
+
 -- kind: "each" or "stackable"; count from 1 to 9999.
 function Planner.SetSellingOverrideCount(kind, count)
 	ForeverPlannerDB.settings[kind == "each" and "sellingOverrideEach" or "sellingOverrideStackable"] = math.max(1, math.min(9999, math.floor(count)))
@@ -1804,7 +1840,7 @@ function Planner.HandleSellingEvent(event, ...)
 		if ... == Enum.PlayerInteractionType.Auctioneer then isStockOverride = false end
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		ownedByItem, pendingByItem, failedByItem, postedByItem, frozenOrder, isOwnedQueryDue = nil, {}, {}, {}, nil, false
-		isStockOverride = false
+		isStockOverride, isListHeld, isHeldBehind = false, false, false
 		frozenGroup = {}
 		isLoopRunning, loopGeneration = false, loopGeneration + 1
 		pass, lastPassAt, passEnded, Planner.sellingChangedAt = nil, nil, nil, {}

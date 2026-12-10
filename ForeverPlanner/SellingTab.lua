@@ -488,10 +488,15 @@ local function buildBagTray(list, actions, measures)
 	return tray
 end
 
+-- While the mouse is over the table no row moves; it lets go this long after the mouse leaves.
+local holdSeconds, holdGeneration = 1, 0
+
 local function buildList(card, actions, measures)
 	local list = CreateFrame("Frame", nil, card)
 	list:SetPoint("TOPLEFT", 8, -8)
 	list:SetPoint("BOTTOMRIGHT", -8, 8)
+	-- A table that hides under the mouse gets no OnLeave from its rows.
+	list:SetScript("OnHide", function() Planner.SetSellingListHeld(false) end)
 	local layout = {}
 	list.switch = Style.Segment(list, { "To sell", "Stats" }, function(index) actions.ShowSold(index == 2) end)
 	list.switch:SetPoint("TOPLEFT")
@@ -667,9 +672,19 @@ local function buildList(card, actions, measures)
 			end
 		end)
 		row:HookScript("OnEnter", function(self)
+			holdGeneration = holdGeneration + 1
+			Planner.SetSellingListHeld(true)
 			if self.data.row then showRowTooltip(self, self.data.row) end
 		end)
-		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		row:SetScript("OnLeave", function()
+			GameTooltip:Hide()
+			-- A second after the mouse leaves the rows (not onto another row), they take their new order.
+			holdGeneration = holdGeneration + 1
+			local generation = holdGeneration
+			C_Timer.After(holdSeconds, function()
+				if generation == holdGeneration then Planner.SetSellingListHeld(false) end
+			end)
+		end)
 	end
 	-- layout.columns: each column's right edge (from the row's right, negative) and width, set by list.Fill.
 	local function fillRow(row, data)
@@ -1628,9 +1643,18 @@ local function buildDetail(card, measures)
 		end
 		-- POST AT, with the count the next post takes.
 		local canPost = row.rowAction == "post" and not row.isHidden
-		for _, region in ipairs({ panel.postCaption, panel.postNote, panel.postStepper }) do region:SetShown(canPost) end
+		-- Override AH stock posts its whole count in one click: no count to pick.
+		local canPick = canPost and not row.isOverridden
+		for _, region in ipairs({ panel.postCaption, panel.postNote }) do region:SetShown(canPost) end
+		panel.postStepper:SetShown(canPick)
 		for _, button in ipairs(panel.postPicks) do button:Hide() end
-		if canPost then
+		if canPost and not canPick then
+			placeCaption(panel.postCaption)
+			panel.postCaption:SetText("POST AT " .. Style.GoldText(row.postPrice, "plain"))
+			panel.postNote:SetText(row.ahShare .. " to post")
+			panel.postNote:ClearAllPoints()
+			panel.postNote:SetPoint("BOTTOMRIGHT", content, "TOPLEFT", width, -(y - 8))
+		elseif canPost then
 			placeCaption(panel.postCaption)
 			panel.postCaption:SetText("POST AT " .. Style.GoldText(row.postPrice, "plain"))
 			panel.postNote:SetText(row.ahShare .. " to post")
@@ -1838,7 +1862,8 @@ local function buildDetail(card, measures)
 			panel.stockMark:ClearAllPoints()
 			panel.stockMark:SetPoint("TOPLEFT", markX - 1, 6)
 			panel.stockMark:SetHeight(22)
-			panel.stockMarkLabel:SetText(tostring(row.stock))
+			-- A stock under what is listed ends where the listed part ends.
+			panel.stockMarkLabel:SetText(tostring(math.max(row.stock, row.ahCount)))
 			panel.stockMarkLabel:ClearAllPoints()
 			panel.stockMarkLabel:SetPoint("BOTTOM", content, "TOPLEFT", markX, -(y - 10))
 		end
