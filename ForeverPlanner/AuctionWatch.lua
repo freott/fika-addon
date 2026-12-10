@@ -12,6 +12,13 @@ local dipRatio, bandRatio = 0.95, 0.12
 local soundGapSeconds = 3
 local lastSoundAt = -math.huge
 
+-- The AH usual the item tooltip and Trends show (Planner.ItemUsualNow), so the numbers match everywhere.
+local function usualOf(itemID)
+	local entry = Planner.ItemUsualNow(itemID)
+	return entry and entry.usual or nil
+end
+Planner.WatchUsualPrice = usualOf
+
 function Planner.IsAuctionWatchOn()
 	return Planner.isAuctionHouseOpen and not ForeverPlannerDB.settings.isAuctionChecksOff
 end
@@ -103,7 +110,7 @@ function Planner.NoteWatchPrice(itemID, lowest)
 		table.remove(prices, 1)
 	end
 	item.low, item.high = math.min(item.low, lowest), math.max(item.high, lowest)
-	local usual = Planner.ItemUsualPrice(itemID)
+	local usual = usualOf(itemID)
 	local isDipped = usual ~= nil and lowest <= usual * dipRatio
 	if isDipped and not item.isDipped and now - lastSoundAt >= soundGapSeconds then
 		lastSoundAt = now
@@ -118,7 +125,7 @@ end
 function Planner.AuctionWatchItem(itemID)
 	local item = watched[itemID]
 	if not item or item.isEmpty or not Planner.IsAuctionWatchOn() then return nil end
-	local usual, now = Planner.ItemUsualPrice(itemID), item.prices[#item.prices]
+	local usual, now = usualOf(itemID), item.prices[#item.prices]
 	local underPercent = usual and now <= usual * dipRatio and math.floor((1 - now / usual) * 100 + 0.5) or nil
 	return { times = item.times, prices = item.prices, low = item.low, high = item.high, usual = usual, underPercent = underPercent }
 end
@@ -161,6 +168,12 @@ function Planner.CreateWatchLine(parent)
 		end
 		texture:Show()
 		return texture
+	end
+
+	-- No item: hidden, and the watch's redraw leaves it hidden.
+	function line:Clear()
+		self.itemID = nil
+		self:Hide()
 	end
 
 	-- width: the line alone; the % stands right of it. Returns false without a price yet.
@@ -262,6 +275,11 @@ function scheduleSecond()
 		if not isFilled and GetTime() > scheduledAt then scheduleSecond() end
 	end)
 	isScheduling = false
+end
+
+-- After a fight (ForeverPlanner.lua): the seconds stood still, so their timer starts again; nothing is drawn now.
+function Planner.ResumeAuctionWatchSeconds()
+	scheduleSecond()
 end
 
 function Planner.CreateAuctionWatch(parent)

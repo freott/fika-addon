@@ -295,7 +295,7 @@ function Planner.CreateBuyListings(parent)
 		self.eachHead:ClearAllPoints()
 		self.eachHead:SetPoint("TOPRIGHT", self, "TOPLEFT", eachRight, -2)
 		local taken, cost = takenListings(listings, amount)
-		local usual = Planner.ItemUsualPrice(shoppingRow.itemID)
+		local usual = Planner.WatchUsualPrice(shoppingRow.itemID)
 		local y = 22
 		for index, part in ipairs(taken) do
 			local line = lineAt(index)
@@ -588,16 +588,17 @@ local function placeShoppingTile(tile, grid, measures)
 	tile.lowest:SetText(tile.lowestText)
 	tile.lowest:ClearAllPoints()
 	tile.lowest:SetPoint("RIGHT", tile, "TOPLEFT", grid.lowestRight, -middle)
-	-- Made on the first row with a watch line.
+	-- Made on the first row with a watch line. Placed before its first price too: the watch's own redraw
+	-- (Planner.RefreshAuctionWatch) shows it once a price comes, so it must already sit under its row.
 	if hasWatch then
 		tile.watchLine = tile.watchLine or Planner.CreateWatchLine(tile)
 		local lineLeft = rowIconSize + 12
-		if tile.watchLine:Fill(shoppingRow.itemID, grid.lowestRight - lineLeft - watchPercentWidth - 10, watchLineHeight) then
-			tile.watchLine:ClearAllPoints()
-			tile.watchLine:SetPoint("TOPLEFT", lineLeft, -(topHeight - 4))
-		end
+		tile.watchLine:ClearAllPoints()
+		tile.watchLine:SetPoint("TOPLEFT", lineLeft, -(topHeight - 4))
+		tile.watchLine:Fill(shoppingRow.itemID, grid.lowestRight - lineLeft - watchPercentWidth - 10, watchLineHeight)
 	elseif tile.watchLine then
-		tile.watchLine:Hide()
+		-- A reused row without a line: the watch's redraw must not show the last row's line again.
+		tile.watchLine:Clear()
 	end
 	tile.price:SetText(tile.priceText)
 	Style.SetTextColor(tile.price, tile.shoppingRow.section == "vendor" and "textDim" or "text")

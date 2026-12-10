@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.212.1", date = "2026-12-10", entries = {
+		{ title = "AH watch fixes", author = "Fredrik", text = "The 12 minute lines no longer overlap other rows, and AH watch uses the same AH usual as the item tooltip.", addons = { "Fika Planner" } },
+		{ title = "AH watch fixes", author = "Fredrik", text = "The 12 minute lines no longer overlap other rows, and AH watch uses the same AH usual as the item tooltip.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.212.0", date = "2026-12-10", entries = {
 		{ title = "AH watch", author = "Fredrik", text = "The shopping list watches AH prices every 10 s with one AH watch switch: each row shows its last 12 minutes and a sound plays when a price dips under AH usual.", addons = { "Fika Planner" } },
 	} },
@@ -90,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.194.0", date = "2026-12-06", entries = {
 		{ title = "New tab bar", author = "Fredrik", text = "The tabs for your character sit next to a smaller character picker, the other tabs on the right, Tools under the wrench, and profession cards take less room.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.193.7", date = "2026-12-06", entries = {
-		{ title = "Vendor opens Selling", author = "Fredrik", text = "Every vendor now opens the mini planner on Selling, with the items to sell and a Sell button, never on a profession.", addons = { "Fika Planner" } },
 	} },
 }
