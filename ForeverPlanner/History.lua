@@ -1000,8 +1000,10 @@ function Planner.CraftHistory(guid, routeKey)
 				crafts = part and whole and whole > 0 and math.floor(crafts * part / whole + 0.5) or crafts
 			end
 			local atAuction = values[8] >= 0 and math.min(crafts, values[10]) or 0
-			local plan = group.plan or { crafts = 0, spent = 0, earned = 0 }
-			plan.crafts, plan.spent = plan.crafts + crafts, plan.spent + crafts * values[7] + values[11]
+			-- learn: the pattern or training the step paid (in spent). auctionCrafts and auctionEarned: the part sold at AH.
+			local plan = group.plan or { crafts = 0, spent = 0, earned = 0, learn = 0, auctionCrafts = 0, auctionEarned = 0 }
+			plan.crafts, plan.spent, plan.learn = plan.crafts + crafts, plan.spent + crafts * values[7] + values[11], plan.learn + values[11]
+			plan.auctionCrafts, plan.auctionEarned = plan.auctionCrafts + atAuction, plan.auctionEarned + atAuction * math.max(0, values[8])
 			plan.earned = plan.earned + atAuction * math.max(0, values[8]) + (crafts - atAuction) * values[9]
 			group.plan = plan
 		end
@@ -1104,7 +1106,7 @@ function Planner.CraftHistory(guid, routeKey)
 	end
 	-- A section's plan only when every recipe row has one: a sum of some would read as the plan of all.
 	local function addUp(section)
-		local plan, isPlanned = { crafts = 0, spent = 0, earned = 0 }, true
+		local plan, isPlanned = { crafts = 0, spent = 0, earned = 0, learn = 0, auctionCrafts = 0, auctionEarned = 0 }, true
 		for _, row in ipairs(section.rows) do
 			for _, field in ipairs(countFields) do
 				local value = math.max(0, row[field] or 0)
@@ -1122,7 +1124,7 @@ function Planner.CraftHistory(guid, routeKey)
 	end
 	-- Done: every rank's crafts, what was learned and its plan (Gold making apart).
 	result.done = { spent = 0, madeBack = 0, crafts = 0, held = 0 }
-	local donePlan, isDonePlanned = { crafts = 0, spent = 0, earned = 0 }, true
+	local donePlan, isDonePlanned = { crafts = 0, spent = 0, earned = 0, learn = 0, auctionCrafts = 0, auctionEarned = 0 }, true
 	for rankIndex, section in pairs(result.ranks) do
 		addUp(section)
 		section.name, section.rankIndex = route.ranks[rankIndex].name, rankIndex

@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.206.0", date = "2026-12-10", entries = {
+		{ title = "Profit vs plan", author = "Fredrik", text = "Done ranks show how far their profit is from the plan, and their hover lists which crafts sold for less or more.", addons = { "Fika Planner" } },
+		{ title = "Profit vs plan", author = "Fredrik", text = "Day names on the Characters cooldown timeline no longer run past its right edge.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.205.0", date = "2026-12-10", entries = {
 		{ title = "Count disenchanting per character", author = "Viktor", text = "A Count disenchanting checkbox in the Professions settings, per character and off by default without Enchanting, so crafts go to a vendor or AH instead.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.192.0", date = "2026-12-06", entries = {
 		{ title = "Selling order ticket", author = "Fredrik", text = "The Selling right card shows AH listings first, then the bill of the next post: price, AH cut, what you get and the deposit.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.191.0", date = "2026-12-06", entries = {
-		{ title = "Selling table overhaul", author = "Fredrik", text = "Selling shows one slim line per item in TO DO, other items and Hidden groups, with the deposit and what you get; right-click a row to post it.", addons = { "Fika Planner" } },
 	} },
 }

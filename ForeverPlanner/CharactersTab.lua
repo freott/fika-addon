@@ -670,8 +670,11 @@ local function fillNextStrip(strip, entries, clockNow, stripWidth)
 		day.line:SetPoint("TOPLEFT", label.x, -4)
 		day.line:SetPoint("BOTTOMLEFT", label.x, 4)
 		day.line:SetShown(label.hasLine == true)
+		-- A day near the axis end goes left of its line, so its name never runs out of the strip.
+		local labelX, labelWidth = label.x + (label.hasLine and 8 or 0), Style.StringWidth(strip.measureClock, label.text)
+		if label.hasLine and labelX + labelWidth > axisWidth then labelX = label.x - 8 - labelWidth end
 		day.label:ClearAllPoints()
-		day.label:SetPoint("TOPLEFT", label.x + (label.hasLine and 8 or 0), -4)
+		day.label:SetPoint("TOPLEFT", labelX, -4)
 		day.label:SetText(label.text)
 		day.label:Show()
 	end

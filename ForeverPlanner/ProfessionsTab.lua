@@ -1021,7 +1021,10 @@ local function createRouteRowParts(row, list)
 		if button ~= "RightButton" then list.OnRowClick(self.data) else searchRowCraftAtAuction(self.data) end
 	end)
 	row:HookScript("OnEnter", function(self) list.OnRowEnter(self, self.data) end)
-	row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	row:SetScript("OnLeave", function()
+		GameTooltip:Hide()
+		if list.OnRowLeave then list.OnRowLeave() end
+	end)
 	addBanButton(row, function() list.OnBan(row.data.recipe or row.data.step.source) end)
 end
 
@@ -2299,11 +2302,21 @@ local function unsoldPlaces(row)
 	return places, (auctionNet or value or 0) * row.held
 end
 
--- "plan +5.40g": what the path planned, faint under the money.
-local function planText(plan)
-	if not plan then return nil end
-	local profit = plan.earned - plan.spent
-	return "plan " .. (profit < 0 and "-" or "+") .. Style.GoldText(profit, "plain")
+local function craftsChangeText(change)
+	if change == 0 then return Style.Colorize("textDim", "Same") end
+	return change < 0 and Style.Colorize("green", -change .. " fewer") or Style.Colorize("amber", change .. " more")
+end
+
+-- The plan's profit. A recipe row's spent never holds its pattern or training (History.lua keeps them as learned rows
+-- of the rank), so isRecipe leaves the plan's learn cost out too.
+local function planProfitOf(plan, isRecipe)
+	return plan.earned - plan.spent + (isRecipe and plan.learn or 0)
+end
+
+-- "-98.47g vs plan": a history record's profit ({ plan, spent, madeBack }) against the plan, faint under the money.
+local function planText(record, isRecipe)
+	if not record.plan then return nil end
+	return Style.GoldText((record.madeBack or 0) - record.spent - planProfitOf(record.plan, isRecipe), "profit") .. " vs plan"
 end
 
 -- A done row's parts, made on its first done draw: most rows never are one.
@@ -2445,6 +2458,28 @@ function fillDoneRow(row, data, layout)
 	end
 end
 
+-- Plan, Result and Diff cells of Crafts, Spent, Earned and Profit; result: { crafts, spent, madeBack }. Each Diff is
+-- what it did to the profit. learnSpent (a rank): the training and patterns in result.spent, shown as their own row
+-- against the plan's learn costs; without it (a recipe row) the plan's learn costs are left out. Also returns the
+-- result's profit and the plan's. Entries carry key, and isBold on Profit.
+local function planTableEntries(result, plan, learnSpent)
+	local profit = result.madeBack - result.spent
+	local planProfit = plan and planProfitOf(plan, learnSpent == nil)
+	local entries = { { "Crafts", plan and tostring(plan.crafts), tostring(result.crafts), plan and craftsChangeText(result.crafts - plan.crafts), key = "crafts" } }
+	local craftSpent, planCraftSpent = result.spent - (learnSpent or 0), plan and plan.spent - plan.learn
+	entries[#entries + 1] = { "Spent", plan and Style.GoldText(planCraftSpent), Style.GoldText(craftSpent),
+		plan and Style.GoldText(planCraftSpent - craftSpent, "profit"), key = "spent" }
+	if learnSpent then
+		entries[#entries + 1] = { "Training and patterns", plan and Style.GoldText(plan.learn), Style.GoldText(learnSpent),
+			plan and Style.GoldText(plan.learn - learnSpent, "profit"), key = "learn" }
+	end
+	entries[#entries + 1] = { "Earned", plan and Style.GoldText(plan.earned), Style.GoldText(result.madeBack),
+		plan and Style.GoldText(result.madeBack - plan.earned, "profit"), key = "earned" }
+	entries[#entries + 1] = { "Profit", plan and Style.GoldText(planProfit, "profit"), Style.GoldText(profit, "profit"),
+		plan and Style.GoldText(profit - planProfit, "profit"), key = "profit", isBold = true }
+	return entries, profit, planProfit
+end
+
 -- The open done row: plan against result (Crafts, Spent, Earned, Profit; only the result without a plan), then how
 -- the crafts left: SOLD, OTHER, UNSOLD and DEPOSITS LOST by day, beside the table when there is room.
 local doneCellWidth, doneListGap, doneListMin = 96, 28, 260
@@ -2510,7 +2545,6 @@ local function createDonePanel(parent, measures)
 		local row, plan = data.row, data.row.plan
 		local labelWidth = textWidth(measures.body, "Earned") + 24
 		local gridWidth = labelWidth + (plan and 3 or 1) * doneCellWidth
-		local profit, planProfit = row.madeBack - row.spent, plan and plan.earned - plan.spent
 		local crafted = {}
 		for _, day in ipairs(row.crafted) do
 			crafted[#crafted + 1] = date("%b %d", day.at) .. "   " .. historyRange(day.from, day.to) .. "   ×" .. day.count .. "   " .. Style.GoldText(day.copper)
@@ -2518,17 +2552,14 @@ local function createDonePanel(parent, measures)
 		for _, day in ipairs(row.deposits) do
 			crafted[#crafted + 1] = date("%b %d", day.at) .. "   " .. day.label .. " deposit ×" .. day.count .. "   " .. Style.GoldText(day.copper)
 		end
-		local craftsDiff = plan and row.crafts - plan.crafts
-		local entries = {
-			{ "Crafts", plan and tostring(plan.crafts), tostring(row.crafts), craftsDiff and (craftsDiff > 0 and Style.Colorize("amber", craftsDiff .. " more")
-				or craftsDiff < 0 and Style.Colorize("green", -craftsDiff .. " fewer") or Style.Colorize("faint", "Same")) },
-			{ "Spent", plan and Style.GoldText(plan.spent), Style.GoldText(row.spent), plan and Style.GoldText(plan.spent - row.spent, "profit"),
-				tooltip = "Crafted", tooltipBody = table.concat(crafted, "\n") },
-			{ "Earned", plan and Style.GoldText(plan.earned), Style.GoldText(row.madeBack), plan and Style.GoldText(row.madeBack - plan.earned, "profit") },
-			{ "Profit", plan and Style.GoldText(planProfit, "profit"), Style.GoldText(profit, "profit"), plan and Style.GoldText(profit - planProfit, "profit"),
-				tooltip = row.held > 0 and data.afterSale > 0 and "If unsold sell at AH today" or nil,
-				tooltipBody = Style.GoldText(profit + data.afterSale, "profit") },
-		}
+		local entries, profit = planTableEntries(row, plan)
+		for _, entry in ipairs(entries) do
+			if entry.key == "spent" then entry.tooltip, entry.tooltipBody = "Crafted", table.concat(crafted, "\n") end
+			if entry.key == "profit" then
+				entry.tooltip = row.held > 0 and data.afterSale > 0 and "If unsold sell at AH today" or nil
+				entry.tooltipBody = Style.GoldText(profit + data.afterSale, "profit")
+			end
+		end
 		local y = 0
 		for index, head in ipairs(panel.heads) do
 			if plan then head:SetText(donePlanHeads[index]) end
@@ -2636,7 +2667,7 @@ local function doneRowsOf(rows, sectionKey, section, route, openKey)
 		local key = "done:" .. sectionKey .. ":" .. historyRow.kind .. ":" .. (historyRow.recipe and (historyRow.recipe.spellID or historyRow.recipe.itemID)
 			or historyRow.itemID or historyRow.rankIndex) .. ":" .. (historyRow.at or "")
 		local data = { kind = isRecipe and "done" or "doneLearned", key = key, row = historyRow, name = name, icon = icon,
-			costText = costText(historyRow.spent - (historyRow.madeBack or 0)), planText = isRecipe and planText(historyRow.plan) or nil }
+			costText = costText(historyRow.spent - (historyRow.madeBack or 0)), planText = isRecipe and planText(historyRow, true) or nil }
 		if isRecipe then
 			data.crafts, data.held = historyRow.crafts, historyRow.held
 			data.subText = historyRow.isForGold and nil or historyRange(historyRow.from, historyRow.to)
@@ -2661,7 +2692,188 @@ local function doneSectionRow(sectionKey, title, rangeText, section, isExpanded)
 		crafts = section.crafts > 0 and section.crafts or nil, held = section.held,
 		soldText = section.crafts > 0 and section.held == 0 and "All sold" or nil,
 		unsoldText = section.held > 0 and (section.held .. " unsold") or nil,
-		costText = costText(section.spent - section.madeBack), planText = planText(section.plan) }
+		costText = costText(section.spent - section.madeBack), planText = planText(section),
+		section = section }
+end
+
+-- A done rank's recipes against the plan: NOT SOLD YET (worth at AH today), SOLD FOR LESS and SOLD FOR MORE (each
+-- sold craft against the plan's money per craft for its way: AH crafts against the plan's AH price, the rest against
+-- its rest value). Also returns what all the unsold make if they sell at AH today.
+-- Under 1 silver each is neither more nor less: GoldText shows such amounts with 4 decimals.
+local planEachMin = 100
+local function rankPlanGroups(section)
+	local unsold, less, more, afterSaleTotal = {}, {}, {}, 0
+	for _, row in ipairs(section.rows) do
+		if row.kind == "recipe" then
+			local _, afterSale = unsoldPlaces(row)
+			afterSaleTotal = afterSaleTotal + afterSale
+			if row.held > 0 then
+				unsold[#unsold + 1] = { row = row, sub = row.held .. " unsold", copper = afterSale,
+					money = afterSale > 0 and Style.GoldText(afterSale) or Style.Colorize("amber", "No price"), note = afterSale > 0 and "at AH today" or nil }
+			end
+			local plan, sold = row.plan, row.soldAh + row.soldVendor
+			if plan and plan.crafts > 0 and sold > 0 then
+				local average, restCrafts = plan.earned / plan.crafts, plan.crafts - plan.auctionCrafts
+				local auctionEach = plan.auctionCrafts > 0 and plan.auctionEarned / plan.auctionCrafts or average
+				local restEach = restCrafts > 0 and (plan.earned - plan.auctionEarned) / restCrafts or average
+				local eachDiff = (row.madeBack - row.soldAh * auctionEach - row.soldVendor * restEach) / sold
+				if math.abs(eachDiff) >= planEachMin then
+					local group = eachDiff < 0 and less or more
+					group[#group + 1] = { row = row, copper = eachDiff * sold, money = Style.GoldText(eachDiff * sold, "profit"),
+						sub = sold .. " sold, " .. Style.GoldText(math.abs(eachDiff), "plain") .. (eachDiff < 0 and " less" or " more") .. " each" }
+				end
+			end
+		end
+	end
+	table.sort(unsold, function(first, second) return first.copper > second.copper end)
+	table.sort(less, function(first, second) return first.copper < second.copper end)
+	table.sort(more, function(first, second) return first.copper > second.copper end)
+	return { { caption = "NOT SOLD YET", items = unsold }, { caption = "SOLD FOR LESS", items = less }, { caption = "SOLD FOR MORE", items = more } },
+		afterSaleTotal
+end
+
+-- Hover on a done rank with a plan: Plan, Result and Diff, the profit if the unsold sell at AH today, then
+-- rankPlanGroups.
+local rankPlanGridRow, rankPlanItemRow, rankPlanMinWidth = 28, 40, 440
+local function createRankPlanPopover(parent)
+	local popover = CreateFrame("Frame", nil, parent)
+	popover:SetFrameStrata("TOOLTIP")
+	popover:SetClampedToScreen(true)
+	popover:Hide()
+	Style.Popover(popover)
+	popover.title = Style.Text(popover, Style.size.title, "text", true)
+	popover.title:SetPoint("TOPLEFT", popoverPadding, -14)
+	popover.range = Style.Text(popover, Style.size.caption, "textDim")
+	popover.range:SetPoint("LEFT", popover.title, "RIGHT", 8, 0)
+	popover.measure = Style.Text(popover, Style.size.body)
+	popover.measure:Hide()
+	popover.heads = {}
+	for index, head in ipairs(donePlanHeads) do
+		popover.heads[index] = Style.Text(popover, Style.size.caption, "textDim")
+		popover.heads[index]:SetJustifyH("RIGHT")
+		popover.heads[index]:SetText(head)
+	end
+	popover.headLine = Style.Hairline(popover, 0.18)
+	popover.gridRows, popover.captions, popover.items = {}, {}, {}
+	local function gridRow(index)
+		if popover.gridRows[index] then return popover.gridRows[index] end
+		local row = CreateFrame("Frame", nil, popover)
+		row:SetHeight(rankPlanGridRow)
+		row.label = Style.Text(row, Style.size.body)
+		row.label:SetPoint("LEFT")
+		row.cells = {}
+		for cell = 1, 3 do
+			row.cells[cell] = Style.Text(row, Style.size.body, "text")
+			row.cells[cell]:SetJustifyH("RIGHT")
+		end
+		popover.gridRows[index] = row
+		return row
+	end
+	local function itemRow(index)
+		if popover.items[index] then return popover.items[index] end
+		local row = CreateFrame("Frame", nil, popover)
+		row:SetHeight(rankPlanItemRow)
+		row.icon = Style.Icon(row, 28)
+		row.icon:SetPoint("LEFT")
+		row.name = Style.Text(row, Style.size.body)
+		row.name:SetPoint("TOPLEFT", 38, -2)
+		row.sub = Style.Text(row, Style.size.caption, "faint")
+		row.sub:SetPoint("TOPLEFT", 38, -21)
+		row.money = Style.Text(row, Style.size.body)
+		row.money:SetJustifyH("RIGHT")
+		row.note = Style.Text(row, Style.size.caption, "faint")
+		row.note:SetJustifyH("RIGHT")
+		row.note:SetPoint("TOPRIGHT", 0, -21)
+		popover.items[index] = row
+		return row
+	end
+	-- data: a doneRank row's data with a planned section.
+	function popover:Fill(data)
+		local section = data.section
+		self.title:SetText(section.name or data.title)
+		self.range:SetText(data.rangeText or "")
+		local groups, afterSale = rankPlanGroups(section)
+		local learnSpent = 0
+		for _, row in ipairs(section.rows) do
+			if row.kind ~= "recipe" then learnSpent = learnSpent + row.spent end
+		end
+		local entries, profit, planProfit = planTableEntries(section, section.plan, learnSpent)
+		if section.held > 0 and afterSale > 0 then
+			entries[5] = { "If unsold sell at AH today", nil, Style.GoldText(profit + afterSale, "profit"), Style.GoldText(profit + afterSale - planProfit, "profit") }
+		end
+		local labelWidth = 0
+		for _, entry in ipairs(entries) do labelWidth = math.max(labelWidth, textWidth(self.measure, entry[1])) end
+		labelWidth = labelWidth + 24
+		local nameWidth, moneyWidth = 0, 0
+		for _, group in ipairs(groups) do
+			for _, item in ipairs(group.items) do
+				nameWidth = math.max(nameWidth, textWidth(self.measure, item.row.recipe.name), textWidth(self.measure, item.sub))
+				moneyWidth = math.max(moneyWidth, textWidth(self.measure, item.money), item.note and textWidth(self.measure, item.note) or 0)
+			end
+		end
+		local innerWidth = math.max(rankPlanMinWidth - 2 * popoverPadding, labelWidth + 3 * doneCellWidth, 38 + nameWidth + 16 + moneyWidth)
+		for index, head in ipairs(self.heads) do
+			head:ClearAllPoints()
+			head:SetPoint("TOPRIGHT", self, "TOPLEFT", popoverPadding + innerWidth - (3 - index) * doneCellWidth, -50)
+		end
+		self.headLine:ClearAllPoints()
+		self.headLine:SetPoint("TOPLEFT", popoverPadding, -74)
+		self.headLine:SetPoint("TOPRIGHT", -popoverPadding, -74)
+		local y = 78
+		for index, entry in ipairs(entries) do
+			local row = gridRow(index)
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", popoverPadding, -y)
+			row:SetWidth(innerWidth)
+			row.label:SetText(entry[1])
+			row.label:SetFontObject(Style.FontObject(Style.size.body, entry.isBold))
+			Style.SetTextColor(row.label, entry.isBold and "text" or "textDim")
+			for cell = 1, 3 do
+				local text = row.cells[cell]
+				text:SetFontObject(Style.FontObject(Style.size.body, entry.isBold))
+				text:SetText(entry[cell + 1] or "")
+				text:ClearAllPoints()
+				text:SetPoint("RIGHT", row, "RIGHT", -(3 - cell) * doneCellWidth, 0)
+			end
+			row:Show()
+			y = y + rankPlanGridRow
+		end
+		for index = #entries + 1, #self.gridRows do self.gridRows[index]:Hide() end
+		local captionIndex, itemIndex = 0, 0
+		for _, group in ipairs(groups) do
+			if #group.items > 0 then
+				captionIndex = captionIndex + 1
+				local caption = self.captions[captionIndex] or Style.Text(self, Style.size.caption, "gold", true)
+				self.captions[captionIndex] = caption
+				caption:SetText(group.caption)
+				caption:ClearAllPoints()
+				caption:SetPoint("TOPLEFT", popoverPadding, -(y + 14))
+				caption:Show()
+				y = y + 38
+				for _, item in ipairs(group.items) do
+					itemIndex = itemIndex + 1
+					local row = itemRow(itemIndex)
+					row:ClearAllPoints()
+					row:SetPoint("TOPLEFT", popoverPadding, -y)
+					row:SetWidth(innerWidth)
+					row.icon:SetIcon(Planner.StepIcon(item.row.recipe))
+					row.name:SetText(item.row.recipe.name)
+					row.sub:SetText(item.sub)
+					row.note:SetText(item.note or "")
+					row.money:SetText(item.money)
+					row.money:ClearAllPoints()
+					row.money:SetPoint(item.note and "TOPRIGHT" or "RIGHT", 0, item.note and -2 or 0)
+					row:Show()
+					y = y + rankPlanItemRow
+				end
+			end
+		end
+		for index = captionIndex + 1, #self.captions do self.captions[index]:Hide() end
+		for index = itemIndex + 1, #self.items do self.items[index]:Hide() end
+		self:SetSize(innerWidth + 2 * popoverPadding, y + 12)
+		self:Show()
+	end
+	return popover
 end
 
 -- The plan settings: a "Settings" chip by the view switch opens a panel of sliders and checkboxes.
@@ -3041,6 +3253,11 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		fillRow(row, data, layout)
 		-- The badge follows the mouse, not the frame's last row: shown only on a row the mouse is on that can be banned.
 		row:SetBanShown(row:IsMouseOver() or row.banButton:IsMouseOver())
+		-- The rank hover follows the row's new data too.
+		if column.rankPlanPopover and column.rankPlanPopover:IsShown() and row:IsMouseOver() then
+			column.OnRowLeave()
+			column.OnRowEnter(row, data)
+		end
 	end
 	local view = CreateScrollBoxListLinearView()
 	view:SetElementExtentCalculator(function(_, data) return data.height end)
@@ -3061,6 +3278,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 	Style.Wrap(column.message)
 
 	function column.OnRowClick(data)
+		column.OnRowLeave()
 		if data.kind == "doneRank" then
 			PlaySound(data.isExpanded and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 			actions.ToggleDoneSection(data.sectionKey)
@@ -3101,7 +3319,20 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		Planner.ShowBlacklistDialog(recipe, function() actions.ToggleBlocked(recipe.spellID) end)
 	end
 	-- Route rows use the game's tooltip place: beside the row it would cover the open step.
+	function column.OnRowLeave()
+		if column.rankPlanPopover then column.rankPlanPopover:Hide() end
+	end
 	function column.OnRowEnter(row, data, isTitle)
+		if data.kind == "doneRank" and data.section.plan then
+			if not column.rankPlanPopover then
+				column.rankPlanPopover = createRankPlanPopover(card)
+				card:HookScript("OnHide", column.OnRowLeave)
+			end
+			column.rankPlanPopover:Fill(data)
+			column.rankPlanPopover:ClearAllPoints()
+			column.rankPlanPopover:SetPoint("TOPLEFT", row, "TOPRIGHT", 8, 0)
+			return
+		end
 		if data.kind == "goal" or data.kind == "now" or data.kind == "doneRank" or (data.isOpen and not isTitle) then return end
 		if data.kind == "done" or data.kind == "doneLearned" then
 			-- What you crafted, or the pattern you paid.
@@ -3243,6 +3474,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		for _, region in ipairs({ column.doneCaption, column.doneTotal, column.donePlan, column.toGoCaption }) do region:Hide() end
 		if column.sellBlock then column.sellBlock:Hide() end
 		if column.sellPopover then column.sellPopover:Hide() end
+		column.OnRowLeave()
 		column.blacklistLink:Hide()
 		if column.swapsLink then column.swapsLink:Hide() end
 		if column.countsLink then column.countsLink:Hide() end
@@ -3681,11 +3913,6 @@ local altIconSize, optionsFirstShown = 32, 6
 local cardPadding = 12
 
 -- "12 fewer" green, "3 more" amber, "Same" dim.
-local function craftsChangeText(change)
-	if change == 0 then return Style.Colorize("textDim", "Same") end
-	return change < 0 and Style.Colorize("green", -change .. " fewer") or Style.Colorize("amber", change .. " more")
-end
-
 -- The crafts and profit of steps inside the skill range from to `to`: a step half inside counts its crafts in the
 -- range and that share of its money; its pattern or training counts when its first point is inside. Nil profit when a
 -- step has no price.
@@ -7048,7 +7275,7 @@ function Planner.BuildProfessionsTab(panel)
 				planTotalText = planHasCost and costText(planTotal) or nil,
 				sell = sellShown(sell),
 				doneTotalText = history and history.done.crafts > 0 and costText(history.done.spent - history.done.madeBack) or nil,
-				donePlanText = history and planText(history.done.plan),
+				donePlanText = history and planText(history.done),
 			}, leftWidth)
 		end
 		if isHistory then return end
