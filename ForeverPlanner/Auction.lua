@@ -322,6 +322,9 @@ end
 -- One commodity search per item gives the lowest listing for this visit.
 ----------------------------------------------------------------------------------------------------
 local lowestListings, searchedItemIDs, searchQueue = {}, {}, {}
+-- A shopping row's open Buy (ShoppingList.lua): the listings of its last search this visit, cheapest first, without
+-- your own. { listings = { price (each), count } }. A commodity's are the ones StartCommoditiesPurchase takes in order.
+local buyListings, maxBuyListings = {}, 30
 -- The Gear tab's Check AH: one browse per random-suffix slot, one at a time, after the item searches.
 local browseQueue, pendingBrowse, answeredBrowses, gearCheck = {}, nil, {}, nil
 -- The Gear tab works out its slots again when this goes up.
@@ -435,6 +438,34 @@ function Planner.ListingSearchProgress(itemIDs)
 	return answered, searched
 end
 
+function Planner.BuyListings(itemID)
+	return buyListings[itemID]
+end
+
+-- True when the item's listings changed.
+local function rememberBuyListings(itemID, listings)
+	local previous = buyListings[itemID]
+	local isSame = previous ~= nil and #previous.listings == #listings
+	for index = 1, isSame and #listings or 0 do
+		local before, now = previous.listings[index], listings[index]
+		isSame = isSame and before.price == now.price and before.count == now.count
+	end
+	if not isSame then buyListings[itemID] = { listings = listings } end
+	return not isSame
+end
+
+local function readCommodityListings(itemID)
+	local listings = {}
+	local isCounted, count = pcall(C_AuctionHouse.GetNumCommoditySearchResults, itemID)
+	for index = 1, math.min(isCounted and count or 0, maxBuyListings) do
+		local isRead, result = pcall(C_AuctionHouse.GetCommoditySearchResultInfo, itemID, index)
+		-- A price tier with your own units counts only the others'.
+		local count = isRead and result and result.unitPrice and result.quantity - (result.containsOwnerItem and (result.numOwnerItems or result.quantity) or 0)
+		if count and count > 0 then listings[#listings + 1] = { price = result.unitPrice, count = count } end
+	end
+	return rememberBuyListings(itemID, listings)
+end
+
 -- isQuiet: the Selling checks (Selling.lua), which search every 10 s; their answers redraw only a changed price.
 local quietItemIDs = {}
 function Planner.SearchLowestListings(itemIDs, isAgain, isQuiet)
@@ -514,7 +545,9 @@ function Planner.HandleSellEvent(event, ...)
 			searchAgain(itemID)
 		elseif searchedItemIDs[itemID] then
 			local isRead, result = pcall(C_AuctionHouse.GetCommoditySearchResultInfo, itemID, 1)
-			return rememberChecked(itemID, isRead and result and result.unitPrice or nil) or not quietItemIDs[itemID]
+			-- Only the open row shows the listings, so only its change redraws.
+			local isListingChanged = readCommodityListings(itemID) and Planner.OpenBuyItemID() == itemID
+			return rememberChecked(itemID, isRead and result and result.unitPrice or nil) or isListingChanged or not quietItemIDs[itemID]
 		end
 		return isPriceRead(itemID)
 	elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
@@ -523,14 +556,19 @@ function Planner.HandleSellEvent(event, ...)
 		if itemKey and searchedItemIDs[itemKey.itemID] and (itemKey.itemSuffix or 0) == 0 and isMissingAnswer(itemKey, false) then
 			searchAgain(itemKey.itemID)
 		elseif itemKey and searchedItemIDs[itemKey.itemID] and (itemKey.itemSuffix or 0) == 0 then
-			local lowest
+			local lowest, listings = nil, {}
 			local isCounted, count = pcall(C_AuctionHouse.GetNumItemSearchResults, itemKey)
 			for index = 1, isCounted and count or 0 do
 				local isRead, result = pcall(C_AuctionHouse.GetItemSearchResultInfo, itemKey, index)
 				local buyout = isRead and result and result.buyoutAmount
 				if buyout and buyout > 0 and (not lowest or buyout < lowest) then lowest = buyout end
+				if buyout and buyout > 0 and not result.containsOwnerItem then listings[#listings + 1] = { price = buyout, count = result.quantity or 1 } end
 			end
-			return rememberChecked(itemKey.itemID, lowest) or not quietItemIDs[itemKey.itemID]
+			-- Another search may answer in its own order: sorted before the cut.
+			table.sort(listings, function(a, b) return a.price < b.price end)
+			for index = #listings, maxBuyListings + 1, -1 do listings[index] = nil end
+			local isListingChanged = rememberBuyListings(itemKey.itemID, listings) and Planner.OpenBuyItemID() == itemKey.itemID
+			return rememberChecked(itemKey.itemID, lowest) or isListingChanged or not quietItemIDs[itemKey.itemID]
 		end
 		return itemKey ~= nil and isPriceRead(itemKey.itemID)
 	elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
@@ -538,7 +576,8 @@ function Planner.HandleSellEvent(event, ...)
 	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
 		sendQueuedSearches()
 	elseif event == "AUCTION_HOUSE_CLOSED" then
-		lowestListings, searchedItemIDs, searchQueue, answeredItemIDs, quietItemIDs = {}, {}, {}, {}, {}
+		lowestListings, searchedItemIDs, searchQueue, answeredItemIDs, quietItemIDs, buyListings = {}, {}, {}, {}, {}, {}
+		Planner.CloseBuyListings()
 		browseQueue, pendingBrowse, answeredBrowses, gearCheck = {}, nil, {}, nil
 		Planner.priceVersion = Planner.priceVersion + 1
 		return true
@@ -861,6 +900,10 @@ local function isCommodity(itemID)
 	return (select(8, C_Item.GetItemInfo(itemID)) or 1) > 1
 end
 
+function Planner.IsCommodityItem(itemID)
+	return C_AuctionHouse ~= nil and isCommodity(itemID)
+end
+
 -- The Buy buttons a redraw grayed during the purchase come back with the next one.
 local function fail(message)
 	purchase.state, purchase.message = "failed", message
@@ -960,6 +1003,9 @@ end
 
 local function succeed()
 	recordBought(purchase.itemID, purchase.count)
+	-- The bought listings are gone: an open row searches its item again.
+	buyListings[purchase.itemID] = nil
+	if Planner.OpenBuyItemID() == purchase.itemID then Planner.SearchLowestListings({ purchase.itemID }, true) end
 	-- The listing's price was this auction's; the next one costs more, so the panel drops it until a new search.
 	if purchase.itemKey then
 		gearListings[listingKey(purchase.itemKey)] = nil

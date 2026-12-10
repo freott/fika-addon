@@ -9,7 +9,7 @@ local windowWidth, padding, cardPadding, gap = 352, 16, 14, 12
 local cardWidth = windowWidth - 2 * padding
 -- The footer sits in a card like the Professions tab's, so its buttons keep the full window's bottom and right edges.
 local footerWidth = cardWidth - 2 * cardPadding
-local rowIconSize, stepIconSize = 24, 40
+local rowIconSize, stepIconSize, miniBuyWidth = 24, 40, 80
 local maxSkill = 300
 local mini, header, area, body
 -- Which window opened it ("profession", "auctionHouse", "vendor" or "trainer"); nil when the player opened it. Only
@@ -119,8 +119,61 @@ local function createRow(parent)
 	Planner.SearchItemOnRightClick(row, function(self) return self.itemID end)
 	-- data: { itemID, icon, name, mid, right, chipKind and chipText (in place of right), isSelected }; midWidth and
 	-- rightWidth: the card's column widths.
+	-- An AH row still to buy, at AH: have/need under the name, Buy under the total, the listings under both when open.
+	local function fillBuyRow(self, data, width)
+		local shoppingRow = data.shoppingRow
+		local isOpen = shoppingRow.itemKey == nil and Planner.OpenBuyItemID() == shoppingRow.itemID
+		self.rowBuy = self.rowBuy or Planner.CreateRowBuy(self, miniBuyWidth)
+		if isOpen and not self.close then
+			self.close = Style.GlyphButton(self, "chevron", function(button) Planner.ToggleBuyListings(button.itemID) end)
+			self.close.glyph:SetRotation(math.pi)
+			Style.Border(self.close, "white", 0.16)
+			self.listings = Planner.CreateBuyListings(self)
+		end
+		self.rowBuy:SetShown(not isOpen)
+		if self.close then
+			self.close:SetShown(isOpen)
+			self.listings:SetShown(isOpen)
+		end
+		self.right:SetText(data.right or "")
+		self.right:ClearAllPoints()
+		self.right:SetPoint("TOPRIGHT", -8, -8)
+		local rightWidth = textWidth("body", plainText(data.right or ""))
+		self.mid:SetText(data.mid or "")
+		self.mid:ClearAllPoints()
+		local nameWidth = width - (8 + rowIconSize + 12) - (8 + rightWidth + 16)
+		self.name:SetWidth(nameWidth)
+		self.name:SetText(data.name)
+		local lines = Style.LineCount(measures.body, data.name, nameWidth)
+		self.name:SetHeight(lines * 20)
+		self.mid:SetPoint("TOPLEFT", 8 + rowIconSize + 12, -(8 + lines * 20 + 4))
+		local buttonTop = 8 + math.max(lines * 20, 20) + 2
+		local height = buttonTop + 28 + 8
+		local button = isOpen and self.close or self.rowBuy
+		if isOpen then self.close.itemID = shoppingRow.itemID else self.rowBuy:Fill(shoppingRow) end
+		button:ClearAllPoints()
+		button:SetPoint("TOPRIGHT", -8, -buttonTop)
+		if isOpen then
+			local panelWidth = width - 16
+			self.listings:ClearAllPoints()
+			self.listings:SetPoint("TOPLEFT", 8, -height)
+			height = height + self.listings:Fill(shoppingRow, { width = panelWidth, eachRight = panelWidth - 80, eachWidth = 64,
+				totalRight = panelWidth, buyWidth = miniBuyWidth, isNarrow = true })
+		end
+		self:SetSize(width, height)
+		self:Show()
+		return height
+	end
+
 	function row:Fill(data, width, midWidth, rightWidth)
 		self.itemID = data.itemID
+		local hasBuy = data.shoppingRow ~= nil
+		-- Hidden only when this row shows no Buy: a click in progress would be lost.
+		if self.rowBuy and not hasBuy then self.rowBuy:Hide() end
+		if self.close and not hasBuy then
+			self.close:Hide()
+			self.listings:Hide()
+		end
 		local icon = data.icon or (data.itemID and C_Item.GetItemIconByID(data.itemID))
 		local quality = data.itemID and select(3, C_Item.GetItemInfo(data.itemID))
 		self.icon:SetIcon(icon, quality)
@@ -134,6 +187,7 @@ local function createRow(parent)
 			self.chip:ClearAllPoints()
 			self.chip:SetPoint("TOPRIGHT", -8, -6)
 		end
+		if hasBuy then return fillBuyRow(self, data, width) end
 		self.mid:SetText(data.mid or "")
 		self.mid:ClearAllPoints()
 		self.mid:SetPoint("TOPRIGHT", -(8 + (rightWidth > 0 and rightWidth + 16 or 0)), -8)
@@ -540,7 +594,8 @@ local function createFooter(parent)
 			self.left:SetText((lineState.placeVerb and (lineState.placeVerb .. " ") or "") .. lineState.title)
 			Style.SetTextColor(self.left, "amber")
 		end
-		local second = state.second and state.second.label and state.second
+		-- At AH each row of its list has its own Buy, so the second button keeps only what no row does (Craft, Open).
+		local second = state.second and state.second.label and not (self.hasRowBuy and state.second.mode == "ah") and state.second or nil
 		self.secondButton:SetShown(second ~= nil)
 		local primaryWidth = footerWidth
 		if second then
@@ -599,7 +654,9 @@ local function auctionList(state)
 	for _, row in ipairs(section.rows) do
 		rows[#rows + 1] = { itemID = row.itemID, name = Planner.ItemName(row), mid = haveNeedText(row.have, row.need),
 			right = row.buy > 0 and (row.total and Style.GoldText(row.total) or Style.Colorize("amber", "No price")) or nil,
-			isSelected = purchase and purchase.itemID == row.itemID or false }
+			isSelected = purchase and purchase.itemID == row.itemID or false,
+			-- Buy on the row, at AH only: the mini shows this list away from it too.
+			shoppingRow = Planner.isAuctionHouseOpen and row.buy > 0 and row.itemID and row or nil }
 	end
 	return { glyph = "auction", caption = "Buy", captionRight = section.total > 0 and Style.GoldText(section.total) or nil, rows = rows }
 end
@@ -831,13 +888,12 @@ local function drawMini()
 			fishing and fishingProfession and fishingProfession.max or nil)
 	end
 	-- The switch, the vendor rows and the footer take clicks, drags and typing: hidden only when this draw does not show them.
-	local shownSegment, isVendorCardShown, isFooterShown
+	local shownSegment, isVendorCardShown, isFooterShown, isListCardShown
 	if sessionCard then sessionCard:Hide() end
 	if castCard then castCard:Hide() end
 	stepCard:Hide()
 	nextCard:Hide()
 	messageCard:Hide()
-	listCard:Hide()
 	sellingCard:Hide()
 	local selling
 	local y = 0
@@ -888,7 +944,10 @@ local function drawMini()
 		Planner.SetDisenchantTarget(footer.disenchant, nil)
 	else
 		local function placeList(list)
-			if list then place(listCard, listCard:Fill(list)) end
+			if list then
+				isListCardShown = true
+				place(listCard, listCard:Fill(list))
+			end
 		end
 		if view == "craft" or view == "none" then
 			if state.currentStep then
@@ -937,6 +996,7 @@ local function drawMini()
 				footerState = nil
 			end
 		end
+		footer.hasRowBuy = view == "ah" or view == "none"
 		isFooterShown = footer:Fill(footerState)
 		if not isFooterShown and not InCombatLockdown() then footer.useItem:Hide() end
 	end
@@ -944,6 +1004,7 @@ local function drawMini()
 		if segment ~= shownSegment then segment:Hide() end
 	end
 	if not isVendorCardShown then vendorCard:Hide() end
+	if not isListCardShown then listCard:Hide() end
 	if not isFooterShown then footer:Hide() end
 	mini:SetHeight(Planner.windowHeight)
 	footerCard:SetShown(footer:IsShown())

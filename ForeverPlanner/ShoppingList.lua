@@ -1,5 +1,4 @@
--- The shopping list both the Professions and the Gear tab show: tiles in groups (AH, Vendor, Favor, Craft, In your bags) with
--- their totals, and the footer with the one action button. Rows come from Planner.PriceShoppingRows (Path.lua).
+-- The shopping list both the Professions and the Gear tab show: rows in groups (AH, Vendor, Favor, Craft, In your bags), and the footer with the one action button. Rows come from Planner.PriceShoppingRows (Path.lua).
 
 local _, Planner = ...
 local Style = Planner.Style
@@ -88,49 +87,275 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The shopping list
 ----------------------------------------------------------------------------------------------------
-local shoppingTileWidth, shoppingIconSize, shoppingButtonHeight = 72, 44, 22
+-- One grid for every group: icon, name over have/need, Lowest, Total, and Buy at AH. Rows are 52 px; a name that
+-- wraps makes its row taller.
+local rowIconSize, rowMinHeight, columnGap, buyWidth, moreWidth, buyHeight = 32, 52, 10, 96, 26, 28
+local lowestMinWidth, totalMinWidth = 64, 70
 local groupTitles = { ah = "AH", vendor = "Vendor", favor = "Favor", craft = "Craft", bags = "In your bags" }
-local fillColors = { full = "green", short = "amber", low = "redHi" }
+local groupHeads = { ah = { "Lowest", "Total" }, vendor = { "Each", "Total" } }
+
+-- The open Buy of a shopping row: one at a time, shared by the window and the mini planner. amount: the stepper's
+-- count, nil for what is missing.
+local openBuy = { itemID = nil, amount = nil }
+
+function Planner.OpenBuyItemID()
+	return openBuy.itemID
+end
+
+-- AH close (Auction.lua): the open row and its amount belong to one visit.
+function Planner.CloseBuyListings()
+	openBuy.itemID, openBuy.amount = nil, nil
+end
+
+-- Opens or closes a row's listings. Its first open this visit searches the item, through the queue the checks use.
+-- A click redraws at once.
+function Planner.ToggleBuyListings(itemID)
+	if InCombatLockdown() then return end
+	if openBuy.itemID == itemID then itemID = nil end
+	openBuy.itemID, openBuy.amount = itemID, nil
+	if itemID and Planner.isAuctionHouseOpen and not Planner.BuyListings(itemID) then Planner.SearchLowestListings({ itemID }, true) end
+	Planner.RefreshWindow()
+end
+
+-- What Buy buys: what is missing, a pattern or a gear listing once. The footer's AH Buy (Planner.ActionBarState) buys the same.
+function Planner.RowPurchase(shoppingRow)
+	return { itemID = shoppingRow.itemID, itemKey = shoppingRow.itemKey, name = Planner.ItemName(shoppingRow),
+		count = shoppingRow.isPattern and 1 or shoppingRow.buy, shownTotal = shoppingRow.total }
+end
+
+-- A row's Buy at AH: "Buy" buys what is missing, the arrow on its right opens the listings. A gear listing with a
+-- suffix has no arrow: the item's search lists the other suffixes too.
+function Planner.CreateRowBuy(parent, width)
+	local rowBuy = Style.Button(parent, "Buy", "secondary", function(self) Planner.StartPurchase(self.request) end, nil, buyHeight)
+	rowBuy.more = CreateFrame("Button", nil, rowBuy)
+	rowBuy.more:SetPoint("TOPRIGHT")
+	rowBuy.more:SetPoint("BOTTOMRIGHT")
+	rowBuy.more:SetWidth(moreWidth)
+	Style.AddHighlight(rowBuy.more, 0.08)
+	rowBuy.more.glyph = Style.Glyph(rowBuy.more, "chevron", 12, "title")
+	rowBuy.more.glyph:SetPoint("CENTER")
+	rowBuy.more:SetScript("OnClick", function(self)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		Planner.ToggleBuyListings(self.itemID)
+	end)
+	rowBuy.separator = Style.Fill(rowBuy, "OVERLAY", "gold", 0.4)
+	rowBuy.separator:SetSize(1, 16)
+	rowBuy.separator:SetPoint("RIGHT", -moreWidth, 0)
+	Style.SetTooltip(rowBuy, function(self) return self.blocker and "Buy " .. self.request.count or nil, self.blocker end)
+	function rowBuy:Fill(shoppingRow)
+		local hasMore = shoppingRow.itemKey == nil
+		local blocker = Planner.BuyBlocker()
+		self.request, self.blocker = Planner.RowPurchase(shoppingRow), blocker
+		self:SetLabel("Buy")
+		self:SetWidth(width)
+		self.label:SetPoint("CENTER", hasMore and -moreWidth / 2 or 0, 0)
+		self:SetEnabled(blocker == nil)
+		self.more:SetShown(hasMore)
+		self.more:SetEnabled(blocker == nil)
+		self.more.itemID = shoppingRow.itemID
+		Style.SetGlyph(self.more.glyph, "chevron", blocker and "faint" or "title")
+		self.separator:SetShown(hasMore)
+		self:Show()
+	end
+	return rowBuy
+end
+
+-- The listings an amount takes, cheapest first: { listing, taken, amountEnd (the amount up to its end) } each, and
+-- their cost.
+local function takenListings(listings, amount)
+	local taken, left, cost, amountEnd = {}, amount, 0, 0
+	for _, listing in ipairs(listings) do
+		if left <= 0 then break end
+		local count = math.min(left, listing.count)
+		amountEnd = amountEnd + listing.count
+		taken[#taken + 1] = { listing = listing, taken = count, amountEnd = amountEnd }
+		cost, left = cost + count * listing.price, left - count
+	end
+	return taken, cost
+end
+
+-- The open Buy under a row: a sub-head (Listed, Each), the listings the amount takes (green under AH usual; a click
+-- sets the amount up to its end), then the amount line: the stepper, the average each, the cost and its own Buy.
+-- layout: { width, eachRight, eachWidth, totalRight, buyWidth } from the left edge. isNarrow (the mini planner): Listed
+-- and the stepper start at the left edge, the cost stands left of Buy, and no average.
+local listingLineHeight, amountLineHeight = 26, 44
+function Planner.CreateBuyListings(parent)
+	local panel = CreateFrame("Frame", nil, parent)
+	panel.listedHead = Style.Text(panel, Style.size.caption, "faint")
+	panel.listedHead:SetText("Listed")
+	panel.eachHead = Style.Text(panel, Style.size.caption, "faint")
+	panel.eachHead:SetText("Each")
+	panel.status = Style.Text(panel, Style.size.caption, "textDim")
+	panel.lines = {}
+	panel.sumLine = Style.Hairline(panel, 0.14)
+	local function setAmount(value)
+		openBuy.amount = math.max(1, math.min(panel.listedCount, value))
+		Planner.RefreshWindow()
+	end
+	panel.stepper = Style.Stepper(panel, buyHeight, 56, function(direction) setAmount(panel.amount + direction) end, setAmount)
+	-- Up to 99999: an amount can take thousands of cloth.
+	panel.stepper.value:SetMaxLetters(5)
+	panel.average = Style.Text(panel, Style.size.body, "text", true)
+	panel.average:SetJustifyH("RIGHT")
+	panel.cost = Style.Text(panel, Style.size.body, "text", true)
+	panel.cost:SetJustifyH("RIGHT")
+	panel.buy = Style.Button(panel, "", "secondary", function(self)
+		openBuy.amount = nil
+		Planner.StartPurchase(self.request)
+	end, nil, buyHeight)
+	Style.SetTooltip(panel.buy, function(self) return self.blocker and Style.ButtonText(self) or nil, self.blocker end)
+
+	local function lineAt(index)
+		local line = panel.lines[index]
+		if line then return line end
+		line = CreateFrame("Button", nil, panel)
+		line:SetHeight(listingLineHeight)
+		Style.AddHighlight(line, 0.05)
+		line.listed = Style.Text(line, Style.size.caption, "textDim")
+		line.listed:SetJustifyH("RIGHT")
+		line.each = Style.Text(line, Style.size.caption, "textDim")
+		line.each:SetJustifyH("RIGHT")
+		line.total = Style.Text(line, Style.size.caption, "textDim")
+		line.total:SetJustifyH("RIGHT")
+		line:SetScript("OnClick", function(self) setAmount(self.amountEnd) end)
+		panel.lines[index] = line
+		return line
+	end
+
+	-- Returns its height.
+	function panel:Fill(shoppingRow, layout)
+		local entry = Planner.BuyListings(shoppingRow.itemID)
+		local listings = entry and entry.listings or {}
+		local listedCount = 0
+		for _, listing in ipairs(listings) do listedCount = listedCount + listing.count end
+		-- A pattern or another item buys its cheapest listing, one at a time.
+		local isCommodity = Planner.IsCommodityItem(shoppingRow.itemID)
+		if not isCommodity then listedCount = math.min(1, listedCount) end
+		self.listedCount = listedCount
+		local amount = math.max(1, math.min(listedCount, openBuy.amount or (shoppingRow.isPattern and 1 or math.max(1, shoppingRow.buy))))
+		self.amount = amount
+		local hasListings = listedCount > 0
+		self.status:SetShown(not hasListings)
+		self.listedHead:SetShown(hasListings)
+		self.eachHead:SetShown(hasListings)
+		self.sumLine:SetShown(hasListings)
+		self.stepper:SetShown(hasListings)
+		self.average:SetShown(hasListings)
+		self.cost:SetShown(hasListings)
+		self.buy:SetShown(hasListings)
+		local width, totalRight, eachRight = layout.width, layout.totalRight, layout.eachRight
+		if not hasListings then
+			for _, line in ipairs(self.lines) do line:Hide() end
+			local answered = Planner.ListingSearchProgress({ shoppingRow.itemID })
+			self.status:SetText((entry or answered > 0) and "None listed now" or "Searching AH")
+			self.status:ClearAllPoints()
+			self.status:SetPoint("TOPRIGHT", self, "TOPLEFT", totalRight, -4)
+			self:SetSize(width, 30)
+			return 30
+		end
+		local isNarrow = layout.isNarrow
+		local listedRight = not isNarrow and eachRight - layout.eachWidth - columnGap
+		self.listedHead:ClearAllPoints()
+		if isNarrow then self.listedHead:SetPoint("TOPLEFT", 0, -2) else self.listedHead:SetPoint("TOPRIGHT", self, "TOPLEFT", listedRight, -2) end
+		self.eachHead:ClearAllPoints()
+		self.eachHead:SetPoint("TOPRIGHT", self, "TOPLEFT", eachRight, -2)
+		local taken, cost = takenListings(listings, amount)
+		local usual = Planner.ItemUsualPrice(shoppingRow.itemID)
+		local y = 22
+		for index, part in ipairs(taken) do
+			local line = lineAt(index)
+			local listing = part.listing
+			local colorName = usual and listing.price < usual and "green" or "textDim"
+			line.listed:SetText(part.taken == listing.count and listing.count or (part.taken .. " of " .. listing.count))
+			line.each:SetText(Style.GoldText(listing.price))
+			line.total:SetText(Style.GoldText(listing.price * part.taken))
+			for _, text in ipairs({ line.listed, line.each, line.total }) do Style.SetTextColor(text, colorName) end
+			line.amountEnd = isCommodity and part.amountEnd or 1
+			line:ClearAllPoints()
+			line:SetPoint("TOPLEFT", 0, -y)
+			line:SetWidth(width)
+			line.listed:ClearAllPoints()
+			if isNarrow then line.listed:SetPoint("LEFT") else line.listed:SetPoint("RIGHT", line, "LEFT", listedRight, 0) end
+			line.each:ClearAllPoints()
+			line.each:SetPoint("RIGHT", line, "LEFT", eachRight, 0)
+			line.total:ClearAllPoints()
+			line.total:SetPoint("RIGHT", line, "LEFT", totalRight, 0)
+			line:Show()
+			y = y + listingLineHeight
+		end
+		for index = #taken + 1, #self.lines do self.lines[index]:Hide() end
+		y = y + 4
+		self.sumLine:ClearAllPoints()
+		self.sumLine:SetPoint("TOPLEFT", 0, -y)
+		self.sumLine:SetPoint("TOPRIGHT", 0, -y)
+		local middle = y + amountLineHeight / 2
+		self.stepper:Set(amount, isCommodity and amount > 1, isCommodity and amount < listedCount)
+		self.stepper:ClearAllPoints()
+		if isNarrow then self.stepper:SetPoint("LEFT", self, "TOPLEFT", 0, -middle) else self.stepper:SetPoint("RIGHT", self, "TOPLEFT", listedRight, -middle) end
+		self.average:SetShown(not isNarrow)
+		self.average:SetText(Style.GoldText(math.floor(cost / amount + 0.5)))
+		self.average:ClearAllPoints()
+		self.average:SetPoint("RIGHT", self, "TOPLEFT", eachRight, -middle)
+		local blocker = Planner.BuyBlocker()
+		self.buy.request = { itemID = shoppingRow.itemID, name = Planner.ItemName(shoppingRow), count = amount, shownTotal = cost }
+		self.buy.blocker = blocker
+		self.buy:SetLabel("Buy " .. amount)
+		local buyShownWidth = math.max(layout.buyWidth, self.buy:GetWidth())
+		self.buy:SetWidth(buyShownWidth)
+		self.cost:SetText(Style.GoldText(cost))
+		self.cost:ClearAllPoints()
+		self.cost:SetPoint("RIGHT", self, "TOPLEFT", isNarrow and (width - buyShownWidth - columnGap) or totalRight, -middle)
+		self.buy:SetEnabled(blocker == nil)
+		self.buy:ClearAllPoints()
+		self.buy:SetPoint("RIGHT", self, "TOPLEFT", width, -middle)
+		local height = y + amountLineHeight + 8
+		self:SetSize(width, height)
+		return height
+	end
+	return panel
+end
 
 local function createShoppingTile(parent, owner)
 	local tile = CreateFrame("Button", nil, parent)
-	tile:SetWidth(shoppingTileWidth)
+	tile.line = Style.Hairline(tile, 0.06)
+	tile.line:SetPoint("BOTTOMLEFT")
+	tile.line:SetPoint("BOTTOMRIGHT")
 	tile.iconBox = CreateFrame("Frame", nil, tile)
-	tile.iconBox:SetSize(shoppingIconSize, shoppingIconSize)
-	tile.iconBox:SetPoint("TOP", 0, -4)
-	-- The gold ring and glow of the tile the button acts on.
+	tile.iconBox:SetSize(rowIconSize, rowIconSize)
+	tile.iconBox:SetPoint("TOPLEFT", 0, -(rowMinHeight - rowIconSize) / 2)
+	-- The gold ring and glow of the row the footer button acts on.
 	tile.glow = tile:CreateTexture(nil, "BACKGROUND", nil, 2)
 	tile.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
 	tile.glow:SetBlendMode("ADD")
-	tile.glow:SetSize(shoppingIconSize * 1.75, shoppingIconSize * 1.75)
+	tile.glow:SetSize(rowIconSize * 1.75, rowIconSize * 1.75)
 	tile.glow:SetPoint("CENTER", tile.iconBox, "CENTER")
-	local gold = Style.color.gold
-	tile.glow:SetVertexColor(gold[1], gold[2], gold[3], 0.7)
-	-- The 2 px status ring: a fill behind the icon, which sits 2 px inside it.
-	tile.edge = Style.Fill(tile.iconBox, "BACKGROUND", "green")
+	-- The ring: a fill behind the icon, which sits inside it.
+	tile.edge = Style.Fill(tile.iconBox, "BACKGROUND", "white", 0.18)
 	tile.edge:SetAllPoints(tile.iconBox)
 	tile.icon = tile.iconBox:CreateTexture(nil, "ARTWORK")
-	tile.icon:SetPoint("TOPLEFT", 2, -2)
-	tile.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+	tile.icon:SetPoint("TOPLEFT", 1, -1)
+	tile.icon:SetPoint("BOTTOMRIGHT", -1, 1)
 	tile.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	tile.count = Style.Text(tile, Style.size.caption)
-	tile.count:SetPoint("TOP", 0, -(4 + shoppingIconSize + 4))
-	tile.price = Style.Text(tile, Style.size.caption)
-	tile.price:SetPoint("TOP", 0, -(4 + shoppingIconSize + 22))
+	tile.name = Style.Wrap(Style.Text(tile, Style.size.body, "text"))
+	tile.name:SetPoint("TOPLEFT", rowIconSize + 12, -7)
+	tile.count = Style.Text(tile, Style.size.caption, "faint")
+	tile.lowest = Style.Text(tile, Style.size.body)
+	tile.lowest:SetJustifyH("RIGHT")
+	tile.price = Style.Text(tile, Style.size.body)
+	tile.price:SetJustifyH("RIGHT")
 	-- A vendor item the AH also sells: "AH +0.16g" buys it there, for that much more on the whole line.
-	tile.ahButton = Style.Button(tile, "AH", "secondary", function(self) Planner.StartPurchase(self.request) end, nil, shoppingButtonHeight)
-	tile.ahButton:SetPoint("TOP", 0, -(4 + shoppingIconSize + 42))
+	tile.ahButton = Style.Button(tile, "AH", "secondary", function(self) Planner.StartPurchase(self.request) end, nil, buyHeight)
 	-- The closest vendor that sells it: a gold pin badge on the icon's corner.
 	tile.pin = CreateFrame("Button", nil, tile.iconBox)
-	tile.pin:SetSize(24, 24)
+	tile.pin:SetSize(20, 20)
 	tile.pin:SetPoint("CENTER", tile.iconBox, "TOPRIGHT", -1, -1)
 	tile.pin:SetFrameLevel(tile.iconBox:GetFrameLevel() + 5)
-	Style.Pill(tile.pin, 24, "panel2", 1)
+	Style.Pill(tile.pin, 20, "panel2", 1)
 	local pinFill = CreateFrame("Frame", nil, tile.pin)
-	pinFill:SetSize(20, 20)
+	pinFill:SetSize(16, 16)
 	pinFill:SetPoint("CENTER")
-	local pinPill = Style.Pill(pinFill, 20, "gold", 1)
-	Style.Glyph(pinFill, "pin", 14, "ink"):SetPoint("CENTER")
+	local pinPill = Style.Pill(pinFill, 16, "gold", 1)
+	Style.Glyph(pinFill, "pin", 12, "ink"):SetPoint("CENTER")
 	tile.pin:SetScript("OnClick", function(self) Planner.PinPlace(self.place) end)
 	-- Brighter on hover, like every pin.
 	tile.pin:SetScript("OnEnter", function(self)
@@ -205,11 +430,11 @@ local function showLinkMarks(tile, isRinged, isFilled)
 	tile.hoverFill:SetShown(isFilled)
 end
 
--- The amber "+85%" badge on a spiked tile's icon, on its bottom edge. Made on the first spiked tile.
+-- The amber "+85%" badge on a spiked row's icon, on its bottom edge. Made on the first spiked row.
 local function createSpikeBadge(tile)
 	local badge = CreateFrame("Frame", nil, tile.iconBox)
 	badge:SetHeight(18)
-	badge:SetPoint("CENTER", tile.iconBox, "BOTTOM", 0, 6)
+	badge:SetPoint("CENTER", tile.iconBox, "BOTTOM", 0, 4)
 	badge:SetFrameLevel(tile.iconBox:GetFrameLevel() + 5)
 	Style.Pill(badge, 18, "amber", 1)
 	badge.label = Style.Text(badge, Style.size.caption, "ink", true)
@@ -217,59 +442,68 @@ local function createSpikeBadge(tile)
 	return badge
 end
 
--- Fills a tile. Returns its height.
+-- The texts of a row's Lowest and Total columns.
+local function columnTexts(shoppingRow)
+	local isDone = shoppingRow.buy == 0
+	local priceText, lowestText = "", ""
+	if shoppingRow.priceText then
+		priceText = shoppingRow.priceText
+	elseif shoppingRow.section == "favor" then
+		priceText = ""
+	elseif shoppingRow.section ~= "bags" and not isDone then
+		priceText = shoppingRow.total and Style.GoldText(shoppingRow.total) or Style.Colorize("amber", "No price")
+		lowestText = shoppingRow.unitPrice and Style.GoldText(shoppingRow.unitPrice) or ""
+	elseif shoppingRow.section ~= "bags" and shoppingRow.inMail > 0 then
+		priceText = Style.Colorize("green", "In mail")
+	end
+	return lowestText, priceText
+end
+
+-- Fills a row's icon, name, have/need, the vendor's AH button and pin. The grid places the columns (placeShoppingTile).
 local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 	tile.shoppingRow = shoppingRow
 	showLinkMarks(tile, false, false)
 	local itemName = shoppingRow.itemID and C_Item.GetItemInfo(shoppingRow.itemID)
 	if shoppingRow.itemID and not itemName then Planner.RequestItemData(shoppingRow.itemID) end
 	tile.icon:SetTexture(shoppingRow.icon or C_Item.GetItemIconByID(shoppingRow.itemID) or 134400)
-	-- A craft tile counts what is made too: 3/146 bolts.
+	tile.name:SetText(shoppingRow.shownName or itemName or shoppingRow.name)
+	-- A craft row counts what is made too: 3/146 bolts.
 	local shownNeed = shoppingRow.need + (shoppingRow.section == "craft" and shoppingRow.toMake or 0)
 	local fillState = Planner.FillState({ have = shoppingRow.have, need = shownNeed })
-	local fillColor = Style.color[fillColors[fillState]]
-	tile.edge:SetColorTexture(fillColor[1], fillColor[2], fillColor[3], 1)
-	if isHighlighted then
-		local gold = Style.color.gold
-		tile.edge:SetColorTexture(gold[1], gold[2], gold[3], 1)
-	end
-	-- Far above AH usual: an amber ring and glow and a "+85%" badge; the tile the button buys keeps its gold ring.
+	-- The row the footer button buys: a gold ring and glow. Far above AH usual: an amber one and a "+85%" badge.
 	local spikeUsual = shoppingRow.spikeUsual
-	local glowColor = Style.color[(spikeUsual and not isHighlighted) and "amber" or "gold"]
-	if spikeUsual and not isHighlighted then tile.edge:SetColorTexture(glowColor[1], glowColor[2], glowColor[3], 1) end
-	tile.glow:SetVertexColor(glowColor[1], glowColor[2], glowColor[3], spikeUsual and not isHighlighted and 0.8 or 0.7)
+	local ringColor = isHighlighted and "gold" or spikeUsual and "amber" or nil
+	if ringColor then
+		local rgb = Style.color[ringColor]
+		tile.edge:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
+		tile.glow:SetVertexColor(rgb[1], rgb[2], rgb[3], spikeUsual and not isHighlighted and 0.8 or 0.7)
+	else
+		tile.edge:SetColorTexture(1, 1, 1, 0.18)
+	end
 	if spikeUsual then
 		tile.spikeBadge = tile.spikeBadge or createSpikeBadge(tile)
 		tile.spikeBadge.label:SetText(Planner.SpikePercentText(shoppingRow.unitPrice, spikeUsual))
 		tile.spikeBadge:SetWidth(tile.spikeBadge.label:GetStringWidth() + 12)
 	end
 	if tile.spikeBadge then tile.spikeBadge:SetShown(spikeUsual ~= nil) end
-	tile.glow:SetShown(isHighlighted or spikeUsual ~= nil)
-	-- With a Professions need for it too, the tile counts both, so it matches the Buy count.
+	tile.glow:SetShown(ringColor ~= nil)
+	-- With a Professions need for it too, the row counts both, so it matches the Buy count.
 	local professionNeed = shoppingRow.professionNeed or 0
 	tile.count:SetText((shoppingRow.have + (shoppingRow.reserved or 0)) .. "/" .. (shownNeed + professionNeed))
-	Style.SetTextColor(tile.count, fillColors[fillState])
-	local isDone = shoppingRow.buy == 0
-	local priceText = ""
-	if shoppingRow.priceText then
-		priceText = shoppingRow.priceText
-	elseif shoppingRow.section == "craft" then
-		-- What it is made from: the maker's reagents' icons.
-		local icons = {}
+	Style.SetTextColor(tile.count, fillState == "full" and "green" or "faint")
+	-- A craft row: what it is made from, a chip after have/need.
+	local isCraft = shoppingRow.section == "craft"
+	if isCraft then
+		tile.madeFrom = tile.madeFrom or Style.Chip(tile, "neutral")
+		local parts = {}
 		for _, reagent in ipairs(shoppingRow.make.recipe.reagents) do
-			icons[#icons + 1] = "|T" .. (C_Item.GetItemIconByID(reagent.itemID) or 134400) .. ":16:16|t"
+			parts[#parts + 1] = "|T" .. (C_Item.GetItemIconByID(reagent.itemID) or 134400) .. ":16:16|t " .. Planner.ItemName(reagent)
 		end
-		priceText = table.concat(icons, " ")
-	elseif shoppingRow.section == "favor" then
-		priceText = ""
-	elseif shoppingRow.section ~= "bags" and not isDone then
-		priceText = shoppingRow.total and Style.GoldText(shoppingRow.total) or Style.Colorize("amber", "No price")
-	elseif shoppingRow.section ~= "bags" and shoppingRow.inMail > 0 then
-		priceText = Style.Colorize("green", "In mail")
+		tile.madeFrom:Set("neutral", table.concat(parts, "  "))
 	end
-	tile.price:SetText(priceText)
-	Style.SetTextColor(tile.price, shoppingRow.section == "vendor" and "textDim" or "text")
-	local height = 4 + shoppingIconSize + 4 + 18 + (priceText ~= "" and 18 or 0) + 6
+	if tile.madeFrom then tile.madeFrom:SetShown(isCraft) end
+	local isDone = shoppingRow.buy == 0
+	tile.lowestText, tile.priceText = columnTexts(shoppingRow)
 	local auctionPrice = shoppingRow.section == "vendor" and not isDone and shoppingRow.auctionPrice
 	tile.ahButton:SetShown(auctionPrice and true or false)
 	if auctionPrice then
@@ -281,7 +515,6 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 		local blocker = Planner.BuyBlocker()
 		tile.ahButton:SetEnabled(blocker == nil)
 		tile.ahButton.blocker = blocker
-		height = height + shoppingButtonHeight + 2
 	end
 	local vendor = not isDone and shoppingRow.place
 	if shoppingRow.section == "vendor" and not isDone then
@@ -290,6 +523,68 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 	local place = vendor and vendor.x and vendor
 	tile.pin:SetShown(place and true or false)
 	tile.pin.place, tile.pin.itemName = place, itemName or shoppingRow.name
+	-- Buy at AH: on every AH row still to buy, while the AH is open.
+	tile.hasRowBuy = Planner.isAuctionHouseOpen and shoppingRow.section == "ah" and not isDone and shoppingRow.itemID ~= nil
+	tile.isOpen = tile.hasRowBuy and shoppingRow.itemKey == nil and Planner.OpenBuyItemID() == shoppingRow.itemID
+end
+
+-- Places a filled row in the grid and returns its height. grid: { width, lowestRight, totalRight, buyWidth, lowestWidth }.
+local function placeShoppingTile(tile, grid, measures)
+	local nameRight = grid.lowestRight - grid.lowestWidth - columnGap
+	local nameWidth = math.max(40, nameRight - (rowIconSize + 12))
+	local nameText = tile.name:GetText() or ""
+	local lines = Style.LineCount(measures.body, nameText, nameWidth)
+	tile.name:SetWidth(nameWidth)
+	tile.name:SetHeight(lines * 20)
+	tile.count:ClearAllPoints()
+	tile.count:SetPoint("TOPLEFT", rowIconSize + 12, -(7 + lines * 20))
+	if tile.madeFrom and tile.madeFrom:IsShown() then
+		tile.madeFrom:ClearAllPoints()
+		tile.madeFrom:SetPoint("LEFT", tile.count, "RIGHT", 8, 0)
+	end
+	local topHeight = math.max(rowMinHeight, 7 + lines * 20 + 18 + 7)
+	local middle = topHeight / 2
+	tile.lowest:SetText(tile.lowestText)
+	tile.lowest:ClearAllPoints()
+	tile.lowest:SetPoint("RIGHT", tile, "TOPLEFT", grid.lowestRight, -middle)
+	tile.price:SetText(tile.priceText)
+	Style.SetTextColor(tile.price, tile.shoppingRow.section == "vendor" and "textDim" or "text")
+	tile.price:ClearAllPoints()
+	tile.price:SetPoint("RIGHT", tile, "TOPLEFT", grid.totalRight, -middle)
+	tile.ahButton:ClearAllPoints()
+	tile.ahButton:SetPoint("RIGHT", tile, "TOPLEFT", grid.width, -middle)
+	-- Made on the first row that needs them: most rows never show the AH.
+	if tile.hasRowBuy and not tile.isOpen then
+		tile.rowBuy = tile.rowBuy or Planner.CreateRowBuy(tile, buyWidth)
+		tile.rowBuy:Fill(tile.shoppingRow)
+		tile.rowBuy:ClearAllPoints()
+		tile.rowBuy:SetPoint("RIGHT", tile, "TOPLEFT", grid.width, -middle)
+	elseif tile.rowBuy then
+		tile.rowBuy:Hide()
+	end
+	if tile.isOpen and not tile.close then
+		tile.close = Style.GlyphButton(tile, "chevron", function(self) Planner.ToggleBuyListings(self.itemID) end)
+		tile.close.glyph:SetRotation(math.pi)
+		Style.Border(tile.close, "white", 0.16)
+		tile.listings = Planner.CreateBuyListings(tile)
+	end
+	if tile.close then
+		tile.close:SetShown(tile.isOpen)
+		tile.listings:SetShown(tile.isOpen)
+	end
+	local height = topHeight
+	if tile.isOpen then
+		tile.close.itemID = tile.shoppingRow.itemID
+		tile.close:ClearAllPoints()
+		tile.close:SetPoint("RIGHT", tile, "TOPLEFT", grid.width, -middle)
+		tile.listings:ClearAllPoints()
+		tile.listings:SetPoint("TOPLEFT", 0, -topHeight)
+		height = height + tile.listings:Fill(tile.shoppingRow, { width = grid.width, eachRight = grid.lowestRight, eachWidth = grid.lowestWidth,
+			totalRight = grid.totalRight, buyWidth = buyWidth })
+	end
+	tile.iconBox:ClearAllPoints()
+	tile.iconBox:SetPoint("TOPLEFT", 0, -(topHeight - rowIconSize) / 2)
+	tile:SetSize(grid.width, height)
 	return height
 end
 
@@ -382,7 +677,8 @@ function Planner.CreateActionFooter(card, actions, measures)
 			return label, priceText
 		end
 		-- The second button takes its short label, the primary the rest of the width.
-		local second = state.second and state.second.label and state.second
+		-- At AH each row has its own Buy, so the second button keeps only what no row does (Craft, Open).
+		local second = state.second and state.second.label and not (footer.hasRowBuy and state.second.mode == "ah") and state.second or nil
 		footer.secondButton:SetShown(second ~= nil)
 		local primaryWidth = width
 		if second then
@@ -462,6 +758,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 	column.stepperPrefix:Hide()
 
 	local footer = Planner.CreateActionFooter(card, actions, measures)
+	footer.hasRowBuy = true
 	column.footer = footer
 
 	local area = Style.ScrollArea(card)
@@ -594,7 +891,10 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 
 	local function groupAt(index)
 		if column.groups[index] then return column.groups[index] end
-		local group = { caption = Style.Caption(area.content, ""), total = Style.Text(area.content, Style.size.caption), tiles = {} }
+		local group = { caption = Style.Caption(area.content, ""), lowestHead = Style.Text(area.content, Style.size.caption, "faint"),
+			totalHead = Style.Text(area.content, Style.size.caption, "faint"), line = Style.Hairline(area.content, 0.10) }
+		group.lowestHead:SetJustifyH("RIGHT")
+		group.totalHead:SetJustifyH("RIGHT")
 		group.done = Style.StatusLine(area.content, Style.size.caption)
 		column.groups[index] = group
 		return group
@@ -648,67 +948,73 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		header:SetHeight(headHeight)
 		column.headHeight = headHeight
 
-		-- The groups: AH, Vendor, Favor, Craft and In your bags, each a caption (with its total where it buys) and a grid of tiles.
-		local y, tileIndex = 0, 0
+		-- The groups: AH, Vendor, Favor, Craft and In your bags, one grid: the group's name heads its first column.
+		local tileIndex, groupRows = 0, {}
+		local lowestWidth, totalWidth, buyColumnWidth = lowestMinWidth, totalMinWidth, 0
 		for groupIndex, shown in ipairs(info.groups) do
-			local group = groupAt(groupIndex)
-			group.caption:SetText(groupTitles[shown.key]:upper())
-			group.caption:ClearAllPoints()
-			group.caption:SetPoint("TOPLEFT", 0, -y)
-			group.caption:Show()
-			local isDone = shown.key ~= "bags" and shown.key ~= "craft" and shown.toBuy == 0
-			group.done:Set(isDone and (shown.inMail > 0 and "Bought" or "Done") or nil, "green", "check")
-			if isDone then
-				group.done:ClearAllPoints()
-				group.done:SetPoint("TOPRIGHT", area.content, "TOPLEFT", width, -y + 3)
-				group.done:SetWidth(22 + textWidth(measures.caption, group.done.label:GetText()))
-			end
-			local hasTotal = shown.key ~= "bags" and shown.key ~= "favor" and shown.key ~= "craft" and not isDone
-			group.total:SetShown(hasTotal)
-			if hasTotal then
-				group.total:SetText(Style.GoldText(shown.total) .. (shown.unpriced and Style.Colorize("amber", " · " .. shown.unpriced .. " no price") or ""))
-				group.total:ClearAllPoints()
-				group.total:SetPoint("TOPRIGHT", area.content, "TOPLEFT", width, -y)
-			end
-			y = y + 24
-			local placed, rowHeight, rowTiles = 0, 0, {}
-			local function closeRow()
-				for _, tile in ipairs(rowTiles) do tile:SetHeight(rowHeight) end
-				y = y + rowHeight
-				placed, rowHeight, rowTiles = 0, 0, {}
-			end
-			-- An "AH +39.60g" button is wider than a tile: the group's tiles widen to the widest one, so buttons never touch.
-			local groupTiles, tileWidth = {}, shoppingTileWidth
+			groupRows[groupIndex] = {}
 			for _, shoppingRow in ipairs(shown.rows) do
 				tileIndex = tileIndex + 1
 				local tile = column.tiles[tileIndex] or createShoppingTile(area.content, column)
 				column.tiles[tileIndex] = tile
-				tile.shownHeight = fillShoppingTile(tile, shoppingRow, shoppingRow.itemID and info.highlighted[shoppingRow.itemID] or false)
-				if tile.ahButton:IsShown() then tileWidth = math.max(tileWidth, tile.ahButton:GetWidth() + 6) end
-				groupTiles[#groupTiles + 1] = tile
+				fillShoppingTile(tile, shoppingRow, shoppingRow.itemID and info.highlighted[shoppingRow.itemID] or false)
+				groupRows[groupIndex][#groupRows[groupIndex] + 1] = tile
+				lowestWidth = math.max(lowestWidth, textWidth(measures.body, tile.lowestText))
+				totalWidth = math.max(totalWidth, textWidth(measures.body, tile.priceText))
+				if tile.hasRowBuy then buyColumnWidth = math.max(buyColumnWidth, buyWidth) end
+				if tile.ahButton:IsShown() then buyColumnWidth = math.max(buyColumnWidth, tile.ahButton:GetWidth()) end
 			end
-			local groupColumns = math.max(1, math.floor(width / tileWidth))
-			for _, tile in ipairs(groupTiles) do
-				if placed == groupColumns then closeRow() end
-				tile:SetWidth(tileWidth)
+		end
+		local totalRight = width - (buyColumnWidth > 0 and buyColumnWidth + columnGap or 0)
+		local grid = { width = width, totalRight = totalRight, lowestRight = totalRight - totalWidth - columnGap, lowestWidth = lowestWidth }
+		local y = 0
+		for groupIndex, shown in ipairs(info.groups) do
+			local group = groupAt(groupIndex)
+			group.caption:SetText(groupTitles[shown.key]:upper())
+			group.caption:ClearAllPoints()
+			group.caption:SetPoint("TOPLEFT", 0, -(y + 6))
+			group.caption:Show()
+			local isDone = shown.key ~= "bags" and shown.key ~= "craft" and shown.toBuy == 0
+			local heads = not isDone and groupHeads[shown.key]
+			group.lowestHead:SetShown(heads and true or false)
+			group.totalHead:SetShown(heads and true or false)
+			if heads then
+				group.lowestHead:SetText(heads[1])
+				group.lowestHead:ClearAllPoints()
+				group.lowestHead:SetPoint("TOPRIGHT", area.content, "TOPLEFT", grid.lowestRight, -(y + 7))
+				group.totalHead:SetText(heads[2])
+				group.totalHead:ClearAllPoints()
+				group.totalHead:SetPoint("TOPRIGHT", area.content, "TOPLEFT", grid.totalRight, -(y + 7))
+			end
+			group.done:Set(isDone and (shown.inMail > 0 and "Bought" or "Done") or nil, "green", "check")
+			if isDone then
+				group.done:ClearAllPoints()
+				group.done:SetPoint("TOPRIGHT", area.content, "TOPLEFT", width, -(y + 9))
+				group.done:SetWidth(22 + textWidth(measures.caption, group.done.label:GetText()))
+			end
+			y = y + 32
+			group.line:ClearAllPoints()
+			group.line:SetPoint("TOPLEFT", 0, -y)
+			group.line:SetWidth(width)
+			group.line:Show()
+			for _, tile in ipairs(groupRows[groupIndex]) do
 				tile:ClearAllPoints()
-				tile:SetPoint("TOPLEFT", placed * tileWidth, -y)
+				tile:SetPoint("TOPLEFT", 0, -y)
 				tile:Show()
-				rowTiles[#rowTiles + 1] = tile
-				rowHeight = math.max(rowHeight, tile.shownHeight)
-				placed = placed + 1
+				y = y + placeShoppingTile(tile, grid, measures)
 			end
-			if placed > 0 then closeRow() end
-			y = y + 12
+			y = y + 20
 		end
 		for index = #info.groups + 1, #column.groups do
 			local group = column.groups[index]
 			group.caption:Hide()
-			group.total:Hide()
+			group.lowestHead:Hide()
+			group.totalHead:Hide()
+			group.line:Hide()
 			group.done:Hide()
 		end
 		for index = tileIndex + 1, #column.tiles do column.tiles[index]:Hide() end
-		-- A redraw under the mouse: the rings of the tile still hovered come back.
+		-- A redraw under the mouse: the rings of the row still hovered come back.
 		local hoveredTile = column.hoveredTile
 		if hoveredTile and hoveredTile:IsShown() then column.ShowTileLinks(hoveredTile, true) end
 		column.tilesHeight = y

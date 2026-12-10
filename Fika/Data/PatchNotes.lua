@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.211.0", date = "2026-12-10", entries = {
+		{ title = "Buy on each row", author = "Fredrik", text = "The shopping list is a table, and at AH each row has its own Buy with an arrow that opens the listings and an amount to buy.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.210.0", date = "2026-12-10", entries = {
 		{ title = "Craft tiles and USED IN", author = "Fredrik", text = "The shopping list shows reagents you craft, like Bolts of Runecloth, as Craft tiles, and each tooltip shows the price of one and what the item is used in.", addons = { "Fika Planner" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.193.5", date = "2026-12-06", entries = {
 		{ title = "All moonwells listed", author = "Fredrik", text = "The Mooncloth guide lists every moonwell you can use, closest first, in a list that scrolls.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.193.4", date = "2026-12-06", entries = {
-		{ title = "Chart icons not cut", author = "Fredrik", text = "Cooldown icons at the end of the profit chart show in full, and the tooltip's Profit / day is bigger.", addons = { "Fika Planner" } },
 	} },
 }
