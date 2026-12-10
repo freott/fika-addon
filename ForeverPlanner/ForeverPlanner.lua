@@ -605,6 +605,7 @@ local function onEvent(_, event, ...)
 			auctionatorApi.RegisterForDBUpdate(addonName, Planner.Measured("hook:auctionator-db", onPricesChanged))
 		end
 		Planner.ListenToAuctionatorScans()
+		Planner.ListenToAuctionatorSearches()
 		Planner.StartPriceLog()
 		Planner.PruneProfitLog(time())
 		-- The quest log and skills are not filled in yet at login.
@@ -685,6 +686,8 @@ local function onEvent(_, event, ...)
 		if event == "PLAYER_REGEN_ENABLED" then
 			Planner.RequestCooldownRead()
 			Planner.RequestRefillCheck()
+			-- The AH watch's seconds stood still in the fight.
+			if Planner.isAuctionHouseOpen then Planner.RefreshAuctionWatch() end
 			if isStateReadAfterCombat then
 				isStateReadAfterCombat = false
 				requestStateRead(0)

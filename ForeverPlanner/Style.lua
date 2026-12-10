@@ -1771,7 +1771,8 @@ function Style.Switch(parent, onToggle)
 	function switch:SetOn(isOn)
 		self.isOn = isOn and true or false
 		track:SetColor(self.isOn and "gold" or "white", self.isOn and 1 or 0.16)
-		local rgb = color[self.isOn and "ink" or "textDim"]
+		-- A light knob in both states: the track's color says on or off.
+		local rgb = color.title
 		knob:SetVertexColor(rgb[1], rgb[2], rgb[3])
 		knob:ClearAllPoints()
 		knob:SetPoint("LEFT", self.isOn and 19 or 3, 0)

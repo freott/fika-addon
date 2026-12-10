@@ -526,11 +526,13 @@ local function createFooter(parent)
 		elseif footer.isSelling then
 			Planner.DoSellingNext()
 		elseif Planner.ProfessionsNextAction(true) then
-			Planner.ProfessionsActionClick()
+			-- While held, the click buys what the button shows.
+			Planner.ProfessionsActionClick(false, footer.heldState)
 		end
 	end, nil, 40)
 	footer.button:SetPoint("BOTTOMRIGHT")
 	Style.SetTooltip(footer.button, function() return footer.tooltipTitle, footer.tooltip end)
+	Planner.HoldWhileHovered(footer.button)
 	footer.craftBar = Planner.CreateCraftBar(footer.button)
 	footer.secondButton = Style.Button(footer, "", "secondary", function()
 		if Planner.ProfessionsNextAction(true) then Planner.ProfessionsActionClick(true) end
@@ -560,6 +562,7 @@ local function createFooter(parent)
 	end
 	-- state: a bar state of the Professions tab, or the Selling button (isSelling).
 	function footer:Fill(state)
+		self.heldState = state and state.isHeld and state or nil
 		Planner.SetDisenchantTarget(self.disenchant, state and state.disenchantRow or nil)
 		if not (state and (state.label or state.second)) then return false end
 		self.isSelling = state.isSelling or false
@@ -650,15 +653,17 @@ local function auctionList(state)
 	local section = Planner.ShoppingSection(state.rows, "ah")
 	if #section.rows == 0 then return nil end
 	local purchase = state.barState and state.barState.mode == "ah" and state.barState.purchase
-	local rows = {}
+	local rows, watchedItemIDs = {}, {}
 	for _, row in ipairs(section.rows) do
+		if row.buy > 0 and row.itemID and not row.itemKey then watchedItemIDs[#watchedItemIDs + 1] = row.itemID end
 		rows[#rows + 1] = { itemID = row.itemID, name = Planner.ItemName(row), mid = haveNeedText(row.have, row.need),
 			right = row.buy > 0 and (row.total and Style.GoldText(row.total) or Style.Colorize("amber", "No price")) or nil,
 			isSelected = purchase and purchase.itemID == row.itemID or false,
 			-- Buy on the row, at AH only: the mini shows this list away from it too.
 			shoppingRow = Planner.isAuctionHouseOpen and row.buy > 0 and row.itemID and row or nil }
 	end
-	return { glyph = "auction", caption = "Buy", captionRight = section.total > 0 and Style.GoldText(section.total) or nil, rows = rows }
+	return { glyph = "auction", caption = "Buy", captionRight = section.total > 0 and Style.GoldText(section.total) or nil, rows = rows,
+		watchedItemIDs = watchedItemIDs }
 end
 
 -- What this vendor sells of the reagents still to buy.
@@ -691,7 +696,7 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The window
 ----------------------------------------------------------------------------------------------------
-local stepCard, nextCard, messageCard, listCard, sellingCard, vendorCard, switchByKey, footerCard, footer, sessionCard, castCard
+local stepCard, nextCard, messageCard, listCard, sellingCard, vendorCard, switchByKey, footerCard, footer, sessionCard, castCard, watchRow
 
 local function savePosition()
 	local point, _, relativePoint, x, y = mini:GetPoint()
@@ -776,6 +781,11 @@ local function createMini()
 	messageCard = createMessageCard(body)
 	listCard = createListCard(body)
 	sellingCard = createListCard(body)
+	-- At the head of the AH view: the AH watch (AuctionWatch.lua), on the right.
+	watchRow = CreateFrame("Frame", nil, body)
+	watchRow:SetSize(cardWidth, 28)
+	watchRow.control = Planner.CreateAuctionWatch(watchRow)
+	watchRow.control:SetPoint("RIGHT", -4, 0)
 	-- At a vendor: the Selling tab's counts to sell, V items and KEPT (Planner.CreateVendorRows).
 	vendorCard = Style.Card(body)
 	vendorCard:SetWidth(cardWidth)
@@ -895,6 +905,8 @@ local function drawMini()
 	nextCard:Hide()
 	messageCard:Hide()
 	sellingCard:Hide()
+	watchRow:Hide()
+	local isAuctionListShown = false
 	local selling
 	local y = 0
 	local function place(frame, height)
@@ -962,10 +974,17 @@ local function drawMini()
 				placeList(auctionList(state))
 			end
 		elseif view == "ah" then
+			watchRow:Show()
+			place(watchRow, watchRow:GetHeight())
+			watchRow.control:Fill(cardWidth - 8)
 			selling = Planner.SellingRows()
 			local list = sellingList(selling)
 			if list then place(sellingCard, sellingCard:Fill(list)) end
-			placeList(auctionList(state))
+			local buyList = auctionList(state)
+			-- The AH watch searches its rows while this card shows.
+			isAuctionListShown = buyList ~= nil
+			Planner.SetWatchedShoppingItems(listCard, buyList and buyList.watchedItemIDs or {})
+			placeList(buyList)
 		elseif view == "vendor" then
 			-- What to sell first, like the Selling tab at a vendor; then what this vendor sells for the path.
 			selling = Planner.SellingRows()
@@ -997,6 +1016,7 @@ local function drawMini()
 			end
 		end
 		footer.hasRowBuy = view == "ah" or view == "none"
+		if footerState and not footerState.isSelling then footerState = Planner.HoldBuyTarget(footer, footerState) end
 		isFooterShown = footer:Fill(footerState)
 		if not isFooterShown and not InCombatLockdown() then footer.useItem:Hide() end
 	end
@@ -1005,6 +1025,7 @@ local function drawMini()
 	end
 	if not isVendorCardShown then vendorCard:Hide() end
 	if not isListCardShown then listCard:Hide() end
+	if not isAuctionListShown then Planner.SetWatchedShoppingItems(listCard, {}) end
 	if not isFooterShown then footer:Hide() end
 	mini:SetHeight(Planner.windowHeight)
 	footerCard:SetShown(footer:IsShown())

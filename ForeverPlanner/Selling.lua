@@ -52,7 +52,7 @@ local isListHeld, isHeldBehind, shownPlaces = false, false, {}
 -- Each item's state at its last check, for the notice while you craft.
 local lastKinds = {}
 local tracked = {}
-local loopIndex, isLoopRunning = 0, false
+local isLoopRunning = false
 -- Goes up when the AH closes: a tick of the last visit's loop then does nothing, and the next visit starts its own.
 local loopGeneration = 0
 -- Goes up at each AH visit: an item not listed and not next to post is checked once a visit.
@@ -67,14 +67,15 @@ local viewCache = {}
 -- "live" while the checks run, "paused" while you browse listings or fight, "off" when you turned them off; nil away
 -- from AH.
 Planner.sellingStatus = nil
--- The heartbeat of the checks (spec/selling.md): the pass that runs { items (itemID to true), total, answered (itemID
--- to true), done, changed }, the end time of the last pass this visit, and a pass that just ended { total, changed,
--- untilAt } while its line shows. answers counts every answer of a check, for the dot's pulse.
-local pass, lastPassAt, passEnded = nil, nil, nil
+-- The AH watch (spec/selling.md): the pass that runs { items (itemID to true), order (the items in search order),
+-- sentAt (itemID to the GetTime() of its search), answered (itemID to true), total, done, startedAt }, and when the
+-- next pass may start. answers counts every answer of a check, for the dot's pulse.
+local pass, nextPassAt = nil, 0
 Planner.sellingAnswers = 0
 -- itemID to GetTime() of the last answer that changed its lowest price or your place: the row glows once for it.
 Planner.sellingChangedAt = {}
-local passEndedSeconds, passLimitSeconds = 3, 60
+-- A search with no answer counts as done after answerLimitSeconds, like Auction.lua's own.
+local answerLimitSeconds = 10
 
 -- An item's name and quality, kept for the session: an Auctionator full scan loads thousands of items and the game
 -- drops older ones from its cache, so a row would lose its name. A name not loaded yet is asked for.
@@ -373,62 +374,58 @@ local function isBrowsing()
 	return isShownFrame(AuctionatorSellingFrame)
 end
 
--- The heartbeat redraws on its own, at most once per burst of answers; the table waits for its own redraw.
-local isHeartbeatDue = false
-local function heartbeatChanged()
+-- The AH watch control redraws on its own, at most once per burst of answers; the table waits for its own redraw.
+local isWatchRedrawDue = false
+local function watchChanged()
 	-- Nothing for a hidden window or in combat: the next answer or status change after it redraws.
-	if isHeartbeatDue or InCombatLockdown() or not Planner.IsWindowShown() then return end
-	isHeartbeatDue = true
+	if isWatchRedrawDue or InCombatLockdown() or not (Planner.IsWindowShown() or Planner.IsMiniShown()) then return end
+	isWatchRedrawDue = true
 	C_Timer.After(0.2, function()
-		isHeartbeatDue = false
-		if Planner.RefreshSellingHeartbeat then Planner.RefreshSellingHeartbeat() end
+		isWatchRedrawDue = false
+		Planner.RefreshAuctionWatch()
 	end)
 end
 
 local function setStatus(status)
 	if Planner.sellingStatus == status then return end
 	Planner.sellingStatus = status
-	heartbeatChanged()
+	watchChanged()
 	changed()
 end
 
--- The checks' state for the heartbeat: status, the running pass (done, total), the seconds since the last pass ended,
--- and a pass that just ended (total, changed) while its line shows.
-function Planner.SellingHeartbeat()
-	local ended = passEnded and GetTime() < passEnded.untilAt and passEnded or nil
+-- The watch's state for its control: status ("live", "paused", "off", nil away from AH), the running pass (done,
+-- total; total 0 between passes), the seconds to the next pass, and the answers so far.
+function Planner.AuctionWatchState()
 	return { status = Planner.sellingStatus, done = pass and pass.done or 0, total = pass and pass.total or 0,
-		lastPassAgo = lastPassAt and math.max(0, time() - lastPassAt) or nil, ended = ended, answers = Planner.sellingAnswers }
+		nextIn = math.max(0, math.ceil(nextPassAt - GetTime())), answers = Planner.sellingAnswers }
 end
 
--- A pass: every item due when it starts, checked once. An item no longer due (hidden, sold out, no more the next to
--- post) counts as done. A pass whose answers never come ends after passLimitSeconds.
+-- A pass: every item due when it starts, searched one after another, each answered once. An item no longer due counts
+-- as done, and so does a search with no answer after answerLimitSeconds.
 local function startPass(due)
-	pass = { items = {}, answered = {}, total = #due, done = 0, changed = 0, startedAt = GetTime() }
+	pass = { items = {}, order = due, sentAt = {}, answered = {}, total = #due, done = 0, startedAt = GetTime() }
 	for _, itemID in ipairs(due) do pass.items[itemID] = true end
+	nextPassAt = GetTime() + checkSeconds
+end
+
+local function markAnswered(itemID)
+	pass.answered[itemID], pass.done = true, pass.done + 1
 end
 
 -- due: the items due now; nil when only an answer came.
 local function endPassWhenDone(due)
 	if not pass then return end
 	if due then
-		local isDue = {}
+		local isDue, now = {}, GetTime()
 		for _, itemID in ipairs(due) do isDue[itemID] = true end
-		for itemID in pairs(pass.items) do
-			if not isDue[itemID] and not pass.answered[itemID] then
-				pass.answered[itemID], pass.done = true, pass.done + 1
-			end
+		for _, itemID in ipairs(pass.order) do
+			local sentAt = pass.sentAt[itemID]
+			if not pass.answered[itemID] and (not isDue[itemID] or sentAt and now - sentAt > answerLimitSeconds) then markAnswered(itemID) end
 		end
 	end
-	if pass.done < pass.total and not (due and GetTime() - pass.startedAt > passLimitSeconds) then return end
-	lastPassAt = time()
-	passEnded = { total = pass.total, changed = pass.changed, untilAt = GetTime() + passEndedSeconds }
+	if pass.done < pass.total then return end
 	pass = nil
-	heartbeatChanged()
-	-- The "All 26 checked" line goes after its 3 s, in this visit only.
-	local generation = loopGeneration
-	C_Timer.After(passEndedSeconds, function()
-		if generation == loopGeneration then heartbeatChanged() end
-	end)
+	watchChanged()
 end
 
 -- An answer of the checks for an item: the dot pulses, the pass counts it, and a changed line makes its row glow.
@@ -437,11 +434,10 @@ local function noteAnswer(itemID, isChanged, isOwnKey)
 	Planner.sellingAnswers = Planner.sellingAnswers + 1
 	if isChanged then Planner.sellingChangedAt[itemID] = GetTime() end
 	if pass and isOwnKey and pass.items[itemID] and not pass.answered[itemID] then
-		pass.answered[itemID], pass.done = true, pass.done + 1
-		if isChanged then pass.changed = pass.changed + 1 end
+		markAnswered(itemID)
 		endPassWhenDone(nil)
 	end
-	heartbeatChanged()
+	watchChanged()
 end
 
 local tick
@@ -453,30 +449,39 @@ local function scheduleTick(seconds)
 end
 -- A test stub runs a timer at once, inside the tick that starts it: that call returns.
 local isTicking = false
--- The items due a check: the ones listed and the main button's next post every time, the rest once a visit.
+-- The items due a check: the ones listed and the main button's next post every pass, the rest of Selling once a
+-- visit, and the AH items of the shown shopping lists every pass.
 local function dueItemIDs(view)
-	local due, target = {}, view.target and view.target.itemID
+	local due, isDue, target = {}, {}, view.target and view.target.itemID
 	for _, itemID in ipairs(view.searchedItemIDs) do
 		local check = checks[itemID]
-		if not check or check.visit ~= visit or itemID == target or view.isListed[itemID] then due[#due + 1] = itemID end
+		if not check or check.visit ~= visit or itemID == target or view.isListed[itemID] then
+			due[#due + 1], isDue[itemID] = itemID, true
+		end
+	end
+	for _, itemID in ipairs(Planner.WatchedShoppingItemIDs()) do
+		if not isDue[itemID] then due[#due + 1], isDue[itemID] = itemID, true end
 	end
 	return due
+end
+
+-- AH busy: Blizzard's buy or sell listings, Auctionator's Selling tab or its Shopping search, a scan or a purchase.
+local function isAuctionBusy()
+	return isBrowsing() or Planner.isAuctionatorSearching or Planner.IsAuctionatorScanning() or Planner.BuyBlocker() ~= nil
 end
 
 local function checkNext()
 	-- The last view the window or the badge built: a new price does not change which items are checked.
 	local view = viewCache.view or Planner.SellingRows()
-	local itemIDs = view.searchedItemIDs
 	local isOff = ForeverPlannerDB.settings.isAuctionChecksOff
-	-- Nothing to check, or no window to show it: the loop ends, and the view's next draw starts it again.
-	if isOff or not (Planner.isAuctionHouseOpen and (Planner.IsWindowShown() or Planner.IsMiniShown()) and #itemIDs > 0) then
+	local isShownAtAuction = Planner.isAuctionHouseOpen and (Planner.IsWindowShown() or Planner.IsMiniShown())
+	-- Off, or no window to show it: the loop ends, and the view's next draw starts it again.
+	if isOff or not isShownAtAuction then
 		isLoopRunning, pass = false, nil
-		-- At AH with the window open and nothing to check: live, so the heartbeat and its click stay.
-		local isShownAtAuction = Planner.isAuctionHouseOpen and (Planner.IsWindowShown() or Planner.IsMiniShown())
-		setStatus(Planner.isAuctionHouseOpen and isOff and "off" or isShownAtAuction and "live" or nil)
+		setStatus(Planner.isAuctionHouseOpen and isOff and "off" or nil)
 		return
 	end
-	if InCombatLockdown() or isBrowsing() then
+	if InCombatLockdown() or isAuctionBusy() then
 		setStatus("paused")
 		scheduleTick(pausedSeconds)
 		return
@@ -491,19 +496,31 @@ local function checkNext()
 	end
 	local due = dueItemIDs(view)
 	endPassWhenDone(due)
-	if not pass and #due > 0 then
+	if not pass then
+		local waitSeconds = nextPassAt - GetTime()
+		if #due == 0 then
+			-- Nothing to check: the loop ends; the next view or shopping list with items starts it again.
+			isLoopRunning = false
+			watchChanged()
+			return
+		end
+		if waitSeconds > 0 then
+			scheduleTick(waitSeconds)
+			return
+		end
 		startPass(due)
-		heartbeatChanged()
+		watchChanged()
 	end
-	if #due == 0 then
-		-- Nothing due: the heartbeat's "last pass" age moves on.
-		heartbeatChanged()
-		scheduleTick(checkSeconds)
-		return
+	-- The next item of the pass not searched yet; all sent: wait for their answers.
+	for _, itemID in ipairs(pass.order) do
+		if not pass.sentAt[itemID] and not pass.answered[itemID] then
+			pass.sentAt[itemID] = GetTime()
+			Planner.SearchLowestListings({ itemID }, true, true)
+			scheduleTick(minGapSeconds)
+			return
+		end
 	end
-	loopIndex = loopIndex % #due + 1
-	Planner.SearchLowestListings({ due[loopIndex] }, true, true)
-	scheduleTick(math.max(checkSeconds / #due, minGapSeconds))
+	scheduleTick(1)
 end
 tick = Planner.Measured("timer:selling check", function()
 	if isTicking then return end
@@ -517,6 +534,8 @@ local function startLoop()
 	isLoopRunning = true
 	scheduleTick(0)
 end
+-- A shopping list with new AH items (AuctionWatch.lua) starts the loop when it had ended.
+Planner.StartAuctionWatchLoop = startLoop
 
 -- Auction.lua starts them once the AH's own opening search answered.
 function Planner.StartSellingChecks()
@@ -524,19 +543,24 @@ function Planner.StartSellingChecks()
 	startLoop()
 end
 
--- The heartbeat's click on the Selling tab: turns the checks off, another on.
+-- The AH watch switch: turns the checks off, another click on.
 function Planner.ToggleAuctionChecks()
 	local settings = ForeverPlannerDB.settings
 	settings.isAuctionChecksOff = not settings.isAuctionChecksOff
-	pass = nil
+	pass, nextPassAt = nil, 0
+	Planner.ResetAuctionWatch()
 	if settings.isAuctionChecksOff then
+		-- Its waiting tick does nothing; turned on again, a new loop starts at once.
+		isLoopRunning, loopGeneration = false, loopGeneration + 1
 		setStatus(Planner.isAuctionHouseOpen and "off" or nil)
 	else
 		if Planner.isAuctionHouseOpen then setStatus("live") end
 		startLoop()
 	end
-	-- A click: the heartbeat shows it now.
-	if Planner.RefreshSellingHeartbeat then Planner.RefreshSellingHeartbeat() end
+	-- A click: the controls and the shopping lists' 12 min lines show it now.
+	Planner.RefreshAuctionWatch()
+	Planner.RefreshWindow()
+	Planner.RefreshMini()
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -1843,7 +1867,8 @@ function Planner.HandleSellingEvent(event, ...)
 		isStockOverride, isListHeld, isHeldBehind = false, false, false
 		frozenGroup = {}
 		isLoopRunning, loopGeneration = false, loopGeneration + 1
-		pass, lastPassAt, passEnded, Planner.sellingChangedAt = nil, nil, nil, {}
+		pass, nextPassAt, Planner.sellingChangedAt, Planner.isAuctionatorSearching = nil, 0, {}, nil
+		Planner.ResetAuctionWatch()
 		setStatus(nil)
 		Planner.ShareAuctionResults()
 		Planner.SharePrices()
@@ -1856,11 +1881,16 @@ function Planner.HandleSellingEvent(event, ...)
 		end
 	elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
 		local itemID = ...
-		if itemID and isTracked(itemID) and not isMissingAnswer(C_AuctionHouse.MakeItemKey(itemID), true) then readListings(itemID, nil) end
+		local isWatched = itemID and pass and pass.items[itemID]
+		if itemID and (isTracked(itemID) or isWatched) and not isMissingAnswer(C_AuctionHouse.MakeItemKey(itemID), true) then
+			-- A shopping list item only counts for the pass: Auction.lua reads its price.
+			if isTracked(itemID) then readListings(itemID, nil) else noteAnswer(itemID, false, true) end
+		end
 	elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
 		local itemKey = ...
-		if itemKey and (itemKey.itemSuffix or 0) == 0 and isTracked(itemKey.itemID) and not isMissingAnswer(itemKey, false) then
-			readListings(itemKey.itemID, itemKey)
+		local isWatched = itemKey and pass and pass.items[itemKey.itemID]
+		if itemKey and (itemKey.itemSuffix or 0) == 0 and (isTracked(itemKey.itemID) or isWatched) and not isMissingAnswer(itemKey, false) then
+			if isTracked(itemKey.itemID) then readListings(itemKey.itemID, itemKey) else noteAnswer(itemKey.itemID, false, true) end
 		end
 	elseif event == "OWNED_AUCTIONS_UPDATED" then
 		if Planner.isAuctionHouseOpen then readOwned() end

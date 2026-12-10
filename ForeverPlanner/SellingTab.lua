@@ -311,10 +311,8 @@ local function addResultLines(itemID)
 end
 
 ----------------------------------------------------------------------------------------------------
--- The list: the switch, the heartbeat, the column heads, the rows and the bag tray
+-- The list: the switch, the AH watch, the column heads, the rows and the bag tray
 ----------------------------------------------------------------------------------------------------
--- The heartbeat's bar of the running pass.
-local heartbeatBarWidth = 120
 
 -- A row whose price or status a check changed glows this long, once per change (itemID to the change it showed).
 local rowGlowSeconds, glowShown = 2, {}
@@ -502,98 +500,9 @@ local function buildList(card, actions, measures)
 	list.switch:SetPoint("TOPLEFT")
 	local topY = switchHeight + 8
 
-	-- The heartbeat of the checks at AH, right of the switch: a dot that pulses on each answer, "Checking 12 of 26",
-	-- the pass's bar and "last pass 9 s ago"; for 3 s after a pass "All 26 checked" and "2 changed". A click turns the
-	-- checks off or on.
-	local heartbeat = CreateFrame("Button", nil, list)
-	heartbeat:SetHeight(switchHeight)
-	heartbeat:SetPoint("TOPRIGHT")
-	heartbeat:SetScript("OnClick", function() Planner.ToggleAuctionChecks() end)
-	Style.AddHighlight(heartbeat, 0.04)
-	Style.SetTooltip(heartbeat, function()
-		if Planner.sellingStatus == "off" then return "AH off", "Click: check your items at AH again." end
-		if Planner.sellingStatus == "paused" then return "AH paused", "Checks wait while AH shows listings. Click: turn them off." end
-		return "AH live", "Your items in bags and at AH are checked about every 10 s. Click: turn them off."
-	end)
-	-- One round texture: a pill's two caps split apart when scaled. The dot holds still; on each answer a ring of the
-	-- same circle grows from it and fades (an animation, no OnUpdate).
-	heartbeat.dot = heartbeat:CreateTexture(nil, "ARTWORK")
-	heartbeat.dot:SetTexture(Style.media .. "circle")
-	heartbeat.dot:SetSize(8, 8)
-	heartbeat.dot:SetPoint("CENTER", heartbeat, "LEFT", 12, 0)
-	heartbeat.ring = heartbeat:CreateTexture(nil, "BORDER")
-	heartbeat.ring:SetTexture(Style.media .. "circle")
-	heartbeat.ring:SetSize(8, 8)
-	heartbeat.ring:SetPoint("CENTER", heartbeat.dot)
-	heartbeat.ring:SetVertexColor(unpack(Style.color.gold))
-	heartbeat.ring:SetAlpha(0)
-	heartbeat.pulse = heartbeat.ring:CreateAnimationGroup()
-	local grow = heartbeat.pulse:CreateAnimation("Scale")
-	grow:SetScaleFrom(1, 1)
-	grow:SetScaleTo(2.6, 2.6)
-	grow:SetDuration(0.7)
-	grow:SetSmoothing("OUT")
-	local fade = heartbeat.pulse:CreateAnimation("Alpha")
-	fade:SetFromAlpha(0.6)
-	fade:SetToAlpha(0)
-	fade:SetDuration(0.7)
-	fade:SetSmoothing("OUT")
-	heartbeat.text = Style.Text(heartbeat, Style.size.caption, "text")
-	heartbeat.text:SetPoint("LEFT", 24, 0)
-	heartbeat.bar = Style.Bar(heartbeat, 4, "gold")
-	heartbeat.bar:SetWidth(heartbeatBarWidth)
-	heartbeat.note = Style.Text(heartbeat, Style.size.caption, "textDim")
-	heartbeat:Hide()
-	list.heartbeat = heartbeat
-
-	-- room: the width right of the switch.
-	function list.FillHeartbeat(room)
-		room = room or list.heartbeatRoom or 0
-		list.heartbeatRoom = room
-		local state = Planner.SellingHeartbeat()
-		heartbeat:SetShown(state.status ~= nil)
-		if not state.status then return end
-		if heartbeat.answers and state.answers > heartbeat.answers and state.status == "live" and not heartbeat.pulse:IsPlaying() then heartbeat.pulse:Play() end
-		heartbeat.answers = state.answers
-		local dotColor = Style.color[state.status == "live" and "gold" or "faint"]
-		heartbeat.dot:SetVertexColor(dotColor[1], dotColor[2], dotColor[3], 1)
-		local text, note, progress
-		if state.status == "off" then
-			text = "AH off"
-		elseif state.status == "paused" then
-			text = "AH paused"
-		elseif state.ended then
-			text = "All " .. state.ended.total .. " checked"
-			note = state.ended.changed > 0 and Style.Colorize("gold", state.ended.changed .. " changed") or nil
-		elseif state.total > 0 then
-			text, progress = "Checking " .. state.done .. " of " .. state.total, state.done / state.total
-		else
-			text = "AH live"
-		end
-		if not note and not state.ended and state.lastPassAgo and state.status == "live" then note = "last pass " .. checkedAgoText(time() - state.lastPassAgo) end
-		heartbeat.text:SetText(text)
-		Style.SetTextColor(heartbeat.text, state.status == "live" and "text" or "textDim")
-		-- Too narrow: the note goes first, then the bar.
-		local width = 24 + textWidth(measures.caption, text) + 8
-		local noteWidth = note and textWidth(measures.caption, note) + 12 or 0
-		local isBar = progress ~= nil and width + heartbeatBarWidth + 10 <= room
-		if isBar then width = width + heartbeatBarWidth + 10 end
-		local isNote = note ~= nil and (progress == nil or isBar) and width + noteWidth <= room
-		heartbeat.bar:SetShown(isBar)
-		if isBar then
-			heartbeat.bar:ClearAllPoints()
-			heartbeat.bar:SetPoint("LEFT", heartbeat.text, "RIGHT", 10, 0)
-			heartbeat.bar:SetProgress(progress)
-		end
-		heartbeat.note:SetShown(isNote)
-		if isNote then
-			heartbeat.note:SetText(note)
-			heartbeat.note:ClearAllPoints()
-			heartbeat.note:SetPoint("LEFT", isBar and heartbeat.bar or heartbeat.text, "RIGHT", isBar and 10 or 12, 0)
-			width = width + noteWidth
-		end
-		heartbeat:SetWidth(width)
-	end
+	-- The AH watch at AH, right of the switch: its status, then the switch and "AH watch" (AuctionWatch.lua).
+	list.watch = Planner.CreateAuctionWatch(list)
+	list.watch:SetPoint("RIGHT", list, "TOPRIGHT", 0, -switchHeight / 2)
 
 	list.scrollArea = CreateFrame("Frame", nil, list)
 	-- The column heads sit over the list, outside its scroll, so they stay while the rows scroll.
@@ -2598,7 +2507,8 @@ function Planner.BuildSellingTab(panel)
 			list.bags.Fill(selling.BagItems(), listWidth - 16, panel:GetHeight() - inset - 16)
 			list.Fill(selling, listWidth - 16, isHiddenOpen)
 		end
-		list.FillHeartbeat(listWidth - 16 - list.switch:GetWidth() - 12)
+		list.watch:SetShown(Planner.isAuctionHouseOpen)
+		if Planner.isAuctionHouseOpen then list.watch:Fill() end
 		message:SetShown(not isVendor and selling.picked == nil)
 		if isVendor then
 			detail:Hide()
@@ -2629,15 +2539,9 @@ function Planner.BuildSellingTab(panel)
 		refresh()
 	end
 	buildDropZone(panel)
-	-- The checks' answers redraw the heartbeat alone (Selling.lua, one per burst), never in combat or hidden.
-	function Planner.RefreshSellingHeartbeat()
-		if panel:IsVisible() and not InCombatLockdown() then list.FillHeartbeat() end
-	end
 	-- The switch lasts one visit of the tab (spec/selling.md).
 	panel:HookScript("OnHide", function()
 		isSoldView = false
-		-- Answers while the tab is hidden do not pulse the dot when it shows again.
-		list.heartbeat.answers = nil
 	end)
 
 	return function()

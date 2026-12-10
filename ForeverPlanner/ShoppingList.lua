@@ -91,6 +91,9 @@ end
 -- wraps makes its row taller.
 local rowIconSize, rowMinHeight, columnGap, buyWidth, moreWidth, buyHeight = 32, 52, 10, 96, 26, 28
 local lowestMinWidth, totalMinWidth = 64, 70
+-- Last 12 min (AH rows still to buy, AH watch on at AH): a line of its own under have/need, from the name's left edge
+-- to Lowest, the % under AH usual at its end. Every such row keeps the line's room, so no row moves when a price comes.
+local watchLineHeight, watchRowHeight, watchPercentWidth = 24, 26, 48
 local groupTitles = { ah = "AH", vendor = "Vendor", favor = "Favor", craft = "Craft", bags = "In your bags" }
 local groupHeads = { ah = { "Lowest", "Total" }, vendor = { "Each", "Total" } }
 
@@ -123,6 +126,33 @@ function Planner.RowPurchase(shoppingRow)
 		count = shoppingRow.isPattern and 1 or shoppingRow.buy, shownTotal = shoppingRow.total }
 end
 
+-- The Buy target holds still while a Buy button is hovered or a Buy runs, so the AH watch's new prices never move it
+-- under the mouse: they show once the mouse leaves or the Buy ends.
+local hoveredBuy
+local function holdWhileHovered(button)
+	button:HookScript("OnEnter", function(self) hoveredBuy = self end)
+	button:HookScript("OnLeave", function(self) if hoveredBuy == self then hoveredBuy = nil end end)
+end
+Planner.HoldWhileHovered = holdWhileHovered
+
+local function isBuyHeld()
+	local purchase = Planner.Purchase()
+	return hoveredBuy ~= nil and hoveredBuy:IsVisible() or purchase ~= nil and purchase.state ~= "failed"
+end
+
+-- The footer's AH target: the last one while held, with today's enabled state. holder keeps the shown one.
+function Planner.HoldBuyTarget(holder, state)
+	local held = holder.heldBuyState
+	if held and state and held.mode == "ah" and state.mode == "ah" and isBuyHeld() then
+		local copy = {}
+		for key, value in pairs(held) do copy[key] = value end
+		copy.isEnabled, copy.blocker, copy.isHeld = state.isEnabled, state.blocker, true
+		return copy
+	end
+	holder.heldBuyState = state
+	return state
+end
+
 -- A row's Buy at AH: "Buy" buys what is missing, the arrow on its right opens the listings. A gear listing with a
 -- suffix has no arrow: the item's search lists the other suffixes too.
 function Planner.CreateRowBuy(parent, width)
@@ -142,10 +172,14 @@ function Planner.CreateRowBuy(parent, width)
 	rowBuy.separator:SetSize(1, 16)
 	rowBuy.separator:SetPoint("RIGHT", -moreWidth, 0)
 	Style.SetTooltip(rowBuy, function(self) return self.blocker and "Buy " .. self.request.count or nil, self.blocker end)
+	holdWhileHovered(rowBuy)
+	holdWhileHovered(rowBuy.more)
 	function rowBuy:Fill(shoppingRow)
 		local hasMore = shoppingRow.itemKey == nil
 		local blocker = Planner.BuyBlocker()
-		self.request, self.blocker = Planner.RowPurchase(shoppingRow), blocker
+		local isHeld = self.request and self.request.itemID == shoppingRow.itemID and isBuyHeld()
+		if not isHeld then self.request = Planner.RowPurchase(shoppingRow) end
+		self.blocker = blocker
 		self:SetLabel("Buy")
 		self:SetWidth(width)
 		self.label:SetPoint("CENTER", hasMore and -moreWidth / 2 or 0, 0)
@@ -204,6 +238,7 @@ function Planner.CreateBuyListings(parent)
 		Planner.StartPurchase(self.request)
 	end, nil, buyHeight)
 	Style.SetTooltip(panel.buy, function(self) return self.blocker and Style.ButtonText(self) or nil, self.blocker end)
+	holdWhileHovered(panel.buy)
 
 	local function lineAt(index)
 		local line = panel.lines[index]
@@ -297,7 +332,10 @@ function Planner.CreateBuyListings(parent)
 		self.average:ClearAllPoints()
 		self.average:SetPoint("RIGHT", self, "TOPLEFT", eachRight, -middle)
 		local blocker = Planner.BuyBlocker()
-		self.buy.request = { itemID = shoppingRow.itemID, name = Planner.ItemName(shoppingRow), count = amount, shownTotal = cost }
+		local held = self.buy.request
+		if not (held and held.itemID == shoppingRow.itemID and held.count == amount and isBuyHeld()) then
+			self.buy.request = { itemID = shoppingRow.itemID, name = Planner.ItemName(shoppingRow), count = amount, shownTotal = cost }
+		end
 		self.buy.blocker = blocker
 		self.buy:SetLabel("Buy " .. amount)
 		local buyShownWidth = math.max(layout.buyWidth, self.buy:GetWidth())
@@ -530,6 +568,8 @@ end
 
 -- Places a filled row in the grid and returns its height. grid: { width, lowestRight, totalRight, buyWidth, lowestWidth }.
 local function placeShoppingTile(tile, grid, measures)
+	local shoppingRow = tile.shoppingRow
+	local hasWatch = grid.isWatched and shoppingRow.section == "ah" and shoppingRow.itemID ~= nil and not shoppingRow.itemKey and shoppingRow.buy > 0
 	local nameRight = grid.lowestRight - grid.lowestWidth - columnGap
 	local nameWidth = math.max(40, nameRight - (rowIconSize + 12))
 	local nameText = tile.name:GetText() or ""
@@ -544,9 +584,21 @@ local function placeShoppingTile(tile, grid, measures)
 	end
 	local topHeight = math.max(rowMinHeight, 7 + lines * 20 + 18 + 7)
 	local middle = topHeight / 2
+	local lineRowHeight = hasWatch and watchRowHeight or 0
 	tile.lowest:SetText(tile.lowestText)
 	tile.lowest:ClearAllPoints()
 	tile.lowest:SetPoint("RIGHT", tile, "TOPLEFT", grid.lowestRight, -middle)
+	-- Made on the first row with a watch line.
+	if hasWatch then
+		tile.watchLine = tile.watchLine or Planner.CreateWatchLine(tile)
+		local lineLeft = rowIconSize + 12
+		if tile.watchLine:Fill(shoppingRow.itemID, grid.lowestRight - lineLeft - watchPercentWidth - 10, watchLineHeight) then
+			tile.watchLine:ClearAllPoints()
+			tile.watchLine:SetPoint("TOPLEFT", lineLeft, -(topHeight - 4))
+		end
+	elseif tile.watchLine then
+		tile.watchLine:Hide()
+	end
 	tile.price:SetText(tile.priceText)
 	Style.SetTextColor(tile.price, tile.shoppingRow.section == "vendor" and "textDim" or "text")
 	tile.price:ClearAllPoints()
@@ -572,13 +624,13 @@ local function placeShoppingTile(tile, grid, measures)
 		tile.close:SetShown(tile.isOpen)
 		tile.listings:SetShown(tile.isOpen)
 	end
-	local height = topHeight
+	local height = topHeight + lineRowHeight
 	if tile.isOpen then
 		tile.close.itemID = tile.shoppingRow.itemID
 		tile.close:ClearAllPoints()
 		tile.close:SetPoint("RIGHT", tile, "TOPLEFT", grid.width, -middle)
 		tile.listings:ClearAllPoints()
-		tile.listings:SetPoint("TOPLEFT", 0, -topHeight)
+		tile.listings:SetPoint("TOPLEFT", 0, -(topHeight + lineRowHeight))
 		height = height + tile.listings:Fill(tile.shoppingRow, { width = grid.width, eachRight = grid.lowestRight, eachWidth = grid.lowestWidth,
 			totalRight = grid.totalRight, buyWidth = buyWidth })
 	end
@@ -609,7 +661,8 @@ function Planner.CreateActionFooter(card, actions, measures)
 	footer.stepCard = Planner.CreateStepCard(footer, true)
 	footer.stepCard:SetPoint("TOPLEFT", 0, -14)
 	footer.stepCard:Hide()
-	footer.button = Style.Button(footer, "", "primary", function() actions.ActionClick() end, nil, 40)
+	-- While held, the click buys what the button shows (footer.heldState), not the state now.
+	footer.button = Style.Button(footer, "", "primary", function() actions.ActionClick(footer.heldState) end, nil, 40)
 	footer.button:SetPoint("BOTTOMRIGHT")
 	-- Buying an item far above AH usual: the button turns amber with the game's alert icon.
 	footer.spikeAlert = footer.button:CreateTexture(nil, "OVERLAY")
@@ -618,6 +671,7 @@ function Planner.CreateActionFooter(card, actions, measures)
 	footer.spikeAlert:SetPoint("LEFT", 12, 0)
 	footer.spikeAlert:Hide()
 	Style.SetTooltip(footer.button, function() return footer.tooltipTitle, footer.tooltip end)
+	holdWhileHovered(footer.button)
 	-- The quieter action beside it: Buy beside Craft, Craft beside Buy.
 	footer.secondButton = Style.Button(footer, "", "secondary", function() actions.SecondClick() end, nil, 40)
 	footer.secondButton:SetPoint("BOTTOMLEFT")
@@ -634,6 +688,7 @@ function Planner.CreateActionFooter(card, actions, measures)
 
 	-- state: Planner.ActionBarState, nil without a route step. stock: the step card's have / need.
 	function footer.Refresh(state, width, stock)
+		footer.heldState = state and state.isHeld and state or nil
 		footer:SetShown(state ~= nil)
 		if not state then return end
 		-- The line above says where to buy, also when Buy is the second button.
@@ -729,6 +784,10 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 	column.header = header
 	column.caption = Style.Caption(header, "Shopping list")
 	column.caption:SetPoint("TOPLEFT")
+	-- The AH watch at AH, on the caption's line (AuctionWatch.lua).
+	column.watch = Planner.CreateAuctionWatch(header)
+	column.watch:SetPoint("RIGHT", header, "TOPRIGHT", 0, -8)
+	column.watch:Hide()
 	column.title = Style.Text(header, Style.size.heading, "text", true)
 	column.title:SetPoint("TOPLEFT", 0, -24)
 	column.titleSub = Style.Text(header, Style.size.caption, "textDim")
@@ -840,6 +899,9 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		if shoppingRow.isPattern then count = 1 end
 		if vendorPrice then lines[#lines + 1] = { "Vendor", Style.GoldText(vendorPrice) .. each } end
 		if auctionPrice then lines[#lines + 1] = { "AH", Style.GoldText(auctionPrice) .. each } end
+		if shoppingRow.section == "ah" and shoppingRow.itemID then
+			for _, line in ipairs(Planner.AuctionWatchLines(shoppingRow.itemID)) do lines[#lines + 1] = line end
+		end
 		if vendorPrice and auctionPrice and auctionPrice > vendorPrice then
 			lines[#lines + 1] = { "Vendor saves", Style.GoldText((auctionPrice - vendorPrice) * count), "green" }
 		end
@@ -967,6 +1029,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		end
 		local totalRight = width - (buyColumnWidth > 0 and buyColumnWidth + columnGap or 0)
 		local grid = { width = width, totalRight = totalRight, lowestRight = totalRight - totalWidth - columnGap, lowestWidth = lowestWidth }
+		grid.isWatched = Planner.IsAuctionWatchOn()
 		local y = 0
 		for groupIndex, shown in ipairs(info.groups) do
 			local group = groupAt(groupIndex)
@@ -1041,6 +1104,17 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 			if unpriced > 0 then parts[#parts + 1] = Style.Colorize("amber", unpriced .. " no price") end
 			titleText, isMoneyTitle = table.concat(parts, " · "), total > 0
 		end
+		-- The AH watch searches the AH rows still to buy; a gear listing with a suffix is not an item search.
+		local watchedItemIDs = {}
+		for _, row in ipairs(groups[1] and groups[1].key == "ah" and groups[1].rows or {}) do
+			if row.buy > 0 and row.itemID and not row.itemKey then watchedItemIDs[#watchedItemIDs + 1] = row.itemID end
+		end
+		Planner.SetWatchedShoppingItems(header, watchedItemIDs)
+		column.watch:SetShown(Planner.isAuctionHouseOpen)
+		-- Right of the caption: too narrow, the bar goes first, then the count.
+		local headWidth = info.cardWidth - 32 - (column.footerWidth and column.footerWidth + 24 or 0)
+		if Planner.isAuctionHouseOpen then column.watch:Fill(headWidth - math.ceil(column.caption:GetStringWidth()) - 16) end
+		barState = Planner.HoldBuyTarget(column, barState)
 		local highlighted = {}
 		if barState and barState.mode == "ah" and barState.purchase then highlighted[barState.purchase.itemID] = true end
 		if barState and barState.mode == "learn" then highlighted[barState.itemID] = true end
@@ -1058,6 +1132,9 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 	-- A wide card: the button column stands on the right of the tiles, footerWidth wide, instead of under them.
 	function column.SetFooterBeside(footerWidth)
 		column.footerWidth = footerWidth
+		-- Over the rows, clear of the button column (Gear's Check AH sits over it).
+		column.watch:ClearAllPoints()
+		column.watch:SetPoint("RIGHT", header, "TOPRIGHT", -(footerWidth + 24), -8)
 		footer:ClearAllPoints()
 		footer:SetPoint("BOTTOMRIGHT", -16, 16)
 		footer:SetWidth(footerWidth)

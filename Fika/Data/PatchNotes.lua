@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.212.0", date = "2026-12-10", entries = {
+		{ title = "AH watch", author = "Fredrik", text = "The shopping list watches AH prices every 10 s with one AH watch switch: each row shows its last 12 minutes and a sound plays when a price dips under AH usual.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.211.1", date = "2026-12-10", entries = {
 		{ title = "Settings without cost", author = "Fredrik", text = "The settings panel no longer shows a gold change next to the setting you moved.", addons = { "Fika Planner" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.193.7", date = "2026-12-06", entries = {
 		{ title = "Vendor opens Selling", author = "Fredrik", text = "Every vendor now opens the mini planner on Selling, with the items to sell and a Sell button, never on a profession.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.193.6", date = "2026-12-06", entries = {
-		{ title = "Sticky Selling heads", author = "Fredrik", text = "The Selling table's column heads stay in place while you scroll the rows.", addons = { "Fika Planner" } },
 	} },
 }

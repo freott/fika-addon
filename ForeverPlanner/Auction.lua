@@ -50,6 +50,19 @@ function Planner.ListenToAuctionatorScans()
 		incremental.ScanProgress, incremental.ScanComplete, incremental.ScanFailed })
 end
 
+-- Auctionator's Shopping search: the AH watch pauses while it runs (Selling.lua). Its end clears it, and so does the
+-- AH closing (Selling.lua).
+local shoppingSearchListener
+function Planner.ListenToAuctionatorSearches()
+	local events = Auctionator and Auctionator.EventBus and Auctionator.Shopping and Auctionator.Shopping.Tab and Auctionator.Shopping.Tab.Events
+	if shoppingSearchListener or not (events and events.SearchStart and events.SearchEnd) then return end
+	shoppingSearchListener = {}
+	function shoppingSearchListener:ReceiveEvent(eventName)
+		Planner.isAuctionatorSearching = eventName == events.SearchStart or nil
+	end
+	pcall(Auctionator.EventBus.Register, Auctionator.EventBus, shoppingSearchListener, { events.SearchStart, events.SearchEnd })
+end
+
 function Planner.IsAuctionatorScanning()
 	return Planner.scanProgress ~= nil
 end
@@ -346,9 +359,11 @@ local function rememberChecked(itemID, lowest)
 	local isChanged = lowest ~= lowestListings[itemID]
 	if isChanged then notePriceChange(itemID) end
 	Planner.RecordPrice(itemID, lowest)
+	-- A new step of the AH watch's line redraws too, also when the price was read before.
+	local isWatchChanged = Planner.NoteWatchPrice(itemID, lowest)
 	lowestListings[itemID] = lowest
 	checkedPrices[itemID], checkedAt[itemID], answeredItemIDs[itemID] = lowest or false, time(), true
-	return isChanged
+	return isChanged or isWatchChanged
 end
 
 -- The AH sometimes answers with no results while there are listings; Auctionator then searches again too.

@@ -5742,8 +5742,9 @@ function Planner.BuildProfessionsTab(panel)
 		local second = current and current.barState and current.barState.second
 		if second then actions.ActionClick(second) end
 	end
-	function Planner.ProfessionsActionClick(isSecond)
-		if isSecond then actions.SecondClick() else actions.ActionClick() end
+	-- state: the footer's held AH target (Planner.HoldBuyTarget), nil for the state now.
+	function Planner.ProfessionsActionClick(isSecond, state)
+		if isSecond then actions.SecondClick() else actions.ActionClick(state) end
 	end
 	function actions.SelectProfession(professionName)
 		Planner.WindowState().professionName = professionName
