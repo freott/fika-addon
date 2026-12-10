@@ -2904,7 +2904,15 @@ local function auctionCountText(count)
 	return count == math.huge and "All" or tostring(count)
 end
 
-local function createAuctionSalesChip(card, onChange)
+-- The settings panel's width, and the column on its right for the change a setting made to the path ("+3.20g").
+-- "+1234.56g" fits the column, and "Only when AH pays 15% more than a vendor" its sentence, on one line each.
+local settingsPanelWidth, settingEffectWidth = 520, 92
+-- The Sell at AH sliders count on planned AH sales: their change says so in its tooltip.
+local plannedSaleSettings = { auctionSalesGear = true, auctionSalesStackable = true, auctionMarginOverVendor = true, neverListedMarkup = true }
+
+-- bestPathCost(): the best path's cost to the goal, the goal, the route plan it is for and its step count (nil
+-- without a best path: Make gold, fishing). It reads the path the last redraw planned, so it plans nothing itself.
+local function createAuctionSalesChip(card, onChange, bestPathCost)
 	local chip = CreateFrame("Button", nil, card)
 	-- The view switch's look: its track, its label size, and the same hover (the text brightens).
 	chip:SetHeight(32)
@@ -2930,7 +2938,7 @@ local function createAuctionSalesChip(card, onChange)
 	panel:SetFrameStrata("FULLSCREEN_DIALOG")
 	panel:SetClampedToScreen(true)
 	panel:EnableMouse(true)
-	panel:SetWidth(400)
+	panel:SetWidth(settingsPanelWidth)
 	panel:Hide()
 	Style.Popover(panel)
 	local sliders = {}
@@ -2940,18 +2948,112 @@ local function createAuctionSalesChip(card, onChange)
 	-- The saved values before the last reset, by resettables index, while its Undo shows.
 	local undoValues
 	local updateFooter
+	-- The setting changed last shows what it did to the best path's cost, against its value at the slider's grab or
+	-- before the click: { key, baseValue, baseCost, routePlan, hadSteps, isGrabEnded }. Nil when the panel opens.
+	local effect
+	-- Per setting: read() its value now, label(value) for the tooltip, a slider and its steps. Its change text, the
+	-- hover for its tooltip and a slider's start mark are made on its first change.
+	local effectRows = {}
+	local function addEffectRow(settingKey, top, read, label, slider, steps)
+		effectRows[settingKey] = { settingKey = settingKey, top = top, read = read, label = label, slider = slider, steps = steps }
+	end
+	local function buildEffectRow(row)
+		local settingKey, label = row.settingKey, row.label
+		local text = Style.Text(panel, Style.size.body)
+		text:SetPoint("TOPRIGHT", -16, -row.top)
+		text:SetWidth(settingEffectWidth)
+		text:SetJustifyH("RIGHT")
+		text:Hide()
+		local hover = CreateFrame("Frame", nil, panel)
+		hover:SetPoint("TOPLEFT", text)
+		hover:SetPoint("BOTTOMRIGHT", text)
+		hover:EnableMouse(true)
+		hover:Hide()
+		hover:SetScript("OnEnter", function(self)
+			if not effect or not effect.newCost then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText("Best path to " .. effect.goal, 1, 1, 1)
+			GameTooltip:AddDoubleLine(label(effect.baseValue), costText(effect.baseCost))
+			GameTooltip:AddDoubleLine(label(effect.newValue), effect.isPathless and Style.Colorize("amber", "No path") or costText(effect.newCost))
+			if plannedSaleSettings[settingKey] then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine("Planned AH sales, not certain.", Style.color.textDim[1], Style.color.textDim[2], Style.color.textDim[3], true)
+			end
+			Style.ShowTooltip()
+		end)
+		hover:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		row.text, row.hover = text, hover
+		if not row.slider then return end
+		-- Where the knob was at the grab: a white tick with a dark edge, so it shows on the gold fill and the bare track.
+		local mark = CreateFrame("Frame", nil, row.slider)
+		mark:SetSize(4, 18)
+		mark:SetFrameLevel(row.slider.track.fill:GetFrameLevel() + 1)
+		Style.Fill(mark, "ARTWORK", "panel3"):SetAllPoints()
+		local tick = Style.Fill(mark, "OVERLAY", "text")
+		tick:SetSize(2, 16)
+		tick:SetPoint("CENTER")
+		row.mark = mark
+	end
+	-- A change of settingKey from oldValue: the first one since another setting changed (or since the last grab ended)
+	-- keeps the best path's cost before it. The path of the last redraw is still the one before the change.
+	local function noteChange(settingKey, oldValue)
+		if effect and effect.key == settingKey and not effect.isGrabEnded then return end
+		local cost, goal, routePlan, stepCount = bestPathCost()
+		effect = { key = settingKey, baseValue = oldValue, baseCost = cost, goal = goal, routePlan = routePlan, hadSteps = (stepCount or 0) > 0 }
+	end
+	-- After the redraw of a change: the changed row shows the cost change, every other row nothing.
+	local function showEffect()
+		for _, row in pairs(effectRows) do
+			if row.text then
+				row.text:Hide()
+				row.hover:Hide()
+			end
+			if row.mark then row.mark:Hide() end
+		end
+		if not effect then return end
+		local row = effectRows[effect.key]
+		local value = row.read()
+		if value == effect.baseValue or not effect.baseCost then return end
+		local cost, _, routePlan, stepCount = bestPathCost()
+		-- Another plan or route since the change (a click elsewhere while the panel stayed open): nothing to compare.
+		if not cost or routePlan ~= effect.routePlan then return end
+		-- No path before and after (the goal reached): nothing to compare.
+		if not effect.hadSteps and stepCount == 0 then return end
+		effect.newValue, effect.newCost, effect.isPathless = value, cost, effect.hadSteps and stepCount == 0
+		if not row.text then buildEffectRow(row) end
+		local change = cost - effect.baseCost
+		if effect.isPathless then
+			row.text:SetText(Style.Colorize("amber", "No path"))
+		elseif math.abs(change) < 100 then
+			row.text:SetText(Style.Colorize("faint", "0g"))
+		else
+			-- Cheaper is a gain, like the cheaper path button's "+3.20g".
+			row.text:SetText(Style.Colorize(change < 0 and "green" or "amber", (change < 0 and "+" or "-") .. Style.GoldText(math.abs(change), "plain")))
+		end
+		row.text:Show()
+		row.hover:Show()
+		if row.mark then
+			local slider, steps = row.slider, row.steps
+			-- The knob's middle runs from half a knob in at the left to half a knob in at the right.
+			local progress = (stepIndex(steps, effect.baseValue) - 1) / (#steps - 1)
+			row.mark:ClearAllPoints()
+			row.mark:SetPoint("CENTER", slider, "LEFT", 8 + progress * (slider:GetWidth() - 16), 0)
+			row.mark:Show()
+		end
+	end
 	-- A sentence with the setting's value in it ("Only when AH pays 15% more than a vendor"), the slider under it.
 	-- sentence: a format string with one %s for the value, or a function of the value for a step that reads
 	-- differently (no limit). Returns the top of the next row.
-	local function addSlider(settingKey, sentence, top, steps, valueText)
+	local function addSlider(settingKey, sentence, top, steps, valueText, shortText)
 		local label = Style.Text(panel, Style.size.body, "textDim")
 		label:SetPoint("TOPLEFT", 16, -top)
-		label:SetPoint("TOPRIGHT", -16, -top)
+		label:SetPoint("TOPRIGHT", -(16 + settingEffectWidth), -top)
 		local slider = Style.Slider(panel)
 		slider:SetPoint("TOPLEFT", 20, -(top + 28))
 		slider:SetPoint("TOPRIGHT", -20, -(top + 28))
 		slider:SetMinMaxValues(1, #steps)
 		slider:SetValueStep(1)
+		addEffectRow(settingKey, top, function() return ForeverPlannerDB.settings[settingKey] end, shortText or valueText, slider, steps)
 		local function sentenceOf(stepValue)
 			return type(sentence) == "function" and sentence(stepValue) or sentence:format(Style.Colorize("text", valueText(stepValue)))
 		end
@@ -2964,11 +3066,18 @@ local function createAuctionSalesChip(card, onChange)
 			local stepValue = steps[index]
 			showValue(index)
 			if stepValue == ForeverPlannerDB.settings[settingKey] then return end
+			noteChange(settingKey, ForeverPlannerDB.settings[settingKey])
 			ForeverPlannerDB.settings[settingKey] = stepValue
 			undoValues = nil
 			Planner.AuctionCountsChanged()
 			onChange()
 			updateFooter()
+			showEffect()
+		end)
+		-- The next grab or wheel step compares with where the knob is then. On mouse up, so the order of the game's
+		-- mouse down and the value change of a track click does not matter.
+		slider:SetScript("OnMouseUp", function()
+			if effect and effect.key == settingKey then effect.isGrabEnded = true end
 		end)
 		slider:SetScript("OnMouseWheel", function(self, delta) self:SetValue(self:GetValue() + delta) end)
 		sliders[settingKey] = { slider = slider, steps = steps, showValue = showValue }
@@ -2994,15 +3103,24 @@ local function createAuctionSalesChip(card, onChange)
 	local function onOffText(isOn) return isOn and "On" or "Off" end
 	-- A checkbox row; isOn(settings) and setOn(settings, isChecked) map it to its setting, settingKey in
 	-- ForeverPlannerDB.settings (nil: kept elsewhere, the caller adds its reset). tooltip: { title, body } on hover of
-	-- the box and its label. Returns the next row's top.
-	local function addToggle(label, top, settingKey, isOn, setOn, tooltip)
+	-- the box and its label. hasNoEffect: the setting never changes the path, so its row shows no change. Returns the
+	-- next row's top.
+	local function addToggle(label, top, settingKey, isOn, setOn, tooltip, hasNoEffect)
 		local box = Style.Checkbox(panel, function(isChecked)
+			-- Each click compares with the state before it. A setting without an effect still ends the last one's.
+			effect = nil
+			if not hasNoEffect then noteChange(label, not isChecked) end
 			setOn(ForeverPlannerDB.settings, isChecked)
 			undoValues = nil
 			Planner.AuctionCountsChanged()
 			onChange()
 			updateFooter()
+			showEffect()
 		end)
+		if not hasNoEffect then
+			addEffectRow(label, top + 1, function() return isOn(ForeverPlannerDB.settings) and true or false end,
+				function(isChecked) return isChecked and "On" or "Off" end)
+		end
 		box:SetPoint("TOPLEFT", 16, -(top + 2))
 		local name = Style.Text(panel, Style.size.body)
 		name:SetText(label)
@@ -3052,7 +3170,7 @@ local function createAuctionSalesChip(card, onChange)
 	top = addSection("Skip", top + 4)
 	top = addSlider("maxCraftCost", function(copper)
 		return copper < 0 and Style.Colorize("text", "No crafts by cost") or ("Crafts over " .. Style.Colorize("text", goldText(copper)) .. " to make")
-	end, top, craftCostSteps, goldText)
+	end, top, craftCostSteps, goldText, function(copper) return copper < 0 and "No limit" or ("Over " .. goldText(copper)) end)
 	top = addSlider("minSkillUpChance", "Recipes under %s skill-up chance", top, chanceSteps, percentText)
 	top = addToggle("Recipes with a price spike", top, "skipPriceSpikes", function(settings) return settings.skipPriceSpikes end,
 		function(settings, isChecked) settings.skipPriceSpikes = isChecked end,
@@ -3069,7 +3187,7 @@ local function createAuctionSalesChip(card, onChange)
 		function(settings, isChecked) settings.buysSpareReagents = isChecked end,
 		{ "Spare reagents", "Skill-ups are random, so a step can take more crafts than average.\n\n"
 			.. "Example: 10 points at a 50% chance take 20 crafts on average. With reagents for 20, you run out half "
-			.. "the time. With spares it buys for 26, and you run out only 1 time in 10.\n\nLeftovers you can sell or use later." })
+			.. "the time. With spares it buys for 26, and you run out only 1 time in 10.\n\nLeftovers you can sell or use later." }, true)
 	local panelHeight = top + 10
 	-- The sliders and boxes from the saved settings. The game skips OnValueChanged when the value is the same (a new
 	-- slider sits at its minimum): show it here too. A slider on its saved value changes nothing.
@@ -3129,6 +3247,9 @@ local function createAuctionSalesChip(card, onChange)
 		Planner.AuctionCountsChanged()
 		onChange()
 		updateFooter()
+		-- A reset changes many settings at once: no one row's change to show.
+		effect = nil
+		showEffect()
 		showResetTooltip(self)
 	end)
 	resetLink:SetPoint("TOPRIGHT", -16, -(top + 16))
@@ -3150,6 +3271,8 @@ local function createAuctionSalesChip(card, onChange)
 	panel:SetScript("OnHide", function(self)
 		self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
 		undoValues = nil
+		effect = nil
+		showEffect()
 	end)
 	Style.MakeMovable(panel)
 	-- A click on the chip is left to its OnClick, which closes the panel.
@@ -3164,6 +3287,9 @@ local function createAuctionSalesChip(card, onChange)
 		end
 		showSettings()
 		updateFooter()
+		-- A saved value between two steps moves to the step below it: that is no change of the player's.
+		effect = nil
+		showEffect()
 		panel:SetScale(chip:GetEffectiveScale() / UIParent:GetEffectiveScale())
 		panel:ClearAllPoints()
 		-- To the right, over the shopping list: the cheaper path and its gain stay in view while a setting changes.
@@ -3187,7 +3313,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 	local gatheringViews = { "path", "gold", "sessions", "history" }
 	column.gatheringSwitch = Style.Segment(card, { "Skill up", "Gold making", "Sessions", "History" }, function(index) actions.SelectView(gatheringViews[index]) end)
 	column.gatheringSwitch:SetPoint("TOPLEFT", 16, -10)
-	column.auctionSalesChip = createAuctionSalesChip(card, function() Planner.RefreshWindow() end)
+	column.auctionSalesChip = createAuctionSalesChip(card, function() Planner.RefreshWindow() end, function() return actions.BestPathCost() end)
 	-- Fishing, Skill up and Gold making: "Include schools", off by default (the zone shares then are open water only).
 	local schoolsToggle = CreateFrame("Button", nil, card)
 	schoolsToggle:SetHeight(20)
@@ -5857,6 +5983,12 @@ function Planner.BuildProfessionsTab(panel)
 		Planner.RefreshWindow()
 	end
 
+	-- For the settings panel: what the last redraw planned, nothing planned again.
+	function actions.BestPathCost()
+		if not (current and current.bestSteps) then return nil end
+		return Planner.PathCost(current.bestSteps, current.skill), current.goalSkill, current.routePlan, #current.bestSteps
+	end
+
 	function actions.UseBestPath(isFollow)
 		Planner.SavePath(current.routePlan, current.bestSteps)
 		Planner.RefreshWindow()
@@ -7164,7 +7296,7 @@ function Planner.BuildProfessionsTab(panel)
 				profession.max, currentStep
 		end
 		current = { route = routeData, profession = profession, skill = skill, routePlan = routePlan, currentStep = currentStep,
-			isOwnPlan = isOwnPlan, bestSteps = bestSteps, barState = barState,
+			isOwnPlan = isOwnPlan, bestSteps = bestSteps, goalSkill = goal or routeEnd, barState = barState,
 			ownership = ownership, steps = steps, rows = shoppingRows }
 		if isStateOnly then return end
 

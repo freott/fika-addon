@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.209.0", date = "2026-12-10", entries = {
+		{ title = "Settings show path change", author = "Fredrik", text = "The Settings panel shows how much cheaper or dearer the best path gets after you change a setting.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.208.0", date = "2026-12-10", entries = {
 		{ title = "Override sets exact counts", author = "Fredrik", text = "Override AH stock now sets every row to its count, also lower, and rows no longer move while your mouse is over the table.", addons = { "Fika Planner" } },
 	} },
@@ -90,10 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.193.3", date = "2026-12-06", entries = {
 		{ title = "Guide opens on click", author = "Fredrik", text = "A click on any cooldown tile on the Characters tab opens its guide, also while the cooldown runs.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.193.2", date = "2026-12-06", entries = {
-		{ title = "Cooldown toast icons", author = "Fredrik", text = "The cooldown toast shows each craft as an icon (hover for the item) next to its button, no more overlapping text.", addons = { "Fika Planner" } },
-		{ title = "Smooth heartbeat dot", author = "Fredrik", text = "The Selling heartbeat dot is round and sends out a soft fading ring instead of stretching. Restart the game once: the update adds a new image.", addons = { "Fika Planner" } },
-		{ title = "Smooth heartbeat dot", author = "Fredrik", text = "The Selling heartbeat dot is round and sends out a soft fading ring instead of stretching. Restart the game once: the update adds a new image.", addons = { "Fika Planner" } },
 	} },
 }
