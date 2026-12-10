@@ -5862,7 +5862,8 @@ function Planner.BuildProfessionsTab(panel)
 	-- At the AH with the crafts in the bags: post them (the Consumables post dialog). Nil when the AH has no price.
 	local function sellState(recipe, isOwnPlan)
 		if not (isOwnPlan and Planner.isAuctionHouseOpen and recipe.itemID) then return nil end
-		local count = Planner.CountBagItems()[recipe.itemID] or 0
+		-- What the Professions plans still take stays in the bags.
+		local count = math.max(0, (Planner.CountBagItems()[recipe.itemID] or 0) - (Planner.SellingProfessionNeeds()[recipe.itemID] or 0))
 		local auctionPrice = count > 0 and Planner.SellPrice(recipe.itemID)
 		if not auctionPrice then return nil end
 		local vendorSell = select(11, C_Item.GetItemInfo(recipe.itemID)) or 0

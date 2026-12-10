@@ -61,9 +61,10 @@ local foodKinds = {}
 local function syncCaches()
 	-- A set change bumps bagsVersion too.
 	local isStockChanged = cacheKeys.planVersion ~= Planner.planVersion or cacheKeys.bagsVersion ~= Planner.bagsVersion
+		or cacheKeys.professionNeedsVersion ~= Planner.professionNeedsVersion
 	if isStockChanged then
 		neededIDs, keptFoodIDs = nil, nil
-		cacheKeys.planVersion, cacheKeys.bagsVersion = Planner.planVersion, Planner.bagsVersion
+		cacheKeys.planVersion, cacheKeys.bagsVersion, cacheKeys.professionNeedsVersion = Planner.planVersion, Planner.bagsVersion, Planner.professionNeedsVersion
 		syncSetNames()
 	end
 	local isPriceChanged = cacheKeys.priceVersion ~= Planner.priceVersion or cacheKeys.priceSearchCount ~= Planner.priceSearchCount
@@ -101,7 +102,8 @@ local function syncCaches()
 	end
 end
 
--- Item ids the logged-in character's plans still need: reagents of route steps not done, kept consumables
+-- Item ids the logged-in character's plans still need: reagents of route steps not done and what the Professions
+-- plans take (Planner.SellingProfessionNeeds: the cheapest path uses recipes outside the steps), kept consumables
 -- (Planner.KeptConsumableIDs), and gear of its current and later bands.
 local function neededItemIDs()
 	if neededIDs then return neededIDs end
@@ -116,6 +118,7 @@ local function neededItemIDs()
 			end
 		end
 	end
+	for itemID in pairs(Planner.SellingProfessionNeeds()) do neededIDs[itemID] = true end
 	local consumablePlan = Planner.ConsumablePlan(plan.classFile)
 	if consumablePlan then
 		for itemID in pairs(Planner.KeptConsumableIDs(consumablePlan, plan.level, Planner.MainHandWeaponKind(plan), Planner.CarryChanges(plan.classFile),

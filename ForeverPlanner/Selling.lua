@@ -45,6 +45,7 @@ local postedSeconds = 3
 local frozenOrder, frozenCount = nil, 0
 -- At AH each row keeps the group of the visit's first view ("todo" or "rest"), so a post never moves a row.
 local frozenGroup = {}
+local lastNeedsVersion
 -- Each item's state at its last check, for the notice while you craft.
 local lastKinds = {}
 local tracked = {}
@@ -676,7 +677,8 @@ end
 -- nil. way: "ah", "vendor", "de" or "keep". At AH the bags split by the AH stock: the room at AH (the stock less what is
 -- listed) is the AH share, the rest goes the rest way (to a vendor, or disenchanted). What the carry plan needs stays in
 -- the bags.
--- source: { kind = "craft", "catch", "added" or "consumable", costEach, consumable (its Consumables sell row), carry }.
+-- source: { kind = "craft", "catch", "added" or "consumable", costEach, consumable (its Consumables sell row), carry,
+-- professionNeed (what the logged-in character's Professions plans take, Planner.ProfessionNeeds) }.
 local function rowState(itemID, bags, boundCount, source)
 	-- While a post or cancel waits, the row shows what it showed at the click: the bags, your auctions and the line
 	-- come in one by one, and the row changes once, when all are in (finishPending).
@@ -711,9 +713,12 @@ local function rowState(itemID, bags, boundCount, source)
 	-- Your Disenchant holds only while the item can be disenchanted (only with Count disenchanting).
 	if ownWay == "de" and not Planner.CanDisenchant(itemID, false) then ownWay = nil end
 	local way = ownWay or defaultWay
-	-- The carry plan keeps its count first, soulbound copies first: they can be used, never posted.
+	-- The carry plan and the Professions plan keep their counts first, soulbound copies first: they can be used, never
+	-- posted.
 	local carryKeep = way == "keep" and bags or math.min(bags, source.carry or 0)
-	local free, freeBound = bags - carryKeep, math.max(0, boundCount - carryKeep)
+	local professionKeep = way == "keep" and 0 or math.min(bags - carryKeep, source.professionNeed or 0)
+	local free = bags - carryKeep - professionKeep
+	local freeBound = math.max(0, boundCount - carryKeep - professionKeep)
 	local ahShare = way == "ah" and math.min(free - freeBound, math.max(0, stock - ahCount)) or 0
 	-- The rest is disenchanted when that is the way (or AH's rest way); a soulbound copy only on a character that can
 	-- disenchant it (Planner.CanDisenchant), else it goes to a vendor.
@@ -731,7 +736,7 @@ local function rowState(itemID, bags, boundCount, source)
 	local row = { itemID = itemID, bags = bags, boundCount = boundCount, ahCount = ahCount, ownLowest = ownLowest, isCommodity = isCommodity, check = check,
 		stock = stock, stockDefault = stockDefault, isOwnStock = isOwnStock, ownStock = ownStock, isOverridden = isOverridden, canVendor = canVendor, vendorCount = vendorCount, keepCount = keepCount, ahShare = ahShare,
 		disenchantCount = disenchantCount, disenchantWorth = disenchantWorth, isDisenchantable = disenchantBand ~= nil, restWay = restWay,
-		carryKeep = way == "keep" and 0 or carryKeep, isAdded = data.added[itemID] ~= nil, source = source.kind, consumable = source.consumable,
+		carryKeep = way == "keep" and 0 or carryKeep, professionKeep = professionKeep, isAdded = data.added[itemID] ~= nil, source = source.kind, consumable = source.consumable,
 		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil, perPost = data.perPost[itemID], endsAt = endsAt, auctions = auctions,
 		firstValue = data.firstValues[itemID] }
 	row.isSearched = ahShare > 0 or ahCount > 0
@@ -806,11 +811,30 @@ local function rowState(itemID, bags, boundCount, source)
 	return row
 end
 
--- What rowState needs to know of an item: where it comes from, its craft cost, its consumables row and carry count.
+-- What the logged-in character's Professions plans still take from the bags, bank and mail: item id to count. Only
+-- professions it has below 300: the Professions tab saves no needs at 300 (Gold making), so a maxed or dropped
+-- profession keeps its last ones. Read once per needs version, plan version and character.
+local professionNeedsCache = {}
+function Planner.SellingProfessionNeeds()
+	local cache, guid = professionNeedsCache, UnitGUID("player")
+	if cache.needsVersion == Planner.professionNeedsVersion and cache.planVersion == Planner.planVersion and cache.guid == guid then return cache.total end
+	local total, byRoute = {}, Planner.ProfessionNeeds(guid).byRoute
+	for _, profession in ipairs(Planner.ResolvePlan(true).professions) do
+		local route = profession.routeKey and Planner.routes[profession.routeKey]
+		local needs = route and profession.rank < 300 and byRoute[route.name]
+		for itemID, count in pairs(needs or {}) do total[itemID] = (total[itemID] or 0) + count end
+	end
+	professionNeedsCache = { needsVersion = Planner.professionNeedsVersion, planVersion = Planner.planVersion, guid = guid, total = total }
+	return total
+end
+
+-- What rowState needs to know of an item: where it comes from, its craft cost, its consumables row and carry count,
+-- and what the Professions plans need of it.
 local function sourceOf(itemID, kind)
 	local items, costs = trackedItems()
 	local consumableSells, carry = consumableState()
-	return { kind = kind or items[itemID] or "consumable", costEach = costs[itemID], consumable = consumableSells[itemID], carry = carry[itemID] }
+	return { kind = kind or items[itemID] or "consumable", costEach = costs[itemID], consumable = consumableSells[itemID], carry = carry[itemID],
+		professionNeed = Planner.SellingProfessionNeeds()[itemID] }
 end
 
 local kindOrder = { post = 1, cancel = 2, disenchant = 3 }
@@ -920,7 +944,12 @@ function Planner.SellingRows()
 	local pickedItemID = windowState.sellingPick
 	if not Planner.isMerchantOpen and next(vendorPicks) then vendorPicks = {} end
 	local rowsKey = table.concat({ version, ForeverPlannerDB.craftHistory.version, Planner.bagsVersion, Planner.planVersion,
-		tostring(Planner.isAuctionHouseOpen), tostring(Planner.isMerchantOpen), tostring(isStockOverride), ForeverPlannerDB.auctionCountsVersion or 0, Planner.itemDataVersion or 0, visit, Planner.auctionResultsVersion }, ":")
+		tostring(Planner.isAuctionHouseOpen), tostring(Planner.isMerchantOpen), tostring(isStockOverride), ForeverPlannerDB.auctionCountsVersion or 0, Planner.itemDataVersion or 0, visit, Planner.auctionResultsVersion, Planner.professionNeedsVersion }, ":")
+	-- New Professions needs can move a row out of TO DO: the rows take their group again once.
+	if lastNeedsVersion ~= Planner.professionNeedsVersion then
+		if lastNeedsVersion then frozenOrder, frozenGroup = nil, {} end
+		lastNeedsVersion = Planner.professionNeedsVersion
+	end
 	local cacheKey = rowsKey .. ":" .. tostring(pickedItemID)
 	-- A row reads only its own item's prices: an AH answer about another item keeps the view, and a view built again
 	-- keeps every row whose item did not change (rowCache).
@@ -978,7 +1007,9 @@ function Planner.SellingRows()
 		-- never sell at AH; a soulbound consumable your plan does not keep still goes to a vendor, and soulbound gear to
 		-- disenchant stays on the character that can disenchant it.
 		local isBound = Planner.SellingIsBound(itemID)
-		if row.ahCount > 0 or (row.bags > 0 and (not isBound or row.disenchantCount > 0 or (kind == "consumable" and row.canVendor))) then
+		-- Copies the Professions plan keeps are not for sale: with only those, no row.
+		local saleBags = row.bags - row.professionKeep
+		if row.ahCount > 0 or (saleBags > 0 and (not isBound or row.disenchantCount > 0 or (kind == "consumable" and row.canVendor))) then
 			if isBound and row.ahCount == 0 then
 				if row.disenchantCount > 0 then row.kind = "disenchant" elseif row.vendorCount > 0 then row.kind = "vendor" end
 			end
@@ -989,12 +1020,12 @@ function Planner.SellingRows()
 			elseif row.kind == "ahead" or row.kind == "undercut" then counts.notFirst = counts.notFirst + 1
 			elseif row.kind == "notListed" then counts.notListed = counts.notListed + 1 end
 			-- At a vendor: the vendor share, or the count you set this visit (0 greys the item, it stays in the list).
-			if row.canVendor and row.bags > 0 and row.way ~= "keep" then
-				local count = math.min(row.bags, vendorPicks[itemID] or row.vendorCount)
+			if row.canVendor and saleBags > 0 and row.way ~= "keep" then
+				local count = math.min(saleBags, vendorPicks[itemID] or row.vendorCount)
 				-- A waiting row keeps its old canVendor while the item's info can be gone from the cache.
 				local price = vendorSellPrice(itemID) or 0
 				local copper = count * price
-				vendorRows[#vendorRows + 1] = { itemID = itemID, name = row.name, quality = row.quality, count = count, bags = row.bags, copper = copper,
+				vendorRows[#vendorRows + 1] = { itemID = itemID, name = row.name, quality = row.quality, count = count, bags = saleBags, copper = copper,
 					price = price, hasShare = row.vendorCount > 0, items = { { itemID = itemID, count = count } } }
 				vendorCount, vendorCopper = vendorCount + count, vendorCopper + copper
 			end

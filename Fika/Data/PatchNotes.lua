@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.206.1", date = "2026-12-10", entries = {
+		{ title = "Plan reagents not sold", author = "Fredrik", text = "Selling no longer posts, vendors or disenchants reagents your Professions plan still needs.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.206.0", date = "2026-12-10", entries = {
 		{ title = "Profit vs plan", author = "Fredrik", text = "Done ranks show how far their profit is from the plan, and their hover lists which crafts sold for less or more.", addons = { "Fika Planner" } },
 		{ title = "Profit vs plan", author = "Fredrik", text = "Day names on the Characters cooldown timeline no longer run past its right edge.", addons = { "Fika Planner" } },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.193.0", date = "2026-12-06", entries = {
 		{ title = "Selling heartbeat", author = "Fredrik", text = "The Selling tab shows the AH checks at work: a pulsing dot, how many are checked, and a glow on rows that changed.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.192.0", date = "2026-12-06", entries = {
-		{ title = "Selling order ticket", author = "Fredrik", text = "The Selling right card shows AH listings first, then the bill of the next post: price, AH cut, what you get and the deposit.", addons = { "Fika Planner" } },
 	} },
 }

@@ -230,6 +230,7 @@ local function showRowTooltip(frame, row)
 	end
 	if row.consumable then add(Planner.SellWhyText(row.consumable)) end
 	if row.carryKeep > 0 then add(row.carryKeep .. " stay in your bags for your consumables plan") end
+	if row.professionKeep > 0 then add(row.professionKeep .. " stay in your bags for your Professions plan") end
 	if isLossAtAuction(row) then
 		for _, line in ipairs(Planner.SellingWorthLines(row.worth)) do add(line) end
 	elseif row.isUnderVendor and row.way == "ah" then
