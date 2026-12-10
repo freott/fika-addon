@@ -75,9 +75,15 @@ function Planner.IsDisenchantCounted()
 	return counted.isCounted
 end
 
+-- Without a choice: on when the character has or plans Enchanting. The Settings panel's reset compares with it.
+function Planner.IsDisenchantCountedByDefault()
+	return ownEnchanting() ~= false
+end
+
+-- isCounted nil drops the character's choice (the Settings panel's reset).
 function Planner.SetDisenchantCounted(isCounted)
 	ForeverPlannerDB.countDisenchanting = ForeverPlannerDB.countDisenchanting or {}
-	ForeverPlannerDB.countDisenchanting[UnitGUID("player")] = isCounted == true
+	ForeverPlannerDB.countDisenchanting[UnitGUID("player")] = isCounted
 	Planner.planVersion = Planner.planVersion + 1
 	Planner.RequestRefresh("plan")
 end

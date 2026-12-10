@@ -2934,6 +2934,12 @@ local function createAuctionSalesChip(card, onChange)
 	panel:Hide()
 	Style.Popover(panel)
 	local sliders = {}
+	-- Every setting the panel shows, for Reset to defaults: get and set its saved value, its default, isChanged, and
+	-- lineOf(value): its tooltip line for a value (left text, right text or nil).
+	local resettables = {}
+	-- The saved values before the last reset, by resettables index, while its Undo shows.
+	local undoValues
+	local updateFooter
 	-- A sentence with the setting's value in it ("Only when AH pays 15% more than a vendor"), the slider under it.
 	-- sentence: a format string with one %s for the value, or a function of the value for a step that reads
 	-- differently (no limit). Returns the top of the next row.
@@ -2946,9 +2952,11 @@ local function createAuctionSalesChip(card, onChange)
 		slider:SetPoint("TOPRIGHT", -20, -(top + 28))
 		slider:SetMinMaxValues(1, #steps)
 		slider:SetValueStep(1)
+		local function sentenceOf(stepValue)
+			return type(sentence) == "function" and sentence(stepValue) or sentence:format(Style.Colorize("text", valueText(stepValue)))
+		end
 		local function showValue(index)
-			local stepValue = steps[index]
-			label:SetText(type(sentence) == "function" and sentence(stepValue) or sentence:format(Style.Colorize("text", valueText(stepValue))))
+			label:SetText(sentenceOf(steps[index]))
 			slider.track:SetProgress((index - 1) / (#steps - 1))
 		end
 		slider:SetScript("OnValueChanged", function(_, index)
@@ -2957,11 +2965,19 @@ local function createAuctionSalesChip(card, onChange)
 			showValue(index)
 			if stepValue == ForeverPlannerDB.settings[settingKey] then return end
 			ForeverPlannerDB.settings[settingKey] = stepValue
+			undoValues = nil
 			Planner.AuctionCountsChanged()
 			onChange()
+			updateFooter()
 		end)
 		slider:SetScript("OnMouseWheel", function(self, delta) self:SetValue(self:GetValue() + delta) end)
 		sliders[settingKey] = { slider = slider, steps = steps, showValue = showValue }
+		local default = Planner.settingDefaults[settingKey]
+		resettables[#resettables + 1] = { default = default,
+			get = function() return ForeverPlannerDB.settings[settingKey] end,
+			set = function(value) ForeverPlannerDB.settings[settingKey] = value end,
+			isChanged = function() return ForeverPlannerDB.settings[settingKey] ~= default end,
+			lineOf = function(value) return sentenceOf(value) end }
 		return top + 56
 	end
 	-- A caption, over a hairline unless it is the first; returns the top of its first row.
@@ -2975,13 +2991,17 @@ local function createAuctionSalesChip(card, onChange)
 		return top + 40
 	end
 	local toggles = {}
-	-- A checkbox row; isOn(settings) and setOn(settings, isChecked) map it to its setting. tooltip: { title, body }
-	-- on hover of the box and its label. Returns the next row's top.
-	local function addToggle(label, top, isOn, setOn, tooltip)
+	local function onOffText(isOn) return isOn and "On" or "Off" end
+	-- A checkbox row; isOn(settings) and setOn(settings, isChecked) map it to its setting, settingKey in
+	-- ForeverPlannerDB.settings (nil: kept elsewhere, the caller adds its reset). tooltip: { title, body } on hover of
+	-- the box and its label. Returns the next row's top.
+	local function addToggle(label, top, settingKey, isOn, setOn, tooltip)
 		local box = Style.Checkbox(panel, function(isChecked)
 			setOn(ForeverPlannerDB.settings, isChecked)
+			undoValues = nil
 			Planner.AuctionCountsChanged()
 			onChange()
+			updateFooter()
 		end)
 		box:SetPoint("TOPLEFT", 16, -(top + 2))
 		local name = Style.Text(panel, Style.size.body)
@@ -2994,6 +3014,14 @@ local function createAuctionSalesChip(card, onChange)
 			for _, frame in ipairs({ box, nameHover }) do Style.SetTooltip(frame, function() return tooltip[1], tooltip[2] end) end
 		end
 		toggles[#toggles + 1] = { box = box, isOn = isOn }
+		if settingKey then
+			local default = Planner.settingDefaults[settingKey]
+			resettables[#resettables + 1] = { default = default,
+				get = function() return ForeverPlannerDB.settings[settingKey] end,
+				set = function(value) ForeverPlannerDB.settings[settingKey] = value end,
+				isChanged = function() return ForeverPlannerDB.settings[settingKey] ~= default end,
+				lineOf = function(value) return label, onOffText(isOn({ [settingKey] = value })) end }
+		end
 		return top + 34
 	end
 	local function goldText(copper) return (copper / 10000) .. "g" end
@@ -3004,38 +3032,125 @@ local function createAuctionSalesChip(card, onChange)
 	top = addSlider("auctionMarginOverVendor", "Only when AH pays %s more than a vendor", top, marginSteps, percentText)
 	top = addSlider("neverListedMarkup", "Not listed at AH: count on %s profit", top, markupSteps, function(markup) return "+" .. percentText(markup) end)
 	-- Per character, not in ForeverPlannerDB.settings: the setting call is a no-op, Planner.SetDisenchantCounted saves it.
-	top = addToggle("Count disenchanting", top + 4, function() return Planner.IsDisenchantCounted() end,
+	top = addToggle("Count disenchanting", top + 4, nil, function() return Planner.IsDisenchantCounted() end,
 		function(_, isChecked) Planner.SetDisenchantCounted(isChecked) end,
 		{ "Count disenchanting", "Off: crafts and gear go to a vendor or AH, and no DE marks in the bags.\n\n"
 			.. "For this character only. It starts on when the character has or plans Enchanting." })
+	-- Its default is no choice saved: on when the character has or plans Enchanting.
+	local function savedDisenchantChoice()
+		return ForeverPlannerDB.countDisenchanting and ForeverPlannerDB.countDisenchanting[UnitGUID("player")]
+	end
+	resettables[#resettables + 1] = { get = savedDisenchantChoice, set = Planner.SetDisenchantCounted,
+		isChanged = function()
+			local choice = savedDisenchantChoice()
+			return choice ~= nil and choice ~= Planner.IsDisenchantCountedByDefault()
+		end,
+		lineOf = function(choice)
+			if choice == nil then choice = Planner.IsDisenchantCountedByDefault() end
+			return "Count disenchanting", onOffText(choice)
+		end }
 	top = addSection("Skip", top + 4)
 	top = addSlider("maxCraftCost", function(copper)
 		return copper < 0 and Style.Colorize("text", "No crafts by cost") or ("Crafts over " .. Style.Colorize("text", goldText(copper)) .. " to make")
 	end, top, craftCostSteps, goldText)
 	top = addSlider("minSkillUpChance", "Recipes under %s skill-up chance", top, chanceSteps, percentText)
-	top = addToggle("Recipes with a price spike", top, function(settings) return settings.skipPriceSpikes end,
+	top = addToggle("Recipes with a price spike", top, "skipPriceSpikes", function(settings) return settings.skipPriceSpikes end,
 		function(settings, isChecked) settings.skipPriceSpikes = isChecked end,
 		{ "Price spike", "A reagent to buy or a craft to sell at AH 50% or more above AH usual.\n\nYour saved path keeps its recipes: Update path shows." })
 	top = addSection("Also use", top + 4)
-	top = addToggle("Trainers and vendors outside cities", top, function(settings) return not settings.onlyCityTrainers end,
+	top = addToggle("Trainers and vendors outside cities", top, "onlyCityTrainers", function(settings) return not settings.onlyCityTrainers end,
 		function(settings, isChecked) settings.onlyCityTrainers = not isChecked end)
-	top = addToggle("Vendor patterns with limited stock", top, function(settings) return settings.includeLimitedPatterns end,
+	top = addToggle("Vendor patterns with limited stock", top, "includeLimitedPatterns", function(settings) return settings.includeLimitedPatterns end,
 		function(settings, isChecked) settings.includeLimitedPatterns = isChecked end)
-	top = addToggle("Patterns from drops and quests", top, function(settings) return settings.includeDropPatterns end,
+	top = addToggle("Patterns from drops and quests", top, "includeDropPatterns", function(settings) return settings.includeDropPatterns end,
 		function(settings, isChecked) settings.includeDropPatterns = isChecked end)
 	top = addSection("Shopping", top + 4)
-	top = addToggle("Buy spare reagents for bad luck", top, function(settings) return settings.buysSpareReagents end,
+	top = addToggle("Buy spare reagents for bad luck", top, "buysSpareReagents", function(settings) return settings.buysSpareReagents end,
 		function(settings, isChecked) settings.buysSpareReagents = isChecked end,
 		{ "Spare reagents", "Skill-ups are random, so a step can take more crafts than average.\n\n"
 			.. "Example: 10 points at a 50% chance take 20 crafts on average. With reagents for 20, you run out half "
 			.. "the time. With spares it buys for 26, and you run out only 1 time in 10.\n\nLeftovers you can sell or use later." })
 	local panelHeight = top + 10
+	-- The sliders and boxes from the saved settings. The game skips OnValueChanged when the value is the same (a new
+	-- slider sits at its minimum): show it here too. A slider on its saved value changes nothing.
+	local function showSettings()
+		for settingKey, entry in pairs(sliders) do
+			local index = stepIndex(entry.steps, ForeverPlannerDB.settings[settingKey])
+			entry.slider:SetValue(index)
+			entry.showValue(index)
+		end
+		for _, toggle in ipairs(toggles) do toggle.box:SetChecked(toggle.isOn(ForeverPlannerDB.settings)) end
+	end
+	-- Reset to defaults, bottom right under a hairline, only while a setting differs from its default. A click turns it
+	-- into Undo, which brings back the values before it until the panel closes or a setting changes.
+	local footerLine = Style.Hairline(panel)
+	footerLine:SetPoint("TOPLEFT", 16, -(top + 4))
+	footerLine:SetPoint("TOPRIGHT", -16, -(top + 4))
+	-- Its tooltip: on Reset each changed setting at its default, on Undo each at the value it brings back.
+	local function showResetTooltip(link)
+		GameTooltip:SetOwner(link, "ANCHOR_RIGHT")
+		GameTooltip:SetText(undoValues and "Before the reset" or "Defaults", 1, 1, 1)
+		local dim, bright = Style.color.textDim, Style.color.text
+		for index, entry in ipairs(resettables) do
+			local value
+			if undoValues then
+				value = undoValues[index]
+			else
+				value = entry.default
+			end
+			local left, right = entry.lineOf(value)
+			-- On Undo only what the panel would show differently (a Count disenchanting choice equal to the rule does not).
+			local nowLeft, nowRight = entry.lineOf(entry.get())
+			if undoValues and (left ~= nowLeft or right ~= nowRight) or not undoValues and entry.isChanged() then
+				if right then
+					GameTooltip:AddDoubleLine(left, right, dim[1], dim[2], dim[3], bright[1], bright[2], bright[3])
+				else
+					GameTooltip:AddLine(left, dim[1], dim[2], dim[3])
+				end
+			end
+		end
+		Style.ShowTooltip()
+	end
+	local resetLink = Style.Link(panel, "Reset to defaults", nil, function(self)
+		local valuesToSet = {}
+		if undoValues then
+			valuesToSet, undoValues = undoValues, nil
+		else
+			undoValues = {}
+			for index, entry in ipairs(resettables) do
+				-- Count disenchanting's default is nil: any saved choice goes, also one equal to the Enchanting rule.
+				undoValues[index], valuesToSet[index] = entry.get(), entry.default
+			end
+		end
+		for index, entry in ipairs(resettables) do
+			if entry.get() ~= valuesToSet[index] then entry.set(valuesToSet[index]) end
+		end
+		showSettings()
+		Planner.AuctionCountsChanged()
+		onChange()
+		updateFooter()
+		showResetTooltip(self)
+	end)
+	resetLink:SetPoint("TOPRIGHT", -16, -(top + 16))
+	resetLink:HookScript("OnEnter", showResetTooltip)
+	resetLink:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	function updateFooter()
+		local isShown = undoValues ~= nil
+		for _, entry in ipairs(resettables) do isShown = isShown or entry.isChanged() end
+		resetLink:SetLabel(undoValues and "Undo" or "Reset to defaults")
+		resetLink:SetShown(isShown)
+		footerLine:SetShown(isShown)
+		panel:SetHeight(isShown and top + 16 + 22 + 16 or panelHeight)
+	end
 	function chip.Fill()
 		chip:SetWidth(32 + math.ceil(chip.label:GetStringWidth()) + 10 + 12 + 10)
-		panel:SetHeight(panelHeight)
+		if panel:IsShown() then updateFooter() end
 	end
 	panel:SetScript("OnShow", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
-	panel:SetScript("OnHide", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+	panel:SetScript("OnHide", function(self)
+		self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+		undoValues = nil
+	end)
 	Style.MakeMovable(panel)
 	-- A click on the chip is left to its OnClick, which closes the panel.
 	panel:SetScript("OnEvent", function(self)
@@ -3047,13 +3162,8 @@ local function createAuctionSalesChip(card, onChange)
 			panel:Hide()
 			return
 		end
-		-- The game skips OnValueChanged when the value is the same (a new slider sits at its minimum): show it here too.
-		for settingKey, entry in pairs(sliders) do
-			local index = stepIndex(entry.steps, ForeverPlannerDB.settings[settingKey])
-			entry.slider:SetValue(index)
-			entry.showValue(index)
-		end
-		for _, toggle in ipairs(toggles) do toggle.box:SetChecked(toggle.isOn(ForeverPlannerDB.settings)) end
+		showSettings()
+		updateFooter()
 		panel:SetScale(chip:GetEffectiveScale() / UIParent:GetEffectiveScale())
 		panel:ClearAllPoints()
 		-- To the right, over the shopping list: the cheaper path and its gain stay in view while a setting changes.

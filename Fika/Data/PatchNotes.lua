@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.207.0", date = "2026-12-10", entries = {
+		{ title = "Reset settings to defaults", author = "Fredrik", text = "The Professions settings panel has a Reset to defaults link, with Undo right after.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.206.1", date = "2026-12-10", entries = {
 		{ title = "Plan reagents not sold", author = "Fredrik", text = "Selling no longer posts, vendors or disenchants reagents your Professions plan still needs.", addons = { "Fika Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.193.1", date = "2026-12-06", entries = {
 		{ title = "Selling names kept", author = "Fredrik", text = "Selling rows no longer lose their item names while Auctionator scans AH.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.193.0", date = "2026-12-06", entries = {
-		{ title = "Selling heartbeat", author = "Fredrik", text = "The Selling tab shows the AH checks at work: a pulsing dot, how many are checked, and a glow on rows that changed.", addons = { "Fika Planner" } },
 	} },
 }
