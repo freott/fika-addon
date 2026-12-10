@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.204.1", date = "2026-12-10", entries = {
+		{ title = "Smaller bag marks", author = "Viktor", text = "The set, V, AH and DE marks in your bags are now all the same small size, so they cover less of the icon.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.204.0", date = "2026-12-10", entries = {
 		{ title = "Set marks in bags", author = "Viktor", text = "Items that belong to one of your equipment sets show the set's first two letters in green in your bags, and are never marked for sale.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.190.0", date = "2026-12-06", entries = {
 		{ title = "Cooldown guide", author = "Fredrik", text = "Click a cooldown tile on the Characters tab to see what the craft still needs, and for Mooncloth the closest moonwells with their distance and a map pin.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.189.5", date = "2026-12-06", entries = {
-		{ title = "AH over disenchant", author = "Fredrik", text = "Crafts now go to AH when AH pays more than disenchanting them, not only when it pays 15% more.", addons = { "Fika Planner" } },
 	} },
 }

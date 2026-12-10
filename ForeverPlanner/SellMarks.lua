@@ -323,16 +323,14 @@ function Planner.DrawSellMark(button, host, label, isBottomRight, isTray, isSet)
 	if mark.text ~= label or mark.isBottomRight ~= isBottomRight or mark.kind ~= kind then
 		mark.text, mark.isBottomRight, mark.kind = label, isBottomRight, kind
 		local isVendor = kind == "vendor"
-		-- V and the set mark: 13 px on a 16 px square; the AH and DE marks a 12 px tag.
-		local isLarge = isVendor or isSet
-		mark.label:SetFontObject(Style.FontObject(isLarge and 13 or 10, true))
+		-- Every mark: 10 px bold on a 12 px tag, 1 px in from the corner, so it covers little of the icon.
+		mark.label:SetFontObject(Style.FontObject(10, true))
 		mark.label:SetText(label)
 		local rgb = Style.color[isSet and markColors.set or isVendor and markColors.vendor or label == "DE" and markColors.de or markColors.ah]
 		mark.fill:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
-		local height = isLarge and 16 or 12
-		mark.outline:SetSize(math.max(height, math.ceil(mark.label:GetStringWidth()) + (isLarge and 6 or 4)), height)
+		mark.outline:SetSize(math.max(12, math.ceil(mark.label:GetStringWidth()) + 4), 12)
 		mark.outline:ClearAllPoints()
-		local inset = isLarge and 2 or 1
+		local inset = 1
 		if isBottomRight then
 			mark.outline:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -inset, inset)
 		else
