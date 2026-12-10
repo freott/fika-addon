@@ -1,4 +1,4 @@
--- The shopping list both the Professions and the Gear tab show: tiles in groups (AH, Vendor, Favor, In your bags) with
+-- The shopping list both the Professions and the Gear tab show: tiles in groups (AH, Vendor, Favor, Craft, In your bags) with
 -- their totals, and the footer with the one action button. Rows come from Planner.PriceShoppingRows (Path.lua).
 
 local _, Planner = ...
@@ -89,7 +89,7 @@ end
 -- The shopping list
 ----------------------------------------------------------------------------------------------------
 local shoppingTileWidth, shoppingIconSize, shoppingButtonHeight = 72, 44, 22
-local groupTitles = { ah = "AH", vendor = "Vendor", favor = "Favor", bags = "In your bags" }
+local groupTitles = { ah = "AH", vendor = "Vendor", favor = "Favor", craft = "Craft", bags = "In your bags" }
 local fillColors = { full = "green", short = "amber", low = "redHi" }
 
 local function createShoppingTile(parent, owner)
@@ -154,8 +154,14 @@ local function createShoppingTile(parent, owner)
 		HandleModifiedItemClick(itemLink)
 	end)
 	Planner.SearchItemOnRightClick(tile, function(self) return self.shoppingRow.itemID end)
-	tile:SetScript("OnEnter", function(self) owner.ShowTileTooltip(self) end)
-	tile:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	tile:SetScript("OnEnter", function(self)
+		owner.ShowTileTooltip(self)
+		owner.ShowTileLinks(self, true)
+	end)
+	tile:SetScript("OnLeave", function(self)
+		GameTooltip:Hide()
+		owner.ShowTileLinks(self, false)
+	end)
 	tile.ahButton:HookScript("OnEnter", function(self)
 		local request = self.request
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -177,6 +183,28 @@ local function createShoppingTile(parent, owner)
 	return tile
 end
 
+-- While a linked tile is hovered (a made reagent and what it is made from): a white ring 2 px outside the status ring,
+-- and a faint fill on the hovered tile. Made on a tile's first link.
+local function showLinkMarks(tile, isRinged, isFilled)
+	if not tile.linkRing then
+		if not (isRinged or isFilled) then return end
+		tile.hoverFill = Style.Fill(tile, "BACKGROUND", "white", 0.06)
+		tile.hoverFill:SetAllPoints()
+		tile.linkRing = CreateFrame("Frame", nil, tile)
+		tile.linkRing:SetPoint("TOPLEFT", tile.iconBox, "TOPLEFT", -4, 4)
+		tile.linkRing:SetPoint("BOTTOMRIGHT", tile.iconBox, "BOTTOMRIGHT", 4, -4)
+		for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+			local edge = Style.Fill(tile.linkRing, "BORDER", "white", 0.85)
+			local isAcross = side == "TOP" or side == "BOTTOM"
+			edge:SetPoint(isAcross and (side .. "LEFT") or ("TOP" .. side))
+			edge:SetPoint(isAcross and (side .. "RIGHT") or ("BOTTOM" .. side))
+			if isAcross then edge:SetHeight(2) else edge:SetWidth(2) end
+		end
+	end
+	tile.linkRing:SetShown(isRinged)
+	tile.hoverFill:SetShown(isFilled)
+end
+
 -- The amber "+85%" badge on a spiked tile's icon, on its bottom edge. Made on the first spiked tile.
 local function createSpikeBadge(tile)
 	local badge = CreateFrame("Frame", nil, tile.iconBox)
@@ -192,10 +220,13 @@ end
 -- Fills a tile. Returns its height.
 local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 	tile.shoppingRow = shoppingRow
+	showLinkMarks(tile, false, false)
 	local itemName = shoppingRow.itemID and C_Item.GetItemInfo(shoppingRow.itemID)
 	if shoppingRow.itemID and not itemName then Planner.RequestItemData(shoppingRow.itemID) end
 	tile.icon:SetTexture(shoppingRow.icon or C_Item.GetItemIconByID(shoppingRow.itemID) or 134400)
-	local fillState = Planner.FillState(shoppingRow)
+	-- A craft tile counts what is made too: 3/146 bolts.
+	local shownNeed = shoppingRow.need + (shoppingRow.section == "craft" and shoppingRow.toMake or 0)
+	local fillState = Planner.FillState({ have = shoppingRow.have, need = shownNeed })
 	local fillColor = Style.color[fillColors[fillState]]
 	tile.edge:SetColorTexture(fillColor[1], fillColor[2], fillColor[3], 1)
 	if isHighlighted then
@@ -216,12 +247,19 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 	tile.glow:SetShown(isHighlighted or spikeUsual ~= nil)
 	-- With a Professions need for it too, the tile counts both, so it matches the Buy count.
 	local professionNeed = shoppingRow.professionNeed or 0
-	tile.count:SetText((shoppingRow.have + (shoppingRow.reserved or 0)) .. "/" .. (shoppingRow.need + professionNeed))
+	tile.count:SetText((shoppingRow.have + (shoppingRow.reserved or 0)) .. "/" .. (shownNeed + professionNeed))
 	Style.SetTextColor(tile.count, fillColors[fillState])
 	local isDone = shoppingRow.buy == 0
 	local priceText = ""
 	if shoppingRow.priceText then
 		priceText = shoppingRow.priceText
+	elseif shoppingRow.section == "craft" then
+		-- What it is made from: the maker's reagents' icons.
+		local icons = {}
+		for _, reagent in ipairs(shoppingRow.make.recipe.reagents) do
+			icons[#icons + 1] = "|T" .. (C_Item.GetItemIconByID(reagent.itemID) or 134400) .. ":16:16|t"
+		end
+		priceText = table.concat(icons, " ")
 	elseif shoppingRow.section == "favor" then
 		priceText = ""
 	elseif shoppingRow.section ~= "bags" and not isDone then
@@ -475,38 +513,83 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		end
 		GameTooltip:SetItemByID(shoppingRow.itemID)
 		local count = shoppingRow.buy > 0 and shoppingRow.buy or shoppingRow.need
-		-- Gear enchants name what they take ("Minor Speed 1"); the rest of the need stays one line.
+		-- The tile shows have and need, so the need gets lines only where it splits: Gear enchants ("Minor Speed 1"),
+		-- then the rest, and what the Professions steps to the goal need of it too, per profession.
 		local lines, enchantNeed = {}, 0
 		for _, use in ipairs(shoppingRow.enchantUses or {}) do
 			lines[#lines + 1] = { use.name, use.count }
 			enchantNeed = enchantNeed + use.count
 		end
-		if shoppingRow.need > enchantNeed then lines[#lines + 1] = { "Need", shoppingRow.need - enchantNeed } end
-		-- What the Professions steps to the goal need of it too, per profession; the Buy count covers them.
-		if (shoppingRow.professionNeed or 0) > 0 then
+		local professionNeed = shoppingRow.professionNeed or 0
+		if (enchantNeed > 0 or professionNeed > 0) and shoppingRow.need > enchantNeed then lines[#lines + 1] = { "Need", shoppingRow.need - enchantNeed } end
+		if professionNeed > 0 then
 			for routeName, needs in pairs(column.reservedByRoute or {}) do
 				if needs[shoppingRow.itemID] then lines[#lines + 1] = { routeName .. " plan", needs[shoppingRow.itemID] } end
 			end
 		end
-		if shoppingRow.bags > 0 then lines[#lines + 1] = { "In bags", shoppingRow.bags, "textDim" } end
-		if shoppingRow.bank > 0 then
-			lines[#lines + 1] = { stock.bankSavedAt and ("In bank, " .. Planner.DaysAgoText(stock.bankSavedAt)) or "In bank", shoppingRow.bank, "textDim" }
+		-- Where your copies are, only when some are not in the bags.
+		if shoppingRow.bank > 0 or shoppingRow.inMail > 0 then
+			if shoppingRow.bags > 0 then lines[#lines + 1] = { "In bags", shoppingRow.bags, "textDim" } end
+			if shoppingRow.bank > 0 then
+				lines[#lines + 1] = { stock.bankSavedAt and ("In bank, " .. Planner.DaysAgoText(stock.bankSavedAt)) or "In bank", shoppingRow.bank, "textDim" }
+			end
+			if shoppingRow.inMail > 0 then lines[#lines + 1] = { "Bought, in your mail", shoppingRow.inMail, "green" } end
 		end
-		if shoppingRow.inMail > 0 then lines[#lines + 1] = { "Bought, in your mail", shoppingRow.inMail, "green" } end
-		if (shoppingRow.professionNeed or 0) > 0 then lines[#lines + 1] = { "To buy", shoppingRow.buy } end
-		local reagent = shoppingRow.reagent
-		local patternLearn = shoppingRow.isPattern and shoppingRow.patternRecipe.learn
-		local vendorPrice = (patternLearn == "vendor" or patternLearn == "bop") and shoppingRow.patternRecipe.cost
-			or reagent and reagent.vendor and (Planner.VendorPrice(shoppingRow.itemID) or reagent.vendorPrice)
-		local auctionPrice = Planner.ItemAuctionPrice(shoppingRow.itemID)
+		if professionNeed > 0 then lines[#lines + 1] = { "To buy", shoppingRow.buy } end
+		-- The price of one item (a pattern or gear piece is one); the tile has the line's total. A reagent only made has none.
+		local isCraft = shoppingRow.section == "craft"
+		local vendorPrice, auctionPrice = not isCraft and shoppingRow.vendorPrice, not isCraft and shoppingRow.auctionPrice
+		local each = (shoppingRow.isPattern or shoppingRow.isPiece) and "" or Style.Colorize("textDim", " each")
 		if shoppingRow.isPattern then count = 1 end
-		if vendorPrice then lines[#lines + 1] = { "Vendor", Style.GoldText(vendorPrice * count) } end
-		if auctionPrice then lines[#lines + 1] = { "AH", Style.GoldText(auctionPrice * count) } end
+		if vendorPrice then lines[#lines + 1] = { "Vendor", Style.GoldText(vendorPrice) .. each } end
+		if auctionPrice then lines[#lines + 1] = { "AH", Style.GoldText(auctionPrice) .. each } end
 		if vendorPrice and auctionPrice and auctionPrice > vendorPrice then
 			lines[#lines + 1] = { "Vendor saves", Style.GoldText((auctionPrice - vendorPrice) * count), "green" }
 		end
 		if shoppingRow.isPattern and shoppingRow.patternRecipe.where then lines[#lines + 1] = { shoppingRow.patternRecipe.where, nil, "textDim" } end
 		Style.AddTooltipBlock(lines)
+		-- A reagent you make: what the crafts still to make take.
+		local toMake = shoppingRow.toMake or 0
+		if toMake > 0 then
+			local rows = {}
+			for _, inner in ipairs(shoppingRow.make.recipe.reagents) do
+				rows[#rows + 1] = { icon = C_Item.GetItemIconByID(inner.itemID) or 134400, name = Planner.ItemName(inner),
+					cells = { inner.count, inner.count * toMake } }
+			end
+			Style.AddTooltipTable("REAGENTS", { { head = "Per craft" }, { head = toMake .. (toMake == 1 and " craft" or " crafts") } }, rows)
+		end
+		-- What it is for: each step and each reagent you make from it. Total only when several share it: the tile has
+		-- the need.
+		local uses = shoppingRow.uses
+		if uses then
+			local columns, rows = { { head = "Crafts" }, { head = "Per craft" } }, {}
+			if #uses > 1 then columns[3] = { head = "Total" } end
+			for _, use in ipairs(uses) do
+				rows[#rows + 1] = { icon = Planner.StepIcon(use), name = use.name,
+					cells = { { use.crafts, use.spare > 0 and ("(" .. use.spare .. " spare)") or nil }, use.perCraft, use.count } }
+			end
+			Style.AddTooltipTable("USED IN", columns, rows)
+		end
+		Style.ShowTooltip()
+	end
+
+	-- Hovering a reagent you make lights up what it is made from, and the other way round.
+	function column.ShowTileLinks(tile, isShown)
+		column.hoveredTile = isShown and tile or nil
+		local shoppingRow, linked = tile.shoppingRow, {}
+		local isMaking = (shoppingRow.toMake or 0) > 0
+		for _, reagent in ipairs(isMaking and shoppingRow.make.recipe.reagents or {}) do linked[reagent.itemID] = true end
+		for _, use in ipairs(shoppingRow.uses or {}) do
+			if use.isMade then linked[use.itemID] = true end
+		end
+		if not next(linked) then return end
+		local hasLink = false
+		for _, other in ipairs(column.tiles) do
+			local isLinked = other ~= tile and other:IsShown() and linked[other.shoppingRow.itemID] or false
+			hasLink = hasLink or isLinked
+			showLinkMarks(other, isShown and isLinked, false)
+		end
+		showLinkMarks(tile, isShown and hasLink, isShown and hasLink)
 	end
 
 	local function groupAt(index)
@@ -565,7 +648,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		header:SetHeight(headHeight)
 		column.headHeight = headHeight
 
-		-- The groups: Auction House, Vendor and In your bags, each a caption with its total and a grid of tiles.
+		-- The groups: AH, Vendor, Favor, Craft and In your bags, each a caption (with its total where it buys) and a grid of tiles.
 		local y, tileIndex = 0, 0
 		for groupIndex, shown in ipairs(info.groups) do
 			local group = groupAt(groupIndex)
@@ -573,14 +656,14 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 			group.caption:ClearAllPoints()
 			group.caption:SetPoint("TOPLEFT", 0, -y)
 			group.caption:Show()
-			local isDone = shown.key ~= "bags" and shown.toBuy == 0
+			local isDone = shown.key ~= "bags" and shown.key ~= "craft" and shown.toBuy == 0
 			group.done:Set(isDone and (shown.inMail > 0 and "Bought" or "Done") or nil, "green", "check")
 			if isDone then
 				group.done:ClearAllPoints()
 				group.done:SetPoint("TOPRIGHT", area.content, "TOPLEFT", width, -y + 3)
 				group.done:SetWidth(22 + textWidth(measures.caption, group.done.label:GetText()))
 			end
-			local hasTotal = shown.key ~= "bags" and shown.key ~= "favor" and not isDone
+			local hasTotal = shown.key ~= "bags" and shown.key ~= "favor" and shown.key ~= "craft" and not isDone
 			group.total:SetShown(hasTotal)
 			if hasTotal then
 				group.total:SetText(Style.GoldText(shown.total) .. (shown.unpriced and Style.Colorize("amber", " · " .. shown.unpriced .. " no price") or ""))
@@ -625,6 +708,9 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 			group.done:Hide()
 		end
 		for index = tileIndex + 1, #column.tiles do column.tiles[index]:Hide() end
+		-- A redraw under the mouse: the rings of the tile still hovered come back.
+		local hoveredTile = column.hoveredTile
+		if hoveredTile and hoveredTile:IsShown() then column.ShowTileLinks(hoveredTile, true) end
 		column.tilesHeight = y
 		if column.host then area:SetHeight(y + 1) end
 		area:SetContentHeight(y)
@@ -635,7 +721,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 	-- emptyTitle, titleTooltipTitle, titleTooltip, crafts, onCraftLimit, reservedByRoute.
 	function column.ShowRows(rows, barState, info)
 		local groups, toBuy, total, unpriced = {}, 0, 0, 0
-		for _, key in ipairs({ "ah", "vendor", "favor", "bags" }) do
+		for _, key in ipairs({ "ah", "vendor", "favor", "craft", "bags" }) do
 			local section = Planner.ShoppingSection(rows, key)
 			section.key = key
 			if #section.rows > 0 then groups[#groups + 1] = section end
@@ -652,6 +738,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		local highlighted = {}
 		if barState and barState.mode == "ah" and barState.purchase then highlighted[barState.purchase.itemID] = true end
 		if barState and barState.mode == "learn" then highlighted[barState.itemID] = true end
+		if barState and barState.mode == "craft" and barState.craftItemID then highlighted[barState.craftItemID] = true end
 		if barState and barState.mode == "vendor" then
 			for _, offer in ipairs(barState.offers) do highlighted[offer.itemID] = true end
 		end

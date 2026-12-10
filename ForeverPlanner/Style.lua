@@ -614,7 +614,19 @@ end
 -- line gets its own font back when the tooltip is cleared or hides.
 local tooltipFontsToRestore, tooltipLineSizes, hasTooltipFontChanges = {}, {}, false
 
+-- Tables a planner tooltip adds (Style.AddTooltipTable): their value cells and hairlines sit on GameTooltip itself, so
+-- each clear hides them and gives the tooltip its own width back.
+local tooltipTables, tableCells, tableHairlines, hasTooltipTables = {}, {}, {}, false
+
+local function hideTooltipTables()
+	tooltipTables, hasTooltipTables = {}, false
+	for _, cell in ipairs(tableCells) do cell:Hide() end
+	for _, hairline in ipairs(tableHairlines) do hairline:Hide() end
+	GameTooltip:SetMinimumWidth(0)
+end
+
 local function restoreTooltipFonts()
+	if hasTooltipTables then hideTooltipTables() end
 	if not hasTooltipFontChanges then return end
 	-- Reset first, so an error on one line cannot make every later clear fail again.
 	local fontsToRestore = tooltipFontsToRestore
@@ -665,11 +677,14 @@ end
 
 -- Shows a tooltip the planner wrote: title 18 semibold, section heads 14 semibold, the rest 16. A game item, spell
 -- or unit tooltip keeps the game's size, also the lines the planner adds to it.
+local layoutTooltipTables
+
 function Style.ShowTooltip()
 	local itemName, itemLink, itemID = GameTooltip:GetItem()
 	local spellName, spellID = GameTooltip:GetSpell()
 	if itemName or itemLink or itemID or spellName or spellID or GameTooltip:GetUnit() then
 		GameTooltip:Show()
+		if hasTooltipTables then layoutTooltipTables() end
 		return
 	end
 	hasTooltipFontChanges = true
@@ -699,6 +714,111 @@ function Style.ShowTooltip()
 		end
 	end
 	GameTooltip:Show()
+	if hasTooltipTables then layoutTooltipTables() end
+end
+
+-- A table under the lines: a gold caption with a dim head over each value column, a hairline, then one line per row,
+-- its icon and name on the tooltip's own line and the values in columns at the tooltip's right edge, numbers
+-- right-aligned. columns: { head } each. rows: { icon, name, cells } with a cell per column: a value, or
+-- { value, note } for a dim note after the value ("10 (3 spare)"). Style.ShowTooltip places it.
+function Style.AddTooltipTable(caption, columns, rows)
+	GameTooltip:AddLine(" ")
+	local gold, text = color.gold, color.text
+	GameTooltip:AddLine(caption, gold[1], gold[2], gold[3])
+	local entry = { headLine = GameTooltip:NumLines(), columns = columns, rows = rows, lines = {} }
+	for _, row in ipairs(rows) do
+		GameTooltip:AddLine("|T" .. row.icon .. ":16:16|t " .. row.name, text[1], text[2], text[3])
+		entry.lines[#entry.lines + 1] = GameTooltip:NumLines()
+	end
+	tooltipTables[#tooltipTables + 1] = entry
+	hasTooltipTables = true
+end
+
+local tableColumnGap, tableNoteGap, tooltipPadding = 16, 4, 10
+
+-- Places every table's cells once the tooltip is shown: the name column is as wide as its longest line, and the value
+-- columns end at the tooltip's right edge, which grows when the table is wider than the rest.
+layoutTooltipTables = function()
+	local cellCount, hairlineCount = 0, 0
+	local function cellText(fontLine, text, colorName)
+		cellCount = cellCount + 1
+		local cell = tableCells[cellCount] or GameTooltip:CreateFontString(nil, "ARTWORK")
+		tableCells[cellCount] = cell
+		cell:SetFont(fontLine:GetFont())
+		cell:SetJustifyV("MIDDLE")
+		cell:SetText(text)
+		Style.SetTextColor(cell, colorName)
+		cell:ClearAllPoints()
+		cell:Show()
+		return cell
+	end
+	-- Measure every table first: the value columns share their widths counted from the right edge (Per craft over Per
+	-- craft), and the tooltip grows once to the widest table, so all of them end at the same edge.
+	local shownWidths, measured, widest = {}, {}, 0
+	for tableIndex, entry in ipairs(tooltipTables) do
+		local head = _G["GameTooltipTextLeft" .. entry.headLine]
+		local firstLine = _G["GameTooltipTextLeft" .. (entry.lines[1] or entry.headLine)]
+		local nameWidth = head:GetStringWidth()
+		for _, lineIndex in ipairs(entry.lines) do nameWidth = math.max(nameWidth, _G["GameTooltipTextLeft" .. lineIndex]:GetStringWidth()) end
+		local placed, columnCount = {}, #entry.columns
+		for columnIndex, column in ipairs(entry.columns) do
+			local shown = { head = cellText(head, column.head, "textDim"), cells = {}, valueWidth = 0, noteWidth = 0 }
+			for rowIndex, row in ipairs(entry.rows) do
+				local cell = row.cells[columnIndex]
+				local value = cellText(firstLine, tostring(type(cell) == "table" and cell[1] or cell), "text")
+				local note = type(cell) == "table" and cell[2] and cellText(firstLine, cell[2], "textDim") or nil
+				shown.valueWidth = math.max(shown.valueWidth, value:GetStringWidth())
+				if note then shown.noteWidth = math.max(shown.noteWidth, note:GetStringWidth()) end
+				shown.cells[rowIndex] = { value = value, note = note }
+			end
+			local width = math.max(shown.head:GetStringWidth(), shown.valueWidth + (shown.noteWidth > 0 and tableNoteGap + shown.noteWidth or 0))
+			local fromRight = columnCount - columnIndex + 1
+			shownWidths[fromRight] = math.max(shownWidths[fromRight] or 0, width)
+			placed[columnIndex] = shown
+		end
+		measured[tableIndex] = { head = head, nameWidth = nameWidth, placed = placed }
+	end
+	for _, sizes in ipairs(measured) do
+		local tableWidth = sizes.nameWidth
+		for fromRight = 1, #sizes.placed do tableWidth = tableWidth + tableColumnGap + shownWidths[fromRight] end
+		widest = math.max(widest, tableWidth)
+	end
+	local innerWidth = GameTooltip:GetWidth() - 2 * tooltipPadding
+	if widest > innerWidth then
+		GameTooltip:SetMinimumWidth(widest + 2 * tooltipPadding)
+		GameTooltip:Show()
+		innerWidth = math.max(widest, GameTooltip:GetWidth() - 2 * tooltipPadding)
+	end
+	-- x from the left edge of each line's text, which starts at the tooltip's padding.
+	local function place(cell, line, x, isLeftAligned)
+		local side = isLeftAligned and "LEFT" or "RIGHT"
+		cell:SetPoint("TOP" .. side, line, "TOPLEFT", x, 0)
+		cell:SetPoint("BOTTOM" .. side, line, "BOTTOMLEFT", x, 0)
+	end
+	for tableIndex, entry in ipairs(tooltipTables) do
+		local head, placed = measured[tableIndex].head, measured[tableIndex].placed
+		local right = innerWidth
+		for columnIndex = #placed, 1, -1 do
+			local shown = placed[columnIndex]
+			local left = right - shownWidths[#placed - columnIndex + 1]
+			local hasNotes = shown.noteWidth > 0
+			-- With notes the numbers line up at the left of the column and their notes follow.
+			place(shown.head, head, hasNotes and left or right, hasNotes)
+			for rowIndex, cells in ipairs(shown.cells) do
+				local line = _G["GameTooltipTextLeft" .. entry.lines[rowIndex]]
+				place(cells.value, line, hasNotes and (left + shown.valueWidth) or right)
+				if cells.note then place(cells.note, line, left + shown.valueWidth + tableNoteGap, true) end
+			end
+			right = left - tableColumnGap
+		end
+		hairlineCount = hairlineCount + 1
+		local hairline = tableHairlines[hairlineCount] or Style.Fill(GameTooltip, "ARTWORK", "white", 0.15)
+		tableHairlines[hairlineCount] = hairline
+		hairline:ClearAllPoints()
+		hairline:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -1)
+		hairline:SetSize(innerWidth, 1)
+		hairline:Show()
+	end
 end
 
 function Style.SetTooltip(frame, getLines)

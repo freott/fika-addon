@@ -1689,8 +1689,10 @@ end
 -- One row per item the steps to the goal need, in route order, in the section where it is cheapest now. What an earlier
 -- step makes counts for the later ones. craftLimit: buy for only the first this many crafts; nil for all.
 
--- What crafts of a step take: { reagent, count } each, see ShoppingRows. A reagent the step makes comes first from what
--- earlier steps make (madeByRoute), then from the copies you own that earlier steps left (ownedLeft, shared).
+-- What crafts of a step take: { reagent, count, perCraft } each, see ShoppingRows. A reagent the step makes is one need
+-- with its make: it comes first from what earlier steps make (madeByRoute), then from the copies you own that earlier
+-- steps left (ownedLeft, shared); the rest (toMake) is not in its count but made from the maker's reagents (madeFor,
+-- madeCrafts: that make and how many of it they are for). useCount: all the crafts take of it, for USED IN.
 local function stepNeeds(step, crafts, stock, ownedLeft, madeByRoute)
 	local needs = {}
 	-- A reagent used as it is takes from the copies you own too, so a later step that makes it counts what is left.
@@ -1700,7 +1702,7 @@ local function stepNeeds(step, crafts, stock, ownedLeft, madeByRoute)
 	end
 	if not step.makes then
 		for _, reagent in ipairs(step.reagents) do
-			needs[#needs + 1] = { reagent = reagent, count = crafts * reagent.count }
+			needs[#needs + 1] = { reagent = reagent, count = crafts * reagent.count, perCraft = reagent.count }
 			useOwned(reagent.itemID, crafts * reagent.count)
 		end
 		return needs
@@ -1714,11 +1716,13 @@ local function stepNeeds(step, crafts, stock, ownedLeft, madeByRoute)
 			local owned = ownedLeft[reagent.itemID] or Planner.HaveCount(stock, reagent.itemID)
 			local fromOwned = math.min(owned, count - fromRoute)
 			ownedLeft[reagent.itemID] = owned - fromOwned
-			local have = fromRoute + fromOwned
-			if have > 0 then needs[#needs + 1] = { reagent = reagent, count = have } end
-			for _, inner in ipairs(make.recipe.reagents) do needs[#needs + 1] = { reagent = inner, count = (count - have) * inner.count } end
+			local toMake = count - fromRoute - fromOwned
+			needs[#needs + 1] = { reagent = reagent, count = count - toMake, perCraft = reagent.count, make = make, toMake = toMake, useCount = count }
+			for _, inner in ipairs(make.recipe.reagents) do
+				needs[#needs + 1] = { reagent = inner, count = toMake * inner.count, perCraft = inner.count, madeFor = make, madeCrafts = toMake }
+			end
 		else
-			needs[#needs + 1] = { reagent = reagent, count = count }
+			needs[#needs + 1] = { reagent = reagent, count = count, perCraft = reagent.count }
 			useOwned(reagent.itemID, count)
 		end
 	end
@@ -1732,13 +1736,14 @@ local vendorTripMargin = 500
 
 function Planner.ShoppingRows(stepsToGoal, skill, stock, craftLimit, rankItems, spareChance)
 	local rows, rowByItemID, madeByRoute = {}, {}, {}
-	local craftsByStep, craftsLeft = {}, craftLimit or math.huge
+	local craftsByStep, spareByStep, craftsLeft = {}, {}, craftLimit or math.huge
 	for _, step in ipairs(stepsToGoal) do
 		local stepCrafts = Planner.CraftsLeft(step, skill)
 		craftsByStep[step] = math.min(stepCrafts, craftsLeft)
 		craftsLeft = craftsLeft - craftsByStep[step]
 		if spareChance and craftsByStep[step] == stepCrafts and stepCrafts > 0 then
-			craftsByStep[step] = stepCrafts + Planner.SpareCrafts(step, skill, spareChance)
+			spareByStep[step] = Planner.SpareCrafts(step, skill, spareChance)
+			craftsByStep[step] = stepCrafts + spareByStep[step]
 		end
 	end
 	local function rowFor(itemID, name)
@@ -1772,6 +1777,25 @@ function Planner.ShoppingRows(stepsToGoal, skill, stock, craftLimit, rankItems, 
 		local row = rowFor(item.itemID, item.name)
 		row.need, row.reagent = row.need + item.count, item
 	end
+	-- What each row is for (row.uses, the tile tooltip's USED IN): a step, or a made reagent of all steps (its crafts
+	-- summed, isMade). { name, itemID, spellID, crafts, spare, perCraft, count }; count is what it adds to the row's need.
+	-- key: the step, or the made reagent's item id.
+	local useByRow = {}
+	local function addUse(row, key, name, itemID, spellID, spare, perCraft, isMade, crafts, count)
+		local byKey = useByRow[row]
+		if not byKey then
+			byKey = {}
+			useByRow[row], row.uses = byKey, {}
+		end
+		local use = byKey[key]
+		if not use then
+			use = { name = name, itemID = itemID, spellID = spellID, perCraft = perCraft, crafts = 0, spare = 0, count = 0 }
+			byKey[key] = use
+			row.uses[#row.uses + 1] = use
+		end
+		use.crafts, use.spare, use.count = use.crafts + crafts, use.spare + spare, use.count + count
+		use.isMade = use.isMade or isMade
+	end
 	local ownedLeft = {}
 	for _, step in ipairs(stepsToGoal) do
 		local crafts = craftsByStep[step]
@@ -1781,6 +1805,16 @@ function Planner.ShoppingRows(stepsToGoal, skill, stock, craftLimit, rankItems, 
 			if fromRoute > 0 then madeByRoute[reagent.itemID] = madeByRoute[reagent.itemID] - fromRoute end
 			local row = rowFor(reagent.itemID, reagent.name)
 			row.need, row.reagent = row.need + count - fromRoute, reagent
+			if need.make then row.make, row.toMake = row.make or need.make, (row.toMake or 0) + need.toMake end
+			-- What this use adds to the row's need and what is made of it: what earlier steps make is not in it.
+			local used = (need.useCount or count) - fromRoute
+			local made = need.madeFor
+			if made and used > 0 then
+				addUse(row, made.itemID, made.recipe.name, made.itemID, made.recipe.spellID, 0, need.perCraft, true, need.madeCrafts, used)
+			elseif not made and used > 0 then
+				-- A step that crafts a reagent you also make for later steps shares its row (Bolt of Runecloth).
+				addUse(row, step.itemID or step, step.recipe, step.itemID, step.source.spellID, spareByStep[step] or 0, need.perCraft, false, crafts, used)
+			end
 		end
 		if step.itemID then madeByRoute[step.itemID] = (madeByRoute[step.itemID] or 0) + crafts end
 	end
@@ -1788,7 +1822,8 @@ function Planner.ShoppingRows(stepsToGoal, skill, stock, craftLimit, rankItems, 
 end
 
 -- Prices the rows of a shopping list, for both tabs: what you have, what to buy, AH or vendor, the section and the line
--- total. A row: { itemID, name, need } with reagent ({ vendor, vendorPrice }) or isPattern and patternRecipe.
+-- total. A row: { itemID, name, need } with reagent ({ vendor, vendorPrice }) or isPattern and patternRecipe; a
+-- reagent the path makes also has make and toMake (made, not in need), and Professions rows have uses (USED IN).
 -- reserved: item id to the count another plan takes from the bags, bank and mail first (row.reserved). Returns the
 -- rows with a need, in order.
 function Planner.PriceShoppingRows(rows, stock, reserved)
@@ -1830,14 +1865,18 @@ function Planner.PriceShoppingRows(rows, stock, reserved)
 		local isAuctionCloseEnough = auctionPrice and (not vendorPrice or (auctionPrice - vendorPrice) * row.buy < tripMargin)
 		local where = (isAuctionCloseEnough or not isVendorItem) and "ah" or "vendor"
 		row.unitPrice = where == "ah" and auctionPrice or vendorPrice
-		if row.buy > 0 or row.inMail > 0 then
+		-- A reagent the path makes (row.toMake, not in row.need) is never bought: with nothing to buy it is crafted. A step
+		-- that uses it as it is still buys what it lacks, and the tile shows that.
+		if row.buy == 0 and (row.toMake or 0) > 0 then
+			row.section, row.unitPrice = "craft", nil
+		elseif row.buy > 0 or row.inMail > 0 then
 			row.section = where
 		else
 			row.section = "bags"
 			row.unitPrice = Planner.SaleValue(row.itemID)
 		end
 		row.total = row.unitPrice and row.unitPrice * row.buy or nil
-		if row.need > 0 then neededRows[#neededRows + 1] = row end
+		if row.need > 0 or (row.toMake or 0) > 0 then neededRows[#neededRows + 1] = row end
 	end
 	return neededRows
 end
@@ -1892,8 +1931,11 @@ function Planner.SaveProfessionNeeds(guid, routeName, rows)
 	planSettings.professionNeeds = planSettings.professionNeeds or {}
 	local needs, old, isSame = {}, planSettings.professionNeeds[routeName] or {}, true
 	for _, row in ipairs(rows) do
-		needs[row.itemID] = row.need
-		if old[row.itemID] ~= row.need then isSame = false end
+		local count = row.need
+		if count > 0 then
+			needs[row.itemID] = count
+			if old[row.itemID] ~= count then isSame = false end
+		end
 	end
 	for itemID in pairs(old) do
 		if not needs[itemID] then isSame = false end
@@ -2371,7 +2413,7 @@ local function makesCraftState(context, craftsLeft)
 			if openLine == skillLine then
 				return { mode = "craft", label = "Craft " .. count .. " " .. make.recipe.name, shortLabel = "Craft " .. count,
 					isEnabled = not InCombatLockdown(), highlight = "step", glyph = "hammer", craftCount = count, craftSpellID = make.recipe.spellID,
-					craftName = make.recipe.name }
+					craftItemID = make.itemID, craftName = make.recipe.name }
 			elseif skillLine and C_TradeSkillUI.OpenTradeSkill then
 				return { mode = "open", label = "Open " .. make.profession, isEnabled = not InCombatLockdown(), glyph = "hammer", skillLine = skillLine }
 			end
