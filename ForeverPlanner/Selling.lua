@@ -836,7 +836,8 @@ end
 local bagGroupOrder = { "armor", "weapon", "consumable", "tradeGoods", "recipe", "other" }
 local bagGroupOfClass = { [4] = "armor", [2] = "weapon", [0] = "consumable", [7] = "tradeGoods", [9] = "recipe" }
 
--- The bag tray: every bag item a vendor or AH pays for that is not soulbound (a row item always), with its sell mark
+-- The bag tray: every bag item a vendor or AH pays for that is not soulbound or in an equipment manager set (a row item
+-- always), with its sell mark
 -- (Planner.SellMark on the bag copy's link). { all = { group, items }, sellAtAuction = items, sellAtAuctionGain }; each
 -- item { itemID, name, quality, count, isRow, isHidden, mark (way), markLabel, gain, group }. Sell at AH: AH marks with no
 -- row that are not hidden, most gold first, like the group in Auctionator's bag list. Read once per rows and mark version.
@@ -847,7 +848,7 @@ local function bagItems(rowsKey, bagCounts, rowItems)
 	local hidden, byGroup, sellAtAuction, sellAtAuctionGain = saved().hidden, {}, {}, 0
 	for itemID, count in pairs(bagCounts) do
 		local isRow = rowItems[itemID] == true
-		local link = (isRow or not Planner.SellingIsBound(itemID)) and Planner.BagItemLink(itemID)
+		local link = (isRow or not (Planner.SellingIsBound(itemID) or Planner.EquipmentSetNames(itemID))) and Planner.BagItemLink(itemID)
 		if link and (vendorSellPrice(itemID) or Planner.ItemAuctionPrice(itemID)) then
 			local way, _, gainPercent, gain = Planner.SellMark(link, false, false)
 			local item = { itemID = itemID, name = Planner.ItemName({ itemID = itemID, name = "" }), quality = select(3, C_Item.GetItemInfo(itemID)),

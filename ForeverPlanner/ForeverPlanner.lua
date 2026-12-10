@@ -323,6 +323,8 @@ Planner.priceVersion = 0
 -- Go up when what the caches read may have changed: bagsVersion for the bags, bank, worn gear and bought mail;
 -- planVersion for the level, worn gear, skills, recipes, spec and the plan settings.
 Planner.bagsVersion, Planner.planVersion, Planner.skillUpLogVersion = 0, 0, 0
+-- Goes up when a set in the game's equipment manager is saved, changed or deleted.
+Planner.equipmentSetsVersion = 0
 local function onPricesChanged()
 	if Planner.IsAuctionatorScanning() then return end
 	Planner.priceVersion = Planner.priceVersion + 1
@@ -532,6 +534,8 @@ for _, optionalEvent in ipairs({
 	"PLAYER_UPDATE_RESTING",
 	-- XP for the Characters tab (the snapshot saves it).
 	"PLAYER_XP_UPDATE",
+	-- A set saved, changed or deleted in the equipment manager: the set marks in the bags (SellMarks.lua).
+	"EQUIPMENT_SETS_CHANGED",
 }) do
 	pcall(eventFrame.RegisterEvent, eventFrame, optionalEvent)
 end
@@ -697,6 +701,9 @@ local function onEvent(_, event, ...)
 		end
 	elseif event == "SPELL_UPDATE_COOLDOWN" or event == "BAG_UPDATE_COOLDOWN" then
 		Planner.RequestCooldownRead()
+	elseif event == "EQUIPMENT_SETS_CHANGED" then
+		Planner.equipmentSetsVersion, Planner.bagsVersion = Planner.equipmentSetsVersion + 1, Planner.bagsVersion + 1
+		Planner.RequestRefresh("bags")
 	elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_FAILED" then
 		Planner.HandleMailEvent(event)
 	elseif event == "MAIL_INBOX_UPDATE" then

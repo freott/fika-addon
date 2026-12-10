@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.204.0", date = "2026-12-10", entries = {
+		{ title = "Set marks in bags", author = "Viktor", text = "Items that belong to one of your equipment sets show the set's first two letters in green in your bags, and are never marked for sale.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.203.4", date = "2026-12-09", entries = {
 		{ title = "No crafts stepper", author = "Fredrik", text = "The Skill up shopping list no longer has a crafts count; it always buys for every craft to the goal.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.189.5", date = "2026-12-06", entries = {
 		{ title = "AH over disenchant", author = "Fredrik", text = "Crafts now go to AH when AH pays more than disenchanting them, not only when it pays 15% more.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.189.4", date = "2026-12-06", entries = {
-		{ title = "Vendor mini fix", author = "Fredrik", text = "At a vendor the mini planner no longer shows a train button for another place, and long item names no longer overlap.", addons = { "Fika Planner" } },
 	} },
 }

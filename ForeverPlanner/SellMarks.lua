@@ -1,10 +1,47 @@
--- Sell marks ("+60%", "V" or "DE") in EllesmereUI Bags (EUI_Bags.RegisterItemOverlayIcon) and Auctionator's Selling tab
--- (AuctionatorGroupsViewItemMixin:SetItemInfo). Either addon may be missing.
+-- Sell marks ("+60%", "V" or "DE") and set marks ("Be", an equipment manager set) in EllesmereUI Bags
+-- (EUI_Bags.RegisterItemOverlayIcon) and Auctionator's Selling tab (AuctionatorGroupsViewItemMixin:SetItemInfo). Either
+-- addon may be missing.
 
 local _, Planner = ...
 local Style = Planner.Style
 
-local markColors = { ah = "sellAuction", vendor = "sellVendorMark", de = "sellDisenchant" }
+local markColors = { ah = "sellAuction", vendor = "sellVendorMark", de = "sellDisenchant", set = "green" }
+
+-- Item id to the names of the equipment manager sets it is in, in the game's set order. Built again only after a set
+-- changed (Planner.equipmentSetsVersion, EQUIPMENT_SETS_CHANGED).
+local setNamesByItemID, setNamesVersion, hasSetItems = {}, nil, false
+local function syncSetNames()
+	if setNamesVersion ~= Planner.equipmentSetsVersion then
+		setNamesByItemID, setNamesVersion, hasSetItems = {}, Planner.equipmentSetsVersion, false
+		local api = C_EquipmentSet
+		for _, setID in ipairs(api and api.GetEquipmentSetIDs and api.GetEquipmentSetIDs() or {}) do
+			local name = api.GetEquipmentSetInfo(setID)
+			-- Slot to item id; 0 or -1 for an empty or ignored slot.
+			for _, setItemID in pairs(name and api.GetItemIDs(setID) or {}) do
+				if type(setItemID) == "number" and setItemID > 0 then
+					local names = setNamesByItemID[setItemID] or {}
+					setNamesByItemID[setItemID], hasSetItems = names, true
+					if names[#names] ~= name then names[#names + 1] = name end
+				end
+			end
+		end
+	end
+end
+function Planner.EquipmentSetNames(itemID)
+	syncSetNames()
+	return itemID and setNamesByItemID[itemID]
+end
+
+-- The first two letters of a set name ("bear" is "Be"), the first one upper case. UTF-8 safe.
+function Planner.EquipmentSetLabel(name)
+	local letters = {}
+	for letter in name:gsub("^%s+", ""):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+		letters[#letters + 1] = letter
+		if #letters == 2 then break end
+	end
+	if #letters == 0 then return nil end
+	return letters[1]:upper() .. (letters[2] or "")
+end
 
 -- The AH must pay at least 5s more than a vendor for all you have of an item, or posting it is not worth it.
 local minimumAuctionGain = 500
@@ -22,10 +59,12 @@ local repaintItemIDs
 local foodKinds = {}
 
 local function syncCaches()
+	-- A set change bumps bagsVersion too.
 	local isStockChanged = cacheKeys.planVersion ~= Planner.planVersion or cacheKeys.bagsVersion ~= Planner.bagsVersion
 	if isStockChanged then
 		neededIDs, keptFoodIDs = nil, nil
 		cacheKeys.planVersion, cacheKeys.bagsVersion = Planner.planVersion, Planner.bagsVersion
+		syncSetNames()
 	end
 	local isPriceChanged = cacheKeys.priceVersion ~= Planner.priceVersion or cacheKeys.priceSearchCount ~= Planner.priceSearchCount
 	if isStockChanged or isPriceChanged or cacheKeys.hiddenVersion ~= hiddenVersion then
@@ -169,11 +208,11 @@ end
 
 -- "ah", "vendor" or "de", the AH price, the AH gain in percent of the rest (the vendor price, or the disenchant worth when
 -- it wins; nil when neither), and that gain in copper for all you have; "noPrice" when the AH could list it but has no
--- price; nil when it gets no mark.
+-- price; nil when it gets no mark. An item in an equipment manager set never gets one.
 function Planner.SellMark(itemLink, isBound, isQuestItem)
 	syncCaches()
 	local itemID = tonumber(itemLink:match("item:(%d+)"))
-	if isQuestItem or not itemID or neededItemIDs()[itemID] or Planner.neverSoldIDs[itemID] or hiddenItemIDs()[itemID] or keptFood()[itemID] then
+	if isQuestItem or not itemID or setNamesByItemID[itemID] or neededItemIDs()[itemID] or Planner.neverSoldIDs[itemID] or hiddenItemIDs()[itemID] or keptFood()[itemID] then
 		return nil
 	end
 	local name, _, _, _, _, _, _, _, _, _, sellPrice, _, _, bindType = C_Item.GetItemInfo(itemLink)
@@ -227,7 +266,7 @@ local function setMarkShown(mark, isShown)
 	mark.outline:SetShown(isShown)
 	mark.fill:SetShown(isShown)
 	mark.label:SetShown(isShown)
-	for _, side in ipairs(mark.frame) do side:SetShown(isShown and mark.text == "V") end
+	for _, side in ipairs(mark.frame) do side:SetShown(isShown and mark.kind == "vendor") end
 end
 
 local function areMarksShown()
@@ -269,28 +308,31 @@ local function markFor(button, host, store)
 	return mark
 end
 
--- Draws the mark label ("V", "DE", "+60%", nil for none) on host, top right or bottom right. The Selling tab's bag tray
--- keeps its marks in its own store: marks turned off hide only the bags' marks.
+-- Draws the mark label ("V", "DE", "+60%", nil for none) on host, top right or bottom right; isSet: label is a set mark
+-- ("Be"). The Selling tab's bag tray keeps its marks in its own store: marks turned off hide only the bags' sell marks.
 local trayMarks = {}
-function Planner.DrawSellMark(button, host, label, isBottomRight, isTray)
+function Planner.DrawSellMark(button, host, label, isBottomRight, isTray, isSet)
 	local store = isTray and trayMarks or marks
 	if not label then
 		if store[button] then setMarkShown(store[button], false) end
 		return
 	end
 	local mark = markFor(button, host, store)
-	if mark.text ~= label or mark.isBottomRight ~= isBottomRight then
-		mark.text, mark.isBottomRight = label, isBottomRight
-		local isVendor = label == "V"
-		mark.label:SetFontObject(Style.FontObject(isVendor and 13 or 10, true))
+	-- One kind field, not two flags: a mark table keeps at most 8 fields (500 marks at AH).
+	local kind = isSet and "set" or label == "V" and "vendor" or "tag"
+	if mark.text ~= label or mark.isBottomRight ~= isBottomRight or mark.kind ~= kind then
+		mark.text, mark.isBottomRight, mark.kind = label, isBottomRight, kind
+		local isVendor = kind == "vendor"
+		-- V and the set mark: 13 px on a 16 px square; the AH and DE marks a 12 px tag.
+		local isLarge = isVendor or isSet
+		mark.label:SetFontObject(Style.FontObject(isLarge and 13 or 10, true))
 		mark.label:SetText(label)
-		local rgb = Style.color[isVendor and markColors.vendor or label == "DE" and markColors.de or markColors.ah]
+		local rgb = Style.color[isSet and markColors.set or isVendor and markColors.vendor or label == "DE" and markColors.de or markColors.ah]
 		mark.fill:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
-		-- V is a 16 px square inside the frame; the AH and DE marks a 12 px tag.
-		local height = isVendor and 16 or 12
-		mark.outline:SetSize(math.max(height, math.ceil(mark.label:GetStringWidth()) + (isVendor and 6 or 4)), height)
+		local height = isLarge and 16 or 12
+		mark.outline:SetSize(math.max(height, math.ceil(mark.label:GetStringWidth()) + (isLarge and 6 or 4)), height)
 		mark.outline:ClearAllPoints()
-		local inset = isVendor and 2 or 1
+		local inset = isLarge and 2 or 1
 		if isBottomRight then
 			mark.outline:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -inset, inset)
 		else
@@ -308,10 +350,19 @@ local function isGear(itemLink)
 end
 
 -- painted: { host, link, isBound, bag, slot, isQuestItem, isBottomRight }, one table per button; link nil for an empty
--- slot. A bag slot's quest flag and gear place are read only when a mark shows.
+-- slot. A bag slot's quest flag and gear place are read only when a mark shows. An item in an equipment manager set gets
+-- the set mark at all times, never a sell mark.
 local function paint(button, painted)
-	local label
-	if painted.link and areMarksShown() then
+	local label, isSet
+	if hasSetItems and painted.link then
+		if not painted.itemID then painted.itemID = tonumber(painted.link:match("item:(%d+)")) end
+		local setNames = setNamesByItemID[painted.itemID]
+		if setNames then
+			setNames.label = setNames.label or Planner.EquipmentSetLabel(setNames[1])
+			label, isSet = setNames.label, true
+		end
+	end
+	if not isSet and painted.link and areMarksShown() then
 		if painted.isQuestItem == nil then
 			painted.isQuestItem = painted.bag ~= nil and C_Container.GetContainerItemQuestInfo(painted.bag, painted.slot).isQuestItem or false
 		end
@@ -319,7 +370,7 @@ local function paint(button, painted)
 		label = Planner.SellMarkLabel(way, gainPercent)
 	end
 	if label and painted.isBottomRight == nil then painted.isBottomRight = painted.bag ~= nil and isGear(painted.link) end
-	Planner.DrawSellMark(button, painted.host, label, painted.isBottomRight)
+	Planner.DrawSellMark(button, painted.host, label, painted.isBottomRight, false, isSet)
 end
 
 local function paintedFor(button, host)
@@ -333,6 +384,7 @@ end
 
 -- EllesmereUI Bags' painter: data = { bag, slot, info, itemLink }, valid during the call only.
 local function paintBagSlot(button, data)
+	syncSetNames()
 	local painted = paintedFor(button, button._textOverlay)
 	local hasItem = data.itemLink and data.info and data.bag
 	painted.link, painted.isBound, painted.itemID = hasItem and data.itemLink or nil, hasItem and data.info.isBound or nil, nil
@@ -346,6 +398,7 @@ end
 local function paintAuctionatorItem(button, info)
 	local bagListing = AuctionatorSellingFrame and AuctionatorSellingFrame.BagListing
 	if not (bagListing and button:GetParent() == bagListing.View.ScrollBox.ItemListingFrame) then return end
+	syncSetNames()
 	local painted = paintedFor(button, button)
 	local hasItem = info and info.itemLink and #info.locations > 0
 	painted.link, painted.isBound, painted.itemID = hasItem and info.itemLink or nil, hasItem and not info.auctionable or nil, nil
@@ -630,14 +683,18 @@ local function paintWhenShown(button, painted)
 	end)
 end
 
--- After each burst of events (Planner.RequestRefresh). Off, it only hides the shown marks; on, it repaints only
--- when a mark can have changed, and only the buttons that show.
+-- After each burst of events (Planner.RequestRefresh). Off, it repaints only when the marks were on or a set changed,
+-- and then only the set marks stay; on, it repaints only when a mark can have changed, and only the buttons that show.
 local lastPaint = {}
 function Planner.RefreshSellMarks()
+	syncSetNames()
 	if not areMarksShown() then
-		if lastPaint.isOn ~= false then
-			for _, mark in pairs(marks) do setMarkShown(mark, false) end
-			staleButtons, lastPaint = {}, { isOn = false }
+		local setsVersion = Planner.equipmentSetsVersion
+		if lastPaint.isOn ~= false or lastPaint.setsVersion ~= setsVersion then
+			staleButtons, lastPaint = {}, { isOn = false, setsVersion = setsVersion }
+			for button, painted in pairs(paintedItems) do
+				if painted.host:IsVisible() then paint(button, painted) else paintWhenShown(button, painted) end
+			end
 		end
 		return
 	end
