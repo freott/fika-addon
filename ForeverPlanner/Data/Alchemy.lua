@@ -205,7 +205,7 @@ local reagentSets = {
 	{ itemID = 7076, name = "Essence of Earth", count = 1 },
 	{ itemID = 7078, name = "Essence of Fire", count = 1 },
 	{ itemID = 251291, name = "Heavy Thorium Bar", count = 1 },
-	{ itemID = 248819, name = "Fel Crystal", count = 1 },
+	{ itemID = 248819, name = "Fel Crystal", count = 1, vendorPrice = 500000, vendor = true, isAuctionCheaper = true },
 	{ itemID = 12803, name = "Living Essence", count = 1 },
 	{ itemID = 12808, name = "Essence of Undeath", count = 1 },
 	{ itemID = 7080, name = "Essence of Water", count = 1 },

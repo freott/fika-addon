@@ -233,6 +233,10 @@ end
 -- changed ("bags", "prices", "plan", ...); a tab, the sell marks and the snapshot act only on the reasons they read.
 local markReasons = { all = true, bags = true, prices = true, plan = true, items = true, vendor = true, auctionHouse = true }
 local snapshotReasons = { all = true, bags = true, plan = true, money = true, xp = true, mail = true, cooldowns = true }
+-- The shown ready toast follows its row's step: an AH, mailbox or bank opening or closing, the bags (a buy too) and
+-- mail, item names. Not "buy": it fires on every AH event.
+local readyToastReasons = { all = true, bags = true, plan = true, mail = true, items = true, mailbox = true, auctionHouse = true, bank = true }
+local isReadyToastDue = false
 local windowReasons, isMarksRedrawDue, isMarksPriceOnly, isMarksRedrawWaiting = {}, false, true, false
 -- At the AH the sell marks redraw for new prices alone at most every 2 s too: when they last did.
 local marksRedrawTime = -math.huge
@@ -297,12 +301,17 @@ redrawMarks = function(isWaitOver)
 	isMarksRedrawDue, isMarksPriceOnly, marksRedrawTime = false, true, GetTime()
 	refreshSellMarks()
 end
+local redrawReadyToast = Planner.Measured("timer:redraw-ready-toast", function() Planner.CheckReadyCooldowns() end)
 local function redrawAfterBurst()
 	isRefreshPending = false
 	-- Combat started in the wait: the reasons stay, and the redraw when it ends draws them.
 	if InCombatLockdown() then return end
 	redrawMarks(false)
 	redrawWindow(false)
+	if isReadyToastDue then
+		isReadyToastDue = false
+		redrawReadyToast()
+	end
 end
 -- reason: what changed, see above; nil is "all".
 function Planner.RequestRefresh(reason)
@@ -313,7 +322,8 @@ function Planner.RequestRefresh(reason)
 		if reason ~= "prices" then isMarksPriceOnly = false end
 	end
 	if isWindowShown() then windowReasons[reason] = true end
-	if isRefreshPending or not (isMarksRedrawDue or next(windowReasons)) then return end
+	if Planner.isReadyToastShown and readyToastReasons[reason] then isReadyToastDue = true end
+	if isRefreshPending or not (isMarksRedrawDue or isReadyToastDue or next(windowReasons)) then return end
 	isRefreshPending = true
 	C_Timer.After(0.2, redrawAfterBurst)
 end
@@ -494,7 +504,7 @@ local function requestOpenWith(source, open)
 	pendingOpenWith[source] = true
 	C_Timer.After(0, open)
 end
-Planner.isMailboxOpen, Planner.isAuctionHouseOpen, Planner.isMerchantOpen, Planner.isTrainerOpen = false, false, false, false
+Planner.isMailboxOpen, Planner.isAuctionHouseOpen, Planner.isMerchantOpen, Planner.isTrainerOpen, Planner.isBankOpen = false, false, false, false, false
 -- Goes up at each AH open: the shopping list keeps its order for one visit (ShoppingList.lua).
 Planner.auctionVisit = 0
 local interactionFlags = {}
@@ -624,10 +634,11 @@ local function onEvent(_, event, ...)
 		Planner.RequestRefresh("plan")
 		Planner.RequestRefresh("bags")
 	elseif event == "BANKFRAME_OPENED" then
-		isBankOpen = true
+		isBankOpen, Planner.isBankOpen = true, true
 		requestBankRead()
 	elseif event == "BANKFRAME_CLOSED" then
-		isBankOpen = false
+		isBankOpen, Planner.isBankOpen = false, false
+		Planner.RequestRefresh("bank")
 	elseif event == "BAG_UPDATE_DELAYED" then
 		Planner.bagsVersion = Planner.bagsVersion + 1
 		if isBankOpen then requestBankRead() end

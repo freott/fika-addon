@@ -1990,6 +1990,7 @@ local function allItemsText(entries)
 	local last = table.remove(parts)
 	return #parts > 0 and (table.concat(parts, ", ") .. " and " .. last) or last
 end
+Planner.AllItemsText = allItemsText
 
 -- The crafts you can make now from your bags, up to the step's crafts left.
 function Planner.CraftCount(step, skill, bagCounts, skillCap)

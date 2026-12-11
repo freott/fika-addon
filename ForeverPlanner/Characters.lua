@@ -272,7 +272,8 @@ function Planner.CooldownTooltip(tracked, record, profession, clockNow)
 	-- Only known crafts count for the day, and only ones that pay: nobody makes one at a loss.
 	local function notePerDay(copper, row)
 		if canEarn and copper > 0 and copper > (tooltip.perDay and tooltip.perDay.copper or 0) then
-			tooltip.perDay = { copper = copper, icon = row.icon, name = row.name, spellID = row.spellID, itemID = row.itemID }
+			tooltip.perDay = { copper = copper, icon = row.icon, name = row.name, spellID = row.spellID, itemID = row.itemID,
+				profit = row.profit, hours = row.hours }
 		end
 	end
 	for _, row in ipairs(knownRows) do
@@ -509,10 +510,11 @@ local function guideItemStep(places, itemID, name, need, isBoundTool)
 	local function countIn(placeName) return places[placeName] and places[placeName].counts[itemID] or 0 end
 	local itemName = name or C_Item.GetItemInfo(itemID)
 	if not itemName then Planner.RequestItemData(itemID) end
-	local step = { kind = "item", itemID = itemID, name = itemName or "", need = need, inBags = countIn("bags") }
+	local step = { kind = "item", itemID = itemID, name = itemName or "", need = need, inBags = countIn("bags"), inBank = countIn("bank"),
+		inMail = countIn("mail"), isBoundTool = isBoundTool }
 	step.isDone = step.inBags >= need
 	if not step.isDone then
-		local missing, inBank, inMail = need - step.inBags, countIn("bank"), countIn("mail")
+		local missing, inBank, inMail = need - step.inBags, step.inBank, step.inMail
 		if inBank >= missing then
 			step.where = "bank"
 		elseif inMail >= missing then
@@ -530,20 +532,65 @@ local function guideItemStep(places, itemID, name, need, isBoundTool)
 	return step
 end
 
--- What a cooldown needs, in order: the tool, the reagents of the best known craft, a moonwell for Mooncloth, then
--- the craft itself. { title, icon, sub, craftName, steps }.
+-- Your bags, bank and mail; the AH buys still in your mail count there before the mailbox is opened.
+local function guidePlaces(character)
+	local places = Planner.ItemPlaces(character)
+	if not character.isYou then return places end
+	local bought = Planner.ItemsInMail()
+	if next(bought) == nil then return places end
+	places.mail = places.mail or { counts = {} }
+	for itemID, count in pairs(bought) do places.mail.counts[itemID] = math.max(places.mail.counts[itemID] or 0, count) end
+	return places
+end
+
+-- The known craft to make: the best by profit, unless its reagents are short and a known craft that earns at least
+-- 80% of it per hour has all of its own: in the bags first, then with the bank and mail. Nobody buys reagents for one
+-- craft while another almost as good waits in the bags; essences in the bags never win over a much better bar.
+local function pickKnownCraft(tooltip, tracked, places)
+	local best = tooltip.perDay and tooltip.perDay.spellID and tooltip.perDay
+	local knownRows = {}
+	for _, section in ipairs(tooltip.sections) do
+		if section.caption == "KNOWN" then knownRows = section.rows end
+	end
+	best = best or knownRows[1]
+	if not best then return nil end
+	local reagentsBySpellID = {}
+	for _, recipe in ipairs(Planner.recipes[tracked.profession or ""] or {}) do reagentsBySpellID[recipe.spellID] = recipe.reagents end
+	local function hasAll(row, placeNames)
+		for _, reagent in ipairs(reagentsBySpellID[row.spellID] or {}) do
+			local have = 0
+			for _, placeName in ipairs(placeNames) do have = have + (places[placeName] and places[placeName].counts[reagent.itemID] or 0) end
+			if have < reagent.count then return false end
+		end
+		return reagentsBySpellID[row.spellID] ~= nil
+	end
+	local function isCloseToBest(row)
+		if not (best.profit and best.hours) then return true end
+		return row.profit ~= nil and row.profit > 0 and row.profit / row.hours >= 0.8 * best.profit / best.hours
+	end
+	for _, placeNames in ipairs({ { "bags" }, { "bags", "bank", "mail" } }) do
+		if hasAll(best, placeNames) then return best end
+		for _, row in ipairs(knownRows) do
+			if isCloseToBest(row) and hasAll(row, placeNames) then return row end
+		end
+	end
+	return best
+end
+
+-- What a cooldown needs, in order: the tool, the reagents of the known craft to make (pickKnownCraft), a moonwell for
+-- Mooncloth, then the craft itself. { title, icon, sub, craftName, craftSpellID, craftItemID, steps }; no craftSpellID
+-- without a known recipe.
 function Planner.CooldownGuide(character, tracked, profession, clockNow)
 	local record = character.record
 	local tooltip = Planner.CooldownTooltip(tracked, record, profession, clockNow)
-	local best = tooltip.perDay and tooltip.perDay.spellID and tooltip.perDay
-	for _, section in ipairs(tooltip.sections) do
-		if not best and section.caption == "KNOWN" then best = section.rows[1] end
-	end
+	local places = guidePlaces(character)
+	local best = pickKnownCraft(tooltip, tracked, places)
 	-- The moonwell is a step of its own, so the sub line does not say it again.
 	local sub = tracked.needsMoonwell and tooltip.sub:gsub(" · Moonwell", ""):gsub("^Moonwell$", "") or tooltip.sub
 	local guide = { title = tracked.name, sub = sub, steps = {},
-		icon = tracked.iconItemID and C_Item.GetItemIconByID(tracked.iconItemID) or C_Spell.GetSpellTexture(tracked.spellIDs[1]) }
-	local places = Planner.ItemPlaces(character)
+		icon = (best and best.itemID or tracked.iconItemID) and C_Item.GetItemIconByID(best and best.itemID or tracked.iconItemID)
+			or C_Spell.GetSpellTexture(tracked.spellIDs[1]),
+		craftSpellID = best and best.spellID, craftItemID = best and best.itemID }
 	-- The Philosopher's Stone binds on pickup; the Salt Shaker can be bought.
 	if tracked.toolItemID then guide.steps[#guide.steps + 1] = guideItemStep(places, tracked.toolItemID, nil, 1, true) end
 	if tracked.itemID then guide.steps[#guide.steps + 1] = guideItemStep(places, tracked.itemID, tracked.name, 1) end
