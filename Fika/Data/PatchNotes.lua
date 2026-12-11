@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.215.1", date = "2026-12-11", entries = {
+		{ title = "Dropped profession cooldowns fixed", author = "Viktor", text = "A character who dropped Alchemy or Tailoring no longer shows a ready transmute or Mooncloth after their next login.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.215.0", date = "2026-12-11", entries = {
 		{ title = "Proper buttons", author = "Fredrik", text = "Every button in Fika Planner now looks like a real button, and Post and Cancel in the Selling table are buttons you can click.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	{ version = "3.198.0", date = "2026-12-06", entries = {
 		{ title = "Selling bag tray", author = "Fredrik", text = "The Selling tab shows your bag items under the table: left-click adds one, right-click hides it, and the arrow opens all your bags.", addons = { "Fika Planner" } },
 		{ title = "Selling bag tray", author = "Fredrik", text = "The Selling tab shows your bag items under the table: left-click adds one, right-click hides it, and the arrow opens all your bags.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.197.0", date = "2026-12-06", entries = {
-		{ title = "Bigger tooltip text", author = "Fredrik", text = "Tooltips in every Fika Planner tab show larger text, with the title and section heads set apart.", addons = { "Fika Planner" } },
 	} },
 }

@@ -65,6 +65,8 @@ end
 
 -- A cooldown that ran out keeps its end time, so its end is announced once. The API can briefly answer nothing for a
 -- running cooldown, so a saved end still to come is kept. Any secret cooldown: nil, nothing read, the saved ends stay.
+-- A dropped profession drops its craft cooldown, though its old recipes stay saved. The Salt Shaker is an item: it
+-- counts without Leatherworking.
 function Planner.ReadCooldowns(record, now, clockNow)
 	local cooldowns, ranks = {}, {}
 	for _, profession in ipairs(Planner.ReadProfessions()) do ranks[profession.name] = profession.rank end
@@ -78,7 +80,7 @@ function Planner.ReadCooldowns(record, now, clockNow)
 			if isSecret(startTime, duration) then return nil end
 			endTime = Planner.CooldownEndTime(startTime, duration, now, clockNow)
 			hasCraft = hasCraft or endTime ~= nil or (savedEndTime or 0) > clockNow
-		else
+		elseif not tracked.profession or ranks[tracked.profession] then
 			for _, spellID in ipairs(tracked.spellIDs) do
 				local info = C_Spell.GetSpellCooldown(spellID)
 				if info and isSecret(info.startTime, info.duration) then return nil end
