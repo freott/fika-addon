@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.218.1", date = "2026-12-11", entries = {
+		{ title = "Make or buy switch", author = "Fredrik", text = "Craft rows in the shopping list have a switch to buy the reagent instead of making it, with what making saves.", addons = { "Fika Planner" } },
+		{ title = "Steady Selling rows", author = "Fredrik", text = "Selling rows keep their height and place while you click through them, and rows first at AH are green.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.218.0", date = "2026-12-11", entries = {
 		{ title = "Make or buy switch", author = "Fredrik", text = "Craft rows in the shopping list have a switch to buy the reagent instead of making it, with what making saves.", addons = { "Fika Planner" } },
 		{ title = "Right-click searches AH", author = "Fredrik", text = "Right-click on any item in the planner now searches it at AH, also the Selling card icon and menus.", addons = { "Fika Planner" } },
@@ -91,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.202.1", date = "2026-12-09", entries = {
 		{ title = "Cheaper crafting costs", author = "Fredrik", text = "Tailoring, Leatherworking and enchant costs use the new lower reagent amounts from the hotfix.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.202.0", date = "2026-12-07", entries = {
-		{ title = "Hunter ammo reminder", author = "Viktor", text = "Fika HUD shows hunters an ammo icon under 200 or in a city until the quiver is full; click it at a vendor to buy.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
 }

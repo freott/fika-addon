@@ -510,8 +510,12 @@ local function buildList(card, actions, measures)
 	list:SetPoint("TOPLEFT", 8, -8)
 	list:SetPoint("BOTTOMRIGHT", -8, 8)
 	-- A table that hides under the mouse gets no OnLeave from its rows.
-	list:SetScript("OnHide", function() Planner.SetSellingListHeld(false) end)
+	-- Its columns start again from their usual widths at the next show.
 	local layout = {}
+	list:SetScript("OnHide", function()
+		Planner.SetSellingListHeld(false)
+		layout.widest = nil
+	end)
 	list.switch = Style.Segment(list, { "To sell", "Stats" }, function(index) actions.ShowSold(index == 2) end)
 	list.switch:SetPoint("TOPLEFT")
 	local topY = switchHeight + 8
@@ -529,10 +533,25 @@ local function buildList(card, actions, measures)
 	local cellNames = { "bags", "listed", "next", "price", "deposit", "get" }
 	local cellHeads = { bags = "Bags", listed = "Listed", next = "Action", price = "Price", deposit = "Deposit", get = "You get" }
 	local groupNames = { todo = "TO DO", rest = "OTHER ITEMS", hidden = "HIDDEN" }
+	-- A second after the mouse leaves the table (its heads, rows, gaps and scroll bar), the rows take their new order.
+	-- The scroll bar and the gaps have no OnLeave of ours, so the check looks again while the mouse is still there.
+	local function releaseHold()
+		holdGeneration = holdGeneration + 1
+		local generation = holdGeneration
+		local function check()
+			if generation ~= holdGeneration then return end
+			if not InCombatLockdown() and list:IsVisible() and (list.scrollArea:IsMouseOver() or list.tableHead:IsMouseOver()) then
+				C_Timer.After(holdSeconds, check)
+			else
+				Planner.SetSellingListHeld(false)
+			end
+		end
+		C_Timer.After(holdSeconds, check)
+	end
 	local function createRowParts(row)
 		row.wash = Style.Selection(row)
-		-- A row that needs a post or cancel: an amber tint over the whole row.
-		row.tint = Style.Fill(row, "BACKGROUND", "amber", 0.075)
+		-- A row first in line at AH: a green tint over the whole row.
+		row.tint = Style.Fill(row, "BACKGROUND", "green", 0.075)
 		row.tint:SetAllPoints()
 		-- A check changed its price or status: a gold glow that fades in 2 s, an animation, no OnUpdate.
 		row.glow = Style.Fill(row, "BACKGROUND", "gold", 0.22)
@@ -606,12 +625,7 @@ local function buildList(card, actions, measures)
 		row:HookScript("OnEnter", row.onEnter)
 		function row.onLeave()
 			GameTooltip:Hide()
-			-- A second after the mouse leaves the rows (not onto another row), they take their new order.
-			holdGeneration = holdGeneration + 1
-			local generation = holdGeneration
-			C_Timer.After(holdSeconds, function()
-				if generation == holdGeneration then Planner.SetSellingListHeld(false) end
-			end)
+			releaseHold()
 		end
 		row:SetScript("OnLeave", row.onLeave)
 	end
@@ -626,7 +640,7 @@ local function buildList(card, actions, measures)
 		local isCalm = item ~= nil and item.nextKind == nil
 		row.wash:SetShown(item ~= nil and item.isPicked)
 		row.wash:SetColor("gold", 0.12)
-		row.tint:SetShown(item ~= nil and item.nextKind ~= nil)
+		row.tint:SetShown(item ~= nil and not item.isHidden and not item.isPicked and statusOf(item) == "green")
 		row:EnableMouse(not isHeader)
 		row.icon:SetShown(item ~= nil)
 		row.line:SetShown(not isGroup)
@@ -788,7 +802,7 @@ local function buildList(card, actions, measures)
 		setQualityName(row.name, item)
 		if item.isHidden then Style.SetTextColor(row.name, "textDim") end
 		local isLoss = isLossAtAuction(item)
-		row.name:SetWidth(math.min(data.nameWidth, layout.nameRight - textX - (isLoss and lossGlyphRoom or 0)))
+		row.name:SetWidth(math.min(data.nameWidth, layout.nameRight - textX - lossGlyphRoom))
 		row.name:SetHeight(data.nameLines * 20)
 		row.name:SetPoint("LEFT", row, "TOPLEFT", textX, data.nameLines > 1 and -(10 + data.nameLines * 10) or centerY)
 		row.lossGlyph:SetShown(isLoss)
@@ -803,7 +817,8 @@ local function buildList(card, actions, measures)
 		if not row.cells then createRowParts(row) end
 		fillRow(row, data)
 	end)
-	list.scrollBox = Style.ScrollList(list.scrollArea, view)
+	-- The scroll bar's room is kept, so no column slides when the bar comes or goes.
+	list.scrollBox = Style.ScrollList(list.scrollArea, view, true)
 	-- The heads: a row of their own, as wide as the list's rows (the scroll bar's room comes and goes with them).
 	list.tableHead = CreateFrame("Button", nil, list)
 	createRowParts(list.tableHead)
@@ -817,10 +832,15 @@ local function buildList(card, actions, measures)
 		local function columnWidth(head, sample)
 			return math.max(textWidth(measures.caption, head), textWidth(measures.body, sample))
 		end
+		-- Each column starts as wide as its widest usual text, so a row that changes (a post, an undercut) moves no
+		-- column, no name wraps anew and no row changes height. Wider texts widen it, and it stays that wide.
+		local statusGlyphRoom = 16 + 16
 		local widths = { bags = columnWidth(cellHeads.bags, "999"), listed = columnWidth(cellHeads.listed, "999 · 48 h"), listedShort = columnWidth(cellHeads.listed, "999"),
-			next = math.max(textWidth(measures.caption, cellHeads.next) + 14 + 5, textWidth(measures.body, "Cancel 9") + actionButtonPadding),
-			price = columnWidth(cellHeads.price, "99.99g"), deposit = columnWidth(cellHeads.deposit, "9.99g"), get = columnWidth(cellHeads.get, "99.99g"),
-			status = textWidth(measures.caption, "Status") }
+			next = math.max(textWidth(measures.caption, cellHeads.next) + 14 + 5, textWidth(measures.body, "Cancel 9") + actionButtonPadding,
+				textWidth(measures.body, "Posting 99") + 20),
+			price = columnWidth(cellHeads.price, "99.99g"), deposit = columnWidth(cellHeads.deposit, "-0.0099g lost"), get = columnWidth(cellHeads.get, "99.99g"),
+			status = math.max(textWidth(measures.caption, "UNDERCUT 0.0000g") + statusGlyphRoom, textWidth(measures.caption, "UNDERCUT 99.99g") + statusGlyphRoom,
+				textWidth(measures.caption, "TO DISENCHANT") + statusGlyphRoom, textWidth(measures.caption, "NOT POSTED") + statusGlyphRoom) }
 		for _, row in ipairs(selling.rows) do
 			widths.bags = math.max(widths.bags, textWidth(measures.body, tostring(row.bags)))
 			widths.listedShort = math.max(widths.listedShort, textWidth(measures.body, tostring(row.ahCount)))
@@ -841,6 +861,11 @@ local function buildList(card, actions, measures)
 			local _, statusText, statusGlyph = statusOf(row)
 			if statusText == "UNDERCUT" then statusText = statusText .. " " .. Style.GoldText(row.undercutBy, "plain") end
 			if statusText then widths.status = math.max(widths.status, textWidth(measures.caption, statusText) + 16 + (statusGlyph and 16 or 0)) end
+		end
+		layout.widest = layout.widest or {}
+		for name, columnWidthNow in pairs(widths) do
+			widths[name] = math.max(columnWidthNow, layout.widest[name] or 0)
+			layout.widest[name] = widths[name]
 		end
 		-- Right to left: You get, Deposit, Price, Next, Listed, Bags, Status. A window too narrow for names of 160 px drops
 		-- Deposit and You get (both in the row's hover) and puts the status under the name.
@@ -892,7 +917,8 @@ local function buildList(card, actions, measures)
 				signatureParts[#signatureParts + 1] = row.group .. tostring(isHiddenOpen)
 			end
 			if row.group ~= "hidden" or isHiddenOpen then
-				local nameRoom = layout.nameRight - (8 + iconSize + 10) - (isLossAtAuction(row) and lossGlyphRoom or 0)
+				-- The loss glyph's room is kept on every row, so the name never wraps when the glyph comes or goes.
+				local nameRoom = layout.nameRight - (8 + iconSize + 10) - lossGlyphRoom
 				local nameWidth = textWidth(measures.body, row.name)
 				local nameLines = lineCount(measures.body, row.name, nameRoom) > 1 and 2 or 1
 				local height = layout.isNarrow and (10 + nameLines * 20 + 4 + 24 + 8) or nameLines > 1 and (10 + nameLines * 20 + 8) or itemRowHeight

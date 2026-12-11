@@ -345,9 +345,9 @@ end
 -- The recipe must be known or learnable, at its learn skill or more; another profession's pattern counts once. A
 -- reagent you buy instead (context.boughtReagents, the Craft row's switch) has none, unless isBoughtIgnored.
 local function makerFor(reagent, context, isBoughtIgnored)
-	if not isBoughtIgnored and context.boughtReagents and context.boughtReagents[reagent.itemID] then return nil end
 	local makers = makersOf(reagent.itemID)
 	if not makers then return nil end
+	if not isBoughtIgnored and context.boughtReagents and context.boughtReagents[reagent.itemID] then return nil end
 	for _, maker in ipairs(makers) do
 		local recipe, isSame = maker.recipe, maker.profession == context.route.name
 		local other = not isSame and context.professions and context.professions[maker.profession]

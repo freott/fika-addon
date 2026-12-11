@@ -583,10 +583,13 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 		tile.makeSwitch.data = makeSwitch
 	end
 	if tile.makeSwitch then tile.makeSwitch:SetShown(makeSwitch and true or false) end
-	local isMakeOff = makeSwitch and not makeSwitch.isOn
-	Style.SetTextColor(tile.name, isMakeOff and "faint" or "text")
-	tile.icon:SetDesaturated(isMakeOff and true or false)
-	tile.icon:SetAlpha(isMakeOff and 0.5 or 1)
+	-- Only a change of state recolors: this runs for every row on every redraw.
+	local isMakeOff = makeSwitch and not makeSwitch.isOn or false
+	if isMakeOff ~= (tile.isMakeOff or false) then
+		Style.SetTextColor(tile.name, isMakeOff and "faint" or "text")
+		tile.icon:SetDesaturated(isMakeOff)
+		tile.icon:SetAlpha(isMakeOff and 0.5 or 1)
+	end
 	tile.isMakeOff = isMakeOff
 	local isDone = shoppingRow.buy == 0
 	tile.lowestText, tile.priceText = columnTexts(shoppingRow)
