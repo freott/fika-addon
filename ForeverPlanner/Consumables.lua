@@ -940,6 +940,32 @@ function Planner.RefillRowsNow()
 	return Planner.RefillRows(rows)
 end
 
+-- The items of the logged-in character's carry rows at its level: the plan's picks not removed, and the added items. A
+-- set of item ids, for Fika HUD's buff reminder, which shows these first. Both stones: the reminder checks the weapon.
+-- Cached until the plan or the level changes.
+local plannedIDsCache = {}
+function Planner.PlannedConsumableIDs()
+	local level = UnitLevel("player")
+	if plannedIDsCache.planVersion == Planner.planVersion and plannedIDsCache.level == level then return plannedIDsCache.itemIDs end
+	local itemIDs = {}
+	local plan = Planner.ResolvePlan(true)
+	local consumablePlan = Planner.ConsumablePlan(plan.classFile)
+	if consumablePlan then
+		local band = consumablePlan.bands[1]
+		for _, candidate in ipairs(consumablePlan.bands) do
+			if candidate.minLevel <= plan.level then band = candidate end
+		end
+		local rows = Planner.BandRows(plan, consumablePlan, band, { bags = {}, bank = {} }, Planner.ReadProfessions(), nil)
+		for _, row in ipairs(rows) do
+			for _, itemID in ipairs(row.isBlocked and {} or row.pick.itemIDs) do itemIDs[itemID] = true end
+		end
+	end
+	plannedIDsCache = { planVersion = Planner.planVersion, level = level, itemIDs = itemIDs }
+	return itemIDs
+end
+-- The one global Fika HUD reads; nil when Fika Planner is off.
+ForeverPlannerPlannedConsumableIDs = Planner.PlannedConsumableIDs
+
 -- Full rows and planned rows; a blocked row is not planned.
 function Planner.CarryProgress(rows)
 	local stockedCount, plannedCount = 0, 0

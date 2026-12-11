@@ -335,7 +335,16 @@ function hud.ReadReminderState(bagCounts)
             if classID == Enum.ItemClass.Weapon then state.weaponSubclasses[hand] = subclassID end
         end
     end
+    state.plannedItemIDs = hud.PlannedItemIDs()
     return state
+end
+
+-- The items of Fika Planner's Consumables plan at this level, a set of item ids; empty when Fika Planner is off.
+function hud.PlannedItemIDs()
+    local plannedIDs = ForeverPlannerPlannedConsumableIDs
+    if type(plannedIDs) ~= "function" then return {} end
+    local isRead, itemIDs = pcall(plannedIDs)
+    return isRead and type(itemIDs) == "table" and itemIDs or {}
 end
 
 local function fitsWeapon(weaponMask, weaponSubclass)
@@ -347,9 +356,12 @@ end
 local function bestItem(slot, state, bagCounts, settings, level)
     local recommendedFamily = slot.itemKind == "poison" and data.poisonPerHand[slot.hand].family
     local isOilFirst = data.oilFirstClasses[state.classFile] == true
-    local function worth(item)
+    local plannedItemIDs = state.plannedItemIDs or {}
+    -- An item in the Consumables plan comes first, then the build's poison, the class's stone or oil, the value.
+    local function worth(item, itemID)
         local isPreferredKind = item.kind == "stone" and (item.isOil == true) == isOilFirst
-        return (item.family ~= nil and item.family == recommendedFamily and 1000 or 0) + (isPreferredKind and 1000 or 0) + item.value
+        return (plannedItemIDs[itemID] and 10000 or 0) + (item.family ~= nil and item.family == recommendedFamily and 1000 or 0)
+            + (isPreferredKind and 1000 or 0) + item.value
     end
     local bestID
     for itemID, item in pairs(data.items) do
@@ -363,8 +375,9 @@ local function bestItem(slot, state, bagCounts, settings, level)
             and (not item.weaponMask or fitsWeapon(item.weaponMask, state.weaponSubclasses[slot.hand]))
         if isUsable then
             local best = data.items[bestID]
-            if not best or worth(item) > worth(best) or (worth(item) == worth(best) and (item.minutes or 0) > (best.minutes or 0))
-                or (worth(item) == worth(best) and item.minutes == best.minutes and itemID < bestID) then
+            local itemWorth, bestWorth = worth(item, itemID), best and worth(best, bestID)
+            if not best or itemWorth > bestWorth or (itemWorth == bestWorth and (item.minutes or 0) > (best.minutes or 0))
+                or (itemWorth == bestWorth and item.minutes == best.minutes and itemID < bestID) then
                 bestID = itemID
             end
         end

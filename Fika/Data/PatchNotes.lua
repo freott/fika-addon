@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.217.0", date = "2026-12-11", entries = {
+		{ title = "Reminder follows Consumables plan", author = "Viktor", text = "Fika HUD's buff reminder now shows the food, elixir or scroll from your Consumables plan first when it is in your bags.", addons = { "Fika Planner", "Fika HUD" } },
+	} },
 	{ version = "3.216.0", date = "2026-12-11", entries = {
 		{ title = "Guided cooldown craft", author = "Fredrik", text = "The cooldown toast now says what the craft still needs, with Buy at AH and Take at the mailbox or bank, and shows the bar it will make.", addons = { "Fika Planner" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.200.0", date = "2026-12-06", entries = {
 		{ title = "Override AH stock", author = "Fredrik", text = "A switch next to Duration posts more of every item at once until you leave AH, and each row shows its new count.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.199.0", date = "2026-12-06", entries = {
-		{ title = "AH or not advice", author = "Fredrik", text = "The Selling table shows what a right-click does as a colored chip, and the right card shows what one more AH post, Disenchant and Vendor each bring, marks the best and switches to it in one click.", addons = { "Fika Planner" } },
 	} },
 }
