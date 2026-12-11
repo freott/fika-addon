@@ -47,7 +47,7 @@ local postedSeconds = 3
 -- The rows keep the order of the first view at AH until it closes, so nothing moves under the mouse: itemID to its
 -- place, nil before.
 local frozenOrder, frozenCount = nil, 0
--- At AH each row keeps the group of the visit's first view ("todo" or "rest"), so a post never moves a row.
+-- At AH each row keeps the group of the visit's first view, so a post never moves a row down; it can move up (rowGroup).
 local frozenGroup = {}
 local lastNeedsVersion
 -- While the mouse is over the table no row moves (Planner.SetSellingListHeld): shownPlaces is the last view's itemID
@@ -1022,7 +1022,7 @@ function Planner.SellingRows()
 	if not Planner.isMerchantOpen and next(vendorPicks) then vendorPicks = {} end
 	local rowsKey = table.concat({ version, ForeverPlannerDB.craftHistory.version, Planner.bagsVersion, Planner.planVersion,
 		tostring(Planner.isAuctionHouseOpen), tostring(Planner.isMerchantOpen), tostring(isPostOverride), ForeverPlannerDB.auctionCountsVersion or 0, Planner.itemDataVersion or 0, visit, Planner.auctionResultsVersion, Planner.professionNeedsVersion }, ":")
-	-- New Professions needs can move a row out of TO DO: the rows take their group again once.
+	-- New Professions needs can move a row out of TO POST: the rows take their group again once.
 	if lastNeedsVersion ~= Planner.professionNeedsVersion then
 		if lastNeedsVersion then frozenOrder, frozenGroup = nil, {} end
 		lastNeedsVersion = Planner.professionNeedsVersion
@@ -1108,19 +1108,48 @@ function Planner.SellingRows()
 			end
 		end
 	end
-	-- Groups: TO DO (rows that need a post or cancel), the rest, then Hidden. At AH a row keeps the group and the place
-	-- of the visit's first view (new ones come last, in action order), so nothing moves under the mouse. One sort a view.
-	local groupRank = { todo = 1, rest = 2, hidden = 3 }
+	-- Groups: TO POST, TO CANCEL, TO DISENCHANT, LISTED (at AH, nothing to do), NOT AT AH (vendor, disenchant elsewhere,
+	-- kept), then Hidden. At AH a row keeps the group of its first check of the visit, so nothing moves under the mouse
+	-- and a post never moves its row down. A row moves up when it gets a post later (undercut, more in the bags), last in
+	-- its new group, so the footer's next row stays put.
+	local groupRank = { post = 1, cancel = 2, disenchant = 3, listed = 4, offAuction = 5, hidden = 6 }
+	local movedUp = {}
 	for _, row in ipairs(rows) do
-		local group = row.nextKind and "todo" or "rest"
-		-- A row's group holds once its first check of the visit is in (or it is not checked): before that it has no
-		-- post or cancel yet, so it can move once, when its answer comes.
-		local isSettled = not row.isSearched or row.check ~= nil
-		if Planner.isAuctionHouseOpen and isSettled and not row.isPending then
-			frozenGroup[row.itemID] = frozenGroup[row.itemID] or group
+		local group = "listed"
+		if row.nextKind == "post" or row.nextKind == "cancel" or row.nextKind == "disenchant" then
+			group = row.nextKind
+		elseif row.kind == "vendor" or row.kind == "disenchant" or row.kind == "kept" then
+			group = "offAuction"
+		elseif row.ahCount == 0 and row.ahShare > 0 and row.perPost ~= 0 then
+			-- Not checked yet (away from AH, or before its answer) with some to post: it shows where it will act.
+			group = "post"
+		elseif row.ahCount == 0 then
+			-- Nothing at AH and nothing to post (kept for a plan, None): not at AH.
+			group = "offAuction"
 		end
-		group = frozenGroup[row.itemID] or group
+		-- A row's group holds once its first check of the visit is in (or it is not checked, or already has its Next):
+		-- before that it has no post or cancel yet, so it can move once, when its answer comes.
+		local isSettled = not row.isSearched or row.check ~= nil or row.nextKind ~= nil
+		local frozen = frozenGroup[row.itemID]
+		-- Nothing moves while the mouse holds the list: the move waits for its release, with the row's state then.
+		if Planner.isAuctionHouseOpen and isSettled and not row.isPending and not row.isHidden and not isListHeld then
+			if frozen and frozen ~= "post" and group == "post" then
+				frozen = group
+				movedUp[#movedUp + 1] = row
+			end
+			frozen = frozen or group
+			frozenGroup[row.itemID] = frozen
+		end
+		group = frozen or group
 		row.group = row.isHidden and "hidden" or group
+	end
+	-- Rows that moved up together go last in TO POST in action order, so the footer walks them the same way each time.
+	if frozenOrder and #movedUp > 0 then
+		table.sort(movedUp, byAction)
+		for _, row in ipairs(movedUp) do
+			frozenCount = frozenCount + 1
+			frozenOrder[row.itemID] = frozenCount
+		end
 	end
 	if frozenOrder then
 		local newRows = {}
@@ -1189,8 +1218,10 @@ function Planner.SellingRows()
 		vendorCount, vendorCopper = vendorCount + junkRow.count, vendorCopper + junkRow.copper
 	end
 	local picked
+	-- The footer button, the key and the badge go through posts and disenchants: a cancel loses its deposit, so only its
+	-- own row button does it.
 	for _, row in ipairs(rows) do
-		if row.nextKind then
+		if row.nextKind == "post" or row.nextKind == "disenchant" then
 			actionRows[#actionRows + 1] = row
 			row.actionIndex = #actionRows
 		end
@@ -1202,7 +1233,7 @@ function Planner.SellingRows()
 	end
 	-- The button does the picked row's Next, else the first row's that has one. Away from AH only a disenchant can go:
 	-- the picked row when it is one, else the first.
-	local target = picked and picked.nextKind and picked or actionRows[1]
+	local target = picked and picked.actionIndex and picked or actionRows[1]
 	if not Planner.isAuctionHouseOpen and target and target.nextKind ~= "disenchant" then
 		for _, row in ipairs(actionRows) do
 			if row.nextKind == "disenchant" and target.nextKind ~= "disenchant" then target = row end
@@ -1263,7 +1294,14 @@ function Planner.SellingTrack(itemID, isTracked)
 end
 
 -- Hides an item from Selling (isHidden true) or shows it again: a hidden item is never checked or posted.
+-- The player's own change to a row (its way, hidden or shown): it takes its group again, last in it.
+local function regroup(itemID)
+	frozenGroup[itemID] = nil
+	if frozenOrder then frozenOrder[itemID] = nil end
+end
+
 function Planner.SetSellingHidden(itemID, isHidden)
+	regroup(itemID)
 	saved().hidden[itemID] = isHidden or nil
 	-- Shown again: its line is old, it waits for a new check before a post.
 	if not isHidden then checks[itemID] = nil end
@@ -1275,6 +1313,7 @@ function Planner.SetSellingWay(itemID, way)
 	Planner.NeverSellIDs()[itemID] = way == "keep" or nil
 	Planner.SellMarksKeepChanged()
 	saved().ways[itemID] = (way == "ah" or way == "vendor" or way == "de") and way or nil
+	regroup(itemID)
 	changed()
 	Planner.RequestRefresh("all")
 end

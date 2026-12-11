@@ -11,6 +11,8 @@ local rowEdge, scrollSpace, iconSize = 12, 14, 26
 local rowHeight, headerHeight, lineHeight = 42, 30, 32
 -- The table's head and an item's row: one line, the same height for every item, whatever it shows.
 local tableHeadHeight, itemRowHeight, groupHeight = 30, 38, 34
+-- NOT AT AH shows its first items' icons in its head while it is closed.
+local groupIconSize, maxGroupIcons = 20, 3
 -- Table names are a size smaller and end in "..." when long: the row's hover has the whole name.
 local tableNameSize = 15
 -- The bag tray under the table: its head, icons and a group's caption.
@@ -188,12 +190,6 @@ local function showBestDayTooltip(frame, name, bestDay)
 	Style.ShowTooltip()
 end
 
--- A cancel row's Deposit: the deposit it loses, red, when it can be known.
-local function cancelLostText(row)
-	local lost = Planner.CancelDepositLost(row.itemID, row.cancelAuction.count)
-	return lost and lost > 0 and Style.Colorize("redHi", "-" .. Style.GoldText(lost, "plain") .. " lost") or nil
-end
-
 -- The row's action button: what a click on it does, its glyph in the action's color.
 -- Nothing for None, a hidden row or no action. A disenchant is no button: casting needs the footer's secure button.
 local actionButtonPadding = 36
@@ -341,9 +337,10 @@ local function buildBagTray(list, actions, measures)
 		ForeverPlannerDB.settings.isSellingBagsOpen = not ForeverPlannerDB.settings.isSellingBagsOpen or nil
 		actions.Refresh()
 	end)
-	tray.title = Style.Text(tray.head, Style.size.caption, "gold", true)
+	-- Bag items that are not in Selling: a click on one adds it. Dim, so the table's TO POST stays the gold one.
+	tray.title = Style.Text(tray.head, Style.size.caption, "textDim", true)
 	tray.title:SetPoint("LEFT", 8, 0)
-	tray.title:SetText("IN YOUR BAGS")
+	tray.title:SetText("ADD FROM BAGS")
 	tray.count = Style.Text(tray.head, Style.size.caption, "textDim")
 	tray.count:SetPoint("LEFT", tray.title, "RIGHT", 8, 0)
 	tray.chevron = Style.Glyph(tray.head, "chevron", 12, "textDim")
@@ -536,9 +533,11 @@ local function buildList(card, actions, measures)
 	list.bags = buildBagTray(list, actions, measures)
 	list.scrollArea:SetPoint("BOTTOMRIGHT", list.bags, "TOPRIGHT")
 
-	local cellNames = { "bags", "listed", "next", "price", "deposit", "get" }
-	local cellHeads = { bags = "Bags", listed = "Listed", next = "Action", price = "Price", deposit = "Deposit", get = "You get" }
-	local groupNames = { todo = "TO DO", rest = "OTHER ITEMS", hidden = "HIDDEN" }
+	local cellNames = { "bags", "listed", "next", "price" }
+	local cellHeads = { bags = "Bags", listed = "Listed", next = "Action", price = "Price" }
+	local groupNames = { post = "TO POST", cancel = "TO CANCEL", disenchant = "TO DISENCHANT", listed = "LISTED", offAuction = "NOT AT AH", hidden = "HIDDEN" }
+	-- Folded groups (closed at first): a click on the head opens them; NOT AT AH shows its first icons while closed.
+	local foldable = { offAuction = true, hidden = true }
 	-- A second after the mouse leaves the table (its heads, rows, gaps and scroll bar), the rows take their new order.
 	-- The scroll bar and the gaps have no OnLeave of ours, so the check looks again while the mouse is still there.
 	local function releaseHold()
@@ -591,6 +590,7 @@ local function buildList(card, actions, measures)
 		row.groupCount = Style.Text(row, Style.size.caption, "textDim")
 		row.groupNote = Style.Text(row, Style.size.caption, "textDim")
 		row.groupGlyph = Style.Glyph(row, "chevron", 12, "textDim")
+		row.groupIcons = {}
 		row.line = Style.Hairline(row, Style.tableLine.row)
 		row.line:SetPoint("BOTTOMLEFT")
 		row.line:SetPoint("BOTTOMRIGHT")
@@ -610,7 +610,7 @@ local function buildList(card, actions, measures)
 		function row.onClick(self, button)
 			local data = self.data
 			if data.kind == "group" then
-				if data.group == "hidden" and button == "LeftButton" then actions.ToggleHidden() end
+				if foldable[data.group] and button == "LeftButton" then actions.ToggleGroup(data.group) end
 				return
 			end
 			local item = data.row
@@ -661,6 +661,7 @@ local function buildList(card, actions, measures)
 		row.line:SetShown(not isGroup)
 		row.line:SetColorTexture(1, 1, 1, isHeader and Style.tableLine.head or Style.tableLine.row)
 		for _, region in ipairs({ row.groupName, row.groupCount, row.groupNote, row.groupGlyph }) do region:SetShown(isGroup) end
+		for _, groupIcon in ipairs(row.groupIcons) do groupIcon:Hide() end
 		row.showAgain:SetShown(item ~= nil and item.isHidden)
 		-- The glow belongs to its item: a frame that shows another one, or a head, drops it.
 		local itemID = item and item.itemID
@@ -677,14 +678,35 @@ local function buildList(card, actions, measures)
 			if row.headGlyph then row.headGlyph:Hide() end
 			row.spin:Stop()
 			local x = 8
-			row.groupGlyph:SetShown(data.group == "hidden")
-			if data.group == "hidden" then
+			row.groupGlyph:SetShown(foldable[data.group] == true)
+			if foldable[data.group] then
 				row.groupGlyph:ClearAllPoints()
 				row.groupGlyph:SetPoint("LEFT", row, "BOTTOMLEFT", 8, 13)
 				row.groupGlyph:SetRotation(data.isOpen and 0 or math.pi / 2)
 				x = 26
 			end
-			Style.SetTextColor(row.groupName, data.group == "hidden" and "textDim" or "gold")
+			-- Only TO POST is gold: the rows to act on. The rest wait for you or need nothing.
+			Style.SetTextColor(row.groupName, data.group == "post" and "gold" or "textDim")
+			local iconRight = -rowEdge
+			for index, iconItem in ipairs(data.icons or {}) do
+				local groupIcon = row.groupIcons[index]
+				if not groupIcon then
+					groupIcon = Style.Icon(row, groupIconSize)
+					groupIcon:EnableMouse(true)
+					groupIcon:SetScript("OnEnter", function(self) showItemTooltip(self, self.itemID) end)
+					groupIcon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+					-- Right-click searches AH, a left-click opens the group like its head.
+					Planner.SearchItemOnRightClick(groupIcon)
+					groupIcon:HookScript("OnMouseUp", function(_, button) if button == "LeftButton" then actions.ToggleGroup("offAuction") end end)
+					row.groupIcons[index] = groupIcon
+				end
+				groupIcon.itemID = iconItem.itemID
+				groupIcon:SetIcon(C_Item.GetItemIconByID(iconItem.itemID), iconItem.quality)
+				groupIcon:ClearAllPoints()
+				groupIcon:SetPoint("RIGHT", row, "BOTTOMRIGHT", iconRight, 13)
+				groupIcon:Show()
+				iconRight = iconRight - groupIconSize - 4
+			end
 			row.groupName:SetText(groupNames[data.group])
 			row.groupName:ClearAllPoints()
 			row.groupName:SetPoint("LEFT", row, "BOTTOMLEFT", x, 13)
@@ -707,11 +729,6 @@ local function buildList(card, actions, measures)
 			cell:SetText(text)
 		end
 		local cells, faintDash = row.cells, Style.Colorize("faint", "–")
-		local net, deposit
-		if item and item.rowAction == "post" and not item.isHidden then net, deposit = Planner.SellingPostMoney(item) end
-		local depositText = deposit and Style.GoldText(deposit) or faintDash
-		local lost = item and item.cancelAuction and item.rowAction ~= "post" and not item.isHidden and cancelLostText(item)
-		if lost then depositText = lost end
 		local listedText = item and countText(item.ahCount)
 		if item and item.ahCount > 0 and item.endsAt and not layout.isListedShort then listedText = listedText .. Style.Colorize("faint", " · " .. timeLeftText(item.endsAt)) end
 		local nextText = faintDash
@@ -725,8 +742,6 @@ local function buildList(card, actions, measures)
 		place(cells.bags, isHeader and cellHeads.bags or countText(item.bags), columns.bags)
 		place(cells.listed, isHeader and cellHeads.listed or listedText, columns.listed)
 		place(cells.price, isHeader and cellHeads.price or (priceCopper and Style.GoldText(priceCopper) or faintDash), columns.price)
-		place(cells.deposit, isHeader and cellHeads.deposit or depositText, columns.deposit)
-		place(cells.get, isHeader and cellHeads.get or (net and Style.GoldText(net) or faintDash), columns.get)
 		-- Next: what its Action button or the key does, or what the last click is doing.
 		local stateText, stateGlyph, stateColor
 		if item then stateText, stateGlyph, stateColor = buttonStateOf(item) end
@@ -766,7 +781,7 @@ local function buildList(card, actions, measures)
 			row.showAgain:SetWidth(textWidth(measures.body, "Show again") + 28)
 			row.showAgain:ClearAllPoints()
 			row.showAgain:SetPoint("RIGHT", row, "TOPRIGHT", -rowEdge, centerY)
-			for _, name in ipairs({ "next", "price", "deposit", "get" }) do cells[name]:Hide() end
+			for _, name in ipairs({ "next", "price" }) do cells[name]:Hide() end
 		end
 		-- Status: a pill with its glyph, the undercut amount inside it, always in its own column.
 		local statusLeft = columns.status.right - columns.status.width
@@ -838,8 +853,8 @@ local function buildList(card, actions, measures)
 	list.tableHead:SetPoint("BOTTOMLEFT", list.scrollBox, "TOPLEFT")
 	list.tableHead:SetPoint("BOTTOMRIGHT", list.scrollBox, "TOPRIGHT")
 
-	-- selling: Planner.SellingRows; width: the list's width; isHiddenOpen: the Hidden group shows its rows.
-	function list.Fill(selling, width, isHiddenOpen)
+	-- selling: Planner.SellingRows; width: the list's width; openGroups: the folded groups the player opened.
+	function list.Fill(selling, width, openGroups)
 		local rowWidth = width - scrollSpace
 		local function columnWidth(head, sample)
 			return math.max(textWidth(measures.caption, head), textWidth(measures.body, sample))
@@ -850,7 +865,7 @@ local function buildList(card, actions, measures)
 		local widths = { bags = columnWidth(cellHeads.bags, "999"), listed = columnWidth(cellHeads.listed, "999 · 48 h"), listedShort = columnWidth(cellHeads.listed, "999"),
 			next = math.max(textWidth(measures.caption, cellHeads.next) + 14 + 5, textWidth(measures.body, "Cancel 9") + actionButtonPadding,
 				textWidth(measures.body, "Posting 99") + 20),
-			price = columnWidth(cellHeads.price, "99.99g"), deposit = columnWidth(cellHeads.deposit, "-0.0099g lost"), get = columnWidth(cellHeads.get, "99.99g"),
+			price = columnWidth(cellHeads.price, "99.99g"),
 			status = math.max(textWidth(measures.caption, "UNDERCUT 0.0000g") + statusGlyphRoom, textWidth(measures.caption, "UNDERCUT 99.99g") + statusGlyphRoom,
 				textWidth(measures.caption, "TO DISENCHANT") + statusGlyphRoom, textWidth(measures.caption, "NOT POSTED") + statusGlyphRoom) }
 		for _, row in ipairs(selling.rows) do
@@ -860,15 +875,8 @@ local function buildList(card, actions, measures)
 			local _, actionText = actionChipOf(row)
 			if actionText then widths.next = math.max(widths.next, textWidth(measures.body, actionText) + actionButtonPadding) end
 			if row.nextKind == "disenchant" then widths.next = math.max(widths.next, textWidth(measures.body, "Disenchant")) end
-			local lost = row.cancelAuction and row.rowAction ~= "post" and cancelLostText(row)
-			if lost then widths.deposit = math.max(widths.deposit, textWidth(measures.body, lost)) end
 			local price = row.postPrice or row.ownLowest
 			if price then widths.price = math.max(widths.price, textWidth(measures.body, Style.GoldText(price))) end
-			if row.rowAction == "post" then
-				local net, deposit = Planner.SellingPostMoney(row)
-				if net then widths.get = math.max(widths.get, textWidth(measures.body, Style.GoldText(net))) end
-				if deposit then widths.deposit = math.max(widths.deposit, textWidth(measures.body, Style.GoldText(deposit))) end
-			end
 			widths.next = math.max(widths.next, textWidth(measures.body, "Posting " .. math.max(row.ahShare, row.postCount or 0)) + 20)
 			local _, statusText, statusGlyph = statusOf(row)
 			if statusText == "UNDERCUT" then statusText = statusText .. " " .. Style.GoldText(row.undercutBy, "plain") end
@@ -879,26 +887,22 @@ local function buildList(card, actions, measures)
 			widths[name] = math.max(columnWidthNow, layout.widest[name] or 0)
 			layout.widest[name] = widths[name]
 		end
-		-- Right to left: You get, Deposit, Price, Next, Listed, Bags, Status. A window too narrow for names of 120 px drops
-		-- Deposit and You get (both in the row's hover).
+		-- Right to left: Action, Price, Listed, Bags, Status. The money of a post (deposit, you get) is in the row's hover
+		-- and the right card.
 		local columns, right
 		local function addColumn(name, columnWidthNow, gapAfter)
 			columns[name] = { right = right, width = columnWidthNow }
 			right = right - columnWidthNow - gapAfter
 		end
 		-- Names keep at least 120 px (a longer name ends in "..."). Each step that does not fit gives up more: 1 everything,
-		-- 2 the time left under Listed (in the hover of ON AH), 3 Deposit and You get (in the row's hover), 4 Bags and
-		-- Listed (in AH STOCK), only below the window's one width.
+		-- 2 the time left under Listed (in the hover of ON AH), 3 Bags and Listed (in the right card), only below the
+		-- window's one width.
 		local columnGap = 12
 		local function placeColumns(stage)
 			columns, right = {}, -rowEdge
-			if stage < 3 then
-				addColumn("get", widths.get, columnGap)
-				addColumn("deposit", widths.deposit, columnGap)
-			end
-			addColumn("price", widths.price, columnGap)
 			addColumn("next", widths.next, columnGap)
-			if stage < 4 then
+			addColumn("price", widths.price, columnGap)
+			if stage < 3 then
 				addColumn("listed", stage >= 2 and widths.listedShort or widths.listed, columnGap)
 				addColumn("bags", widths.bags, 20)
 			end
@@ -906,7 +910,7 @@ local function buildList(card, actions, measures)
 		end
 		local stage = 1
 		placeColumns(stage)
-		while stage < 4 and rowWidth + right - (8 + iconSize + 10) < 120 do
+		while stage < 3 and rowWidth + right - (8 + iconSize + 10) < 120 do
 			stage = stage + 1
 			placeColumns(stage)
 		end
@@ -914,22 +918,26 @@ local function buildList(card, actions, measures)
 		layout.columns, layout.nameRight = columns, rowWidth + right
 		fillRow(list.tableHead, { kind = "header", key = "header", height = tableHeadHeight })
 		local rows, signatureParts = {}, {}
-		local groupCounts, todoLeft = { todo = 0, rest = 0, hidden = 0 }, 0
+		-- TO POST counts the rows still to post (a posted row stays in it, green); the others count their rows.
+		local groupCounts, groupIcons, postLeft = {}, {}, 0
 		for _, row in ipairs(selling.rows) do
-			groupCounts[row.group] = groupCounts[row.group] + 1
-			if row.group == "todo" and row.nextKind then todoLeft = todoLeft + 1 end
+			groupCounts[row.group] = (groupCounts[row.group] or 0) + 1
+			if row.group == "post" and row.nextKind == "post" then postLeft = postLeft + 1 end
+			groupIcons[row.group] = groupIcons[row.group] or {}
+			if #groupIcons[row.group] < maxGroupIcons then table.insert(groupIcons[row.group], { itemID = row.itemID, quality = row.quality }) end
 		end
 		local lastGroup
 		for _, row in ipairs(selling.rows) do
+			local isOpen = not foldable[row.group] or openGroups[row.group] == true
 			if row.group ~= lastGroup then
 				lastGroup = row.group
-				local countText = tostring(groupCounts[row.group])
-				if row.group == "todo" then countText = todoLeft .. " left" end
+				local countText = row.group == "post" and tostring(postLeft) or tostring(groupCounts[row.group])
+				local icons = row.group == "offAuction" and not isOpen and groupIcons[row.group] or nil
 				rows[#rows + 1] = { kind = "group", key = "group:" .. row.group, group = row.group, countText = countText, height = groupHeight,
-					note = row.group == "hidden" and "not checked" or nil, isOpen = isHiddenOpen }
-				signatureParts[#signatureParts + 1] = row.group .. tostring(isHiddenOpen)
+					note = row.group == "hidden" and "not checked" or nil, isOpen = isOpen, icons = icons }
+				signatureParts[#signatureParts + 1] = row.group .. tostring(isOpen)
 			end
-			if row.group ~= "hidden" or isHiddenOpen then
+			if isOpen then
 				-- Every item row has one height: a long name ends in "...", never wraps.
 				rows[#rows + 1] = { kind = "item", key = row.itemID, row = row, nameWidth = textWidth(measures.tableName, row.name), height = itemRowHeight }
 				signatureParts[#signatureParts + 1] = row.itemID
@@ -2298,7 +2306,7 @@ function Planner.BuildSellingTab(panel)
 		measures[name]:Hide()
 	end
 	local actions = {}
-	local isSoldView, isHiddenOpen = false, false
+	local isSoldView, openGroups = false, {}
 	local listCard, detailCard = Style.Card(panel), Style.Card(panel)
 	listCard:SetPoint("TOPLEFT")
 	detailCard:SetPoint("TOPLEFT", listCard, "TOPRIGHT", gap, 0)
@@ -2481,7 +2489,7 @@ function Planner.BuildSellingTab(panel)
 			list.FillSold(listWidth - 16)
 		else
 			list.bags.Fill(selling.BagItems(), listWidth - 16, panel:GetHeight() - inset - 16)
-			list.Fill(selling, listWidth - 16, isHiddenOpen)
+			list.Fill(selling, listWidth - 16, openGroups)
 		end
 		list.watch:SetShown(Planner.isAuctionHouseOpen)
 		if Planner.isAuctionHouseOpen then list.watch:Fill() end
@@ -2505,8 +2513,9 @@ function Planner.BuildSellingTab(panel)
 		Planner.SellingPick(row.itemID)
 		refresh()
 	end
-	function actions.ToggleHidden()
-		isHiddenOpen = not isHiddenOpen
+	-- A folded group opens or closes for this visit of the tab.
+	function actions.ToggleGroup(group)
+		openGroups[group] = not openGroups[group]
 		refresh()
 	end
 	actions.Refresh = function() refresh() end
@@ -2517,7 +2526,7 @@ function Planner.BuildSellingTab(panel)
 	buildDropZone(panel)
 	-- The switch lasts one visit of the tab (spec/selling.md).
 	panel:HookScript("OnHide", function()
-		isSoldView = false
+		isSoldView, openGroups = false, {}
 	end)
 
 	return function()

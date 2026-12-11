@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.222.0", date = "2026-12-11", entries = {
+		{ title = "TO POST on top", author = "Fredrik", text = "Selling puts every item to post on top, keeps cancels optional in their own group, and moves undercut items up to TO POST.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.221.1", date = "2026-12-11", entries = {
 		{ title = "Mouse 4 posts", author = "Fredrik", text = "Mouse 4 over the Selling tab posts or cancels; the key binding is gone, so mouse 4 keeps your spell elsewhere.", addons = { "Fika Planner" } },
 	} },
@@ -93,8 +96,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.204.0", date = "2026-12-10", entries = {
 		{ title = "Set marks in bags", author = "Viktor", text = "Items that belong to one of your equipment sets show the set's first two letters in green in your bags, and are never marked for sale.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.203.4", date = "2026-12-09", entries = {
-		{ title = "No crafts stepper", author = "Fredrik", text = "The Skill up shopping list no longer has a crafts count; it always buys for every craft to the goal.", addons = { "Fika Planner" } },
 	} },
 }

@@ -862,7 +862,7 @@ local function nextStepsList(state)
 	return { rows = rows }
 end
 
--- At AH: only your items that need a post or a cancel (Selling.lua), the button's row picked.
+-- At AH: only your items to post or disenchant (Selling.lua), the button's row picked.
 local function sellingList(selling)
 	if selling.actionCount == 0 then return nil end
 	local rows = {}
