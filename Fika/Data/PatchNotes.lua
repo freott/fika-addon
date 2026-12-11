@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.221.0", date = "2026-12-11", entries = {
+		{ title = "Faster AH watch", author = "Fredrik", text = "The AH watch checks the whole shopping list in one search, and an open row's listings refresh every pass.", addons = { "Fika Planner" } },
+		{ title = "One-line Selling rows", author = "Fredrik", text = "Selling rows always keep one height: long names end in \"...\" and the table is wider.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.220.0", date = "2026-12-11", entries = {
 		{ title = "Override post count", author = "Fredrik", text = "AH stock is gone: Selling posts your Per post count each click, and the footer switch now overrides that count until you leave AH.", addons = { "Fika Planner" } },
 	} },
@@ -92,8 +96,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.203.3", date = "2026-12-09", entries = {
 		{ title = "Grouped under Fika", author = "Fredrik", text = "Fika Planner, Fika HUD and Fika Tweaks now sit under Fika in the AddOn list.", addons = { "Fika Planner", "Fika HUD", "Fika Tweaks" } },
-	} },
-	{ version = "3.203.2", date = "2026-12-09", entries = {
-		{ title = "Public download link", author = "Fredrik", text = "Updates now download from a public link, so friends need no GitHub login.", addons = { "Fika Planner" } },
 	} },
 }

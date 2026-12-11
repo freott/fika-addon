@@ -9,8 +9,10 @@ local lineCount = Style.LineCount
 
 local rowEdge, scrollSpace, iconSize = 12, 14, 26
 local rowHeight, headerHeight, lineHeight = 42, 30, 32
--- The table's head and an item's row: its name's line, then the status line under it.
+-- The table's head and an item's row: one line, the same height for every item, whatever it shows.
 local tableHeadHeight, itemRowHeight, groupHeight = 30, 38, 34
+-- Table names are a size smaller and end in "..." when long: the row's hover has the whole name.
+local tableNameSize = 15
 -- The bag tray under the table: its head, icons and a group's caption.
 local bagTopSpace, bagHeadHeight, bagIconSize, bagIconGap, bagCaptionHeight, bagGroupGap = 6, 32, 40, 6, 40, 10
 local footerHeight, footerButtonHeight = 64, 40
@@ -566,7 +568,8 @@ local function buildList(card, actions, measures)
 		row.glowFade:SetScript("OnFinished", function() row.glow:Hide() end)
 		row.glowFade:SetScript("OnStop", function() row.glow:Hide() end)
 		row.icon = Style.Icon(row, iconSize)
-		row.name = Style.Wrap(Style.Text(row, Style.size.body), 2)
+		row.name = Style.Text(row, tableNameSize)
+		row.name.mayShorten = true
 		-- After the name: AH loses money on it (its hover is the row's).
 		row.lossGlyph = Style.Glyph(row, "warning", 16, "redHi")
 		row.cells = {}
@@ -643,8 +646,7 @@ local function buildList(card, actions, measures)
 		row:SetHeight(data.height)
 		local isHeader, isGroup, item = data.kind == "header", data.kind == "group", data.row
 		local columns = layout.columns
-		-- The name's line: the middle of a one line row, 19 px down in a taller one (a name on two lines, or the status under it).
-		local centerY = (isHeader or isGroup or not layout.isNarrow) and -data.height / 2 or -19
+		local centerY = -data.height / 2
 		local isCalm = item ~= nil and item.nextKind == nil
 		row.wash:SetShown(item ~= nil and item.isPicked)
 		row.wash:SetColor("gold", 0.12)
@@ -761,12 +763,11 @@ local function buildList(card, actions, measures)
 			row.showAgain:SetPoint("RIGHT", row, "TOPRIGHT", -rowEdge, centerY)
 			for _, name in ipairs({ "next", "price", "deposit", "get" }) do cells[name]:Hide() end
 		end
-		-- Status: a pill with its glyph, the undercut amount inside it. Narrow: under the name.
-		local statusLeft = not layout.isNarrow and (columns.status.right - columns.status.width) or nil
+		-- Status: a pill with its glyph, the undercut amount inside it, always in its own column.
+		local statusLeft = columns.status.right - columns.status.width
 		local textX = 8 + iconSize + 10
-		local statusTop = data.nameLines and -(10 + data.nameLines * 20 + 4 + 12) or centerY
-		row.statusHead:SetShown(isHeader and statusLeft ~= nil)
-		if isHeader and statusLeft then
+		row.statusHead:SetShown(isHeader)
+		if isHeader then
 			row.statusHead:SetText("Status")
 			row.statusHead:ClearAllPoints()
 			row.statusHead:SetPoint("LEFT", row, "TOPRIGHT", statusLeft, centerY)
@@ -776,7 +777,7 @@ local function buildList(card, actions, measures)
 		row.dash:SetShown(item ~= nil and not item.isHidden and statusKind == nil)
 		local function placeStatus(region, x)
 			region:ClearAllPoints()
-			if statusLeft then region:SetPoint("LEFT", row, "TOPRIGHT", statusLeft + x, centerY) else region:SetPoint("LEFT", row, "TOPLEFT", textX + x, statusTop) end
+			region:SetPoint("LEFT", row, "TOPRIGHT", statusLeft + x, centerY)
 		end
 		if statusKind then
 			placeStatus(row.status, 0)
@@ -790,7 +791,6 @@ local function buildList(card, actions, measures)
 			row.name:SetText("Item")
 			Style.SetTextColor(row.name, "textDim")
 			row.name:SetWidth(0)
-			row.name:SetHeight(20)
 			row.name:SetPoint("LEFT", row, "TOPLEFT", 8, centerY)
 			row.name:Show()
 			return
@@ -805,18 +805,17 @@ local function buildList(card, actions, measures)
 		end
 		row.icon:SetIcon(C_Item.GetItemIconByID(item.itemID), item.quality)
 		row.icon:ClearAllPoints()
-		row.icon:SetPoint("LEFT", row, "TOPLEFT", 8, data.nameLines > 1 and -(10 + data.nameLines * 10) or centerY)
-		row.name:SetFontObject(Style.FontObject(Style.size.body))
+		row.icon:SetPoint("LEFT", row, "TOPLEFT", 8, centerY)
+		row.name:SetFontObject(Style.FontObject(tableNameSize))
 		setQualityName(row.name, item)
 		if item.isHidden then Style.SetTextColor(row.name, "textDim") end
 		local isLoss = isLossAtAuction(item)
-		row.name:SetWidth(math.min(data.nameWidth, layout.nameRight - textX - lossGlyphRoom))
-		row.name:SetHeight(data.nameLines * 20)
-		row.name:SetPoint("LEFT", row, "TOPLEFT", textX, data.nameLines > 1 and -(10 + data.nameLines * 10) or centerY)
+		row.name:SetWidth(math.min(data.nameWidth, layout.nameRight - textX - (isLoss and lossGlyphRoom or 0)))
+		row.name:SetPoint("LEFT", row, "TOPLEFT", textX, centerY)
 		row.lossGlyph:SetShown(isLoss)
 		if isLoss then
 			row.lossGlyph:ClearAllPoints()
-			row.lossGlyph:SetPoint("TOPLEFT", row.name, "TOPRIGHT", 6, -2)
+			row.lossGlyph:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
 		end
 	end
 	local view = CreateScrollBoxListLinearView()
@@ -875,37 +874,38 @@ local function buildList(card, actions, measures)
 			widths[name] = math.max(columnWidthNow, layout.widest[name] or 0)
 			layout.widest[name] = widths[name]
 		end
-		-- Right to left: You get, Deposit, Price, Next, Listed, Bags, Status. A window too narrow for names of 160 px drops
-		-- Deposit and You get (both in the row's hover) and puts the status under the name.
+		-- Right to left: You get, Deposit, Price, Next, Listed, Bags, Status. A window too narrow for names of 120 px drops
+		-- Deposit and You get (both in the row's hover).
 		local columns, right
 		local function addColumn(name, columnWidthNow, gapAfter)
 			columns[name] = { right = right, width = columnWidthNow }
 			right = right - columnWidthNow - gapAfter
 		end
-		-- Names keep at least 160 px. Each step that does not fit gives up more: 1 everything, 2 the time left under
-		-- Listed (in the hover of ON AH), 3 the Status column (the pill goes under the name), 4 Deposit and You get (in
-		-- the row's hover).
+		-- Names keep at least 120 px (a longer name ends in "..."). Each step that does not fit gives up more: 1 everything,
+		-- 2 the time left under Listed (in the hover of ON AH), 3 Deposit and You get (in the row's hover), 4 Bags and
+		-- Listed (in AH STOCK), only below the window's one width.
+		local columnGap = 12
 		local function placeColumns(stage)
 			columns, right = {}, -rowEdge
-			if stage < 4 then
-				addColumn("get", widths.get, 16)
-				addColumn("deposit", widths.deposit, 16)
+			if stage < 3 then
+				addColumn("get", widths.get, columnGap)
+				addColumn("deposit", widths.deposit, columnGap)
 			end
-			-- Under the name the status needs room: narrow, the gaps shrink.
-			local columnGap = stage >= 3 and 12 or 16
 			addColumn("price", widths.price, columnGap)
 			addColumn("next", widths.next, columnGap)
-			addColumn("listed", stage >= 2 and widths.listedShort or widths.listed, columnGap)
-			addColumn("bags", widths.bags, 20)
-			if stage < 3 then addColumn("status", widths.status, 16) end
+			if stage < 4 then
+				addColumn("listed", stage >= 2 and widths.listedShort or widths.listed, columnGap)
+				addColumn("bags", widths.bags, 20)
+			end
+			addColumn("status", widths.status, columnGap)
 		end
 		local stage = 1
 		placeColumns(stage)
-		while stage < 4 and rowWidth + right - (8 + iconSize + 10) < 160 do
+		while stage < 4 and rowWidth + right - (8 + iconSize + 10) < 120 do
 			stage = stage + 1
 			placeColumns(stage)
 		end
-		layout.isNarrow, layout.isListedShort = stage >= 3, stage >= 2
+		layout.isListedShort = stage >= 2
 		layout.columns, layout.nameRight = columns, rowWidth + right
 		fillRow(list.tableHead, { kind = "header", key = "header", height = tableHeadHeight })
 		local rows, signatureParts = {}, {}
@@ -925,13 +925,9 @@ local function buildList(card, actions, measures)
 				signatureParts[#signatureParts + 1] = row.group .. tostring(isHiddenOpen)
 			end
 			if row.group ~= "hidden" or isHiddenOpen then
-				-- The loss glyph's room is kept on every row, so the name never wraps when the glyph comes or goes.
-				local nameRoom = layout.nameRight - (8 + iconSize + 10) - lossGlyphRoom
-				local nameWidth = textWidth(measures.body, row.name)
-				local nameLines = lineCount(measures.body, row.name, nameRoom) > 1 and 2 or 1
-				local height = layout.isNarrow and (10 + nameLines * 20 + 4 + 24 + 8) or nameLines > 1 and (10 + nameLines * 20 + 8) or itemRowHeight
-				rows[#rows + 1] = { kind = "item", key = row.itemID, row = row, nameLines = nameLines, nameWidth = nameWidth, height = height }
-				signatureParts[#signatureParts + 1] = row.itemID .. ":" .. height
+				-- Every item row has one height: a long name ends in "...", never wraps.
+				rows[#rows + 1] = { kind = "item", key = row.itemID, row = row, nameWidth = textWidth(measures.tableName, row.name), height = itemRowHeight }
+				signatureParts[#signatureParts + 1] = row.itemID
 			end
 		end
 		Style.ShowListData(list.scrollBox, table.concat(signatureParts, ","), rows, function() return CreateDataProvider(rows) end, fillRow)
@@ -1490,7 +1486,8 @@ local function buildDetail(card, measures)
 			local rightInset = line.auction and 36 or 12
 			frame.right:ClearAllPoints()
 			frame.right:SetPoint("RIGHT", -rightInset, 0)
-			local rightEdge = rightInset + (line.rightWidth or 40)
+			-- The chip keeps 8 px from a right text ("46 min").
+			local rightEdge = rightInset + (line.rightWidth or 40) + (line.right and 8 or 0)
 			frame.chip:SetShown(line.chipText ~= nil)
 			if line.chipText then
 				frame.chip:Set(line.chipKind or "neutral", line.chipText)
@@ -1544,7 +1541,7 @@ local function buildDetail(card, measures)
 					end
 				end
 			end
-			local timeWidth = textWidth(measures.body, "24 h")
+			local timeWidth = math.max(textWidth(measures.body, "24 h"), textWidth(measures.body, "59 min"), textWidth(measures.body, "Ending"))
 			local function addOwn(price, count, auction)
 				addLine({ left = Style.GoldText(price), mid = Style.Colorize("textDim", "×" .. count), chipText = "Yours", isFill = true, auction = auction,
 					right = auction and auction.endsAt and Style.Colorize("textDim", timeLeftText(auction.endsAt)) or nil, rightWidth = timeWidth })
@@ -2291,7 +2288,7 @@ end
 function Planner.BuildSellingTab(panel)
 	local measures = {}
 	for name, spec in pairs({ body = { Style.size.body }, bodySemibold = { Style.size.body, true }, caption = { Style.size.caption }, captionSemibold = { Style.size.caption, true },
-		title = { Style.size.title, true } }) do
+		title = { Style.size.title, true }, tableName = { tableNameSize } }) do
 		measures[name] = Style.Text(panel, spec[1], "text", spec[2])
 		measures[name]:Hide()
 	end
@@ -2459,7 +2456,7 @@ function Planner.BuildSellingTab(panel)
 	refresh = function()
 		local bodyWidth = math.max(1040 - 2 * gap, panel:GetWidth())
 		-- At least as wide as SELL AT and its reset glyph: nothing cut.
-		local detailWidth = math.max(340, math.floor(bodyWidth * 0.33), 32 + detail.waySwitch:GetWidth() + 8 + 28)
+		local detailWidth = math.max(340, math.floor(bodyWidth * 0.28), 32 + detail.waySwitch:GetWidth() + 8 + 28)
 		local listWidth = bodyWidth - gap - detailWidth
 		local selling = Planner.SellingRows()
 		-- At an open vendor the right card lists what to sell, while there is anything a vendor buys in the bags.

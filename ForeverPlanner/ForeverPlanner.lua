@@ -583,10 +583,10 @@ local function onEvent(_, event, ...)
 		if not InCombatLockdown() then Planner.RequestRefresh("items") end
 		return
 	end
-	-- Gear listings come a page at a time at the AH, for the Gear tab only; an AH event counts in combat too.
+	-- Gear listings come a page at a time at the AH, for the Gear tab only; an AH event counts in combat too. The AH
+	-- watch's bulk answer redraws only a changed price (Auction.lua).
 	if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
-		Planner.HandleListingEvent(event, ...)
-		Planner.RequestRefresh("listings")
+		if not Planner.HandleListingEvent(event, ...) then Planner.RequestRefresh("listings") end
 		return
 	end
 	if isHeldInCombat(event) then

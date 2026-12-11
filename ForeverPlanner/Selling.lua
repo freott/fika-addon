@@ -457,6 +457,19 @@ local function noteAnswer(itemID, isChanged, isOwnKey)
 	watchChanged()
 end
 
+-- Auction.lua, for each item its bulk search answered: it counts for the pass.
+function Planner.NoteLowestPriceAnswer(itemID)
+	noteAnswer(itemID, false, true)
+end
+
+-- Auction.lua: the bulk search got no answer, so the pass searches its items one by one.
+function Planner.NoteLowestPricesUnanswered(itemIDs)
+	if not pass then return end
+	for _, itemID in ipairs(itemIDs) do
+		if not pass.answered[itemID] then pass.sentAt[itemID] = nil end
+	end
+end
+
 local tick
 local function scheduleTick(seconds)
 	local generation = loopGeneration
@@ -527,6 +540,27 @@ local function checkNext()
 		end
 		startPass(due)
 		watchChanged()
+	end
+	-- The shopping items need only their lowest price: one bulk search asks for all of them (Auction.lua). The Selling
+	-- items, the open Buy's item (its listings) and gear (its item level) get their own search.
+	-- Picked once a pass, when AH takes it; an item whose key info is not loaded waits for it in its own search.
+	if not pass.isBulkPicked and Planner.CanSearchLowestPrices() then
+		pass.isBulkPicked = true
+		local isSellingItem, openItemID, bulkItemIDs = {}, Planner.OpenBuyItemID(), {}
+		for _, itemID in ipairs(view.searchedItemIDs) do isSellingItem[itemID] = true end
+		for _, itemID in ipairs(pass.order) do
+			local classID = select(6, C_Item.GetItemInfoInstant(itemID))
+			local isOwnSearch = isSellingItem[itemID] or itemID == openItemID or classID == 2 or classID == 4
+			if not (pass.sentAt[itemID] or pass.answered[itemID] or isOwnSearch) and Planner.IsItemKeyLoaded(itemID) then
+				bulkItemIDs[#bulkItemIDs + 1] = itemID
+			end
+		end
+		if bulkItemIDs[1] then
+			for _, itemID in ipairs(bulkItemIDs) do pass.sentAt[itemID] = GetTime() end
+			Planner.SearchLowestPrices(bulkItemIDs)
+			scheduleTick(minGapSeconds)
+			return
+		end
 	end
 	-- The next item of the pass not searched yet; all sent: wait for their answers.
 	for _, itemID in ipairs(pass.order) do

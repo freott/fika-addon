@@ -387,6 +387,11 @@ end
 -- A search for an item whose key info is not loaded yet is often ignored, so that item waits for
 -- ITEM_KEY_ITEM_INFO_RECEIVED.
 local answerBrowse
+-- The AH watch's bulk search (Planner.SearchLowestPrices): { itemIDs (in order), isAsked (itemID to true) } until its
+-- browse answer comes or 10 s pass. It shares the browse results with the gear browses, so one waits for the other.
+local pendingBulk
+-- A visit whose bulk search got no answer: the watch searches one by one until AH opens again.
+local unansweredBulkVisit
 local function sendQueuedSearches()
 	local auctionHouse = C_AuctionHouse
 	if not (auctionHouse and auctionHouse.SendSearchQuery and Planner.isAuctionHouseOpen) or isOpeningSearchPending then return end
@@ -424,7 +429,7 @@ local function sendQueuedSearches()
 		end
 	end
 	-- Browses go one at a time: each answer replaces the AH's browse results.
-	if not pendingBrowse and browseQueue[1] and index > #searchQueue and auctionHouse.SendBrowseQuery and auctionHouse.IsThrottledMessageSystemReady() then
+	if not pendingBrowse and not pendingBulk and browseQueue[1] and index > #searchQueue and auctionHouse.SendBrowseQuery and auctionHouse.IsThrottledMessageSystemReady() then
 		local browse = table.remove(browseQueue, 1)
 		pendingBrowse = browse
 		pcall(auctionHouse.SendBrowseQuery, { searchString = browse.phrase, minLevel = browse.minLevel, maxLevel = browse.maxLevel, filters = {},
@@ -450,6 +455,79 @@ local function searchAgain(itemID)
 	end
 	searchQueue[#searchQueue + 1] = itemID
 	sendQueuedSearches()
+end
+
+-- The AH watch (Selling.lua) asks for the lowest price of its shopping items in one message: a browse answer has each
+-- item's lowest buyout, not its listings. Not while Blizzard's browse list shows: the answer would replace it.
+function Planner.CanSearchLowestPrices()
+	local auctionHouse = C_AuctionHouse
+	local browseList = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
+	return auctionHouse ~= nil and auctionHouse.SearchForItemKeys ~= nil and Planner.isAuctionHouseOpen and not isOpeningSearchPending
+		and not blizzardSearch and not pendingBulk and not pendingBrowse and not browseQueue[1] and unansweredBulkVisit ~= Planner.auctionVisit
+		and auctionHouse.IsThrottledMessageSystemReady()
+		and not (type(browseList) == "table" and browseList.IsVisible ~= nil and browseList:IsVisible())
+end
+
+-- The AH often ignores a search for an item whose key info is not loaded: such an item gets its own search, which
+-- waits for it.
+function Planner.IsItemKeyLoaded(itemID)
+	return C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(itemID)) ~= nil
+end
+
+-- Without its answer the pass searches its items one by one (Selling.lua). isTimedOut: none came in 10 s, so this visit
+-- sends no more. Another browse replaced the results: a gear browse waiting goes at the next ready.
+local function endBulk(isTimedOut)
+	local bulk = pendingBulk
+	pendingBulk = nil
+	if isTimedOut then unansweredBulkVisit = Planner.auctionVisit end
+	Planner.NoteLowestPricesUnanswered(bulk.itemIDs)
+end
+
+function Planner.SearchLowestPrices(itemIDs)
+	local auctionHouse, itemKeys, isAsked = C_AuctionHouse, {}, {}
+	for _, itemID in ipairs(itemIDs) do
+		itemKeys[#itemKeys + 1], isAsked[itemID] = auctionHouse.MakeItemKey(itemID), true
+	end
+	local bulk = { itemIDs = itemIDs, isAsked = isAsked }
+	pendingBulk = bulk
+	pcall(auctionHouse.SearchForItemKeys, itemKeys, { { sortOrder = Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } })
+	C_Timer.After(10, function()
+		if pendingBulk ~= bulk then return end
+		endBulk(true)
+		sendQueuedSearches()
+	end)
+end
+
+-- The browse answer: each item's lowest price; true when it was the bulk's. An answer with another item in it is
+-- someone else's browse, and an empty one is the AH's missing answer: both wait for ours. An item missing from a full
+-- answer has none listed. An item whose own search waits (its open listings) takes that answer. In combat the answer
+-- waits, and without it the pass searches one by one.
+local function answerBulk()
+	local auctionHouse, bulk, lowestByItem = C_AuctionHouse, pendingBulk, {}
+	if InCombatLockdown() then return false end
+	local results = auctionHouse.GetBrowseResults()
+	if not results[1] then return false end
+	for _, result in ipairs(results) do
+		local itemKey = result.itemKey
+		if not (itemKey and bulk.isAsked[itemKey.itemID]) then return false end
+		local price = result.minPrice
+		if (itemKey.itemSuffix or 0) == 0 and price and price > 0 and price < (lowestByItem[itemKey.itemID] or math.huge) then lowestByItem[itemKey.itemID] = price end
+	end
+	pendingBulk = nil
+	local isFull = auctionHouse.HasFullBrowseResults == nil or auctionHouse.HasFullBrowseResults()
+	local isChanged = false
+	for _, itemID in ipairs(bulk.itemIDs) do
+		local lowest = lowestByItem[itemID]
+		local isOwnSearchWaiting = searchedItemIDs[itemID] and not answeredItemIDs[itemID]
+		if (lowest or isFull) and not isOwnSearchWaiting then
+			noteSearchAnswer(itemID)
+			isChanged = rememberChecked(itemID, lowest) or isChanged
+			Planner.NoteLowestPriceAnswer(itemID)
+		end
+	end
+	sendQueuedSearches()
+	if isChanged then Planner.RequestRefresh("prices") end
+	return true
 end
 
 function Planner.ListingSearchProgress(itemIDs)
@@ -601,7 +679,7 @@ function Planner.HandleSellEvent(event, ...)
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		lowestListings, searchedItemIDs, searchQueue, answeredItemIDs, quietItemIDs, buyListings = {}, {}, {}, {}, {}, {}
 		Planner.CloseBuyListings()
-		browseQueue, pendingBrowse, answeredBrowses, gearCheck = {}, nil, {}, nil
+		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk = {}, nil, {}, nil, nil
 		Planner.priceVersion = Planner.priceVersion + 1
 		return true
 	end
@@ -647,7 +725,13 @@ end
 local isBrowseRead = false
 if hooksecurefunc and C_AuctionHouse then
 	for _, functionName in ipairs({ "SendBrowseQuery", "SearchForFavorites" }) do
-		if C_AuctionHouse[functionName] then hooksecurefunc(C_AuctionHouse, functionName, function() isBrowseRead = false end) end
+		-- A later browse replaces the bulk search's results too.
+		if C_AuctionHouse[functionName] then
+			hooksecurefunc(C_AuctionHouse, functionName, function()
+				isBrowseRead = false
+				if pendingBulk then endBulk(false) end
+			end)
+		end
 	end
 end
 
@@ -701,6 +785,8 @@ function Planner.HandleListingEvent(event, ...)
 			endOpeningSearch()
 		elseif pendingBrowse then
 			answerBrowse()
+		elseif pendingBulk then
+			return answerBulk()
 		end
 	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
 		rememberListings(...)

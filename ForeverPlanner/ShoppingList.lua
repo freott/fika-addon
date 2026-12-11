@@ -117,13 +117,13 @@ function Planner.CloseBuyListings()
 	openBuy.itemID, openBuy.amount = nil, nil
 end
 
--- Opens or closes a row's listings. Its first open this visit searches the item, through the queue the checks use.
--- A click redraws at once.
+-- Opens or closes a row's listings. Each open searches the item, through the queue the checks use; while it is open the
+-- AH watch searches it again every pass (Selling.lua). A click redraws at once.
 function Planner.ToggleBuyListings(itemID)
 	if InCombatLockdown() then return end
 	if openBuy.itemID == itemID then itemID = nil end
 	openBuy.itemID, openBuy.amount = itemID, nil
-	if itemID and Planner.isAuctionHouseOpen and not Planner.BuyListings(itemID) then Planner.SearchLowestListings({ itemID }, true) end
+	if itemID and Planner.isAuctionHouseOpen then Planner.SearchLowestListings({ itemID }, true) end
 	Planner.RefreshWindow()
 end
 

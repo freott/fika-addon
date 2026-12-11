@@ -135,7 +135,8 @@ function Planner.LayoutDump(window, tabName, geometry)
 			rounded(box.top and box.bottom and box.bottom - box.top), math.floor(stringWidth * 10 + 0.5) / 10,
 			fontFile and (fontFile:match("([^\\/]+)$") or fontFile):lower() or "", rounded(fontSize), fontString:GetNumLines() or 1, isCut and 1 or 0 }
 		if #report.texts < maxTexts then report.texts[#report.texts + 1] = entry else report.textsOmitted = (report.textsOmitted or 0) + 1 end
-		if isCut then
+		-- A text that ends in "..." on purpose (mayShorten: its hover has the whole text) is no problem.
+		if isCut and not fontString.mayShorten then
 			summary.cut = summary.cut + 1
 			-- The width the whole text needs, where the client tells it.
 			local neededWidth = fontString.GetUnboundedStringWidth and fontString:GetUnboundedStringWidth() or stringWidth
