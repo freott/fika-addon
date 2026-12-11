@@ -32,6 +32,9 @@ local disenchantSpellID = 13262
 local checks = {}
 -- Your active auctions from this visit's QueryOwnedAuctions: itemID to { { auctionID, price, count } }; nil until read.
 local ownedByItem
+-- Auction ids AH cancelled this visit: a list read right after the cancel can still hold one, and its row then kept
+-- "Cancel 1" for good (the click found nothing to cancel).
+local cancelledIDs = {}
 -- itemID to { at = GetTime(), kind = "post" or "cancel", count, auctions (a post: how many auctions it makes), created
 -- (how many AH made so far) } of a post or cancel sent: the row waits for the answer and the next check.
 local pendingByItem = {}
@@ -368,6 +371,19 @@ local function queryOwned()
 	if not (Planner.isAuctionHouseOpen and C_AuctionHouse.QueryOwnedAuctions) then return end
 	isOwnedQueryDue = Planner.IsBlizzardSearchPending() or not isAuctionReady()
 	if not isOwnedQueryDue then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
+end
+
+-- AH cancelled it, or says it cannot: the auction leaves your list now, not at the next list read.
+local function dropCancelled(auctionID)
+	cancelledIDs[auctionID] = true
+	saved().auctions[auctionID] = nil
+	for _, list in pairs(ownedByItem or {}) do
+		for index = #list, 1, -1 do
+			if list[index].auctionID == auctionID then table.remove(list, index) end
+		end
+	end
+	queryOwned()
+	changed()
 end
 
 -- A search answer replaces the list Blizzard's buy and sell views show, so the checks wait while one shows.
@@ -1393,7 +1409,11 @@ function Planner.DoSellingNext(itemID, shown)
 		markPending(row.itemID, "post", count, row, nil, row.isCommodity and 1 or count)
 	else
 		local auctionID = row.cancelAuction.auctionID
-		if C_AuctionHouse.CanCancelAuction and not C_AuctionHouse.CanCancelAuction(auctionID) then return end
+		if C_AuctionHouse.CanCancelAuction and not C_AuctionHouse.CanCancelAuction(auctionID) then
+			dropCancelled(auctionID)
+			changedNow()
+			return
+		end
 		C_AuctionHouse.CancelAuction(auctionID)
 		markPending(row.itemID, "cancel", row.cancelAuction.count, row, auctionID)
 	end
@@ -1417,7 +1437,11 @@ end
 -- A cancel of one of your auctions from the picked item's list.
 function Planner.SellingCancelAuction(itemID, auctionID)
 	if Planner.SellingBlocker() then return end
-	if C_AuctionHouse.CanCancelAuction and not C_AuctionHouse.CanCancelAuction(auctionID) then return end
+	if C_AuctionHouse.CanCancelAuction and not C_AuctionHouse.CanCancelAuction(auctionID) then
+		dropCancelled(auctionID)
+		changedNow()
+		return
+	end
 	local view = Planner.SellingRows()
 	C_AuctionHouse.CancelAuction(auctionID)
 	local count, itemRow = 1, nil
@@ -1826,7 +1850,9 @@ local function readOwned()
 	for index = 1, C_AuctionHouse.GetNumOwnedAuctions() do
 		local info = C_AuctionHouse.GetOwnedAuctionInfo(index)
 		local itemID = info and info.itemKey and info.itemKey.itemID
-		if itemID and info.status == soldStatus then
+		if cancelledIDs[info.auctionID] then
+			itemID = nil
+		elseif itemID and info.status == soldStatus then
 			noteSold(info.auctionID, itemID, (info.buyoutAmount or info.bidAmount or 0) * info.quantity, info.quantity)
 		elseif itemID and (info.buyoutAmount or info.bidAmount) then
 			-- A bid-only auction (posted in Blizzard's frame) is listed too: its price is its bid.
@@ -1896,6 +1922,7 @@ function Planner.HandleSellingEvent(event, ...)
 		if ... == Enum.PlayerInteractionType.Auctioneer then isStockOverride = false end
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		ownedByItem, pendingByItem, failedByItem, postedByItem, frozenOrder, isOwnedQueryDue = nil, {}, {}, {}, nil, false
+		cancelledIDs = {}
 		isStockOverride, isListHeld, isHeldBehind = false, false, false
 		frozenGroup = {}
 		isLoopRunning, loopGeneration = false, loopGeneration + 1
@@ -1940,6 +1967,7 @@ function Planner.HandleSellingEvent(event, ...)
 			for itemID, pending in pairs(pendingByItem) do
 				if pending.kind == "cancel" and not pending.isDone and pending.auctionID == cancelledID then markDone(itemID, pending) end
 			end
+			if cancelledID then dropCancelled(cancelledID) end
 		else
 			local itemID, pending = waitingPost()
 			if pending and not pending.isMultisell then

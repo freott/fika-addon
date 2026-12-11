@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.219.1", date = "2026-12-11", entries = {
+		{ title = "Cancel clears its row", author = "Fredrik", text = "After you cancel an auction in Selling, the row no longer keeps offering Cancel for it.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.219.0", date = "2026-12-11", entries = {
 		{ title = "Mouse 4 posts", author = "Fredrik", text = "Right-click on a Selling row searches AH; mouse 4 posts or cancels the next item.", addons = { "Fika Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.203.1", date = "2026-12-09", entries = {
 		{ title = "Path keeps made reagents", author = "Fredrik", text = "Your path keeps making bolts and other reagents you bought the materials for, and making them wins when it is cheaper than buying.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.203.0", date = "2026-12-09", entries = {
-		{ title = "Reagents from the game", author = "Fredrik", text = "The planner reads each recipe's reagents in your profession window and uses them over its own data, so hotfixed crafting costs show right away.", addons = { "Fika Planner" } },
 	} },
 }
