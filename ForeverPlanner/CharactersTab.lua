@@ -866,6 +866,7 @@ local function createGuidePopover(card)
 			GameTooltip:Show()
 		end)
 		line.item:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		Planner.SearchItemOnRightClick(line.item)
 		line.text = Style.Text(line, Style.size.body)
 		line.text:SetWordWrap(true)
 		popover.lines[index] = line

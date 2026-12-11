@@ -107,6 +107,7 @@ function Planner.CreateChanceGauge(parent)
 			GameTooltip:Show()
 		end)
 		row.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		Planner.SearchItemOnRightClick(row.icon)
 		row.button = Style.Button(row, "Add", "primary", function() gauge.onAdd(row.bonus) end, nil, 32)
 		row.button:SetPoint("RIGHT")
 		row.chance = Style.Text(row, Style.size.body, "text", true)
@@ -427,7 +428,7 @@ function Planner.CreateFishingSessionPanel(parent)
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		Planner.SearchItemOnRightClick(row, function(self) return self.itemID end)
+		Planner.SearchItemOnRightClick(row)
 		panel.rows[index] = row
 		return row
 	end

@@ -65,7 +65,7 @@ local function pathSignature(context, planKey)
 	end
 	local settings = ForeverPlannerDB.settings
 	local parts = { planKey, context.route.name, context.skill, context.professionMax, stockSignature.value,
-		addCounts(0, context.knownRecipes), addCounts(0, ForeverPlannerDB.blockedRecipes), settings.auctionSalesGear, settings.auctionSalesStackable,
+		addCounts(0, context.knownRecipes), addCounts(0, ForeverPlannerDB.blockedRecipes), addCounts(0, context.boughtReagents or {}), settings.auctionSalesGear, settings.auctionSalesStackable,
 		addCounts(0, ForeverPlannerDB.auctionSalesByRecipe), settings.minSkillUpChance, ForeverPlannerDB.craftHistory.version,
 		settings.auctionMarginOverVendor, settings.neverListedMarkup, settings.maxCraftCost, tostring(settings.includeLimitedPatterns),
 		tostring(settings.includeDropPatterns), tostring(settings.onlyCityTrainers), tostring(settings.skipPriceSpikes), tostring(Planner.DisenchantState()), Planner.WorkingOvertimeRank(), "log:" .. context.skillUpLog,
@@ -491,7 +491,8 @@ end
 local function searchRowCraftAtAuction(data)
 	if data.kind == "gold" then searchCraftAtAuction(data.recipe)
 	elseif data.kind == "step" then searchCraftAtAuction({ itemID = data.step.itemID, name = data.step.recipe })
-	elseif data.kind == "done" then searchCraftAtAuction(data.row.recipe) end
+	elseif data.kind == "done" then searchCraftAtAuction(data.row.recipe)
+	elseif data.kind == "doneLearned" then Planner.SearchItemAtAuction(data.row.itemID) end
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -3303,7 +3304,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 			menu:AddChoice(recipe.name, function()
 				GameTooltip:Hide()
 				actions.ToggleBlocked(recipe.spellID)
-			end, { icon = Planner.StepIcon(recipe), keepsOpen = true,
+			end, { icon = Planner.StepIcon(recipe), keepsOpen = true, itemID = recipe.itemID, itemName = recipe.name,
 				sub = column.professionName .. " " .. recipe.colors.orange .. "–" .. recipe.colors.gray, right = Style.Colorize("gold", "Remove"),
 				onEnter = function(row)
 					row.right:SetText(Style.Colorize("goldHover", "Remove"))
@@ -3323,7 +3324,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 				-- The menu stays open after Undo, so several come off in a row.
 				menu:AddChoice((data.replaced and Style.Colorize("faint", data.replaced.name) .. " → " or "") .. data.recipe.name,
 					function() actions.UndoSwap(data.swap) end,
-					{ icon = Planner.StepIcon(data.recipe), keepsOpen = true, sub = data.swap.from .. "–" .. data.swap.to, right = costText(data.cost),
+					{ icon = Planner.StepIcon(data.recipe), keepsOpen = true, itemID = data.recipe.itemID, itemName = data.recipe.name, sub = data.swap.from .. "–" .. data.swap.to, right = costText(data.cost),
 						rightSub = Style.Colorize("gold", "Undo") })
 			end
 		end)
@@ -3342,7 +3343,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 					ForeverPlannerDB.auctionSalesByRecipe[recipe.spellID] = nil
 					Planner.AuctionCountsChanged()
 					Planner.RefreshWindow()
-				end, { icon = Planner.StepIcon(recipe), keepsOpen = true,
+				end, { icon = Planner.StepIcon(recipe), keepsOpen = true, itemID = recipe.itemID, itemName = recipe.name,
 					sub = Style.Colorize("amber", (count == math.huge and "All" or "×" .. count) .. " at AH")
 						.. Style.Colorize("textDim", "  Default " .. (default == math.huge and "All" or "×" .. default)),
 					right = Style.Colorize("gold", "Reset"),
@@ -5299,6 +5300,7 @@ local function buildSpotPanel(measures, parent)
 			GameTooltip:Hide()
 		end)
 		icon:SetScript("OnMouseUp", function(self, button)
+			if button == "RightButton" and Planner.SearchItemAtAuction(self.itemID) then return end
 			if self:IsMouseOver() then line:Click(button) end
 		end)
 		line.suggestionIcons[index] = icon
@@ -5352,7 +5354,7 @@ local function buildSpotPanel(measures, parent)
 		end)
 		line.average:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		-- A zone row is the click that picks it; a catch row only shows its item.
-		Planner.SearchItemOnRightClick(line, function(self) return self.itemID end)
+		Planner.SearchItemOnRightClick(line)
 		line:SetScript("OnClick", function(self)
 			if self.spot then
 				PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
@@ -6469,7 +6471,7 @@ function Planner.BuildProfessionsTab(panel)
 							local isLocked = not bonusNeedsMet(bonus, shown.skill, shown.level)
 							menu:AddChoice(Planner.ItemName(bonus), not isLocked and function() shown.onPick(bonus) end or nil,
 								{ icon = C_Item.GetItemIconByID(bonus.itemID), sub = bonusSub(bonus, shown.ownership, shown.skill, shown.level),
-									right = "+" .. bonus.bonus, isSelected = shown.picks[bonus.kind] == bonus, keepsOpen = rowKind.isGear,
+									right = "+" .. bonus.bonus, isSelected = shown.picks[bonus.kind] == bonus, keepsOpen = rowKind.isGear, itemID = bonus.itemID,
 									onEnter = function(menuRow) showItemTooltip(menuRow, bonus.itemID) end })
 						end
 					end
@@ -7095,15 +7097,9 @@ function Planner.BuildProfessionsTab(panel)
 		-- Your path keeps its recipes until your own click changes it; the best path follows the prices, for the button,
 		-- and keeps your swaps. A blacklisted recipe's steps and swaps wait until it is off the blacklist.
 		Planner.FollowBlacklist(routePlan)
-		pathContext.keptSpells, pathContext.keptMakes = {}, {}
-		for _, saved in ipairs(routePlan.pathSteps) do
-			pathContext.keptSpells[saved.spellID] = true
-			-- "+18401+3780": the spells of the reagents the step makes.
-			for makerSpellID in (saved.makesKey or ""):gmatch("%d+") do
-				pathContext.keptMakes[saved.spellID] = pathContext.keptMakes[saved.spellID] or {}
-				pathContext.keptMakes[saved.spellID][tonumber(makerSpellID)] = true
-			end
-		end
+		pathContext.keptSpells, pathContext.keptMakes = {}, Planner.KeptMakes(routePlan.pathSteps)
+		for _, saved in ipairs(routePlan.pathSteps) do pathContext.keptSpells[saved.spellID] = true end
+		pathContext.boughtReagents = routePlan.boughtReagents
 		Planner.DropDoneSwaps(routePlan, skill)
 		pathContext.lockedSteps = routePlan.swaps
 		local bestSteps = cheapestPath(pathContext, routePlanKey, "best")
@@ -7395,7 +7391,38 @@ function Planner.BuildProfessionsTab(panel)
 			}, leftWidth)
 		end
 		if isHistory then return end
-		refreshShopping(ownership, shoppingRows, barState, rightWidth, nil,
+		-- The Craft rows' switches, only for a shown list: what your path costs with each made reagent bought, or each
+		-- bought one made again.
+		local makeSwitches = routePlanKey == "self" and Planner.MakeSwitches(steps, routePlan.boughtReagents, pathContext) or {}
+		if #makeSwitches > 0 then
+			local yoursCost = Planner.PathCost(steps, skill)
+			for _, makeSwitch in ipairs(makeSwitches) do
+				local otherCost = Planner.PathCost(Planner.PathOtherWay(pathContext, routePlan, recipeBySpell, makeSwitch.make, not makeSwitch.isOn,
+					function(otherContext, name) return cheapestPath(otherContext, routePlanKey, name) end), skill)
+				makeSwitch.saving, makeSwitch.pathCost = makeSwitch.isOn and otherCost - yoursCost or yoursCost - otherCost, yoursCost
+			end
+		end
+		-- A made reagent's Craft row gets its switch; one you buy instead gets a Craft row of its own, switched off.
+		local shownRows = {}
+		for _, row in ipairs(shoppingRows) do shownRows[#shownRows + 1] = row end
+		for _, makeSwitch in ipairs(makeSwitches) do
+			local make = makeSwitch.make
+			makeSwitch.onToggle = function(isOn)
+				Planner.SetReagentMade(routePlan, recipeBySpell, make, isOn)
+				Planner.RefreshWindow()
+			end
+			local madeRow
+			for _, row in ipairs(shoppingRows) do
+				if makeSwitch.isOn and row.itemID == make.itemID and row.make then madeRow = row end
+			end
+			if not makeSwitch.isOn then
+				madeRow = { itemID = make.itemID, name = make.name, need = 0, toMake = 0, have = 0, bags = 0, bank = 0, buy = 0, inMail = 0,
+					section = "craft", make = make }
+				shownRows[#shownRows + 1] = madeRow
+			end
+			if madeRow then madeRow.makeSwitch = makeSwitch end
+		end
+		refreshShopping(ownership, shownRows, barState, rightWidth, nil,
 			rangeText(steps, skill),
 			#steps > 0 and shoppingTooltip(steps, skill, ForeverPlannerDB.settings.buysSpareReagents and Planner.spareReagentChance or 0) or nil,
 			nil, nil, isOwnPlan, "path:" .. routeData.name)

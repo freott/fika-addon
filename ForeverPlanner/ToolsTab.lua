@@ -548,7 +548,7 @@ function Planner.BuildToolsTab(panel)
 			GameTooltip:Show()
 		end)
 		icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		Planner.SearchItemOnRightClick(icon, function(self) return self.itemID end)
+		Planner.SearchItemOnRightClick(icon)
 		mailIcons[index] = icon
 	end
 	local mailIconCount = 0

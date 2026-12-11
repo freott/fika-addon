@@ -243,8 +243,16 @@ function Planner.SearchItemAtAuction(itemID, name)
 	return true
 end
 
--- For an item frame with no right-click of its own. getItemID(frame): the item it shows now, as frames are reused.
+-- For an item frame with no right-click of its own. getItemID(frame): the item it shows now, as frames are reused;
+-- without it the frame's own itemID.
+local function searchOwnItem(self, button)
+	if button == "RightButton" then Planner.SearchItemAtAuction(self.itemID) end
+end
 function Planner.SearchItemOnRightClick(frame, getItemID)
+	if not getItemID then
+		frame:HookScript("OnMouseUp", searchOwnItem)
+		return
+	end
 	frame:HookScript("OnMouseUp", function(self, button)
 		if button == "RightButton" then Planner.SearchItemAtAuction(getItemID(self)) end
 	end)

@@ -57,7 +57,7 @@ local function itemIcon(parent, size, row)
 			if button == "LeftButton" then row:Click() end
 		end)
 	end
-	Planner.SearchItemOnRightClick(icon, function(self) return self.itemID end)
+	Planner.SearchItemOnRightClick(icon)
 	return icon
 end
 
@@ -940,7 +940,7 @@ local function createRecipeBox(parent, onOpen)
 		row.name = Style.Wrap(Style.Text(row, Style.size.body))
 		row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -2)
 		row:SetScript("OnClick", function(self) onOpen(Planner.TrendItem(self.itemID)) end)
-		Planner.SearchItemOnRightClick(row, function(self) return self.itemID end)
+		Planner.SearchItemOnRightClick(row)
 		return row
 	end
 	box.cooldown = createBoxLine(box, "Cooldown")

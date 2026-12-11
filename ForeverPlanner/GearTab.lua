@@ -357,7 +357,8 @@ local function buildPopover(parent, actions)
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 		row:SetScript("OnClick", function(self, button)
 			if self.enchantChoice then
-				if button == "LeftButton" then actions.ChooseEnchant(self.enchantChoice) end
+				if button == "LeftButton" then actions.ChooseEnchant(self.enchantChoice)
+				elseif self.enchant and self.enchant.isKit then Planner.SearchItemAtAuction(self.enchant.itemID) end
 			elseif button == "RightButton" then
 				searchOptionAtAuction(self.option, self.band)
 			elseif IsModifiedClick() then
@@ -713,7 +714,7 @@ local function buildTimeline(parent, handlers)
 			Style.AddTooltipBlock({ { self.finish > self.start and ("Level " .. self.start .. " to " .. self.finish) or ("Level " .. self.start), nil, "textDim" } })
 		end)
 		block:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		Planner.SearchItemOnRightClick(block, function(self) return self.itemID end)
+		Planner.SearchItemOnRightClick(block)
 		blocks[index] = block
 		return block
 	end
@@ -1515,6 +1516,7 @@ function Planner.BuildGearTab(panel)
 			GameTooltip:Show()
 		end)
 		button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		Planner.SearchItemOnRightClick(button, function(self) return self.piece.itemID end)
 		row.pieces[index] = button
 		return button
 	end
@@ -1543,6 +1545,8 @@ function Planner.BuildGearTab(panel)
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		-- A spell enchant has no item to search.
+		Planner.SearchItemOnRightClick(row, function(self) return self.option.isKit and self.option.itemID end)
 		enchantRowFrames[index] = row
 		return row
 	end
@@ -1663,6 +1667,7 @@ function Planner.BuildGearTab(panel)
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		Planner.SearchItemOnRightClick(row, function(self) return self.kitRow.piece.itemID end)
 		kitRowFrames[index] = row
 		return row
 	end

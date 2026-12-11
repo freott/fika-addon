@@ -116,7 +116,7 @@ local function createRow(parent)
 	row.chip = Style.Chip(row)
 	row:SetScript("OnEnter", showItemTooltip)
 	row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	Planner.SearchItemOnRightClick(row, function(self) return self.itemID end)
+	Planner.SearchItemOnRightClick(row)
 	-- data: { itemID, icon, name, mid, right, chipKind and chipText (in place of right), isSelected }; midWidth and
 	-- rightWidth: the card's column widths.
 	-- An AH row still to buy, at AH: have/need under the name, Buy under the total, the listings under both when open.

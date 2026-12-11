@@ -1170,6 +1170,7 @@ local function buildDetail(card, measures)
 	panel.icon:EnableMouse(true)
 	panel.icon:SetScript("OnEnter", function(self) if panel.row then showRowTooltip(self, panel.row) end end)
 	panel.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	Planner.SearchItemOnRightClick(panel.icon, function() return panel.row and panel.row.itemID end)
 	panel.name = Style.Wrap(Style.Text(panel, Style.size.title, "text", true), 2)
 	-- Under the name: the row's status pill and the age of its last check.
 	panel.status = Style.Chip(panel)

@@ -32,6 +32,7 @@ local function createItemLine(parent)
 		GameTooltip:Show()
 	end)
 	line.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	Planner.SearchItemOnRightClick(line.icon)
 	function line:Set(itemID, name, sub, subColor, link)
 		self.icon:SetShown(itemID ~= nil)
 		self.icon.itemID, self.icon.link = itemID, link

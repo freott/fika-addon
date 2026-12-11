@@ -1294,6 +1294,10 @@ local function attachMenu(owner, generator, point, relativePoint, offsetY)
 			if self.entry.onEnter then GameTooltip:Hide() end
 			if self.entry.onLeave then self.entry.onLeave(self) end
 		end)
+		-- A choice with an item: right-click searches it at the open AH, as every item in the planner does.
+		row:SetScript("OnMouseUp", function(self, button)
+			if button == "RightButton" and self.entry.itemID then Planner.SearchItemAtAuction(self.entry.itemID, self.entry.itemName) end
+		end)
 		row:SetScript("OnClick", function(self)
 			-- An info row takes the mouse only for its tooltip.
 			if not self.entry.onSelect then return end
@@ -1393,7 +1397,7 @@ local function attachMenu(owner, generator, point, relativePoint, offsetY)
 		function builder:AddChoice(text, onSelect, look)
 			entries[#entries + 1] = { kind = "choice", text = text, onSelect = onSelect, icon = look.icon, sub = look.sub, subIcon = look.subIcon,
 				right = look.right, rightSub = look.rightSub, onEnter = look.onEnter, onLeave = look.onLeave, isSelected = look.isSelected,
-				keepsOpen = look.keepsOpen }
+				keepsOpen = look.keepsOpen, itemID = look.itemID, itemName = look.itemName }
 		end
 		function builder:AddInfo(text, look)
 			entries[#entries + 1] = { kind = "info", text = text, icon = look.icon, detail = look.detail, right = look.right, onEnter = look.onEnter }

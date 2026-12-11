@@ -342,8 +342,10 @@ function Planner.ProfessionSkillLine(name)
 end
 
 -- How you could make a reagent, or nil: { itemID, name, count, recipe, profession, isSame, isKnown, learnCost, minPoint }.
--- The recipe must be known or learnable, at its learn skill or more; another profession's pattern counts once.
-local function makerFor(reagent, context)
+-- The recipe must be known or learnable, at its learn skill or more; another profession's pattern counts once. A
+-- reagent you buy instead (context.boughtReagents, the Craft row's switch) has none, unless isBoughtIgnored.
+local function makerFor(reagent, context, isBoughtIgnored)
+	if not isBoughtIgnored and context.boughtReagents and context.boughtReagents[reagent.itemID] then return nil end
 	local makers = makersOf(reagent.itemID)
 	if not makers then return nil end
 	for _, maker in ipairs(makers) do
@@ -358,6 +360,30 @@ local function makerFor(reagent, context)
 			end
 		end
 	end
+end
+
+-- The Craft rows' switches: each reagent your steps make (isOn), then each one you buy instead that a step takes and
+-- you could make. { make, isOn } each; ProfessionsTab adds saving, what making saves on your path.
+function Planner.MakeSwitches(steps, boughtReagents, context)
+	local switches, isListed = {}, {}
+	for _, step in ipairs(steps) do
+		for _, make in ipairs(step.makes or {}) do
+			if not isListed[make.itemID] then
+				isListed[make.itemID] = true
+				switches[#switches + 1] = { make = make, isOn = true }
+			end
+		end
+	end
+	for _, step in ipairs(steps) do
+		for _, reagent in ipairs(step.source and step.source.reagents or {}) do
+			local make = boughtReagents and boughtReagents[reagent.itemID] and not isListed[reagent.itemID] and makerFor(reagent, context, true)
+			if make then
+				isListed[reagent.itemID] = true
+				switches[#switches + 1] = { make = make, isOn = false }
+			end
+		end
+	end
+	return switches
 end
 
 -- The mixes of made and bought reagents of a recipe: each set of the reagents you can make and that may pay
@@ -1443,6 +1469,67 @@ function Planner.RoutePlan(planKey, routeName)
 	routePlan.lockedSteps, routePlan.earlierPaths, routePlan.rankTicks, routePlan.stepTicks = nil, nil, nil, nil
 	routePlan.pathSteps = routePlan.pathSteps or {}
 	return routePlan
+end
+
+-- What your saved steps make, from each makesKey ("+18401+3780"): recipe spell id to a set of maker spell ids. Every
+-- path keeps those variants (makeChoices), also when buying gets cheaper.
+function Planner.KeptMakes(pathSteps)
+	local keptMakes = {}
+	for _, saved in ipairs(pathSteps) do
+		for makerSpellID in (saved.makesKey or ""):gmatch("%d+") do
+			keptMakes[saved.spellID] = keptMakes[saved.spellID] or {}
+			keptMakes[saved.spellID][tonumber(makerSpellID)] = true
+		end
+	end
+	return keptMakes
+end
+
+-- Saved steps with a made reagent switched: each step whose recipe takes make.itemID gets its maker in its makesKey
+-- (isMade), or loses it. A new list; the recipes and ranges stay, so only the reagent changes.
+function Planner.StepsWithMake(pathSteps, recipeBySpell, make, isMade)
+	local result = {}
+	for _, saved in ipairs(pathSteps) do
+		local spells, isUsed = {}, false
+		for makerSpellID in (saved.makesKey or ""):gmatch("%d+") do
+			if tonumber(makerSpellID) ~= make.recipe.spellID then spells[#spells + 1] = tonumber(makerSpellID) end
+		end
+		for _, reagent in ipairs(recipeBySpell[saved.spellID] and recipeBySpell[saved.spellID].reagents or {}) do
+			if reagent.itemID == make.itemID then isUsed = true end
+		end
+		if isMade and isUsed then spells[#spells + 1] = make.recipe.spellID end
+		table.sort(spells)
+		local copy = {}
+		for key, value in pairs(saved) do copy[key] = value end
+		copy.makesKey = #spells > 0 and ("+" .. table.concat(spells, "+")) or nil
+		-- Made reagents give points too, so a changed step plans its crafts again (Planner.PlanStepCrafts).
+		if copy.makesKey ~= saved.makesKey then copy.craftsLeft, copy.craftsTo = nil, nil end
+		result[#result + 1] = copy
+	end
+	return result
+end
+
+-- Your path with one made reagent switched (isMade: made, else bought), for what the switch saves. runPath(context,
+-- cacheName) plans it (ProfessionsTab caches it). It gets its own candidates: the shared reads keep the variants of
+-- your switches. Reagent and recipe reads do not depend on them, so they are shared.
+function Planner.PathOtherWay(context, routePlan, recipeBySpell, make, isMade, runPath)
+	local otherContext = {}
+	for key, value in pairs(context) do otherContext[key] = value end
+	local reads = context.pathReads or {}
+	otherContext.pathReads = { reagents = reads.reagents, recipes = reads.recipes }
+	otherContext.boughtReagents = {}
+	for itemID in pairs(routePlan.boughtReagents or {}) do otherContext.boughtReagents[itemID] = true end
+	otherContext.boughtReagents[make.itemID] = not isMade or nil
+	otherContext.lockedSteps = Planner.StepsWithMake(routePlan.pathSteps, recipeBySpell, make, isMade)
+	otherContext.keptMakes = Planner.KeptMakes(otherContext.lockedSteps)
+	return runPath(otherContext, (isMade and "make " or "buy ") .. make.itemID)
+end
+
+-- The Craft row's switch: buy a reagent your path makes (isMade false), or make it again. Per route plan.
+function Planner.SetReagentMade(routePlan, recipeBySpell, make, isMade)
+	routePlan.boughtReagents = routePlan.boughtReagents or {}
+	routePlan.boughtReagents[make.itemID] = not isMade or nil
+	if not next(routePlan.boughtReagents) then routePlan.boughtReagents = nil end
+	routePlan.pathSteps = Planner.StepsWithMake(routePlan.pathSteps, recipeBySpell, make, isMade)
 end
 
 -- Saves these steps as your path: the recipe and range of each.

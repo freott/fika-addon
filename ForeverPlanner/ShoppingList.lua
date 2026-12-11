@@ -505,6 +505,29 @@ local function columnTexts(shoppingRow)
 	return lowestText, priceText
 end
 
+-- The Craft row's switch, made on the first row that has one. Its tooltip: your path's cost each way.
+local function createMakeSwitch(tile)
+	local switch = Style.Switch(tile, function(isOn) tile.makeSwitch.data.onToggle(isOn) end)
+	switch:SetScript("OnEnter", function(self)
+		local data = self.data
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(data.make.name, 1, 1, 1)
+		if data.saving then
+			-- A path that ends in profit shows it green.
+			local function costText(cost) return cost >= 0 and Style.GoldText(cost) or Style.GoldText(-cost, "profit") end
+			local makeCost = data.isOn and data.pathCost or data.pathCost - data.saving
+			Style.AddTooltipBlock({
+				{ "Cost to your goal", nil, "textDim" },
+				{ "Making", costText(makeCost) },
+				{ "Buying", costText(makeCost + data.saving) },
+			})
+		end
+		Style.ShowTooltip()
+	end)
+	switch:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	return switch
+end
+
 -- Fills a row's icon, name, have/need, the vendor's AH button and pin. The grid places the columns (placeShoppingTile).
 local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 	tile.shoppingRow = shoppingRow
@@ -547,11 +570,27 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 		for _, reagent in ipairs(shoppingRow.make.recipe.reagents) do
 			parts[#parts + 1] = "|T" .. (C_Item.GetItemIconByID(reagent.itemID) or 134400) .. ":16:16|t " .. Planner.ItemName(reagent)
 		end
-		tile.madeFrom:Set("neutral", table.concat(parts, "  "))
+		local madeFromText = table.concat(parts, "  ")
+		tile.madeFrom:Set("neutral", shoppingRow.makeSwitch and not shoppingRow.makeSwitch.isOn and Style.Colorize("faint", madeFromText) or madeFromText)
 	end
 	if tile.madeFrom then tile.madeFrom:SetShown(isCraft) end
+	-- The Craft row's switch (Professions): make it, or buy it. Off, the row stays here dimmed, its count is in the AH
+	-- list, and the money says what making saves on your path, in both states.
+	local makeSwitch = isCraft and shoppingRow.makeSwitch
+	if makeSwitch then
+		tile.makeSwitch = tile.makeSwitch or createMakeSwitch(tile)
+		tile.makeSwitch:SetOn(makeSwitch.isOn)
+		tile.makeSwitch.data = makeSwitch
+	end
+	if tile.makeSwitch then tile.makeSwitch:SetShown(makeSwitch and true or false) end
+	local isMakeOff = makeSwitch and not makeSwitch.isOn
+	Style.SetTextColor(tile.name, isMakeOff and "faint" or "text")
+	tile.icon:SetDesaturated(isMakeOff and true or false)
+	tile.icon:SetAlpha(isMakeOff and 0.5 or 1)
+	tile.isMakeOff = isMakeOff
 	local isDone = shoppingRow.buy == 0
 	tile.lowestText, tile.priceText = columnTexts(shoppingRow)
+	if makeSwitch and makeSwitch.saving then tile.priceText = Style.GoldText(makeSwitch.saving, "profit") end
 	local auctionPrice = shoppingRow.section == "vendor" and not isDone and shoppingRow.auctionPrice
 	tile.ahButton:SetShown(auctionPrice and true or false)
 	if auctionPrice then
@@ -735,6 +774,16 @@ local function placeShoppingTile(tile, grid, measures)
 		tile.price:SetPoint("RIGHT", tile, "TOPLEFT", grid.totalRight, -middle)
 	end
 	if isCompact and shoppingRow.buy > 0 then tile.count:Show() end
+	if tile.makeSwitch and tile.makeSwitch:IsShown() then
+		tile.makeSwitch:ClearAllPoints()
+		tile.makeSwitch:SetPoint("RIGHT", tile, "TOPLEFT", grid.width, -middle)
+		-- Off: the count is the AH row's, so the chip takes its place.
+		if tile.isMakeOff then
+			tile.count:Hide()
+			tile.madeFrom:ClearAllPoints()
+			tile.madeFrom:SetPoint("LEFT", tile.count, "LEFT", 0, 0)
+		end
+	end
 	tile.ahButton:ClearAllPoints()
 	tile.ahButton:SetPoint("RIGHT", tile, "TOPLEFT", grid.width, -middle)
 	-- Made on the first row that needs them: most rows never show the AH.
@@ -1159,6 +1208,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 			Style.ShowTooltip()
 		end)
 		chip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		Planner.SearchItemOnRightClick(chip)
 		strip.chips[index] = chip
 		return chip
 	end
@@ -1263,6 +1313,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 					if tile.hasRowBuy then buyColumnWidth = math.max(buyColumnWidth, buyWidth) end
 				end
 				if tile.ahButton:IsShown() then buyColumnWidth = math.max(buyColumnWidth, tile.ahButton:GetWidth()) end
+				if tile.makeSwitch and tile.makeSwitch:IsShown() then buyColumnWidth = math.max(buyColumnWidth, tile.makeSwitch:GetWidth()) end
 			end
 		end
 		local totalRight = width - (buyColumnWidth > 0 and buyColumnWidth + columnGap or 0)
