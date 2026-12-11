@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.217.3", date = "2026-12-11", entries = {
+		{ title = "Gear posts 1", author = "Fredrik", text = "Gear and other items that do not stack post 1 per click by default; stackable items still post all.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.217.2", date = "2026-12-11", entries = {
 		{ title = "Orange skill bar", author = "Fredrik", text = "Skill-up bars are orange wherever a craft is sure to give a point.", addons = { "Fika Planner" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.201.2", date = "2026-12-07", entries = {
 		{ title = "Aspect missing in dungeons", author = "Viktor", text = "Fika HUD no longer shows Aspect missing in dungeon fights when an aspect is on.", addons = { "Fika Planner", "Fika HUD" } },
-	} },
-	{ version = "3.201.1", date = "2026-12-07", entries = {
-		{ title = "Cut texts fixed", author = "Fredrik", text = "Selling tab results and stock legend no longer cut their text, and Buy anyway shows only on the picked lure.", addons = { "Fika Planner" } },
 	} },
 }

@@ -1208,7 +1208,7 @@ local function buildDetail(card, measures)
 	local function setPerPost(value)
 		local row = panel.row
 		value = math.max(0, math.min(row.ahShare, math.floor(value)))
-		Planner.SetSellingPerPost(row.itemID, value < row.ahShare and value or nil)
+		Planner.SetSellingPerPost(row.itemID, value < row.ahShare and value or -1)
 	end
 	panel.postStepper = Style.NumberStepper(content, setPerPost)
 	-- The mouse wheel over the count box steps the count; anywhere else it scrolls the card. A wheel that was

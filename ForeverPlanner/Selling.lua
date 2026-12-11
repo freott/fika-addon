@@ -7,7 +7,8 @@
 -- Saved in ForeverPlannerDB.selling: auctions (your active ones by auction id: item, price, count, end time, character GUID, so a sold
 -- notice knows its item and price after a reload), sold (sales whose gold is still in the mail), noted (auction ids
 -- already noted as sold), added (items you added), stocks (the AH stock of an item that is not a craft, -1 for All; a
--- craft's is its recipe's AH count), ways (AH, vendor or disenchant you set), perPost (how many one post takes, nil for all, 0 for none),
+-- craft's is its recipe's AH count), ways (AH, vendor or disenchant you set), perPost (how many one post takes, -1 for all, 0 for none;
+-- none saved: 1 for an item that does not stack, else all),
 -- and firstValues (each item's first AH price: the estimate at its first craft or catch, else its first post). Sold,
 -- unsold, gold and deposits per item are in AuctionResults.lua.
 
@@ -236,20 +237,28 @@ local function stockOf(itemID)
 	return own and (own < 0 and math.huge or own) or math.huge, math.huge, own ~= nil, canVendor
 end
 
--- Override AH stock's count for an item: one that does not stack (gear, bags) takes "each item", the rest "each
--- stackable item". Before its info loads, weapons, armor, bags and quivers count as not stacking.
-local function overrideStockOf(itemID)
+-- An item that does not stack (gear, bags). Before its info loads, weapons, armor, bags and quivers count as not
+-- stacking.
+local function isSingleItem(itemID)
 	local maxStack = select(8, C_Item.GetItemInfo(itemID))
-	local isSingle
-	if maxStack then
-		isSingle = maxStack <= 1
-	else
-		local classID = select(6, C_Item.GetItemInfoInstant(itemID))
-		isSingle = classID == Enum.ItemClass.Weapon or classID == Enum.ItemClass.Armor or classID == Enum.ItemClass.Container
-			or classID == Enum.ItemClass.Quiver
-	end
+	if maxStack then return maxStack <= 1 end
+	local classID = select(6, C_Item.GetItemInfoInstant(itemID))
+	return classID == Enum.ItemClass.Weapon or classID == Enum.ItemClass.Armor or classID == Enum.ItemClass.Container
+		or classID == Enum.ItemClass.Quiver
+end
+
+-- Override AH stock's count for an item: one that does not stack takes "each item", the rest "each stackable item".
+local function overrideStockOf(itemID)
 	local settings = ForeverPlannerDB.settings
-	return isSingle and settings.sellingOverrideEach or settings.sellingOverrideStackable
+	return isSingleItem(itemID) and settings.sellingOverrideEach or settings.sellingOverrideStackable
+end
+
+-- How many one post takes: nil for all of To post, 0 for none. Without your own count an item that does not stack
+-- posts 1, a stackable one all.
+local function perPostOf(itemID)
+	local own = saved().perPost[itemID]
+	if own == nil then return isSingleItem(itemID) and 1 or nil end
+	return own >= 0 and own or nil
 end
 
 -- Soulbound items never sell at AH: binds on pickup, quest items, or every copy in the bags bound.
@@ -766,7 +775,7 @@ local function rowState(itemID, bags, boundCount, source)
 		stock = stock, stockDefault = stockDefault, isOwnStock = isOwnStock, ownStock = ownStock, isOverridden = isOverridden, canVendor = canVendor, vendorCount = vendorCount, keepCount = keepCount, ahShare = ahShare,
 		disenchantCount = disenchantCount, disenchantWorth = disenchantWorth, isDisenchantable = disenchantBand ~= nil, restWay = restWay,
 		carryKeep = way == "keep" and 0 or carryKeep, professionKeep = professionKeep, isAdded = data.added[itemID] ~= nil, source = source.kind, consumable = source.consumable,
-		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil, perPost = data.perPost[itemID], endsAt = endsAt, auctions = auctions,
+		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil, perPost = perPostOf(itemID), endsAt = endsAt, auctions = auctions,
 		firstValue = data.firstValues[itemID] }
 	row.isSearched = ahShare > 0 or ahCount > 0
 	local lowest = check and check.listings[1] and check.listings[1].price
@@ -1254,7 +1263,7 @@ function Planner.SetSellingWay(itemID, way)
 	Planner.RequestRefresh("all")
 end
 
--- count: how many one post takes, nil for all of To post, 0 for none. Drawn now: it is a click or a wheel step.
+-- count: how many one post takes, -1 for all of To post, 0 for none, nil for the default. Drawn now: it is a click or a wheel step.
 function Planner.SetSellingPerPost(itemID, count)
 	saved().perPost[itemID] = count
 	changedNow()
