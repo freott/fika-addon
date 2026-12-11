@@ -347,8 +347,8 @@ end
 
 -- A faint rounded fill on hover: the shared "you can click this" sign. The highlight layer shows only under the mouse;
 -- its textures are made on the first hover. A later OnEnter must be hooked, as SetScript drops this hook.
-function Style.AddHighlight(button, alpha)
-	button.highlight = Style.RoundedFill(button, Style.radius.control, "HIGHLIGHT")
+function Style.AddHighlight(button, alpha, isSquareLeft)
+	button.highlight = Style.RoundedFill(button, Style.radius.control, "HIGHLIGHT", isSquareLeft)
 	button.highlight:SetShown(false)
 	button.highlight:SetColor("white", alpha or 0.06)
 	button:HookScript("OnEnter", function(self) self.highlight:SetShown(true) end)
@@ -366,8 +366,11 @@ local function createRoundedParts(fill)
 	local frame, radius, layer, parts = fill.frame, fill.radius, fill.layer, {}
 	for _, corner in ipairs(corners) do
 		local texture = frame:CreateTexture(nil, layer)
-		texture:SetTexture(capFiles[corner[2]])
-		texture:SetTexCoord(0, 1, corner[3], corner[4])
+		if fill.isSquareLeft and corner[2] == 1 then texture:SetTexture(white8)
+		else
+			texture:SetTexture(capFiles[corner[2]])
+			texture:SetTexCoord(0, 1, corner[3], corner[4])
+		end
 		texture:SetSize(radius, radius)
 		texture:SetPoint(corner[1])
 		parts[#parts + 1] = texture
@@ -438,9 +441,10 @@ function roundedFill:SetShown(isShown)
 	paintRoundedFill(self)
 end
 
-function Style.RoundedFill(frame, radius, layer)
-	return setmetatable({ frame = frame, radius = radius, layer = layer or "BACKGROUND", isShown = true, colorName = "white", alpha = 0 },
-		roundedFill)
+-- isSquareLeft: square left corners, for the right part of a split button.
+function Style.RoundedFill(frame, radius, layer, isSquareLeft)
+	return setmetatable({ frame = frame, radius = radius, layer = layer or "BACKGROUND", isShown = true, colorName = "white", alpha = 0,
+		isSquareLeft = isSquareLeft }, roundedFill)
 end
 
 -- A 1 px outline with round corners (media/corner<radius>, made by tools/theme-textures.py) around a Style.RoundedFill
@@ -884,6 +888,7 @@ end
 
 -- Every button is raised like the "Switch to cheaper path" button, so it reads as a button and never as a status pill:
 -- a fill (a top-to-bottom gradient or flat), a light top edge, a dark outline and, for the raised ones, a soft shadow.
+-- Under 32 px no shadow: squeezed into 4 px it draws a hard dark frame with square corners.
 local buttonColors = {
 	primary = { top = "buttonGoldTop", bottom = "buttonGoldBottom", text = "ink", edge = 0.45, isRaised = true, isSemibold = true },
 	secondary = { top = "buttonSteelTop", bottom = "buttonSteelBottom", text = "text", edge = 0.18, outline = 0.6, isRaised = true },
@@ -938,7 +943,7 @@ function Style.Button(parent, text, kind, onClick, glyphName, height)
 		if paintedLook == look and paintedState == state then return end
 		paintedLook, paintedState = look, state
 		local isFlat = not isEnabled or isActive
-		hasShadow = not isFlat and look.isRaised or false
+		hasShadow = not isFlat and look.isRaised and height >= 32 or false
 		showShadow()
 		button.edge:SetColorTexture(1, 1, 1, isFlat and 0 or look.edge)
 		button.border:SetColor("ink", not isFlat and look.outline or 0)
