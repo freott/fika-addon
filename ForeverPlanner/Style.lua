@@ -29,6 +29,12 @@ Style.color = {
 	-- The "Update path" button: the same, light-to-deep gold.
 	goldLight = { 0.949, 0.831, 0.533 }, -- #F2D488
 	goldDeep = { 0.831, 0.651, 0.290 }, -- #D4A64A
+	-- Raised buttons (Style.Button): the primary in gold, the others in steel, the warning in amber; top to bottom.
+	buttonGoldTop = { 0.886, 0.753, 0.490 }, -- #E2C07D
+	buttonGoldBottom = { 0.769, 0.604, 0.322 }, -- #C49A52
+	buttonSteelTop = { 0.290, 0.310, 0.345 }, -- #4A4F58
+	buttonSteelBottom = { 0.227, 0.243, 0.275 }, -- #3A3E46
+	buttonAmberBottom = { 0.878, 0.663, 0.227 }, -- #E0A93A
 	redHi = { 1.000, 0.549, 0.451 }, -- #FF8C73
 	-- Sell marks: EllesmereUI's accent for the AH, a muted warm tone for a vendor.
 	sellAuction = { 0.047, 0.824, 0.624 }, -- #0CD29F
@@ -391,14 +397,17 @@ local function paintRoundedFill(fill)
 end
 
 function roundedFill:SetColor(colorName, alpha)
-	if colorName == self.colorName and alpha == self.alpha then return end
-	self.colorName, self.alpha = colorName, alpha
+	if colorName == self.colorName and alpha == self.alpha and not self.gradient then return end
+	self.colorName, self.alpha, self.gradient = colorName, alpha, nil
 	paintRoundedFill(self)
 end
 
 -- A vertical gradient from topColorName to bottomColorName over the frame's height, set once: each part gets the
 -- colors at its own top and bottom edge.
 function roundedFill:SetGradient(topColorName, bottomColorName)
+	local height = self.frame:GetHeight()
+	if self.gradient and self.top == topColorName and self.bottom == bottomColorName and self.height == height and self.isShown then return end
+	self.gradient, self.top, self.bottom, self.height, self.colorName, self.isShown = true, topColorName, bottomColorName, height, nil, true
 	if not self.parts then createRoundedParts(self) end
 	local top, bottom = color[topColorName], color[bottomColorName]
 	local height, radius = self.frame:GetHeight(), self.radius
@@ -419,6 +428,13 @@ function roundedFill:SetShown(isShown)
 	isShown = isShown and true or false
 	if isShown == self.isShown then return end
 	self.isShown = isShown
+	-- A gradient fill keeps its gradient: it is painted again from its colors.
+	if isShown and self.gradient then
+		self.gradient = nil
+		self.isShown = false
+		self:SetGradient(self.top, self.bottom)
+		return
+	end
 	paintRoundedFill(self)
 end
 
@@ -477,8 +493,10 @@ end
 function Style.Shadow(frame, spread, radius)
 	spread, radius = spread or 24, radius or Style.radius.card
 	local file = media .. "shadow"
+	local parts = {}
 	local function part(point, x, y, width, height, left, right, top, bottom)
 		local texture = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+		parts[#parts + 1] = texture
 		texture:SetTexture(file)
 		texture:SetTexCoord(left, right, top, bottom)
 		texture:SetVertexColor(0, 0, 0, 0.5)
@@ -504,6 +522,7 @@ function Style.Shadow(frame, spread, radius)
 	for _, corner in ipairs({ "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" }) do
 		part(corner, 0, 0, radius, radius, 1, 1, 1, 1)
 	end
+	return parts
 end
 
 -- Drag a popup or notice anywhere with the left mouse button. onMoved(frame) runs after the drop and saves the spot;
@@ -863,20 +882,21 @@ function Style.SetTooltip(frame, getLines)
 	frame:HookScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
+-- Every button is raised like the "Switch to cheaper path" button, so it reads as a button and never as a status pill:
+-- a fill (a top-to-bottom gradient or flat), a light top edge, a dark outline and, for the raised ones, a soft shadow.
 local buttonColors = {
-	primary = { fill = "gold", alpha = 1, hoverColor = "goldHover", hover = 1, pressed = 0.8, text = "ink", isSemibold = true },
-	secondary = { fill = "gold", alpha = 0.10, hover = 0.18, pressed = 0.24, text = "title", border = "gold", borderAlpha = 0.5 },
-	quiet = { fill = "white", alpha = 0.04, hover = 0.08, pressed = 0.11, text = "text", border = "white", borderAlpha = 0.12 },
-	-- The Buy on a row: filled gold like the primary, small, with the price after the label.
-	buy = { fill = "gold", alpha = 1, hoverColor = "goldHover", hover = 1, pressed = 0.8, text = "ink", isSemibold = true },
+	primary = { top = "buttonGoldTop", bottom = "buttonGoldBottom", text = "ink", edge = 0.45, isRaised = true, isSemibold = true },
+	secondary = { top = "buttonSteelTop", bottom = "buttonSteelBottom", text = "text", edge = 0.18, outline = 0.6, isRaised = true },
+	quiet = { fill = "buttonSteelBottom", text = "text", edge = 0.12, outline = 0.5 },
+	-- The Buy on a row: the primary's gold, small, with the price after the label.
+	buy = { top = "buttonGoldTop", bottom = "buttonGoldBottom", text = "ink", edge = 0.45, isRaised = true, isSemibold = true },
 	-- The primary while it buys an item far above AH usual.
-	warning = { fill = "amber", alpha = 1, hoverColor = "amber", hover = 0.88, pressed = 0.76, text = "ink", isSemibold = true },
+	warning = { top = "amber", bottom = "buttonAmberBottom", text = "ink", edge = 0.45, isRaised = true, isSemibold = true },
 }
 
--- kind: "primary" (filled gold, one per view), "secondary" (gold outline), "quiet" (gray outline), "buy" or "warning" (filled
--- amber). height 24 makes
--- the small one for a list row.
--- SetLabel(text, detail): detail is lighter text after the label. A disabled button stays visible, with faint text.
+-- kind: "primary" (gold, one per view), "secondary" (raised steel), "quiet" (flat steel: row and card-foot buttons),
+-- "buy" or "warning" (amber). height 24 makes the small one for a list row.
+-- SetLabel(text, detail): detail is lighter text after the label. A disabled button stays visible, flat, with faint text.
 function Style.Button(parent, text, kind, onClick, glyphName, height)
 	local look = buttonColors[kind or "secondary"]
 	local button = CreateFrame("Button", nil, parent)
@@ -884,32 +904,63 @@ function Style.Button(parent, text, kind, onClick, glyphName, height)
 	local labelSize = height < 32 and Style.size.caption + 1 or Style.size.body
 	button:SetHeight(height)
 	button.pill = Style.RoundedFill(button, Style.radius.control)
+	-- Hover lightens and a press darkens the fill, whatever its color. Its textures are made at the first hover.
+	button.wash = Style.RoundedFill(button, Style.radius.control, "BORDER")
+	button.wash:SetShown(false)
 	button.border = Style.RoundedBorder(button, Style.radius.control)
+	button.edge = button:CreateTexture(nil, "BORDER", nil, 1)
+	button.edge:SetHeight(1)
+	button.edge:SetPoint("TOPLEFT", Style.radius.control, 0)
+	button.edge:SetPoint("TOPRIGHT", -Style.radius.control, 0)
 	button.label = pillLabel(button, labelSize, look.text, look.isSemibold)
 	button.label:SetPoint("CENTER", glyphName and 10 or 0, 0)
 	button.detail = pillLabel(button, labelSize, look.text)
 	button.detail:SetPoint("LEFT", button.label, "RIGHT", 6, 0)
 	if glyphName then
-		button.glyph = Style.Glyph(button, glyphName, 14, "textDim")
+		button.glyph = Style.Glyph(button, glyphName, 14, look.text)
 		button.glyph:SetPoint("RIGHT", button.label, "LEFT", -8, 0)
 	end
-	local isHovered, isPressed, isActive = false, false, false
+	local isHovered, isPressed, isActive, isShadowShown, hasShadow = false, false, false, false, false
+	-- The shadow is made the first time a raised button shows: many buttons are made and never shown.
+	local function showShadow()
+		if hasShadow and not button.shadow and button:IsVisible() then button.shadow = Style.Shadow(button, 4, Style.radius.control) isShadowShown = true end
+		if button.shadow and hasShadow ~= isShadowShown then
+			for _, texture in ipairs(button.shadow) do texture:SetShown(hasShadow) end
+			isShadowShown = hasShadow
+		end
+	end
+	button:HookScript("OnShow", showShadow)
+	-- Paints only when what it reads changed: SetEnabled fires OnEnable on every redraw.
+	local paintedLook, paintedState
 	local function paint()
-		button.border:SetColor(look.border or "white", look.border and button:IsEnabled() and not isActive and look.borderAlpha or 0)
-		if not button:IsEnabled() then
+		local isEnabled = button:IsEnabled() and true or false
+		local state = (isEnabled and 1 or 0) + (isActive and 2 or 0) + (isHovered and 4 or 0) + (isPressed and 8 or 0)
+		if paintedLook == look and paintedState == state then return end
+		paintedLook, paintedState = look, state
+		local isFlat = not isEnabled or isActive
+		hasShadow = not isFlat and look.isRaised or false
+		showShadow()
+		button.edge:SetColorTexture(1, 1, 1, isFlat and 0 or look.edge)
+		button.border:SetColor("ink", not isFlat and look.outline or 0)
+		local labelColor = look.text
+		if not isEnabled then
 			button.pill:SetColor("white", 0.04)
-			Style.SetTextColor(button.label, "faint")
-			Style.SetTextColor(button.detail, "faint")
+			labelColor = "faint"
 		elseif isActive then
 			button.pill:SetColor("gold", isHovered and 0.32 or 0.24)
-			Style.SetTextColor(button.label, "goldHover")
+			labelColor = "goldHover"
+		elseif look.top then
+			button.pill:SetGradient(look.top, look.bottom)
 		else
-			local alpha = isPressed and look.pressed or isHovered and look.hover or look.alpha
-			button.pill:SetColor(isHovered and look.hoverColor or look.fill, alpha)
-			Style.SetTextColor(button.label, look.text)
-			Style.SetTextColor(button.detail, look.text)
+			button.pill:SetColor(look.fill, 1)
 		end
-		button.detail:SetAlpha(button:IsEnabled() and 0.75 or 1)
+		if not isFlat and isPressed then button.wash:SetColor("ink", 0.18)
+		elseif not isFlat and isHovered then button.wash:SetColor("white", 0.10) end
+		button.wash:SetShown(not isFlat and (isPressed or isHovered))
+		Style.SetTextColor(button.label, labelColor)
+		Style.SetTextColor(button.detail, labelColor)
+		if button.glyph and not button.isGlyphTinted then Style.SetGlyph(button.glyph, glyphName, labelColor) end
+		button.detail:SetAlpha(isEnabled and 0.8 or 1)
 	end
 	button:SetScript("OnEnter", function() isHovered = true paint() end)
 	button:SetScript("OnLeave", function() isHovered, isPressed = false, false paint() end)
@@ -919,7 +970,7 @@ function Style.Button(parent, text, kind, onClick, glyphName, height)
 	button:SetScript("OnDisable", paint)
 	button:SetScript("OnClick", function(...)
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-		onClick(...)
+		if onClick then onClick(...) end
 	end)
 	function button:SetLabel(newText, detailText)
 		local detailWidth = detailText and (6 + fitLabel(self.detail, detailText)) or 0
@@ -939,10 +990,29 @@ function Style.Button(parent, text, kind, onClick, glyphName, height)
 		fitLabel(self.label, self.label:GetText() or "")
 		paint()
 	end
+	-- The glyph in its own color, whatever the label's: the Selling row's gold Post and red Cancel.
+	function button:SetGlyph(newGlyphName, colorName)
+		glyphName = newGlyphName
+		self.isGlyphTinted = true
+		Style.SetGlyph(self.glyph, newGlyphName, colorName)
+	end
 	button.kind = kind or "secondary"
 	button:SetLabel(text)
 	paint()
 	return button
+end
+
+-- The quiet button's look for a hand-made button with its own content (an icon, a command, a chevron): flat steel, a
+-- light top edge, a dark outline, lighter on hover.
+function Style.ButtonFace(button)
+	Style.RoundedFill(button, Style.radius.control):SetColor("buttonSteelBottom", 1)
+	Style.RoundedBorder(button, Style.radius.control, "ink", 0.5)
+	local edge = button:CreateTexture(nil, "BORDER", nil, 1)
+	edge:SetColorTexture(1, 1, 1, 0.12)
+	edge:SetHeight(1)
+	edge:SetPoint("TOPLEFT", Style.radius.control, 0)
+	edge:SetPoint("TOPRIGHT", -Style.radius.control, 0)
+	Style.AddHighlight(button, 0.10)
 end
 
 -- A button's label with its detail: "Buy 8 30s", for its tooltip title.
@@ -1420,31 +1490,9 @@ function Style.GlyphMenuButton(parent, glyphName, generator)
 	return button
 end
 
--- Gold text with a hairline underline and an optional glyph in front.
+-- A small quiet button with an optional glyph in front: a card's foot or corner action (Undo, Reset, Blacklist).
 function Style.Link(parent, text, glyphName, onClick)
-	local link = CreateFrame("Button", nil, parent)
-	link:SetHeight(22)
-	link.label = Style.Text(link, Style.size.body, "gold")
-	link.label:SetText(text)
-	local x = 0
-	if glyphName then
-		Style.Glyph(link, glyphName, 14, "gold"):SetPoint("LEFT")
-		x = 20
-	end
-	link.label:SetPoint("LEFT", x, 1)
-	local underline = Style.Hairline(link, 0.45)
-	underline:SetColorTexture(color.gold[1], color.gold[2], color.gold[3], 0.45)
-	underline:SetPoint("TOPLEFT", link.label, "BOTTOMLEFT", 0, -2)
-	underline:SetPoint("TOPRIGHT", link.label, "BOTTOMRIGHT", 0, -2)
-	link:SetWidth(x + link.label:GetStringWidth())
-	link:SetScript("OnEnter", function() Style.SetTextColor(link.label, "goldHover") end)
-	link:SetScript("OnLeave", function() Style.SetTextColor(link.label, "gold") end)
-	link:SetScript("OnClick", onClick)
-	function link:SetLabel(newText)
-		self.label:SetText(newText)
-		self:SetWidth(x + self.label:GetStringWidth())
-	end
-	return link
+	return Style.Button(parent, text, "quiet", onClick, glyphName, 24)
 end
 
 -- A place you can pin on the map: a faint gold pill with a pin glyph and the name, brighter on hover. Every NPC name the

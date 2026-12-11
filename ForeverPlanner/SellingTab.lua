@@ -192,9 +192,9 @@ local function cancelLostText(row)
 	return lost and lost > 0 and Style.Colorize("redHi", "-" .. Style.GoldText(lost, "plain") .. " lost") or nil
 end
 
--- The row's action chip: what a right-click does, in its color. Nothing for None, a hidden row or no action. A
--- disenchant is no chip: casting needs the footer's secure button, a right-click only picks the row.
-local actionChipPadding = 16
+-- The row's action button: what a click on it or a right-click on the row does, its glyph in the action's color.
+-- Nothing for None, a hidden row or no action. A disenchant is no button: casting needs the footer's secure button.
+local actionButtonPadding = 36
 local function actionChipOf(row)
 	if not row then return nil end
 	if not row.isHidden and row.rowAction == "post" and row.postCount > 0 then
@@ -487,6 +487,21 @@ local function buildBagTray(list, actions, measures)
 	return tray
 end
 
+-- A row's Post or Cancel button: any click on it does what a right-click on the row does, and its hover is the row's.
+local function createActionButton(row)
+	local button = Style.Button(row, "", "quiet", function() row.onClick(row, "RightButton") end, "close", 26)
+	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	button:HookScript("OnEnter", function()
+		row:LockHighlight()
+		row.onEnter(row)
+	end)
+	button:HookScript("OnLeave", function()
+		row:UnlockHighlight()
+		row.onLeave(row)
+	end)
+	return button
+end
+
 -- While the mouse is over the table no row moves; it lets go this long after the mouse leaves.
 local holdSeconds, holdGeneration = 1, 0
 
@@ -512,7 +527,7 @@ local function buildList(card, actions, measures)
 	list.scrollArea:SetPoint("BOTTOMRIGHT", list.bags, "TOPRIGHT")
 
 	local cellNames = { "bags", "listed", "next", "price", "deposit", "get" }
-	local cellHeads = { bags = "Bags", listed = "Listed", next = "Right-click", price = "Price", deposit = "Deposit", get = "You get" }
+	local cellHeads = { bags = "Bags", listed = "Listed", next = "Action", price = "Price", deposit = "Deposit", get = "You get" }
 	local groupNames = { todo = "TO DO", rest = "OTHER ITEMS", hidden = "HIDDEN" }
 	local function createRowParts(row)
 		row.wash = Style.Selection(row)
@@ -566,7 +581,7 @@ local function buildList(card, actions, measures)
 		Style.AddHighlight(row, 0.04)
 		-- Left-click picks the row; right-click does its Next (post with its count, or cancel) at once.
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		row:SetScript("OnClick", function(self, button)
+		function row.onClick(self, button)
 			local data = self.data
 			if data.kind == "group" then
 				if data.group == "hidden" then actions.ToggleHidden() end
@@ -580,13 +595,16 @@ local function buildList(card, actions, measures)
 			else
 				actions.PickRow(item)
 			end
-		end)
-		row:HookScript("OnEnter", function(self)
+		end
+		row:SetScript("OnClick", row.onClick)
+		function row.onEnter(self)
+			self.highlight:SetShown(true)
 			holdGeneration = holdGeneration + 1
 			Planner.SetSellingListHeld(true)
 			if self.data.row then showRowTooltip(self, self.data.row) end
-		end)
-		row:SetScript("OnLeave", function()
+		end
+		row:HookScript("OnEnter", row.onEnter)
+		function row.onLeave()
 			GameTooltip:Hide()
 			-- A second after the mouse leaves the rows (not onto another row), they take their new order.
 			holdGeneration = holdGeneration + 1
@@ -594,7 +612,8 @@ local function buildList(card, actions, measures)
 			C_Timer.After(holdSeconds, function()
 				if generation == holdGeneration then Planner.SetSellingListHeld(false) end
 			end)
-		end)
+		end
+		row:SetScript("OnLeave", row.onLeave)
 	end
 	-- layout.columns: each column's right edge (from the row's right, negative) and width, set by list.Fill.
 	local function fillRow(row, data)
@@ -625,7 +644,7 @@ local function buildList(card, actions, measures)
 		if isGroup then
 			for _, cell in pairs(row.cells) do cell:Hide() end
 			for _, region in ipairs({ row.statusHead, row.status, row.dash, row.state, row.stateGlyph, row.name, row.lossGlyph }) do region:Hide() end
-			if row.actionChip then row.actionChip:Hide() end
+			if row.actionButton then row.actionButton:Hide() end
 			if row.headGlyph then row.headGlyph:Hide() end
 			row.spin:Stop()
 			local x = 8
@@ -683,24 +702,16 @@ local function buildList(card, actions, measures)
 		local stateText, stateGlyph, stateColor
 		if item then stateText, stateGlyph, stateColor = buttonStateOf(item) end
 		place(cells.next, isHeader and cellHeads.next or nextText, columns.next)
-		-- The head's mouse and the action chip are made on first use: most rows never need them.
-		if isHeader and not row.headGlyph then row.headGlyph = Style.Glyph(row, "mouse", 14, "textDim") end
-		if row.headGlyph then row.headGlyph:SetShown(isHeader) end
-		if isHeader then
-			row.headGlyph:ClearAllPoints()
-			row.headGlyph:SetPoint("RIGHT", row, "TOPRIGHT", columns.next.right - textWidth(measures.caption, cellHeads.next) - 5, centerY)
-		end
-		-- The action a right-click does: a chip in its color (Post gold, Cancel amber, Disenchant purple).
+		-- The action button is made on first use: most rows never need it. All are as wide as the column, so they line up.
 		local isChip = actionKind ~= nil and not stateText
-		if isChip and not row.actionChip then
-			row.actionChip = Style.Chip(row)
-			row.actionChip.label:SetFontObject(Style.FontObject(Style.size.body, true))
-		end
-		if row.actionChip then row.actionChip:SetShown(isChip) end
+		if isChip and not row.actionButton then row.actionButton = createActionButton(row) end
+		if row.actionButton then row.actionButton:SetShown(isChip) end
 		if isChip then
-			row.actionChip:Set(actionKind, actionText)
-			row.actionChip:ClearAllPoints()
-			row.actionChip:SetPoint("RIGHT", row, "TOPRIGHT", columns.next.right, centerY)
+			row.actionButton:SetLabel(actionText)
+			row.actionButton:SetGlyph(actionKind == "gold" and "auction" or "close", actionKind == "gold" and "gold" or actionKind == "amber" and "redHi" or "textDim")
+			row.actionButton:SetWidth(columns.next.width)
+			row.actionButton:ClearAllPoints()
+			row.actionButton:SetPoint("RIGHT", row, "TOPRIGHT", columns.next.right, centerY)
 		end
 		if stateText or isChip or (item and item.isHidden) then cells.next:Hide() end
 		if item and item.isHidden then stateText = nil end
@@ -807,7 +818,7 @@ local function buildList(card, actions, measures)
 			return math.max(textWidth(measures.caption, head), textWidth(measures.body, sample))
 		end
 		local widths = { bags = columnWidth(cellHeads.bags, "999"), listed = columnWidth(cellHeads.listed, "999 · 48 h"), listedShort = columnWidth(cellHeads.listed, "999"),
-			next = math.max(textWidth(measures.caption, cellHeads.next) + 14 + 5, textWidth(measures.bodySemibold, "Cancel 9") + actionChipPadding),
+			next = math.max(textWidth(measures.caption, cellHeads.next) + 14 + 5, textWidth(measures.body, "Cancel 9") + actionButtonPadding),
 			price = columnWidth(cellHeads.price, "99.99g"), deposit = columnWidth(cellHeads.deposit, "9.99g"), get = columnWidth(cellHeads.get, "99.99g"),
 			status = textWidth(measures.caption, "Status") }
 		for _, row in ipairs(selling.rows) do
@@ -815,7 +826,7 @@ local function buildList(card, actions, measures)
 			widths.listedShort = math.max(widths.listedShort, textWidth(measures.body, tostring(row.ahCount)))
 			widths.listed = math.max(widths.listed, textWidth(measures.body, row.ahCount .. " · 48 h"))
 			local _, actionText = actionChipOf(row)
-			if actionText then widths.next = math.max(widths.next, textWidth(measures.bodySemibold, actionText) + actionChipPadding) end
+			if actionText then widths.next = math.max(widths.next, textWidth(measures.body, actionText) + actionButtonPadding) end
 			if row.nextKind == "disenchant" then widths.next = math.max(widths.next, textWidth(measures.body, "Disenchant")) end
 			local lost = row.cancelAuction and row.rowAction ~= "post" and cancelLostText(row)
 			if lost then widths.deposit = math.max(widths.deposit, textWidth(measures.body, lost)) end
@@ -1668,7 +1679,7 @@ local function buildDetail(card, measures)
 			if bestButtonWay then
 				local look = wayLooks[bestButtonWay]
 				local button = panel.bestWay
-				Style.SetGlyph(button.glyph, look[1], look[2])
+				button:SetGlyph(look[1], look[2])
 				button:SetLabel(wayNames[bestButtonWay] .. " instead")
 				button:ClearAllPoints()
 				button:SetPoint("TOPLEFT", 0, -(y + 6))

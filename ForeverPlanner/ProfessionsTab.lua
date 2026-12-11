@@ -2909,10 +2909,9 @@ local settingsPanelWidth = 520
 
 local function createAuctionSalesChip(card, onChange)
 	local chip = CreateFrame("Button", nil, card)
-	-- The view switch's look: its track, its label size, and the same hover (the text brightens).
+	-- A quiet button: the view switch's label size, and on hover the text brightens.
 	chip:SetHeight(32)
-	Style.RoundedFill(chip, Style.radius.control):SetColor("panel3", 1)
-	Style.RoundedBorder(chip, Style.radius.control, "white", 0.08)
+	Style.ButtonFace(chip)
 	local gear = Style.Glyph(chip, "settings", 14, "textDim")
 	gear:SetPoint("LEFT", 12, 0)
 	chip.label = Style.Text(chip, Style.size.caption + 1, "textDim")
@@ -2920,7 +2919,7 @@ local function createAuctionSalesChip(card, onChange)
 	chip.label:SetText("Settings")
 	local chevron = Style.Glyph(chip, "chevron", 12, "textDim")
 	chevron:SetPoint("RIGHT", -10, 0)
-	chip:SetScript("OnEnter", function()
+	chip:HookScript("OnEnter", function()
 		for _, region in ipairs({ gear, chevron }) do region:SetVertexColor(unpack(Style.color.text)) end
 		Style.SetTextColor(chip.label, "text")
 	end)
@@ -3143,7 +3142,7 @@ local function createAuctionSalesChip(card, onChange)
 		resetLink:SetLabel(undoValues and "Undo" or "Reset to defaults")
 		resetLink:SetShown(isShown)
 		footerLine:SetShown(isShown)
-		panel:SetHeight(isShown and top + 16 + 22 + 16 or panelHeight)
+		panel:SetHeight(isShown and top + 16 + 24 + 16 or panelHeight)
 	end
 	function chip.Fill()
 		chip:SetWidth(32 + math.ceil(chip.label:GetStringWidth()) + 10 + 12 + 10)

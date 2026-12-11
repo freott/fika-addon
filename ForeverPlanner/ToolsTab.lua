@@ -479,17 +479,14 @@ function Planner.BuildToolsTab(panel)
 		description = "Quests, gear, talents, bags, bank and macros as text.",
 		onClick = function() Planner.ShowExport() end,
 	})
-	-- Or one part of it: a chip per part, wrapped to the card's width.
+	-- Or one part of it: a small button per part, wrapped to the card's width.
 	local partsCaption = Style.Text(aiCard, Style.size.caption, "textDim")
 	partsCaption:SetText("Or only one part")
 	local partChips = {}
 	for _, part in ipairs(Planner.exportParts) do
 		local chip = CreateFrame("Button", nil, aiCard)
 		chip:SetHeight(28)
-		-- The hover brightens the pill itself: a rounded-rect highlight would show outside its round ends.
-		chip.pill = Style.Pill(chip, 28, "white", 0.05)
-		chip:SetScript("OnEnter", function(self) self.pill:SetColor("white", 0.09) end)
-		chip:SetScript("OnLeave", function(self) self.pill:SetColor("white", 0.05) end)
+		Style.ButtonFace(chip)
 		local icon = Style.Icon(chip, 18)
 		icon:SetIcon(part.icon)
 		icon:SetPoint("LEFT", 6, 0)
