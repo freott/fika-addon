@@ -210,6 +210,14 @@ function Planner.SkillUpChance(step, skill)
 	return chanceAt(step.colors, skill)
 end
 
+-- The first skill under a 100% chance: the recipe's yellow, or later when Working Overtime keeps early yellow at 100%.
+-- The skill-up bars paint orange up to it, so orange always means a sure point.
+function Planner.SureSkillEnd(colors)
+	local skill = colors.yellow
+	while skill < colors.gray and chanceAt(colors, skill) >= 1 do skill = skill + 1 end
+	return skill
+end
+
 -- The map id of a zone by its name ("The Barrens"), read from this client's own map tree, so the gear data
 -- needs no map ids. Nil when this client has no map by that name.
 local mapInfoByZoneName

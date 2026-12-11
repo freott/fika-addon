@@ -252,8 +252,8 @@ local function createListCard(parent)
 end
 
 -- The skill-up bar (mini planner and the Professions tab's open step): the step's range, its start and end at both
--- ends, the same colors as the step's row. Marks: your skill (white, its chance above) and the step's last craft (dim, its
--- chance above). Hover: a cream mark at the nearest skill and "Skill 247 · 18% chance to skill up" over it, from one hit
+-- ends, the same colors as the step's row (orange to the last sure point). Marks: your skill (white, its chance above)
+-- and the step's last craft (dim, its chance above). Hover: a cream mark at the nearest skill and "Skill 247 · 18% chance to skill up" over it, from one hit
 -- frame per skill, so nothing runs while the mouse moves.
 local skillColors = { { "orange", "orange", "yellow" }, { "yellow", "yellow", "green" }, { "skillGreen", "green", "gray" } }
 function Planner.CreateSkillBar(parent)
@@ -352,8 +352,9 @@ function Planner.CreateSkillBar(parent)
 		local function xAt(atSkill)
 			return trackLeft + (math.max(from, math.min(to, atSkill)) - from) / (to - from) * trackWidth
 		end
+		local starts = { orange = colors.orange, yellow = Planner.SureSkillEnd(colors), green = colors.green, gray = colors.gray }
 		for index, colorEntry in ipairs(skillColors) do
-			local partFrom, partTo = math.max(from, colors[colorEntry[2]]), math.min(to, colors[colorEntry[3]])
+			local partFrom, partTo = math.max(from, starts[colorEntry[2]]), math.min(to, starts[colorEntry[3]])
 			local part = self.parts[index]
 			part:SetShown(partTo > partFrom)
 			if partTo > partFrom then

@@ -957,9 +957,10 @@ local rangeColumnWidth, rankRowHeight = 72, 40
 local barSegments = 4
 
 -- A step's second line: the recipe's colors over the step's range, each part as long as its skills in the range.
+-- Orange runs to the last sure point (Planner.SureSkillEnd).
 local function colorParts(step)
 	local colors = step.colors
-	local starts = { colors.orange, colors.yellow, colors.green, colors.gray, math.huge }
+	local starts = { colors.orange, Planner.SureSkillEnd(colors), colors.green, colors.gray, math.huge }
 	local parts = {}
 	for index = 1, barSegments do
 		local from, to = math.max(step.from, starts[index]), math.min(step.to, starts[index + 1])
