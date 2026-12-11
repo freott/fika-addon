@@ -495,6 +495,8 @@ local function requestOpenWith(source, open)
 	C_Timer.After(0, open)
 end
 Planner.isMailboxOpen, Planner.isAuctionHouseOpen, Planner.isMerchantOpen, Planner.isTrainerOpen = false, false, false, false
+-- Goes up at each AH open: the shopping list keeps its order for one visit (ShoppingList.lua).
+Planner.auctionVisit = 0
 local interactionFlags = {}
 local interactionReasons = { isMailboxOpen = "mailbox", isAuctionHouseOpen = "auctionHouse", isMerchantOpen = "vendor" }
 local eventReasons = { PLAYER_MONEY = "money", CURRENCY_DISPLAY_UPDATE = "money", PLAYER_XP_UPDATE = "xp", UPDATE_MACROS = "macros",
@@ -641,6 +643,7 @@ local function onEvent(_, event, ...)
 		local flagName = interactionFlags[...]
 		if flagName then
 			Planner[flagName] = event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW"
+			if flagName == "isAuctionHouseOpen" and Planner.isAuctionHouseOpen then Planner.auctionVisit = Planner.auctionVisit + 1 end
 			Planner.RequestRefresh(interactionReasons[flagName])
 		end
 		if flagName == "isAuctionHouseOpen" then

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.214.0", date = "2026-12-11", entries = {
+		{ title = "Compact shopping at AH", author = "Fredrik", text = "At AH the shopping list fits far more items: small names, the total and how far it is from AH usual, fewest left first, bought items on one line, and a green glow on a new low.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.213.0", date = "2026-12-11", entries = {
 		{ title = "Post 1 when behind", author = "Fredrik", text = "When newer listings at your price are ahead, Selling posts 1 more from your bags instead of asking you to cancel.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.196.0", date = "2026-12-06", entries = {
 		{ title = "Layout dump", author = "Fredrik", text = "New /fp dump copies a layout report of the open tab, with cut texts and texts out of place, to paste in the AI chat.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.195.0", date = "2026-12-06", entries = {
-		{ title = "AH counts link", author = "Fredrik", text = "The AH count can go back up from 0, own counts sit in an AH counts link at the list foot, and every step shows if you know the recipe.", addons = { "Fika Planner" } },
 	} },
 }

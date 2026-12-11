@@ -1,6 +1,6 @@
 -- The AH watch (spec/selling.md, AH watch): its control (status and switch) on the Selling tab, the shopping list and
 -- the mini planner's AH view; the shopping lists' AH items it searches; each item's lowest price over the last 12
--- minutes for the Last 12 min column; and a sound once per new dip. The search loop is Selling.lua's.
+-- minutes for the shopping row's hover chart; and a sound and a row glow once per new dip. The search loop is Selling.lua's.
 
 local _, Planner = ...
 local Style = Planner.Style
@@ -62,8 +62,8 @@ end
 ----------------------------------------------------------------------------------------------------
 -- Prices since the watch went on
 ----------------------------------------------------------------------------------------------------
--- itemID to { times, prices (the lowest at each answer, oldest first, the last 12 min and the one before), low, high,
--- isDipped }. Cleared when the AH closes or the watch is turned off or on.
+-- itemID to { times, prices (the lowest at each answer, oldest first, the last 12 min and the one before), start (the
+-- first answer's price), low, high, isDipped, dippedAt }. Cleared when the AH closes or the watch is turned off or on.
 local watched = {}
 
 function Planner.ResetAuctionWatch()
@@ -95,7 +95,7 @@ function Planner.NoteWatchPrice(itemID, lowest)
 		return true
 	end
 	if not item then
-		item = { times = {}, prices = {}, low = lowest, high = lowest }
+		item = { times = {}, prices = {}, start = lowest, low = lowest, high = lowest }
 		watched[itemID] = item
 	end
 	local now = GetTime()
@@ -112,41 +112,48 @@ function Planner.NoteWatchPrice(itemID, lowest)
 	item.low, item.high = math.min(item.low, lowest), math.max(item.high, lowest)
 	local usual = usualOf(itemID)
 	local isDipped = usual ~= nil and lowest <= usual * dipRatio
-	if isDipped and not item.isDipped and now - lastSoundAt >= soundGapSeconds then
-		lastSoundAt = now
-		PlaySound(SOUNDKIT.MAP_PING or 3175)
+	-- The shopping row glows once for each new dip (ShoppingList.lua); several in 3 s play one sound.
+	if isDipped and not item.isDipped then
+		item.dippedAt = now
+		if now - lastSoundAt >= soundGapSeconds then
+			lastSoundAt = now
+			PlaySound(SOUNDKIT.MAP_PING or 3175)
+		end
 	end
 	item.isDipped = isDipped
 	return isNewStep
 end
 
--- The item's watch: { times, prices, low, high, usual, underPercent (5 or more under AH usual now, else nil) }, nil
--- before its first answer.
+-- The item's watch: { times, prices, now, start, low, high, usual, underPercent (5 or more under AH usual now, else
+-- nil), isAtLow (under and at the low since the watch went on), dippedAt }, nil before its first answer.
 function Planner.AuctionWatchItem(itemID)
 	local item = watched[itemID]
 	if not item or item.isEmpty or not Planner.IsAuctionWatchOn() then return nil end
 	local usual, now = usualOf(itemID), item.prices[#item.prices]
 	local underPercent = usual and now <= usual * dipRatio and math.floor((1 - now / usual) * 100 + 0.5) or nil
-	return { times = item.times, prices = item.prices, low = item.low, high = item.high, usual = usual, underPercent = underPercent }
+	return { times = item.times, prices = item.prices, now = now, start = item.start, low = item.low, high = item.high, usual = usual,
+		underPercent = underPercent, isAtLow = underPercent ~= nil and now <= item.low, dippedAt = item.dippedAt }
 end
 
--- The row tooltip's lines after its price: Under AH usual, AH usual, low and high since the watch went on.
+-- The row tooltip's PRICE EACH lines: now, at watch start, the low since then and AH usual. The row has the total and
+-- its gap to AH usual.
 function Planner.AuctionWatchLines(itemID)
 	local item = Planner.AuctionWatchItem(itemID)
 	if not item then return {} end
-	local lines = {}
-	if item.underPercent then lines[#lines + 1] = { "Under AH usual", "-" .. item.underPercent .. "%", "green" } end
+	local lines = {
+		{ "Now", Style.GoldText(item.now), item.underPercent and "green" or nil },
+		{ "At watch start", Style.GoldText(item.start) },
+		{ "Low since start", Style.GoldText(item.low) },
+	}
 	if item.usual then lines[#lines + 1] = { "AH usual", Style.GoldText(item.usual) } end
-	lines[#lines + 1] = { "Low since watch on", Style.GoldText(item.low) }
-	lines[#lines + 1] = { "High since watch on", Style.GoldText(item.high) }
 	return lines
 end
 
 ----------------------------------------------------------------------------------------------------
--- The Last 12 min line
+-- The Last 12 min chart (the shopping row's hover)
 ----------------------------------------------------------------------------------------------------
--- The lowest price as steps: a faint line at AH usual, green where 5% or more under it, a dot at now, and the % under
--- AH usual beside it. Textures only, made as the steps need them.
+-- The lowest price as steps: a light line, a faint line at AH usual, a green fill between them where the price is 5% or
+-- more under it, a dot at now (green under it). Textures only, made as the steps need them.
 local lineThickness, dotSize = 2, 6
 local watchLines = {}
 function Planner.CreateWatchLine(parent)
@@ -158,13 +165,22 @@ function Planner.CreateWatchLine(parent)
 	line.dot = line:CreateTexture(nil, "OVERLAY")
 	line.dot:SetTexture(Style.media .. "circle")
 	line.dot:SetSize(dotSize, dotSize)
-	line.percent = Style.Text(line, Style.size.caption, "green")
+	line.fills = {}
 
 	local function piece(index)
 		local texture = line.pieces[index]
 		if not texture then
 			texture = line:CreateTexture(nil, "ARTWORK")
 			line.pieces[index] = texture
+		end
+		texture:Show()
+		return texture
+	end
+	local function fillPiece(index)
+		local texture = line.fills[index]
+		if not texture then
+			texture = line:CreateTexture(nil, "BACKGROUND")
+			line.fills[index] = texture
 		end
 		texture:Show()
 		return texture
@@ -176,7 +192,7 @@ function Planner.CreateWatchLine(parent)
 		self:Hide()
 	end
 
-	-- width: the line alone; the % stands right of it. Returns false without a price yet.
+	-- Returns false without a price yet.
 	function line:Fill(itemID, width, height)
 		self.itemID, self.lineWidth, self.lineHeight = itemID, width, height
 		local item = Planner.AuctionWatchItem(itemID)
@@ -200,11 +216,20 @@ function Planner.CreateWatchLine(parent)
 			self.usualLine:SetPoint("LEFT", self, "TOPLEFT", 0, yOf(usual))
 			self.usualLine:SetWidth(width)
 		end
-		local function colorOf(price) return usual and price <= usual * dipRatio and Style.color.green or Style.color.text end
-		local used = 0
+		local function isUnder(price) return usual ~= nil and price <= usual * dipRatio end
+		local green, light = Style.color.green, Style.color.text
+		local used, filled = 0, 0
 		for index, price in ipairs(prices) do
 			local x, nextX = xOf(times[index]), index < #prices and xOf(times[index + 1]) or width
-			local y, rgb = yOf(price), colorOf(price)
+			local y, rgb = yOf(price), light
+			if isUnder(price) then
+				filled = filled + 1
+				local under = fillPiece(filled)
+				under:SetColorTexture(green[1], green[2], green[3], 0.22)
+				under:ClearAllPoints()
+				under:SetPoint("TOPLEFT", self, "TOPLEFT", x, yOf(usual))
+				under:SetSize(math.max(1, nextX - x), math.max(1, yOf(usual) - y))
+			end
 			used = used + 1
 			local flat = piece(used)
 			flat:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.9)
@@ -212,26 +237,21 @@ function Planner.CreateWatchLine(parent)
 			flat:SetPoint("LEFT", self, "TOPLEFT", x, y)
 			flat:SetSize(math.max(lineThickness, nextX - x), lineThickness)
 			if index < #prices then
-				local nextY, nextRgb = yOf(prices[index + 1]), colorOf(prices[index + 1])
+				local nextY = yOf(prices[index + 1])
 				used = used + 1
 				local rise = piece(used)
-				rise:SetColorTexture(nextRgb[1], nextRgb[2], nextRgb[3], 0.9)
+				rise:SetColorTexture(light[1], light[2], light[3], 0.6)
 				rise:ClearAllPoints()
 				rise:SetPoint("BOTTOM", self, "TOPLEFT", nextX, math.min(y, nextY) - lineThickness / 2)
 				rise:SetSize(lineThickness, math.abs(nextY - y) + lineThickness)
 			end
 		end
 		for index = used + 1, #self.pieces do self.pieces[index]:Hide() end
-		local lastRgb = colorOf(prices[#prices])
+		for index = filled + 1, #self.fills do self.fills[index]:Hide() end
+		local lastRgb = isUnder(prices[#prices]) and green or light
 		self.dot:SetVertexColor(lastRgb[1], lastRgb[2], lastRgb[3], 1)
 		self.dot:ClearAllPoints()
-		self.dot:SetPoint("CENTER", self, "TOPLEFT", width, yOf(prices[#prices]))
-		self.percent:SetShown(item.underPercent ~= nil)
-		if item.underPercent then
-			self.percent:SetText("-" .. item.underPercent .. "%")
-			self.percent:ClearAllPoints()
-			self.percent:SetPoint("LEFT", self, "RIGHT", 10, 0)
-		end
+		self.dot:SetPoint("CENTER", self, "TOPLEFT", width - dotSize / 2, yOf(prices[#prices]))
 		return true
 	end
 	return line
@@ -391,8 +411,8 @@ function Planner.CreateAuctionWatch(parent)
 	return control
 end
 
--- Redraws the shown controls and 12 min lines alone: a click, the checks' answers (Selling.lua, one per burst), so a
--- line's now moves on without a redraw of its list.
+-- Redraws the shown controls and 12 min charts alone: a click, the checks' answers (Selling.lua, one per burst), so a
+-- shown hover chart's now moves on without a redraw of its list.
 function Planner.RefreshAuctionWatch()
 	-- Away from AH every control and line is hidden: the window's own redraws hide them.
 	if InCombatLockdown() or not Planner.isAuctionHouseOpen then return end

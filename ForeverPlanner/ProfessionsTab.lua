@@ -5967,10 +5967,11 @@ function Planner.BuildProfessionsTab(panel)
 
 	-- The shopping list: the total to buy, the groups, and the footer button. emptyTitle: the title when nothing is
 	-- listed at all ("Nothing to buy").
+	-- listKey: which list this is (the view and route), so each keeps its own order at AH.
 	local function refreshShopping(ownership, shoppingRows, barState, rightWidth, emptyTitle, titleTooltipTitle, titleTooltip, crafts, onCraftLimit,
-		isOwnPlan)
+		isOwnPlan, listKey)
 		shopping.ShowRows(shoppingRows, barState, { stock = ownership, cardWidth = rightWidth, isOwnPlan = isOwnPlan, emptyTitle = emptyTitle,
-			titleTooltipTitle = titleTooltipTitle, titleTooltip = titleTooltip, crafts = crafts, onCraftLimit = onCraftLimit })
+			titleTooltipTitle = titleTooltipTitle, titleTooltip = titleTooltip, crafts = crafts, onCraftLimit = onCraftLimit, listKey = listKey })
 	end
 
 	-- At the AH with the crafts in the bags: post them (the Consumables post dialog). Nil when the AH has no price.
@@ -6148,7 +6149,7 @@ function Planner.BuildProfessionsTab(panel)
 			openData = openData,
 			blacklistedRecipes = blacklistedRecipes, changedRecipes = changedRecipes, professionName = profession.name, stock = ownership, skill = skill }, widths[1])
 		refreshShopping(ownership, shoppingRows, barState, widths[2], not goldStep and "Nothing to buy" or nil, nil, nil,
-			goldStep and { limit = crafts, total = maxGoldCrafts } or nil, actions.SetGoldCrafts, isOwnPlan)
+			goldStep and { limit = crafts, total = maxGoldCrafts } or nil, actions.SetGoldCrafts, isOwnPlan, "gold:" .. routeData.name)
 	end
 
 	-- Gold per hour from your catches: { worth, seconds } (Planner.CatchRates); nil under a minute of fishing.
@@ -6662,7 +6663,7 @@ function Planner.BuildProfessionsTab(panel)
 		local shownBarState = barState and barState.mode ~= "away" and barState or nil
 		refreshShopping(ownership, shoppingRows, shownBarState, widths[2], #shoppingRows == 0 and "Nothing to buy" or nil, minutesText(minutes) .. " of fishing",
 			table.concat(body, "\n"), { limit = minutes, total = 9999, minimum = 10, step = 10, label = "min", prefix = "Fishing time",
-				isOwn = windowState.goldCraftsByRoute[routeData.name] ~= nil }, actions.SetGoldCrafts, isOwnPlan)
+				isOwn = windowState.goldCraftsByRoute[routeData.name] ~= nil }, actions.SetGoldCrafts, isOwnPlan, "fishingGold:" .. routeData.name)
 		layoutFishingColumn(bonusHeight + 20, shownBarState and shopping.footer)
 	end
 
@@ -6881,7 +6882,7 @@ function Planner.BuildProfessionsTab(panel)
 		-- The footer shows only where it can act (a vendor, AH, a trainer, a book): away, the tiles' pins say where to go.
 		local shownBarState = barState and barState.mode ~= "away" and barState or nil
 		refreshShopping(ownership, shoppingRows, shownBarState, widths[2], nil, fishingTitle,
-			fishingBody, fishingStepper, actions.SetFishingMinutes, isOwnPlan)
+			fishingBody, fishingStepper, actions.SetFishingMinutes, isOwnPlan, "fishing:" .. routeData.name)
 		-- A live session's cast sits where the footer is, while the footer has nothing to do.
 		if liveInfo and not shownBarState then
 			if not fishingCast then
@@ -7397,7 +7398,7 @@ function Planner.BuildProfessionsTab(panel)
 		refreshShopping(ownership, shoppingRows, barState, rightWidth, nil,
 			rangeText(steps, skill),
 			#steps > 0 and shoppingTooltip(steps, skill, ForeverPlannerDB.settings.buysSpareReagents and Planner.spareReagentChance or 0) or nil,
-			nil, nil, isOwnPlan)
+			nil, nil, isOwnPlan, "path:" .. routeData.name)
 	end
 	-- The session panels and the cast button hide after the redraw, only when it did not show them: hidden and shown
 	-- again a session timer starts over, and a click in progress is lost.

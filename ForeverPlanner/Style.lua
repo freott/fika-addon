@@ -618,8 +618,12 @@ local tooltipFontsToRestore, tooltipLineSizes, hasTooltipFontChanges = {}, {}, f
 -- each clear hides them and gives the tooltip its own width back.
 local tooltipTables, tableCells, tableHairlines, hasTooltipTables = {}, {}, {}, false
 
+-- A chart a planner tooltip adds (Style.AddTooltipChart): one frame on GameTooltip, over blank lines it keeps free.
+local tooltipChart, chartFrame
+
 local function hideTooltipTables()
-	tooltipTables, hasTooltipTables = {}, false
+	tooltipTables, hasTooltipTables, tooltipChart = {}, false, nil
+	if chartFrame then chartFrame:Hide() end
 	for _, cell in ipairs(tableCells) do cell:Hide() end
 	for _, hairline in ipairs(tableHairlines) do hairline:Hide() end
 	GameTooltip:SetMinimumWidth(0)
@@ -717,6 +721,19 @@ function Style.ShowTooltip()
 	if hasTooltipTables then layoutTooltipTables() end
 end
 
+-- A chart under the lines: a gold caption, the chart over blank lines, then "12 min ago" and "now" at its ends.
+-- draw(frame, width, height) fills it once the tooltip is shown, at the tooltip's inner width.
+local chartLineHeight = 14
+function Style.AddTooltipChart(caption, height, draw, startText, endText)
+	GameTooltip:AddLine(" ")
+	local gold, faint = color.gold, color.faint
+	GameTooltip:AddLine(caption, gold[1], gold[2], gold[3])
+	tooltipChart = { captionLine = GameTooltip:NumLines(), height = height, draw = draw }
+	for _ = 1, math.ceil((height + 6) / chartLineHeight) do GameTooltip:AddLine(" ") end
+	GameTooltip:AddDoubleLine(startText, endText, faint[1], faint[2], faint[3], faint[1], faint[2], faint[3])
+	hasTooltipTables = true
+end
+
 -- A table under the lines: a gold caption with a dim head over each value column, a hairline, then one line per row,
 -- its icon and name on the tooltip's own line and the values in columns at the tooltip's right edge, numbers
 -- right-aligned. columns: { head } each. rows: { icon, name, cells } with a cell per column: a value, or
@@ -735,6 +752,18 @@ function Style.AddTooltipTable(caption, columns, rows)
 end
 
 local tableColumnGap, tableNoteGap, tooltipPadding = 16, 4, 10
+
+-- Places the chart over its blank lines, at the tooltip's inner width.
+local function layoutTooltipChart()
+	if not tooltipChart then return end
+	chartFrame = chartFrame or CreateFrame("Frame", nil, GameTooltip)
+	local width = GameTooltip:GetWidth() - 2 * tooltipPadding
+	chartFrame:ClearAllPoints()
+	chartFrame:SetPoint("TOPLEFT", _G["GameTooltipTextLeft" .. tooltipChart.captionLine], "BOTTOMLEFT", 0, -6)
+	chartFrame:SetSize(width, tooltipChart.height)
+	chartFrame:Show()
+	tooltipChart.draw(chartFrame, width, tooltipChart.height)
+end
 
 -- Places every table's cells once the tooltip is shown: the name column is as wide as its longest line, and the value
 -- columns end at the tooltip's right edge, which grows when the table is wider than the rest.
@@ -819,6 +848,7 @@ layoutTooltipTables = function()
 		hairline:SetSize(innerWidth, 1)
 		hairline:Show()
 	end
+	layoutTooltipChart()
 end
 
 function Style.SetTooltip(frame, getLines)

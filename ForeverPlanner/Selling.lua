@@ -557,7 +557,7 @@ function Planner.ToggleAuctionChecks()
 		if Planner.isAuctionHouseOpen then setStatus("live") end
 		startLoop()
 	end
-	-- A click: the controls and the shopping lists' 12 min lines show it now.
+	-- A click: the controls and the shopping lists show it now.
 	Planner.RefreshAuctionWatch()
 	Planner.RefreshWindow()
 	Planner.RefreshMini()
