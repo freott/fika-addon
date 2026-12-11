@@ -1582,25 +1582,6 @@ function Planner.SellingJunk()
 	return Planner.SellingRows().junk or {}
 end
 
--- The key binding (Bindings.xml).
-function ForeverPlanner_SellingNext()
-	Planner.DoSellingNext()
-end
-
--- Mouse 4 is the key's default: set once per binding set (the account's, or a character's own), when the key has no
--- button yet and mouse 4 does nothing else, so a player's own binding is never replaced and one they clear stays
--- cleared. FishingKey.lua calls it on UPDATE_BINDINGS, out of combat: at PLAYER_LOGIN the bindings may not be loaded.
-function Planner.DefaultSellingKey()
-	local bindingSet = GetCurrentBindingSet()
-	local setKey = bindingSet == 2 and (UnitName("player") .. "-" .. GetRealmName()) or "account"
-	ForeverPlannerDB.sellingKeyDefaulted = ForeverPlannerDB.sellingKeyDefaulted or {}
-	if ForeverPlannerDB.sellingKeyDefaulted[setKey] or InCombatLockdown() then return end
-	ForeverPlannerDB.sellingKeyDefaulted[setKey] = true
-	if GetBindingKey("FOREVERPLANNER_SELLING_NEXT") or (GetBindingAction("BUTTON4") or "") ~= "" then return end
-	if SetBinding("BUTTON4", "FOREVERPLANNER_SELLING_NEXT") then SaveBindings(bindingSet) end
-end
-BINDING_HEADER_FOREVERPLANNER = "Fika Planner"
-BINDING_NAME_FOREVERPLANNER_SELLING_NEXT = "Selling: post or cancel the next item"
 
 ----------------------------------------------------------------------------------------------------
 -- The notice while you craft: an item is not first any more

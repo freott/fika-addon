@@ -45,7 +45,7 @@ Profession routes: Alchemy, Leatherworking and Tailoring (1 to 300). Gear plans:
 Open your bank and mailbox once on each character, so the planner knows what is there.
 
 - **Professions**: the cheapest path from your skill, a shopping list, and one button that buys, trains and crafts. "Make gold" lists recipes by profit. [How it works](../spec/professions.md)
-- **Selling**: every craft and catch of your characters, the consumables you no longer need, gray junk and any item you add. First in line at AH, the rest to a vendor, or kept. One button posts or cancels the next one (bind a key to it in Key Bindings > AddOns); at a vendor one button sells the vendor share and the junk. [How it works](../spec/selling.md)
+- **Selling**: every craft and catch of your characters, the consumables you no longer need, gray junk and any item you add. First in line at AH, the rest to a vendor, or kept. One button posts or cancels the next one, and so does mouse 4 over the Selling tab; at a vendor one button sells the vendor share and the junk. [How it works](../spec/selling.md)
 - **Gear**: the best piece per slot for each level band, its price and where to get it, and a shopping list that buys at the AH. [How it works](../spec/gear.md)
 - **Consumables**: what to carry per level band, with have/need per item and Buy. What you do not need shows up in Selling. [How it works](../spec/consumables.md)
 - **Talents**: the talent order for your class, and a glow on the next talent in the game's talent window. [How it works](../spec/talents.md)

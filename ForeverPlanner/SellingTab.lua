@@ -493,6 +493,9 @@ end
 -- is the row's.
 local function createActionButton(row)
 	local button = Style.Button(row, "", "quiet", function() row.doNext(row) end, "close", 26)
+	-- Mouse 4 posts too. The game gives a mouse button pressed over a frame to that frame, not to its key binding, so
+	-- a spell on mouse 4 is not cast over the window; the press is the hardware event a post needs.
+	button:HookScript("OnMouseUp", function(_, mouseButton) if mouseButton == "Button4" then row.doNext(row) end end)
 	Planner.SearchItemOnRightClick(button, function() return row.data.row and row.data.row.itemID end)
 	button:HookScript("OnEnter", function()
 		row:LockHighlight()
@@ -627,6 +630,8 @@ local function buildList(card, actions, measures)
 			end
 		end
 		row:SetScript("OnClick", row.onClick)
+		-- Mouse 4 on a row: its own Next, like its Action button; a row with none does nothing.
+		row:HookScript("OnMouseUp", function(self, mouseButton) if mouseButton == "Button4" then self.doNext(self) end end)
 		function row.onEnter(self)
 			self.highlight:SetShown(true)
 			holdGeneration = holdGeneration + 1
@@ -2368,6 +2373,7 @@ function Planner.BuildSellingTab(panel)
 	end
 	auctionPart.count = Style.Text(auctionPart, Style.size.body, "textDim")
 	auctionPart.button = Style.Button(auctionPart, "", "primary", function() Planner.DoSellingNext() end, nil, footerButtonHeight)
+	auctionPart.button:HookScript("OnMouseUp", function(_, mouseButton) if mouseButton == "Button4" then Planner.DoSellingNext() end end)
 	auctionPart.button:SetPoint("RIGHT")
 	-- Skip: the main button moves on to the next item, nothing is sent.
 	auctionPart.skip = Style.Button(auctionPart, "Skip", "quiet", function() Planner.SellingSkip() end, nil, footerButtonHeight)

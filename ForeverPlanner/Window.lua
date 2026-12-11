@@ -628,6 +628,10 @@ local function createMainFrame()
 	-- MEDIUM like the game's own windows, so the windows that open after it come to the front instead of opening hidden
 	-- behind it. Clicking it raises it.
 	mainFrame:SetFrameStrata("MEDIUM")
+	-- Mouse 4 anywhere else on the Selling tab: the footer's Next, the picked row or the next one.
+	mainFrame:HookScript("OnMouseUp", function(_, mouseButton)
+		if selectedTabIndex == sellingTabIndex and mouseButton == "Button4" then Planner.DoSellingNext() end
+	end)
 	mainFrame:SetScale(settings.windowScale * Style.PixelScale())
 	placeHome()
 	mainFrame:SetScript("OnDragStop", function()
