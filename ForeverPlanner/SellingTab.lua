@@ -60,7 +60,8 @@ local function statusOf(row)
 	if row.kind == "ahead" then
 		local place, lastTwo, last = row.ahead + 1, (row.ahead + 1) % 100, (row.ahead + 1) % 10
 		local suffix = (lastTwo >= 11 and lastTwo <= 13) and "TH" or last == 1 and "ST" or last == 2 and "ND" or last == 3 and "RD" or "TH"
-		return "amber", place .. suffix, "ring", row.ahead .. " newer ahead"
+		-- With only a cancel to do it needs nothing: no amber.
+		return row.isAheadCancel and "neutral" or "amber", place .. suffix, "ring", row.ahead .. " newer ahead"
 	end
 	if row.kind == "undercut" then return "amber", "UNDERCUT", "arrow", "by " .. Style.GoldText(row.undercutBy) end
 	if row.kind == "vendor" then return "vendor", "TO VENDOR", "vendor" end
@@ -77,7 +78,7 @@ local function setStatusPill(chip, glyph, row)
 	chip:Set(kind, text)
 	glyph:SetShown(glyphName ~= nil)
 	if glyphName then
-		Style.SetGlyph(glyph, glyphName, kind == "vendor" and "sellVendor" or kind == "disenchant" and "sellDisenchant" or kind == "red" and "redHi" or kind)
+		Style.SetGlyph(glyph, glyphName, kind == "vendor" and "sellVendor" or kind == "disenchant" and "sellDisenchant" or kind == "red" and "redHi" or kind == "neutral" and "textDim" or kind)
 		glyph:SetRotation(glyphName == "arrow" and -math.pi / 2 or 0)
 		chip:SetWidth(chip:GetWidth() + 16)
 		chip.label:SetPoint("CENTER", 8, 0)
@@ -201,7 +202,7 @@ local function actionChipOf(row)
 		if row.ownPostCount and row.ownPostCount ~= row.postCount then return "gold", overrideNextText(row) end
 		return "gold", "Post " .. row.postCount
 	end
-	if not row.isHidden and row.rowAction == "cancel" then return "amber", "Cancel " .. row.cancelAuction.count end
+	if not row.isHidden and row.rowAction == "cancel" then return row.isAheadCancel and "neutral" or "amber", "Cancel " .. row.cancelAuction.count end
 end
 
 -- AH loses money on a row that goes to AH: its rest way pays more than AH less the deposits lost per sale.
@@ -1239,14 +1240,14 @@ local function buildDetail(card, measures)
 		button.countOf = pick
 		panel.postPicks[index] = button
 	end
-	-- AH STOCK: "All | Up to", the reset glyph, the count.
+	-- AH STOCK: "All | Max", the reset glyph, the count.
 	panel.stockCaption = caption("AH STOCK")
-	panel.stockSwitch = Style.Segment(content, { "All", "Up to" }, function(index)
+	panel.stockSwitch = Style.Segment(content, { "All", "Max" }, function(index)
 		local row = panel.row
 		if index == 1 then
 			Planner.SetSellingStock(row.itemID, math.huge)
 		else
-			-- Up to: the default when it has a number, else what you hold now.
+			-- Max: the default when it has a number, else what you hold now.
 			Planner.SetSellingStock(row.itemID, row.stockDefault < math.huge and row.stockDefault or row.ahCount + row.bags - row.boundCount)
 		end
 	end)
@@ -1256,7 +1257,7 @@ local function buildDetail(card, measures)
 		return "Reset to " .. (default == math.huge and "All" or tostring(default))
 	end)
 	panel.stockStepper = Style.NumberStepper(content, function(value) Planner.SetSellingStock(panel.row.itemID, value) end)
-	-- Override AH stock on: "Up to 2" with the override's count in gold, "Override" on the caption's right.
+	-- Override AH stock on: "Max 2" with the override's count in gold, "Override" on the caption's right.
 	panel.stockOverride = CreateFrame("Frame", nil, content)
 	panel.stockOverride:SetHeight(32)
 	panel.stockOverride:EnableMouse(true)
@@ -1692,7 +1693,7 @@ local function buildDetail(card, measures)
 			panel.stockOverrideNote:SetPoint("RIGHT", panel.stockCaption, "LEFT", width, 0)
 			panel.stockStepper:Hide()
 			panel.stockReset:Hide()
-			panel.stockOverride.text:SetText("Up to " .. Style.Colorize("gold", row.stock == math.huge and "All" or tostring(row.stock)))
+			panel.stockOverride.text:SetText("Max " .. Style.Colorize("gold", row.stock == math.huge and "All" or tostring(row.stock)))
 			panel.stockOverride:SetWidth(panel.stockOverride.text:GetStringWidth() + 4)
 			panel.stockOverride:ClearAllPoints()
 			panel.stockOverride:SetPoint("TOPLEFT", 0, -y)
@@ -1771,8 +1772,8 @@ local function buildDetail(card, measures)
 			panel.stockMark:ClearAllPoints()
 			panel.stockMark:SetPoint("TOPLEFT", markX - 1, 6)
 			panel.stockMark:SetHeight(22)
-			-- A stock under what is listed ends where the listed part ends.
-			panel.stockMarkLabel:SetText(tostring(math.max(row.stock, row.ahCount)))
+			-- A stock under what is listed, or 1 posted over it, ends where the AH parts end.
+			panel.stockMarkLabel:SetText(tostring(math.max(row.stock, row.ahCount + row.ahShare)))
 			panel.stockMarkLabel:ClearAllPoints()
 			panel.stockMarkLabel:SetPoint("BOTTOM", content, "TOPLEFT", markX, -(y - 10))
 		end

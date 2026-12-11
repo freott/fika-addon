@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.213.0", date = "2026-12-11", entries = {
+		{ title = "Post 1 when behind", author = "Fredrik", text = "When newer listings at your price are ahead, Selling posts 1 more from your bags instead of asking you to cancel.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.212.1", date = "2026-12-10", entries = {
 		{ title = "AH watch fixes", author = "Fredrik", text = "The 12 minute lines no longer overlap other rows, and AH watch uses the same AH usual as the item tooltip.", addons = { "Fika Planner" } },
 		{ title = "AH watch fixes", author = "Fredrik", text = "The 12 minute lines no longer overlap other rows, and AH watch uses the same AH usual as the item tooltip.", addons = { "Fika Planner" } },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.195.0", date = "2026-12-06", entries = {
 		{ title = "AH counts link", author = "Fredrik", text = "The AH count can go back up from 0, own counts sit in an AH counts link at the list foot, and every step shows if you know the recipe.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.194.0", date = "2026-12-06", entries = {
-		{ title = "New tab bar", author = "Fredrik", text = "The tabs for your character sit next to a smaller character picker, the other tabs on the right, Tools under the wrench, and profession cards take less room.", addons = { "Fika Planner" } },
 	} },
 }

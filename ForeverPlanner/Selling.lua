@@ -595,7 +595,7 @@ local function chipFor(row)
 	if row.isFailed then return "red", "Not posted" end
 	if row.kind == "disenchant" or row.nextKind == "disenchant" then return "disenchant", "To disenchant" end
 	if row.kind == "first" then return "green", "1st" end
-	if row.kind == "ahead" then return "amber", ordinal(row.ahead + 1) end
+	if row.kind == "ahead" then return row.isAheadCancel and "neutral" or "amber", ordinal(row.ahead + 1) end
 	if row.kind == "undercut" then return "amber", "Undercut by " .. Style.GoldText(row.undercutBy, "plain") end
 	if row.kind == "vendor" then return "vendor", "To vendor" end
 	if row.kind == "kept" then return "neutral", "Kept" end
@@ -798,6 +798,14 @@ local function rowState(itemID, bags, boundCount, source)
 	elseif ownedByItem and ahCount == 0 and ahShare > 0 then
 		row.kind = "notListed"
 	end
+	-- Ahead at AH with the stock full: 1 more from the bags at the same price goes first (newest first), where a cancel
+	-- would lose its deposit. At most 1 over the stock, until the oldest ends.
+	if Planner.isAuctionHouseOpen and row.kind == "ahead" and ahShare == 0 and ahCount <= stock and way == "ah" and free - freeBound > 0 then
+		ahShare = 1
+		-- Not a soulbound copy: those are in the vendor share when this character cannot disenchant them.
+		if disenchantCount > 0 then disenchantCount = disenchantCount - 1 elseif vendorCount > 0 then vendorCount = vendorCount - 1 else keepCount = keepCount - 1 end
+		row.ahShare, row.vendorCount, row.disenchantCount, row.keepCount = ahShare, vendorCount, disenchantCount, keepCount
+	end
 	-- Any row with an AH share in the bags can post (also a first one: more at the same price); the rows that are not
 	-- first need it (nextKind). With none listed: Auctionator's price, else a craft's never-listed guess. While the checks
 	-- run, a post or cancel waits for this visit's check: your list alone would post at an old price.
@@ -822,7 +830,9 @@ local function rowState(itemID, bags, boundCount, source)
 		Planner.CanDisenchant(itemID, isAllBound) and disenchantWorth or nil, restWay)
 	-- A post count of None: the row waits for you, nothing to do now (also no cancel: it would lose the deposit).
 	local isNoneToPost = row.perPost == 0 and not isOverridden
-	if row.kind and row.kind ~= "first" and row.kind ~= "vendor" and row.kind ~= "disenchant" and row.kind ~= "kept" and not isNoneToPost then
+	-- Ahead with only a cancel: it buys a place in the line for a deposit, so it needs nothing; a right-click still does it.
+	row.isAheadCancel = row.kind == "ahead" and row.rowAction == "cancel"
+	if row.kind and row.kind ~= "first" and row.kind ~= "vendor" and row.kind ~= "disenchant" and row.kind ~= "kept" and not isNoneToPost and not row.isAheadCancel then
 		row.nextKind = row.rowAction
 	end
 	-- Override AH stock: a first row the override gave more to post needs that post too.
@@ -1568,7 +1578,7 @@ local function noticeRows()
 	local rows, kept = {}, {}
 	for _, itemID in ipairs(noticeItemIDs) do
 		local row = byItem[itemID]
-		if row and row.kind ~= "first" and row.rowAction then
+		if row and row.kind ~= "first" and row.rowAction and not row.isAheadCancel then
 			rows[#rows + 1] = row
 			kept[#kept + 1] = itemID
 		end
@@ -1766,7 +1776,7 @@ local function readListings(itemID, itemKey)
 	changedItem(itemID)
 	if wasFirst and not isFirst and Planner.OpenProfessionSkillLine() and not InCombatLockdown() then
 		local row = rowState(itemID, Planner.CountBagItems()[itemID] or 0, Planner.CountBoundBagItems()[itemID] or 0, sourceOf(itemID))
-		if row.kind and row.kind ~= "first" then showNotice(row) end
+		if row.kind and row.kind ~= "first" and not row.isAheadCancel then showNotice(row) end
 	end
 end
 
