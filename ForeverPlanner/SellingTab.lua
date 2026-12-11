@@ -1,5 +1,5 @@
--- The Selling tab (Selling.lua): the table of your items with the bag tray under it (left); the picked item's AH stock,
--- its line at AH and its sales, or at an open vendor the counts to sell (right); the footer posts at AH or sells to a
+-- The Selling tab (Selling.lua): the table of your items with the bag tray under it (left); the picked item's way and
+-- post count, its line at AH and its sales, or at an open vendor the counts to sell (right); the footer posts at AH or sells to a
 -- vendor. Rules: spec/selling.md.
 
 local _, Planner = ...
@@ -14,12 +14,12 @@ local tableHeadHeight, itemRowHeight, groupHeight = 30, 38, 34
 -- The bag tray under the table: its head, icons and a group's caption.
 local bagTopSpace, bagHeadHeight, bagIconSize, bagIconGap, bagCaptionHeight, bagGroupGap = 6, 32, 40, 6, 40, 10
 local footerHeight, footerButtonHeight = 64, 40
--- With Override AH stock on, the footer takes a second line for its counts.
+-- With Override post count on, the footer takes a second line for its counts.
 local overrideFooterHeight = 104
 -- The "To sell | Stats" switch at the top of the list.
 local switchHeight = 32
--- The AH stock bar: listed, to post, to vendor, to disenchant, and the room left.
-local stockColors = { listed = "gold", toPost = "textDim", toVendor = "sellVendor", toDisenchant = "sellDisenchant", kept = "faint" }
+-- The share bar: listed, to post, to vendor, to disenchant, and what stays in the bags.
+local shareColors = { listed = "gold", toPost = "textDim", toVendor = "sellVendor", toDisenchant = "sellDisenchant", kept = "faint" }
 local vendorRowHeight = 72
 -- The right card's RESULTS tiles and auction blocks, and its PRICE chart.
 local resultTileHeight, maxStripBlocks = 58, 30
@@ -99,7 +99,7 @@ local function buttonStateOf(row)
 	end
 end
 
--- Override AH stock in a row's Next chip: "Post 1 -> 2", the item's own count faint (a dash when it posted none).
+-- Override post count in a row's Next chip: "Post 1 -> 2", the item's own count faint (a dash when it posted none).
 local function overrideNextText(row)
 	local own = row.ownPostCount > 0 and tostring(row.ownPostCount) or "–"
 	return "Post " .. Style.Colorize("faint", own) .. " " .. Style.GlyphText("arrow", "gold") .. " " .. row.postCount
@@ -198,7 +198,7 @@ local actionButtonPadding = 36
 local function actionChipOf(row)
 	if not row then return nil end
 	if not row.isHidden and row.rowAction == "post" and row.postCount > 0 then
-		-- Override AH stock: the item's own count, an arrow and the new count.
+		-- Override post count: the item's own count, an arrow and the new count.
 		if row.ownPostCount and row.ownPostCount ~= row.postCount then return "gold", overrideNextText(row) end
 		return "gold", "Post " .. row.postCount
 	end
@@ -1171,7 +1171,7 @@ local function buildList(card, actions, measures)
 end
 
 ----------------------------------------------------------------------------------------------------
--- The picked item: where it sells, its AH stock and per post, your auctions, ON AH (the listings in the AH's order,
+-- The picked item: where it sells, its way and post count, your auctions, ON AH (the listings in the AH's order,
 -- yours as a fill), its value and SOLD by day
 ----------------------------------------------------------------------------------------------------
 local wayNames = { ah = "AH", vendor = "Vendor", de = "Disenchant", keep = "Keep" }
@@ -1242,8 +1242,8 @@ local function buildDetail(card, measures)
 	panel.postNote = Style.Text(content, Style.size.caption, "textDim")
 	local function setPerPost(value)
 		local row = panel.row
-		value = math.max(0, math.min(row.ahShare, math.floor(value)))
-		Planner.SetSellingPerPost(row.itemID, value < row.ahShare and value or -1)
+		-- The count as given: only the All pick saves All, which posts every copy, also ones that come later.
+		Planner.SetSellingPerPost(row.itemID, math.max(0, math.min(row.ahShare, math.floor(value))))
 	end
 	panel.postStepper = Style.NumberStepper(content, setPerPost)
 	-- The mouse wheel over the count box steps the count; anywhere else it scrolls the card. A wheel that was
@@ -1282,51 +1282,21 @@ local function buildDetail(card, measures)
 	panel.bill.note:SetText("Back when it sells, lost if it expires")
 	panel.postPicks = {}
 	for index, pick in ipairs({ function() return 1 end, function(row) return math.max(1, math.floor(row.ahShare / 2)) end, function(row) return row.ahShare end }) do
-		local button = Style.Button(content, "1", "quiet", function() setPerPost(pick(panel.row)) end, nil, 28)
+		local button = Style.Button(content, "1", "quiet", function()
+			if index == 3 then Planner.SetSellingPerPost(panel.row.itemID, -1) else setPerPost(pick(panel.row)) end
+		end, nil, 28)
 		button.countOf = pick
 		panel.postPicks[index] = button
 	end
-	-- AH STOCK: "All | Max", the reset glyph, the count.
-	panel.stockCaption = caption("AH STOCK")
-	panel.stockSwitch = Style.Segment(content, { "All", "Max" }, function(index)
-		local row = panel.row
-		if index == 1 then
-			Planner.SetSellingStock(row.itemID, math.huge)
-		else
-			-- Max: the default when it has a number, else what you hold now.
-			Planner.SetSellingStock(row.itemID, row.stockDefault < math.huge and row.stockDefault or row.ahCount + row.bags - row.boundCount)
-		end
-	end)
-	panel.stockReset = Style.GlyphButton(content, "reset", function() Planner.SetSellingStock(panel.row.itemID, nil) end)
-	Style.SetTooltip(panel.stockReset, function()
-		local default = panel.row.stockDefault
-		return "Reset to " .. (default == math.huge and "All" or tostring(default))
-	end)
-	panel.stockStepper = Style.NumberStepper(content, function(value) Planner.SetSellingStock(panel.row.itemID, value) end)
-	-- Override AH stock on: "Max 2" with the override's count in gold, "Override" on the caption's right.
-	panel.stockOverride = CreateFrame("Frame", nil, content)
-	panel.stockOverride:SetHeight(32)
-	panel.stockOverride:EnableMouse(true)
-	panel.stockOverride.text = Style.Text(panel.stockOverride, Style.size.body, "text")
-	panel.stockOverride.text:SetPoint("LEFT")
-	panel.stockOverrideNote = Style.Text(content, Style.size.caption, "textDim")
-	panel.stockOverrideNote:SetText("Override")
-	Style.SetTooltip(panel.stockOverride, function()
-		local own = panel.row.ownStock
-		return "Override AH stock", "Until you leave AH. Its own: " .. (own == math.huge and "All" or tostring(own))
-	end)
-	-- The bar: listed, to post, to vendor, to disenchant, what stays in the bags, and the room left under the stock.
-	panel.stockBar = CreateFrame("Frame", nil, content)
-	panel.stockBar:SetHeight(10)
-	panel.stockParts = {}
-	for _, key in ipairs({ "listed", "toPost", "toVendor", "toDisenchant", "kept", "room" }) do
-		panel.stockParts[key] = Style.Fill(panel.stockBar, "ARTWORK", key == "room" and "white" or stockColors[key], key == "room" and 0.08 or 1)
+	-- The bar: listed, to post, to vendor, to disenchant, and what stays in the bags.
+	panel.shareBar = CreateFrame("Frame", nil, content)
+	panel.shareBar:SetHeight(10)
+	panel.shareParts = {}
+	for _, key in ipairs({ "listed", "toPost", "toVendor", "toDisenchant", "kept" }) do
+		panel.shareParts[key] = Style.Fill(panel.shareBar, "ARTWORK", shareColors[key], 1)
 	end
-	panel.stockMark = Style.Fill(panel.stockBar, "OVERLAY", "text")
-	panel.stockMark:SetWidth(2)
-	panel.stockMarkLabel = Style.Text(content, Style.size.caption, "text")
 	panel.legend = {}
-	for index = 1, 6 do
+	for index = 1, 5 do
 		local entry = { square = Style.Fill(content, "ARTWORK", "white"), count = Style.Text(content, Style.size.title, "text", true),
 			label = Style.Text(content, Style.size.caption, "textDim") }
 		entry.square:SetSize(10, 10)
@@ -1599,7 +1569,7 @@ local function buildDetail(card, measures)
 		end
 		-- POST AT, with the count the next post takes.
 		local canPost = row.rowAction == "post" and not row.isHidden
-		-- Override AH stock posts its whole count in one click: no count to pick.
+		-- Override post count sets the count: no count to pick.
 		local canPick = canPost and not row.isOverridden
 		for _, region in ipairs({ panel.postCaption, panel.postNote }) do region:SetShown(canPost) end
 		panel.postStepper:SetShown(canPick)
@@ -1723,54 +1693,25 @@ local function buildDetail(card, measures)
 			end
 			y = y + 10
 		end
-		local isAuction = row.way == "ah"
-		-- Read now, not from the row: a row that waits for its post keeps its state from before the switch.
-		local isOverride = isAuction and (row.isOverridden or Planner.SellingStockOverride())
-		panel.stockCaption:SetShown(isAuction)
-		panel.stockSwitch:SetShown(isAuction and not isOverride)
-		panel.stockOverride:SetShown(isOverride)
-		panel.stockOverrideNote:SetShown(isOverride)
-		if not isAuction then
-			panel.stockStepper:Hide()
-			panel.stockReset:Hide()
-		elseif isOverride then
-			placeCaption(panel.stockCaption)
-			panel.stockOverrideNote:ClearAllPoints()
-			panel.stockOverrideNote:SetPoint("RIGHT", panel.stockCaption, "LEFT", width, 0)
-			panel.stockStepper:Hide()
-			panel.stockReset:Hide()
-			panel.stockOverride.text:SetText("Max " .. Style.Colorize("gold", row.stock == math.huge and "All" or tostring(row.stock)))
-			panel.stockOverride:SetWidth(panel.stockOverride.text:GetStringWidth() + 4)
-			panel.stockOverride:ClearAllPoints()
-			panel.stockOverride:SetPoint("TOPLEFT", 0, -y)
-			y = y + 32 + 10
-		else
-			placeCaption(panel.stockCaption)
-			local isAll = row.stock == math.huge
-			panel.stockSwitch:Select(isAll and 1 or 2)
-			placeSwitch(panel.stockSwitch, panel.stockReset, panel.stockStepper, row.isOwnStock, not isAll and row.stock or nil, 9999)
-		end
 		y = y + 14
-		-- The bar: listed, to post, to vendor, to disenchant, what stays; with room left under the stock a faint part.
+		-- The bar: listed, to post, to vendor, to disenchant, what stays in the bags.
 		for _, entry in ipairs(panel.legend) do
 			for _, region in pairs(entry) do region:Hide() end
 		end
-		local isAll = row.stock == math.huge
-		local room = (isAll or not isAuction) and 0 or math.max(0, row.stock - row.ahCount - row.ahShare)
 		local parts = { { "listed", row.ahCount, "listed" }, { "toPost", row.ahShare, "to post" }, { "toVendor", row.vendorCount, "to vendor" },
-			{ "toDisenchant", row.disenchantCount, "to disenchant" }, { "kept", row.keepCount, "stay in bags" }, { "room", room, "room" } }
-		local total = row.ahCount + row.ahShare + row.vendorCount + row.disenchantCount + row.keepCount + room
-		panel.stockBar:SetShown(total > 0)
-		panel.stockBar:ClearAllPoints()
-		panel.stockBar:SetPoint("TOPLEFT", 0, -y)
-		panel.stockBar:SetWidth(width)
+			{ "toDisenchant", row.disenchantCount, "to disenchant" }, { "kept", row.keepCount, "stay in bags" } }
+		local total = row.ahCount + row.ahShare + row.vendorCount + row.disenchantCount + row.keepCount
+		panel.shareBar:SetShown(total > 0)
+		panel.shareBar:ClearAllPoints()
+		panel.shareBar:SetPoint("TOPLEFT", 0, -y)
+		panel.shareBar:SetWidth(width)
 		local x, legendIndex = 0, 0
 		local legendWidth = math.floor(width / 3)
 		-- A label wraps in its third; a legend line is as high as its most wrapped label.
 		local labelRoom, legendLineTop, legendLineLines = legendWidth - 18 - 8, 0, 1
 		for _, part in ipairs(parts) do
 			local key, count, label = part[1], part[2], part[3]
-			local texture = panel.stockParts[key]
+			local texture = panel.shareParts[key]
 			texture:SetShown(count > 0 and total > 0)
 			if count > 0 and total > 0 then
 				local partWidth = math.max(4, (width - 8) * count / total)
@@ -1787,10 +1728,10 @@ local function buildDetail(card, measures)
 						legendLineTop, legendLineLines = legendLineTop + 48 + (legendLineLines - 1) * 18, 1
 					end
 					local legendY = y + 18 + legendLineTop
-					if key == "room" then entry.square:SetColorTexture(1, 1, 1, 0.16) else entry.square:SetColorTexture(unpack(Style.color[stockColors[key]])) end
+					entry.square:SetColorTexture(unpack(Style.color[shareColors[key]]))
 					entry.square:ClearAllPoints()
 					entry.square:SetPoint("TOPLEFT", legendX, -(legendY + 6))
-					entry.count:SetText((key == "toVendor" or key == "toDisenchant") and Style.Colorize(stockColors[key], tostring(count)) or tostring(count))
+					entry.count:SetText((key == "toVendor" or key == "toDisenchant") and Style.Colorize(shareColors[key], tostring(count)) or tostring(count))
 					entry.count:ClearAllPoints()
 					entry.count:SetPoint("TOPLEFT", legendX + 18, -legendY)
 					-- What that share brings: the vendor's gold, or about what its materials sell for.
@@ -1807,21 +1748,6 @@ local function buildDetail(card, measures)
 					for _, region in pairs(entry) do region:Show() end
 				end
 			end
-		end
-		-- The mark where the stock ends and the rest (to vendor, to disenchant, or what stays in the bags) starts, with the
-		-- stock over it.
-		local hasMark = isAuction and not isAll and row.vendorCount + row.disenchantCount + row.keepCount > 0 and total > 0
-		panel.stockMark:SetShown(hasMark)
-		panel.stockMarkLabel:SetShown(hasMark)
-		if hasMark then
-			local markX = (width - 8) * (row.ahCount + row.ahShare) / total + 2
-			panel.stockMark:ClearAllPoints()
-			panel.stockMark:SetPoint("TOPLEFT", markX - 1, 6)
-			panel.stockMark:SetHeight(22)
-			-- A stock under what is listed, or 1 posted over it, ends where the AH parts end.
-			panel.stockMarkLabel:SetText(tostring(math.max(row.stock, row.ahCount + row.ahShare)))
-			panel.stockMarkLabel:ClearAllPoints()
-			panel.stockMarkLabel:SetPoint("BOTTOM", content, "TOPLEFT", markX, -(y - 10))
 		end
 		if total > 0 then y = y + 18 + legendLineTop + 48 + (legendLineLines - 1) * 18 + 4 end
 		-- RESULTS: your own of all time in four tiles, then a block per auction (the last 30, oldest left). The hover lists
@@ -2402,18 +2328,18 @@ function Planner.BuildSellingTab(panel)
 		refresh()
 	end)
 	auctionPart.duration:SetPoint("LEFT", auctionPart.durationLabel, "RIGHT", 8, 0)
-	-- Override AH stock (only at AH): a switch, its label and, while on, "until you leave AH" and a line with the counts.
-	auctionPart.override = Style.Switch(auctionPart, function(isOn) Planner.SetSellingStockOverride(isOn) end)
+	-- Override post count (only at AH): a switch, its label and, while on, "until you leave AH" and a line with the counts.
+	auctionPart.override = Style.Switch(auctionPart, function(isOn) Planner.SetSellingPostOverride(isOn) end)
 	auctionPart.overrideLabel = Style.Text(auctionPart, Style.size.body, "text")
-	auctionPart.overrideLabel:SetText("Override AH stock")
+	auctionPart.overrideLabel:SetText("Override post count")
 	auctionPart.overrideLabel:SetPoint("LEFT", auctionPart.override, "RIGHT", 10, 0)
 	-- The label is part of the switch's click.
-	auctionPart.override:SetHitRectInsets(0, -(10 + textWidth(measures.bodySemibold, "Override AH stock")), 0, 0)
+	auctionPart.override:SetHitRectInsets(0, -(10 + textWidth(measures.bodySemibold, "Override post count")), 0, 0)
 	auctionPart.overrideUntil = Style.Text(auctionPart, Style.size.caption, "textDim")
 	auctionPart.overrideUntil:SetText("until you leave AH")
 	auctionPart.overrideUntil:SetPoint("LEFT", auctionPart.overrideLabel, "RIGHT", 12, 0)
 	Style.SetTooltip(auctionPart.override, function()
-		return "Override AH stock", "Every item holds the same count at AH, instead of its own AH stock, until you leave AH"
+		return "Override post count", "Every item posts the same count per click, instead of its own, until you leave AH"
 	end)
 	-- The counts line, made at the first use of the override: most visits never need it.
 	local function buildOverrideCounts()
@@ -2471,7 +2397,7 @@ function Planner.BuildSellingTab(panel)
 	local function fillAuctionFooter(selling, bodyWidth)
 		local button = selling.button
 		auctionPart.duration:Select(settings.sellingPostDuration)
-		local isOverride, eachCount, stackableCount = Planner.SellingStockOverride()
+		local isOverride, eachCount, stackableCount = Planner.SellingPostOverride()
 		local isAtAuction = Planner.isAuctionHouseOpen
 		auctionPart.override:SetShown(isAtAuction)
 		auctionPart.overrideLabel:SetShown(isAtAuction)
@@ -2498,7 +2424,7 @@ function Planner.BuildSellingTab(panel)
 		auctionPart.count:SetText(button.index .. " of " .. button.count)
 		local overrideWidth, countsWidth = 0, 0
 		if isAtAuction then
-			overrideWidth = 36 + 10 + textWidth(measures.bodySemibold, "Override AH stock") + 24
+			overrideWidth = 36 + 10 + textWidth(measures.bodySemibold, "Override post count") + 24
 			if isOverride then
 				overrideWidth = overrideWidth + 12 + textWidth(measures.caption, "until you leave AH")
 				countsWidth = auctionPart.counts:GetWidth() + 24
@@ -2540,7 +2466,7 @@ function Planner.BuildSellingTab(panel)
 		local vendorMarked = Planner.isMerchantOpen and selling.VendorMarked()
 		local isVendor = Planner.isMerchantOpen and (#selling.vendorRows > 0 or #vendorMarked.marked > 0 or #vendorMarked.kept > 0)
 		local hasFooter = isVendor or #selling.rows > 0
-		local isOverrideFooter = hasFooter and not isVendor and Planner.isAuctionHouseOpen and Planner.SellingStockOverride()
+		local isOverrideFooter = hasFooter and not isVendor and Planner.isAuctionHouseOpen and Planner.SellingPostOverride()
 		local footerNow = isOverrideFooter and overrideFooterHeight or footerHeight
 		footer:SetHeight(footerNow)
 		local inset = hasFooter and (footerNow + gap) or 0

@@ -1,13 +1,13 @@
 -- Selling: every craft and catch of your characters, the consumables your plan does not keep, gray items and the items
--- you add. Each item sells at AH, at a vendor, is disenchanted or is kept; at AH it has an AH stock (listed and in the bags together):
--- the bags fill it, the rest goes the rest way: to a vendor, or disenchanted when that pays more. While the AH is open it
+-- you add. Each item sells at AH, at a vendor, is disenchanted or is kept; at AH every copy you can post is To post, a
+-- soulbound one goes the rest way: to a vendor, or disenchanted when that pays more. While the AH is open it
 -- reads your auctions and searches the items in your bags or at AH about every 10 s; one button (and its key) posts or
 -- cancels for the picked row, and on a character with Disenchant casts it on the next item to disenchant. At a vendor
 -- one button sells the vendor counts. Rules: spec/selling.md.
 -- Saved in ForeverPlannerDB.selling: auctions (your active ones by auction id: item, price, count, end time, character GUID, so a sold
 -- notice knows its item and price after a reload), sold (sales whose gold is still in the mail), noted (auction ids
--- already noted as sold), added (items you added), stocks (the AH stock of an item that is not a craft, -1 for All; a
--- craft's is its recipe's AH count), ways (AH, vendor or disenchant you set), perPost (how many one post takes, -1 for all, 0 for none;
+-- already noted as sold), added (items you added), stocks (no longer read: an old save without it resets its ways
+-- once), ways (AH, vendor or disenchant you set), perPost (how many one post takes, -1 for all, 0 for none;
 -- none saved: 1 for an item that does not stack, else all),
 -- and firstValues (each item's first AH price: the estimate at its first craft or catch, else its first post). Sold,
 -- unsold, gold and deposits per item are in AuctionResults.lua.
@@ -63,8 +63,8 @@ local loopGeneration = 0
 local visit = 0
 -- addedVersion: the items you added changed.
 local version, addedVersion = 0, 0
--- Override AH stock (spec/selling.md): true while on, for this AH visit only. Its counts are in the settings.
-local isStockOverride = false
+-- Override post count (spec/selling.md): true while on, for this AH visit only. Its counts are in the settings.
+local isPostOverride = false
 -- This vendor visit's counts you changed: itemID to count. Cleared when the vendor closes.
 local vendorPicks = {}
 local viewCache = {}
@@ -223,21 +223,13 @@ local function isSellingItem(itemID)
 end
 Planner.SellingIsTracked = isSellingItem
 
--- An item's AH stock: how many to hold for AH, listed and in the bags together. A craft's is its recipe's AH count
--- (Professions, the same number), an added item's your own count, else All. An item no vendor buys starts at All, and
--- what is over its stock stays in the bags. Returns the stock (math.huge for All), its default, whether you set it, and
--- whether a vendor buys the item.
-local function stockOf(itemID)
+-- The count the way rule weighs (Planner.SaleValue): a craft's recipe AH count from Professions, else All
+-- (math.huge). Also whether a vendor buys the item.
+local function ruleCountOf(itemID)
 	local canVendor = vendorSellPrice(itemID) ~= nil
 	local recipe = Planner.RecipeOfItem(itemID)
-	if recipe then
-		local own = ForeverPlannerDB.auctionSalesByRecipe[recipe.spellID]
-		if not canVendor then return own and (own < 0 and math.huge or own) or math.huge, math.huge, own ~= nil, false end
-		local count, default = Planner.AuctionSalesCount(recipe)
-		return count, default, own ~= nil, true
-	end
-	local own = saved().stocks[itemID]
-	return own and (own < 0 and math.huge or own) or math.huge, math.huge, own ~= nil, canVendor
+	if recipe and canVendor then return Planner.AuctionSalesCount(recipe), true end
+	return math.huge, canVendor
 end
 
 -- An item that does not stack (gear, bags). Before its info loads, weapons, armor, bags and quivers count as not
@@ -250,8 +242,8 @@ local function isSingleItem(itemID)
 		or classID == Enum.ItemClass.Quiver
 end
 
--- Override AH stock's count for an item: one that does not stack takes "each item", the rest "each stackable item".
-local function overrideStockOf(itemID)
+-- Override post count's count for an item: one that does not stack takes "each item", the rest "each stackable item".
+local function overridePostOf(itemID)
 	local settings = ForeverPlannerDB.settings
 	return isSingleItem(itemID) and settings.sellingOverrideEach or settings.sellingOverrideStackable
 end
@@ -632,13 +624,13 @@ end
 -- rest way, by the Professions tab's rule (Planner.SaleValue, a craft with its AH count). An
 -- item with no AH price yet goes to AH, so it gets checked, unless disenchanting wins over the vendor. Returns the way,
 -- the never-listed guess (the craft's cost plus the markup, before the cut) when the AH has no price for it, and the
--- rest way ("vendor" or "de": where what is over the AH stock goes).
--- itemID to { way, guess, restWay, stock, costEach, canVendor, priceVersion, searchCount, disenchantVersion }: an AH answer changes one
+-- rest way ("vendor" or "de": where a soulbound copy goes).
+-- itemID to { way, guess, restWay, ruleCount, costEach, canVendor, priceVersion, searchCount, disenchantVersion }: an AH answer changes one
 -- item's price, so the others keep theirs (Planner.PriceChangedItems); a disenchantable item's way also drops with the
 -- disenchant version (material prices, the enchanter state).
 local wayCache = {}
-local function computeWay(itemID, source, stock, canVendor)
-	local _, sellsTo, auctionNet, _, isGuess, _, restWay = Planner.SaleValue(itemID, source.costEach, source.kind == "craft" and stock or nil)
+local function computeWay(itemID, source, ruleCount, canVendor)
+	local _, sellsTo, auctionNet, _, isGuess, _, restWay = Planner.SaleValue(itemID, source.costEach, source.kind == "craft" and ruleCount or nil)
 	local guess = isGuess and auctionNet and math.floor(auctionNet / (1 - Planner.auctionCut) + 0.5) or nil
 	if source.consumable and canVendor then
 		local consumable = source.consumable
@@ -650,9 +642,9 @@ local function computeWay(itemID, source, stock, canVendor)
 	return sellsTo, guess, restWay
 end
 
-local function ruleWay(itemID, source, stock, canVendor)
+local function ruleWay(itemID, source, ruleCount, canVendor)
 	local cached = wayCache[itemID]
-	if cached and cached.stock == stock and cached.source == source.kind and cached.costEach == source.costEach and cached.canVendor == canVendor
+	if cached and cached.ruleCount == ruleCount and cached.source == source.kind and cached.costEach == source.costEach and cached.canVendor == canVendor
 		and (not cached.disenchantVersion or cached.disenchantVersion == Planner.DisenchantVersion()) then
 		local changedItems = Planner.PriceChangedItems(cached.priceVersion, cached.searchCount)
 		if cached.priceVersion == Planner.priceVersion and cached.searchCount == Planner.priceSearchCount or (changedItems and not changedItems[itemID]) then
@@ -660,9 +652,9 @@ local function ruleWay(itemID, source, stock, canVendor)
 			return cached.way, cached.guess, cached.restWay
 		end
 	end
-	local way, guess, restWay = computeWay(itemID, source, stock, canVendor)
+	local way, guess, restWay = computeWay(itemID, source, ruleCount, canVendor)
 	local isDisenchantable = select(2, Planner.DisenchantValue(itemID)) ~= nil
-	wayCache[itemID] = { way = way, guess = guess, restWay = restWay, stock = stock, source = source.kind, costEach = source.costEach, canVendor = canVendor,
+	wayCache[itemID] = { way = way, guess = guess, restWay = restWay, ruleCount = ruleCount, source = source.kind, costEach = source.costEach, canVendor = canVendor,
 		priceVersion = Planner.priceVersion,
 		searchCount = Planner.priceSearchCount, disenchantVersion = isDisenchantable and Planner.DisenchantVersion() or nil }
 	return way, guess, restWay
@@ -698,7 +690,7 @@ local function auctionWorth(itemID, price, vendor, disenchant, restWay)
 	-- An auction holds as many items as a sold one did on average (gear: one).
 	local itemsPerAuction = sold > 0 and math.max(1, items / sold) or 1
 	worth.depositEach = unsold > 0 and math.floor(deposits / unsold / itemsPerAuction + 0.5) or 0
-	-- Not sold, it goes the rest way, as the rule sends what is over the AH stock.
+	-- Not sold, it goes the rest way.
 	if restWay == "de" and worth.disenchant then
 		worth.fallback, worth.fallbackWay = worth.disenchant, "de"
 	elseif worth.vendor then
@@ -726,9 +718,8 @@ end
 
 -- kind: "first", "ahead", "undercut", "notListed", "vendor" (all of it goes to a vendor), "disenchant" (to disenchant),
 -- "kept" or nil (not checked). nextKind: "post", "cancel", "disenchant" (only on a character that knows Disenchant) or
--- nil. way: "ah", "vendor", "de" or "keep". At AH the bags split by the AH stock: the room at AH (the stock less what is
--- listed) is the AH share, the rest goes the rest way (to a vendor, or disenchanted). What the carry plan needs stays in
--- the bags.
+-- nil. way: "ah", "vendor", "de" or "keep". At AH every copy that can be posted is the AH share; a soulbound one goes
+-- the rest way (to a vendor, or disenchanted). What the carry plan needs stays in the bags.
 -- source: { kind = "craft", "catch", "added" or "consumable", costEach, consumable (its Consumables sell row), carry,
 -- professionNeed (what the logged-in character's Professions plans take, Planner.ProfessionNeeds) }.
 local function rowState(itemID, bags, boundCount, source)
@@ -754,14 +745,9 @@ local function rowState(itemID, bags, boundCount, source)
 		if not highest or auction.price > highest.price then highest = auction end
 		if auction.endsAt and (not endsAt or auction.endsAt < endsAt) then endsAt = auction.endsAt end
 	end
-	local stock, stockDefault, isOwnStock, canVendor = stockOf(itemID)
-	-- The way follows the item's own stock; the override changes only how many go to AH.
-	local defaultWay, guessPrice, restWay = ruleWay(itemID, source, stock, canVendor)
-	local ownStock = stock
-	local isOverridden = isStockOverride and Planner.isAuctionHouseOpen
-	-- It sets the count both ways, like Duration. A lower count leaves the rest in the bags: the vendor and disenchant
-	-- shares follow the item's own stock.
-	if isOverridden then stock = overrideStockOf(itemID) end
+	local ruleCount, canVendor = ruleCountOf(itemID)
+	local defaultWay, guessPrice, restWay = ruleWay(itemID, source, ruleCount, canVendor)
+	local isOverridden = isPostOverride and Planner.isAuctionHouseOpen
 	local ownWay = Planner.NeverSellIDs()[itemID] and "keep" or data.ways[itemID]
 	-- Your Disenchant holds only while the item can be disenchanted (only with Count disenchanting).
 	if ownWay == "de" and not Planner.CanDisenchant(itemID, false) then ownWay = nil end
@@ -772,23 +758,22 @@ local function rowState(itemID, bags, boundCount, source)
 	local professionKeep = way == "keep" and 0 or math.min(bags - carryKeep, source.professionNeed or 0)
 	local free = bags - carryKeep - professionKeep
 	local freeBound = math.max(0, boundCount - carryKeep - professionKeep)
-	local ahShare = way == "ah" and math.min(free - freeBound, math.max(0, stock - ahCount)) or 0
-	local ownShare = way == "ah" and math.min(free - freeBound, math.max(0, ownStock - ahCount)) or 0
+	local ahShare = way == "ah" and free - freeBound or 0
 	-- The rest is disenchanted when that is the way (or AH's rest way); a soulbound copy only on a character that can
 	-- disenchant it (Planner.CanDisenchant), else it goes to a vendor.
-	local restCount = way == "keep" and 0 or (free - math.max(ahShare, ownShare))
+	local restCount = way == "keep" and 0 or (free - ahShare)
 	local disenchantCount = 0
 	if way == "de" or (way == "ah" and restWay == "de") then
 		local restBound = math.min(freeBound, restCount)
 		disenchantCount = restCount - restBound + (Planner.CanDisenchant(itemID, true) and restBound or 0)
 	end
 	local vendorCount = canVendor and (restCount - disenchantCount) or 0
-	-- Without a vendor what is over the stock stays in the bags.
+	-- Without a vendor the rest stays in the bags.
 	local keepCount = bags - ahShare - vendorCount - disenchantCount
 	local disenchantWorth, disenchantBand = Planner.DisenchantValue(itemID)
 	local isCommodity = isCommodityItem(itemID)
 	local row = { itemID = itemID, bags = bags, boundCount = boundCount, ahCount = ahCount, ownLowest = ownLowest, isCommodity = isCommodity, check = check,
-		stock = stock, stockDefault = stockDefault, isOwnStock = isOwnStock, ownStock = ownStock, isOverridden = isOverridden, canVendor = canVendor, vendorCount = vendorCount, keepCount = keepCount, ahShare = ahShare,
+		isOverridden = isOverridden, canVendor = canVendor, vendorCount = vendorCount, keepCount = keepCount, ahShare = ahShare,
 		disenchantCount = disenchantCount, disenchantWorth = disenchantWorth, isDisenchantable = disenchantBand ~= nil, restWay = restWay,
 		carryKeep = way == "keep" and 0 or carryKeep, professionKeep = professionKeep, isAdded = data.added[itemID] ~= nil, source = source.kind, consumable = source.consumable,
 		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil, perPost = perPostOf(itemID), endsAt = endsAt, auctions = auctions,
@@ -823,30 +808,25 @@ local function rowState(itemID, bags, boundCount, source)
 	elseif ownedByItem and ahCount == 0 and ahShare > 0 then
 		row.kind = "notListed"
 	end
-	-- Ahead at AH with the stock full: 1 more from the bags at the same price goes first (newest first), where a cancel
-	-- would lose its deposit. At most 1 over the stock, until the oldest ends.
-	if Planner.isAuctionHouseOpen and row.kind == "ahead" and ahShare == 0 and ahCount <= stock and way == "ah" and free - freeBound > 0 then
-		ahShare = 1
-		-- Not a soulbound copy: those are in the vendor share when this character cannot disenchant them.
-		if disenchantCount > 0 then disenchantCount = disenchantCount - 1 elseif vendorCount > 0 then vendorCount = vendorCount - 1 else keepCount = keepCount - 1 end
-		row.ahShare, row.vendorCount, row.disenchantCount, row.keepCount = ahShare, vendorCount, disenchantCount, keepCount
-	end
 	-- Any row with an AH share in the bags can post (also a first one: more at the same price); the rows that are not
 	-- first need it (nextKind). With none listed: Auctionator's price, else a craft's never-listed guess. While the checks
 	-- run, a post or cancel waits for this visit's check: your list alone would post at an old price.
 	local isCheckDue = not ForeverPlannerDB.settings.isAuctionChecksOff
 	local postPrice = ahShare > 0 and (check or (row.kind == "notListed" and not isCheckDue)) and (lowest or Planner.AuctionPrice(itemID) or guessPrice)
 	if postPrice then
-		-- The override posts its whole count in one click, whatever the item's Per post.
-		row.postPrice, row.postCount = postPrice, isOverridden and ahShare or math.min(ahShare, row.perPost or ahShare)
-		-- With the override: what the item's own stock would post, for the row's "Post 1 -> 2".
-		if isOverridden then row.ownPostCount = math.min(ownShare, row.perPost or ownShare) end
+		local ownPostCount = math.min(ahShare, row.perPost or ahShare)
+		-- The override's count, whatever the item's Per post (also None). A first row only tops up to it: a buffer while
+		-- you are away.
+		local overrideCount = isOverridden and overridePostOf(itemID)
+		if overrideCount and row.kind == "first" then overrideCount = math.max(0, overrideCount - ahCount) end
+		row.postPrice, row.postCount = postPrice, overrideCount and math.min(ahShare, overrideCount) or ownPostCount
+		-- With the override: what the item's own Per post would post, for the row's "Post 1 -> 2".
+		if isOverridden then row.ownPostCount = ownPostCount end
 		row.isGuessPrice = not lowest and not Planner.AuctionPrice(itemID)
 		local vendorPrice = vendorSellPrice(itemID)
 		row.isUnderVendor = vendorPrice ~= nil and postPrice * (1 - Planner.auctionCut) < vendorPrice
 		row.rowAction = "post"
-	-- A lower override never turns the item's own post into a cancel: that would lose the deposit.
-	elseif ownedByItem and highest and row.kind ~= "first" and (check or not isCheckDue) and not (isOverridden and ownShare > 0) then
+	elseif ownedByItem and highest and row.kind ~= "first" and (check or not isCheckDue) then
 		row.cancelAuction, row.rowAction = highest, "cancel"
 	end
 	-- Disenchant counts when a copy in the bags can be disenchanted here: all soulbound only on an enchanter.
@@ -860,8 +840,8 @@ local function rowState(itemID, bags, boundCount, source)
 	if row.kind and row.kind ~= "first" and row.kind ~= "vendor" and row.kind ~= "disenchant" and row.kind ~= "kept" and not isNoneToPost and not row.isAheadCancel then
 		row.nextKind = row.rowAction
 	end
-	-- Override AH stock: a first row the override gave more to post needs that post too.
-	if row.kind == "first" and isOverridden and ahShare > ownShare then row.nextKind = "post" end
+	-- Override post count: a first row with fewer listed than its count needs its top-up post too.
+	if row.kind == "first" and isOverridden and row.rowAction == "post" and row.postCount > 0 then row.nextKind = "post" end
 	-- Disenchanting comes after a post or cancel, and only where this character knows the spell.
 	row.canCastDisenchant = disenchantCount > 0 and IsPlayerSpell(disenchantSpellID) and Planner.HasDisenchantSkill(itemID)
 	if not row.nextKind and row.canCastDisenchant then row.nextKind = "disenchant" end
@@ -1007,7 +987,7 @@ function Planner.SellingRows()
 	local pickedItemID = windowState.sellingPick
 	if not Planner.isMerchantOpen and next(vendorPicks) then vendorPicks = {} end
 	local rowsKey = table.concat({ version, ForeverPlannerDB.craftHistory.version, Planner.bagsVersion, Planner.planVersion,
-		tostring(Planner.isAuctionHouseOpen), tostring(Planner.isMerchantOpen), tostring(isStockOverride), ForeverPlannerDB.auctionCountsVersion or 0, Planner.itemDataVersion or 0, visit, Planner.auctionResultsVersion, Planner.professionNeedsVersion }, ":")
+		tostring(Planner.isAuctionHouseOpen), tostring(Planner.isMerchantOpen), tostring(isPostOverride), ForeverPlannerDB.auctionCountsVersion or 0, Planner.itemDataVersion or 0, visit, Planner.auctionResultsVersion, Planner.professionNeedsVersion }, ":")
 	-- New Professions needs can move a row out of TO DO: the rows take their group again once.
 	if lastNeedsVersion ~= Planner.professionNeedsVersion then
 		if lastNeedsVersion then frozenOrder, frozenGroup = nil, {} end
@@ -1253,20 +1233,6 @@ function Planner.SetSellingHidden(itemID, isHidden)
 	saved().hidden[itemID] = isHidden or nil
 	-- Shown again: its line is old, it waits for a new check before a post.
 	if not isHidden then checks[itemID] = nil end
-	changedNow()
-end
-
--- count: the item's AH stock, math.huge for All, nil for its default. A craft's is its recipe's AH count, so
--- Professions plans with the same number.
-function Planner.SetSellingStock(itemID, count)
-	local value = count == math.huge and -1 or count
-	local recipe = Planner.RecipeOfItem(itemID)
-	if recipe then
-		ForeverPlannerDB.auctionSalesByRecipe[recipe.spellID] = value
-		Planner.AuctionCountsChanged()
-	else
-		saved().stocks[itemID] = value
-	end
 	changedNow()
 end
 
@@ -1693,7 +1659,7 @@ function fillNotice()
 	notice.chip:SetPoint("LEFT", notice, "LEFT", x, 0)
 	x = x + notice.chip:GetWidth() + 8
 	if row.rowAction == "post" then notice.action:SetLabel("Post " .. row.postCount, Style.GoldText(row.postPrice)) else notice.action:SetLabel("Cancel") end
-	-- The click does what the button shows, or nothing: the row can change under it (Override AH stock, a new price).
+	-- The click does what the button shows, or nothing: the row can change under it (Override post count, a new price).
 	notice.action.shown = { row.rowAction, row.postPrice, row.postCount, row.cancelAuction and row.cancelAuction.auctionID }
 	notice.action.itemID = row.itemID
 	notice.action:SetEnabled(not InCombatLockdown() and Planner.SellingBlocker() == nil)
@@ -1877,10 +1843,10 @@ local function readOwned()
 	changed()
 end
 
--- Override AH stock: every item holds the same stock at AH until it closes (overrideStockOf).
-function Planner.SellingStockOverride()
+-- Override post count: every item posts the same count per click until AH closes (overridePostOf).
+function Planner.SellingPostOverride()
 	local settings = ForeverPlannerDB.settings
-	return isStockOverride and Planner.isAuctionHouseOpen, settings.sellingOverrideEach, settings.sellingOverrideStackable
+	return isPostOverride and Planner.isAuctionHouseOpen, settings.sellingOverrideEach, settings.sellingOverrideStackable
 end
 
 -- A row the override gives a post (or takes it from) changes group once, at the player's own click.
@@ -1889,8 +1855,8 @@ local function overrideChanged()
 	changedNow()
 end
 
-function Planner.SetSellingStockOverride(isOn)
-	isStockOverride = isOn and Planner.isAuctionHouseOpen or false
+function Planner.SetSellingPostOverride(isOn)
+	isPostOverride = isOn and Planner.isAuctionHouseOpen or false
 	overrideChanged()
 end
 
@@ -1916,14 +1882,14 @@ function Planner.HandleSellingEvent(event, ...)
 	if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then
 		-- After the main frame set Planner.isAuctionHouseOpen.
 		if ... == Enum.PlayerInteractionType.Auctioneer then
-			frozenOrder, frozenGroup, visit, isStockOverride = nil, {}, visit + 1, false
+			frozenOrder, frozenGroup, visit, isPostOverride = nil, {}, visit + 1, false
 		end
 	elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
-		if ... == Enum.PlayerInteractionType.Auctioneer then isStockOverride = false end
+		if ... == Enum.PlayerInteractionType.Auctioneer then isPostOverride = false end
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		ownedByItem, pendingByItem, failedByItem, postedByItem, frozenOrder, isOwnedQueryDue = nil, {}, {}, {}, nil, false
 		cancelledIDs = {}
-		isStockOverride, isListHeld, isHeldBehind = false, false, false
+		isPostOverride, isListHeld, isHeldBehind = false, false, false
 		frozenGroup = {}
 		isLoopRunning, loopGeneration = false, loopGeneration + 1
 		pass, nextPassAt, Planner.sellingChangedAt, Planner.isAuctionatorSearching = nil, 0, {}, nil

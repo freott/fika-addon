@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.220.0", date = "2026-12-11", entries = {
+		{ title = "Override post count", author = "Fredrik", text = "AH stock is gone: Selling posts your Per post count each click, and the footer switch now overrides that count until you leave AH.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.219.1", date = "2026-12-11", entries = {
 		{ title = "Cancel clears its row", author = "Fredrik", text = "After you cancel an auction in Selling, the row no longer keeps offering Cancel for it.", addons = { "Fika Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.203.2", date = "2026-12-09", entries = {
 		{ title = "Public download link", author = "Fredrik", text = "Updates now download from a public link, so friends need no GitHub login.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.203.1", date = "2026-12-09", entries = {
-		{ title = "Path keeps made reagents", author = "Fredrik", text = "Your path keeps making bolts and other reagents you bought the materials for, and making them wins when it is cheaper than buying.", addons = { "Fika Planner" } },
 	} },
 }
