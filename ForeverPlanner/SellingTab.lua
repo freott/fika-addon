@@ -192,7 +192,7 @@ local function cancelLostText(row)
 	return lost and lost > 0 and Style.Colorize("redHi", "-" .. Style.GoldText(lost, "plain") .. " lost") or nil
 end
 
--- The row's action button: what a click on it or a right-click on the row does, its glyph in the action's color.
+-- The row's action button: what a click on it does, its glyph in the action's color.
 -- Nothing for None, a hidden row or no action. A disenchant is no button: casting needs the footer's secure button.
 local actionButtonPadding = 36
 local function actionChipOf(row)
@@ -223,11 +223,11 @@ local function showRowTooltip(frame, row)
 	if blocker then
 		add(blocker, "amber")
 	elseif not row.isHidden and not row.isPending and row.rowAction == "post" and row.postCount > 0 then
-		add("Right-click: Post " .. row.postCount .. " at " .. Style.GoldText(row.postPrice, "plain"), "text")
+		add("Post " .. row.postCount .. " at " .. Style.GoldText(row.postPrice, "plain"), "text")
 		add(Planner.SellingPostReceipt(row))
 	elseif not row.isHidden and not row.isPending and row.rowAction == "cancel" then
 		local lost = Planner.CancelDepositLost(row.itemID, row.cancelAuction.count)
-		add("Right-click: Cancel " .. row.cancelAuction.count .. ". Its deposit" .. (lost and (", " .. Style.GoldText(lost, "plain") .. ",") or "") .. " is lost.", "text")
+		add("Cancel " .. row.cancelAuction.count .. ". Its deposit" .. (lost and (", " .. Style.GoldText(lost, "plain") .. ",") or "") .. " is lost.", "text")
 	end
 	if row.consumable then add(Planner.SellWhyText(row.consumable)) end
 	if row.carryKeep > 0 then add(row.carryKeep .. " stay in your bags for your consumables plan") end
@@ -487,10 +487,11 @@ local function buildBagTray(list, actions, measures)
 	return tray
 end
 
--- A row's Post or Cancel button: any click on it does what a right-click on the row does, and its hover is the row's.
+-- A row's Post or Cancel button: a left-click does the row's Next, a right-click searches AH like the row; its hover
+-- is the row's.
 local function createActionButton(row)
-	local button = Style.Button(row, "", "quiet", function() row.onClick(row, "RightButton") end, "close", 26)
-	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	local button = Style.Button(row, "", "quiet", function() row.doNext(row) end, "close", 26)
+	Planner.SearchItemOnRightClick(button, function() return row.data.row and row.data.row.itemID end)
 	button:HookScript("OnEnter", function()
 		row:LockHighlight()
 		row.onEnter(row)
@@ -598,21 +599,28 @@ local function buildList(card, actions, measures)
 		turn:SetDuration(0.9)
 		row.state = Style.Text(row, Style.size.body)
 		Style.AddHighlight(row, 0.04)
-		-- Left-click picks the row; right-click does its Next (post with its count, or cancel) at once.
+		-- Left-click picks the row; right-click searches AH for its item, as every item in the planner does.
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 		function row.onClick(self, button)
 			local data = self.data
 			if data.kind == "group" then
-				if data.group == "hidden" then actions.ToggleHidden() end
+				if data.group == "hidden" and button == "LeftButton" then actions.ToggleHidden() end
 				return
 			end
 			local item = data.row
 			if not item then return end
-			-- Only what the row shows: not while its Next says Posting or Posted.
-			if button == "RightButton" and item.rowAction and not item.isPending and not buttonStateOf(item) then
-				Planner.DoSellingNext(item.itemID, { item.rowAction, item.postPrice, item.postCount, item.cancelAuction and item.cancelAuction.auctionID })
+			if button == "RightButton" then
+				Planner.SearchItemAtAuction(item.itemID)
 			else
 				actions.PickRow(item)
+			end
+		end
+		-- The Action button: the row's Next (post with its count, or cancel) at once. Only what the row shows: not
+		-- while its Next says Posting or Posted.
+		function row.doNext(self)
+			local item = self.data.row
+			if item and item.rowAction and not item.isPending and not buttonStateOf(item) then
+				Planner.DoSellingNext(item.itemID, { item.rowAction, item.postPrice, item.postCount, item.cancelAuction and item.cancelAuction.auctionID })
 			end
 		end
 		row:SetScript("OnClick", row.onClick)
@@ -712,7 +720,7 @@ local function buildList(card, actions, measures)
 		place(cells.price, isHeader and cellHeads.price or (priceCopper and Style.GoldText(priceCopper) or faintDash), columns.price)
 		place(cells.deposit, isHeader and cellHeads.deposit or depositText, columns.deposit)
 		place(cells.get, isHeader and cellHeads.get or (net and Style.GoldText(net) or faintDash), columns.get)
-		-- Next: what a right-click or the key does, or what the last click is doing.
+		-- Next: what its Action button or the key does, or what the last click is doing.
 		local stateText, stateGlyph, stateColor
 		if item then stateText, stateGlyph, stateColor = buttonStateOf(item) end
 		place(cells.next, isHeader and cellHeads.next or nextText, columns.next)

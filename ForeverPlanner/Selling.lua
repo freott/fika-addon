@@ -839,7 +839,7 @@ local function rowState(itemID, bags, boundCount, source)
 		Planner.CanDisenchant(itemID, isAllBound) and disenchantWorth or nil, restWay)
 	-- A post count of None: the row waits for you, nothing to do now (also no cancel: it would lose the deposit).
 	local isNoneToPost = row.perPost == 0 and not isOverridden
-	-- Ahead with only a cancel: it buys a place in the line for a deposit, so it needs nothing; a right-click still does it.
+	-- Ahead with only a cancel: it buys a place in the line for a deposit, so it needs nothing; its Action button still does it.
 	row.isAheadCancel = row.kind == "ahead" and row.rowAction == "cancel"
 	if row.kind and row.kind ~= "first" and row.kind ~= "vendor" and row.kind ~= "disenchant" and row.kind ~= "kept" and not isNoneToPost and not row.isAheadCancel then
 		row.nextKind = row.rowAction
@@ -1358,7 +1358,7 @@ local function nextActionRow(view, row)
 	return nextRow
 end
 
--- itemID: a row's right-click (a post or a cancel, also a post on a first row); nil: the main button's row. shown: what
+-- itemID: a row's Action button (a post or a cancel, also a post on a first row); nil: the main button's row. shown: what
 -- the row showed at the click ({ action, price, count, cancelled auction id }); a row that changed since does nothing
 -- and redraws.
 function Planner.DoSellingNext(itemID, shown)
@@ -1561,6 +1561,19 @@ end
 -- The key binding (Bindings.xml).
 function ForeverPlanner_SellingNext()
 	Planner.DoSellingNext()
+end
+
+-- Mouse 4 is the key's default: set once per binding set (the account's, or a character's own), when the key has no
+-- button yet and mouse 4 does nothing else, so a player's own binding is never replaced and one they clear stays
+-- cleared. FishingKey.lua calls it on UPDATE_BINDINGS, out of combat: at PLAYER_LOGIN the bindings may not be loaded.
+function Planner.DefaultSellingKey()
+	local bindingSet = GetCurrentBindingSet()
+	local setKey = bindingSet == 2 and (UnitName("player") .. "-" .. GetRealmName()) or "account"
+	ForeverPlannerDB.sellingKeyDefaulted = ForeverPlannerDB.sellingKeyDefaulted or {}
+	if ForeverPlannerDB.sellingKeyDefaulted[setKey] or InCombatLockdown() then return end
+	ForeverPlannerDB.sellingKeyDefaulted[setKey] = true
+	if GetBindingKey("FOREVERPLANNER_SELLING_NEXT") or (GetBindingAction("BUTTON4") or "") ~= "" then return end
+	if SetBinding("BUTTON4", "FOREVERPLANNER_SELLING_NEXT") then SaveBindings(bindingSet) end
 end
 BINDING_HEADER_FOREVERPLANNER = "Fika Planner"
 BINDING_NAME_FOREVERPLANNER_SELLING_NEXT = "Selling: post or cancel the next item"

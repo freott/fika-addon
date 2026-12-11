@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.219.0", date = "2026-12-11", entries = {
+		{ title = "Mouse 4 posts", author = "Fredrik", text = "Right-click on a Selling row searches AH; mouse 4 posts or cancels the next item.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.218.1", date = "2026-12-11", entries = {
 		{ title = "Make or buy switch", author = "Fredrik", text = "Craft rows in the shopping list have a switch to buy the reagent instead of making it, with what making saves.", addons = { "Fika Planner" } },
 		{ title = "Steady Selling rows", author = "Fredrik", text = "Selling rows keep their height and place while you click through them, and rows first at AH are green.", addons = { "Fika Planner" } },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.203.0", date = "2026-12-09", entries = {
 		{ title = "Reagents from the game", author = "Fredrik", text = "The planner reads each recipe's reagents in your profession window and uses them over its own data, so hotfixed crafting costs show right away.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.202.1", date = "2026-12-09", entries = {
-		{ title = "Cheaper crafting costs", author = "Fredrik", text = "Tailoring, Leatherworking and enchant costs use the new lower reagent amounts from the hotfix.", addons = { "Fika Planner" } },
 	} },
 }

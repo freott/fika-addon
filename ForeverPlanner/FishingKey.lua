@@ -487,10 +487,12 @@ keyFrame:SetScript("OnEvent", function(_, event, unit, ...)
 		end
 	elseif event == "UPDATE_BINDINGS" then
 		updateKeys()
+		Planner.DefaultSellingKey()
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		if isBindingsAfterCombat then
 			isBindingsAfterCombat = false
 			updateKeys()
+			Planner.DefaultSellingKey()
 		end
 		if #keys > 0 then setReelWanted(isChanneling) end
 		-- The wait ended in the fight: the rest comes back now. A cast that ended in the fight starts the wait.
