@@ -658,6 +658,7 @@ local function buildList(card, actions, measures)
 		row.tint:SetShown(item ~= nil and not item.isHidden and not item.isPicked and statusOf(item) == "green")
 		row:EnableMouse(not isHeader)
 		row.icon:SetShown(item ~= nil)
+		Planner.DrawSellMark(row, row.icon, item and not item.isHidden and item.markLabel or nil, false, true)
 		row.line:SetShown(not isGroup)
 		row.line:SetColorTexture(1, 1, 1, isHeader and Style.tableLine.head or Style.tableLine.row)
 		for _, region in ipairs({ row.groupName, row.groupCount, row.groupNote, row.groupGlyph }) do region:SetShown(isGroup) end

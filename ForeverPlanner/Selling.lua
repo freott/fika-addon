@@ -867,6 +867,10 @@ local function rowState(itemID, bags, boundCount, source)
 	local isAllBound = bags > 0 and boundCount >= bags
 	row.worth = auctionWorth(itemID, postPrice or row.valueNow, canVendor and vendorSellPrice(itemID) or nil,
 		Planner.CanDisenchant(itemID, isAllBound) and disenchantWorth or nil, restWay)
+	-- The icon's sell mark, like the bags': AH with its gain over the rest way, V or DE; none when kept.
+	local restValue, markPrice = restWay == "de" and disenchantWorth or vendorSellPrice(itemID), postPrice or row.valueNow
+	local gainPercent = way == "ah" and markPrice and restValue and math.floor((markPrice * (1 - Planner.auctionCut) / restValue - 1) * 100)
+	row.markLabel = way ~= "keep" and Planner.SellMarkLabel(way, gainPercent and gainPercent > 0 and gainPercent or nil) or nil
 	-- A post count of None: the row waits for you, nothing to do now (also no cancel: it would lose the deposit).
 	local isNoneToPost = row.perPost == 0 and not isOverridden
 	-- Ahead with only a cancel: it buys a place in the line for a deposit, so it needs nothing; its Action button still does it.

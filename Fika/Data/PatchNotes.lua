@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.223.0", date = "2026-12-12", entries = {
+		{ title = "Sell marks in Selling", author = "Fredrik", text = "The Selling table shows the AH, V or DE tag on each item icon, like in your bags.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.222.0", date = "2026-12-11", entries = {
 		{ title = "TO POST on top", author = "Fredrik", text = "Selling puts every item to post on top, keeps cancels optional in their own group, and moves undercut items up to TO POST.", addons = { "Fika Planner" } },
 	} },
@@ -93,8 +96,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.204.1", date = "2026-12-10", entries = {
 		{ title = "Smaller bag marks", author = "Viktor", text = "The set, V, AH and DE marks in your bags are now all the same small size, so they cover less of the icon.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.204.0", date = "2026-12-10", entries = {
-		{ title = "Set marks in bags", author = "Viktor", text = "Items that belong to one of your equipment sets show the set's first two letters in green in your bags, and are never marked for sale.", addons = { "Fika Planner" } },
 	} },
 }
