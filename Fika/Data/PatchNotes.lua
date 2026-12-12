@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.224.1", date = "2026-12-12", entries = {
+		{ title = "No BoP consumables", author = "Fredrik", text = "Selling no longer lists soulbound consumables, and consumables in your plan show as not for sale under Add from bags.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.224.0", date = "2026-12-12", entries = {
 		{ title = "Elemental Attractor reminder", author = "Fredrik", text = "Fika HUD now reminds you to use the Elemental Attractor in dungeons when Magical Awareness is off.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
@@ -93,8 +96,5 @@ fika.patchNotes = {
 	{ version = "3.206.0", date = "2026-12-10", entries = {
 		{ title = "Profit vs plan", author = "Fredrik", text = "Done ranks show how far their profit is from the plan, and their hover lists which crafts sold for less or more.", addons = { "Fika Planner" } },
 		{ title = "Profit vs plan", author = "Fredrik", text = "Day names on the Characters cooldown timeline no longer run past its right edge.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.205.0", date = "2026-12-10", entries = {
-		{ title = "Count disenchanting per character", author = "Viktor", text = "A Count disenchanting checkbox in the Professions settings, per character and off by default without Enchanting, so crafts go to a vendor or AH instead.", addons = { "Fika Planner" } },
 	} },
 }

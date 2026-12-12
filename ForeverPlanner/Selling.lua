@@ -192,13 +192,14 @@ local consumableCache = {}
 local function consumableState()
 	-- Prices change the AH or vendor pick only, and ruleWay reads that again: not part of the key.
 	local key = Planner.planVersion .. ":" .. Planner.bagsVersion
-	if consumableCache.key == key then return consumableCache.sells, consumableCache.carry end
-	local sells, carry = {}, {}
+	if consumableCache.key == key then return consumableCache.sells, consumableCache.carry, consumableCache.planned end
+	local sells, carry, planned = {}, {}, {}
 	local plan = Planner.ResolvePlan(true)
 	local consumablePlan = Planner.ConsumablePlan(plan.classFile)
 	if consumablePlan then
 		local ownership = Planner.CollectOwnership(plan)
 		local weaponKind, carryChanges, professions = Planner.MainHandWeaponKind(plan), Planner.CarryChanges(plan.classFile), Planner.ReadProfessions()
+		planned = Planner.KeptConsumableIDs(consumablePlan, plan.level, weaponKind, carryChanges, professions)
 		for _, row in ipairs(Planner.SellRows(consumablePlan, plan.level, ownership, Planner.SellPrice, vendorSellPrice, weaponKind, carryChanges, professions)) do
 			sells[row.itemID] = row
 		end
@@ -212,8 +213,8 @@ local function consumableState()
 			end
 		end
 	end
-	consumableCache = { key = key, sells = sells, carry = carry }
-	return sells, carry
+	consumableCache = { key = key, sells = sells, carry = carry, planned = planned }
+	return sells, carry, planned
 end
 
 -- Whether the item has a row when you hold it: a craft, a catch, an added item or a consumable your plan does not
@@ -944,20 +945,23 @@ local bagGroupOfClass = { [4] = "armor", [2] = "weapon", [0] = "consumable", [7]
 -- The bag tray: every bag item a vendor or AH pays for that is not soulbound or in an equipment manager set (a row item
 -- always), with its sell mark
 -- (Planner.SellMark on the bag copy's link). { all = { group, items }, sellAtAuction = items, sellAtAuctionGain }; each
--- item { itemID, name, quality, count, isRow, isHidden, mark (way), markLabel, gain, group }. Sell at AH: AH marks with no
+-- item { itemID, name, quality, count, isRow, isHidden, isPlanned, mark (way), markLabel, gain, group }. An item the
+-- consumables plan keeps (Planner.KeptConsumableIDs) is not for sale: it shows like a hidden one, with no row. Sell at AH: AH marks with no
 -- row that are not hidden, most gold first, like the group in Auctionator's bag list. Read once per rows and mark version.
 local bagCache = {}
 local function bagItems(rowsKey, bagCounts, rowItems)
 	local key = rowsKey .. ":" .. Planner.SellMarkVersion()
 	if bagCache.key == key then return bagCache.result end
 	local hidden, byGroup, sellAtAuction, sellAtAuctionGain = saved().hidden, {}, {}, 0
+	local planned = select(3, consumableState())
 	for itemID, count in pairs(bagCounts) do
 		local isRow = rowItems[itemID] == true
 		local link = (isRow or not (Planner.SellingIsBound(itemID) or Planner.EquipmentSetNames(itemID))) and Planner.BagItemLink(itemID)
 		if link and (vendorSellPrice(itemID) or Planner.ItemAuctionPrice(itemID)) then
 			local way, _, gainPercent, gain = Planner.SellMark(link, false, false)
+			local isPlanned = not isRow and planned[itemID] == true
 			local item = { itemID = itemID, name = Planner.ItemName({ itemID = itemID, name = "" }), quality = select(3, C_Item.GetItemInfo(itemID)),
-				count = count, isRow = isRow, isHidden = hidden[itemID] == true, mark = way, markLabel = Planner.SellMarkLabel(way, gainPercent),
+				count = count, isRow = isRow, isHidden = hidden[itemID] == true or isPlanned, isPlanned = isPlanned, mark = way, markLabel = Planner.SellMarkLabel(way, gainPercent),
 				gain = gain or 0, group = bagGroupOfClass[select(6, C_Item.GetItemInfoInstant(itemID))] or "other" }
 			byGroup[item.group] = byGroup[item.group] or {}
 			table.insert(byGroup[item.group], item)
@@ -1085,12 +1089,11 @@ function Planner.SellingRows()
 		-- Hidden: no check, no post or cancel, no disenchant. Also a row that waits for its post: it is a copy each view.
 		if data.hidden[itemID] then row.isHidden, row.isSearched, row.nextKind, row.rowAction, row.canCastDisenchant = true, false, nil, nil, false end
 		-- Items on other characters, in the bank or the mail, or sold and gone, have nothing to do here. Soulbound ones
-		-- never sell at AH; a soulbound consumable your plan does not keep still goes to a vendor, and soulbound gear to
-		-- disenchant stays on the character that can disenchant it.
+		-- never sell at AH: only soulbound gear to disenchant stays, on the character that can disenchant it.
 		local isBound = Planner.SellingIsBound(itemID)
 		-- Copies the Professions plan keeps are not for sale: with only those, no row.
 		local saleBags = row.bags - row.professionKeep
-		if row.ahCount > 0 or (saleBags > 0 and (not isBound or row.disenchantCount > 0 or (kind == "consumable" and row.canVendor))) then
+		if row.ahCount > 0 or (saleBags > 0 and (not isBound or row.disenchantCount > 0)) then
 			if isBound and row.ahCount == 0 then
 				if row.disenchantCount > 0 then row.kind = "disenchant" elseif row.vendorCount > 0 then row.kind = "vendor" end
 			end

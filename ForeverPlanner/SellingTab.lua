@@ -370,7 +370,11 @@ local function buildBagTray(list, actions, measures)
 		GameTooltip:AddLine(" ")
 		local dim = Style.color.textDim
 		GameTooltip:AddLine((item.isRow and not item.isHidden) and "Left-click: pick it" or "Left-click: add to Selling", dim[1], dim[2], dim[3])
-		GameTooltip:AddLine(item.isHidden and "Right-click: show again" or "Right-click: hide", dim[1], dim[2], dim[3])
+		if item.isPlanned then
+			GameTooltip:AddLine("Not selling: in your consumables plan", dim[1], dim[2], dim[3])
+		else
+			GameTooltip:AddLine(item.isHidden and "Right-click: show again" or "Right-click: hide", dim[1], dim[2], dim[3])
+		end
 		GameTooltip:Show()
 	end
 	local function cellAt(index)
@@ -407,7 +411,7 @@ local function buildBagTray(list, actions, measures)
 			local item = self.item
 			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 			if button == "RightButton" then
-				Planner.SetSellingHidden(item.itemID, not item.isHidden)
+				if not item.isPlanned then Planner.SetSellingHidden(item.itemID, not item.isHidden) end
 				return
 			end
 			Planner.SellingPick(item.itemID)
