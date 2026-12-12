@@ -841,7 +841,7 @@ function Planner.CreateFishingCast(parent)
 	-- Under the button: the key ("No fishing key" without one) and the link to the key page.
 	cast.keyText = Style.Text(cast, Style.size.caption, "textDim")
 	cast.keyText:SetPoint("BOTTOMLEFT", 0, 3)
-	cast.settingsLink = Style.Link(cast, "Key settings", "settings", function() Planner.OpenFishingKeyPage() end)
+	cast.settingsLink = Style.Link(cast, "Key settings", "settings", function() Planner.OpenSettings("Fish key") end)
 	cast.settingsLink:SetPoint("BOTTOMRIGHT")
 	cast.bar = Planner.CreateCastBarLook(cast, 40)
 	cast.bar:SetAllPoints(cast.button)

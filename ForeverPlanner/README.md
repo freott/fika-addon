@@ -55,19 +55,19 @@ Open your bank and mailbox once on each character, so the planner knows what is 
 
 The character picker left of the tabs plans for another of your characters or a class without one. [Window](../spec/window.md), [Auction House](../spec/auction.md).
 
-"Scale" in the title bar sets the window size. Settings: Options > AddOns > Fika Planner.
+"Scale" in the title bar sets the window size. Settings: the Fika window (`/fika`).
 
 ## Fika HUD: buff reminder and consumable bar
 
-Out of combat, icons above your action bars for buffs you are missing and carry an item for. Click one to use it. Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: Options > AddOns > Fika > Fika HUD. [How it works](../spec/forever-hud.md)
+Out of combat, icons above your action bars for buffs you are missing and carry an item for. Click one to use it. Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: the Fika window (`/fika`). [How it works](../spec/forever-hud.md)
 
 ## Fika Tweaks
 
-Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides empty items, its Cooldown Manager gets a health and a mana potion (in its Potions & Healthstone menu), and Angleur's One Key cast starts on key down. Settings: Options > AddOns > Fika > Fika Tweaks. [How it works](../spec/addon-tweaks.md)
+Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides empty items, its Cooldown Manager gets a health and a mana potion (in its Potions & Healthstone menu), and Angleur's One Key cast starts on key down. Settings: the Fika window (`/fika`). [How it works](../spec/addon-tweaks.md)
 
 ## Fika
 
-What's new in all our addons: a popup at login after an update, and the info button in the planner's title bar. Its page, Options > AddOns > Fika or `/fika`, turns each addon on or off (after a reload). [How it works](../spec/fika.md)
+What's new in all our addons: a popup at login after an update, and the info button in the planner's title bar. The Fika window (`/fika`, or Open Fika in Options > AddOns > Fika) holds every setting of the Fika addons and turns each addon on or off (after a reload). Without Fika each addon keeps its own page in Options > AddOns. [How it works](../spec/fika.md)
 
 ## Font
 

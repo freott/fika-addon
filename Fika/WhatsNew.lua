@@ -24,10 +24,11 @@ local function dayText(isoDate)
     return tonumber(day) .. " " .. monthNames[tonumber(month)]
 end
 
--- Frames for the rows, made once and filled again on each show: one list per kind, hidden when not used.
-local pools = {}
-local function take(kind, create)
-    local pool = pools[kind]
+-- Frames for the rows, made once per host (the popup, the window's page) and filled again on each show: one list per
+-- kind, hidden when not used.
+local function take(pools, kind, create)
+    local pool = pools[kind] or { used = 0 }
+    pools[kind] = pool
     pool.used = pool.used + 1
     local item = pool[pool.used]
     if not item then
@@ -39,23 +40,22 @@ local function take(kind, create)
     return item
 end
 
--- newSince: the last version seen before this show, for the NEW chips; false for none. Each release is a card.
-local function render(releases, newSince)
+-- Each release as a card in content, cardWidth wide; newSince: the last version seen before this show, for the NEW
+-- chips, false for none. Returns the height of the cards.
+function fika.RenderReleaseCards(content, pools, releases, newSince, cardWidth)
     for _, pool in pairs(pools) do
         for index = 1, pool.used do pool[index]:Hide() end
         pool.used = 0
     end
-    local content = popup.scroll.content
-    local cardWidth = width - 2 * gap - 14
     local textWidth = cardWidth - 2 * gap
     local y = 0
     for releaseIndex, release in ipairs(releases) do
         if releaseIndex > 1 then y = y - gap end
-        local card = take("card", function() return Style.Card(content) end)
+        local card = take(pools, "card", function() return Style.Card(content) end)
         card:SetPoint("TOPLEFT", 0, y)
         card:SetWidth(cardWidth)
         local function place(kind, create, point, x, cardY)
-            local item = take(kind, create)
+            local item = take(pools, kind, create)
             item:SetParent(card)
             item:SetPoint(point, x, cardY)
             return item
@@ -63,7 +63,7 @@ local function render(releases, newSince)
         local version = place("version", function() return Style.Text(content, 18, "title", true) end, "TOPLEFT", gap, -gap)
         version:SetText(release.version)
         if newSince ~= false and fika.IsNewerVersion(release.version, newSince) then
-            local chip = take("newChip", function()
+            local chip = take(pools, "newChip", function()
                 local newChip = Style.Chip(content, nil, 20)
                 newChip:Set("gold", "NEW")
                 return newChip
@@ -89,7 +89,7 @@ local function render(releases, newSince)
             -- The chips wrap to a new line when the next one does not fit.
             local x = 0
             for _, addonName in ipairs(entry.addons) do
-                local chip = take("addonChip", function() return Style.Chip(content, nil, 20) end)
+                local chip = take(pools, "addonChip", function() return Style.Chip(content, nil, 20) end)
                 chip:SetParent(card)
                 chip:Set(fika.chipKinds[addonName] or "neutral", addonName)
                 if x > 0 and x + chip:GetWidth() > textWidth then
@@ -112,15 +112,18 @@ local function render(releases, newSince)
         card:SetHeight(cardHeight)
         y = y - cardHeight
     end
-    local contentHeight = -y
+    return -y
+end
+
+local popupPools = {}
+local function render(releases, newSince)
+    local contentHeight = fika.RenderReleaseCards(popup.scroll.content, popupPools, releases, newSince, width - 2 * gap - 14)
     popup:SetHeight(math.min(maxHeight, titleHeight + gap + contentHeight + gap + footerHeight))
     popup.scroll:SetContentHeight(contentHeight)
     popup.scroll:ScrollToTop()
 end
 
 local function createPopup()
-    pools = { card = { used = 0 }, line = { used = 0 }, version = { used = 0 }, newChip = { used = 0 }, date = { used = 0 },
-        author = { used = 0 }, title = { used = 0 }, addonChip = { used = 0 }, text = { used = 0 } }
     popup = CreateFrame("Frame", "FikaWhatsNew", UIParent)
     popup:SetSize(width, maxHeight)
     popup:SetFrameStrata("DIALOG")
@@ -176,7 +179,7 @@ end
 function fika.SetShowWhatsNewOnUpdate(isOn)
     FikaDB.showWhatsNewOnUpdate = isOn
     if popup then popup.showAtLogin:SetChecked(isOn) end
-    if fika.RefreshSettingsPage then fika.RefreshSettingsPage() end
+    if fika.RefreshWindow then fika.RefreshWindow() end
 end
 
 -- isUpdate: the popup at login, with only the versions the player has not seen. Otherwise every version, the unseen

@@ -478,9 +478,10 @@ function Style.Window(frameName, titleText, width, height)
 	return window
 end
 
--- The small gold uppercase caption above a group.
-function Style.Caption(parent, text)
-	local caption = Style.Text(parent, Style.size.caption, "gold")
+-- The small uppercase caption above a group: gold in Fika Planner's tabs, colorName "faint" and semibold on the
+-- settings pages.
+function Style.Caption(parent, text, colorName)
+	local caption = Style.Text(parent, Style.size.caption, colorName or "gold", colorName ~= nil)
 	caption:SetText(text:upper())
 	return caption
 end
@@ -822,4 +823,428 @@ function Style.Switch(parent, onToggle, size)
 	end)
 	switch:SetOn(false)
 	return switch
+end
+
+-- A switch between views or values: a bordered track with a raised pill on the picked one, like a radio group. isTabBar
+-- makes the window's tab bar instead: underline tabs, the picked one over a 2 px gold line. SetBadge(index, count)
+-- puts a gold count on a faint gold pill after a label. 0 removes it.
+function Style.Segment(parent, labels, onSelect, isTabBar)
+	local labelSize = isTabBar and Style.size.body or Style.size.caption + 1
+	local height, padding, inset = isTabBar and 36 or 32, isTabBar and 14 or 12, isTabBar and 0 or 3
+	local segment = CreateFrame("Frame", nil, parent)
+	segment:SetHeight(height)
+	if isTabBar then
+		segment.baseLine = Style.Hairline(segment, 0.1)
+		segment.baseLine:SetPoint("BOTTOMLEFT")
+		segment.baseLine:SetPoint("BOTTOMRIGHT")
+	else
+		Style.RoundedFill(segment, Style.radius.control):SetColor("panel3", 1)
+		Style.RoundedBorder(segment, Style.radius.control, "white", 0.08)
+	end
+	segment.buttons = {}
+	local function layout()
+		local x = inset
+		for _, button in ipairs(segment.buttons) do
+			local badgeWidth = button.badge and button.badge:IsShown() and (button.badge:GetWidth() + 6) or 0
+			local width = button.labelWidth + 2 * padding + badgeWidth
+			button.label:SetPoint("CENTER", -badgeWidth / 2, 0)
+			button:SetSize(width, height - 2 * inset)
+			button:SetPoint("LEFT", x, 0)
+			x = x + width + (isTabBar and 0 or 2)
+		end
+		segment:SetWidth(x - (isTabBar and 0 or 2) + inset)
+	end
+	for index, label in ipairs(labels) do
+		local button = CreateFrame("Button", nil, segment)
+		if isTabBar then
+			button.mark = Style.Fill(button, "ARTWORK", "gold")
+			button.mark:SetHeight(2)
+			button.mark:SetPoint("BOTTOMLEFT", padding, 0)
+			button.mark:SetPoint("BOTTOMRIGHT", -padding, 0)
+		else
+			button.mark = Style.RoundedFill(button, Style.radius.box)
+			button.mark:SetColor("white", 0.10)
+			button.markBorder = Style.RoundedBorder(button, Style.radius.box, "white", 0)
+		end
+		-- Measured bold, so the label keeps its width when it becomes the picked one.
+		button.label = pillLabel(button, labelSize, "textDim", true)
+		button.labelWidth = fitLabel(button.label, label)
+		button.label:SetFontObject(fontObject(labelSize, false))
+		button:SetScript("OnEnter", function()
+			if button.offReason then
+				GameTooltip:SetOwner(button, "ANCHOR_TOP")
+				GameTooltip:SetText(button.offReason, 1, 1, 1, 1, true)
+				if Style.ShowTooltip then Style.ShowTooltip() else GameTooltip:Show() end
+			elseif segment.selected ~= index then
+				Style.SetTextColor(button.label, "text")
+			end
+		end)
+		button:SetScript("OnLeave", function()
+			if button.offReason then GameTooltip:Hide() elseif segment.selected ~= index then Style.SetTextColor(button.label, "textDim") end
+		end)
+		button:SetScript("OnClick", function()
+			if segment.selected == index or button.offReason then return end
+			PlaySound(isTabBar and SOUNDKIT.IG_CHARACTER_INFO_TAB or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+			onSelect(index)
+		end)
+		segment.buttons[index] = button
+	end
+	layout()
+	function segment:Select(selectedIndex)
+		self.selected = selectedIndex
+		for index, button in ipairs(self.buttons) do
+			local isSelected = index == selectedIndex
+			-- Measured bold again: at login the font file may not be loaded yet, which gives a width that cuts the label.
+			button.label:SetWidth(0)
+			button.label:SetFontObject(fontObject(labelSize, true))
+			button.labelWidth = math.max(button.labelWidth, evenWidth(button.label:GetStringWidth()))
+			button.label:SetWidth(button.labelWidth)
+			button.mark:SetShown(isSelected)
+			if button.markBorder then button.markBorder:SetColor("white", isSelected and 0.08 or 0) end
+			-- The tab bar keeps one weight, so no label moves on a click; a switch's pick is semibold.
+			button.label:SetFontObject(fontObject(labelSize, isSelected and not isTabBar))
+			Style.SetTextColor(button.label, isSelected and "title" or button.offReason and "faint" or "textDim")
+		end
+		layout()
+	end
+	-- An option that cannot be picked now: its label faint, a click does nothing, its hover says why (nil: on again).
+	function segment:SetOff(index, reason)
+		local button = self.buttons[index]
+		if button.offReason == reason then return end
+		button.offReason = reason
+		if self.selected ~= index then Style.SetTextColor(button.label, reason and "faint" or "textDim") end
+	end
+	function segment:SetBadge(index, count)
+		local button = self.buttons[index]
+		if not button.badge then
+			button.badge = CreateFrame("Frame", nil, button)
+			button.badge:SetHeight(20)
+			button.badge.pill = Style.Pill(button.badge, 20, "gold", 0.18)
+			button.badge.label = pillLabel(button.badge, Style.size.caption, "goldHover", true)
+			button.badge.label:SetPoint("CENTER")
+			button.badge:SetPoint("LEFT", button.label, "RIGHT", 6, 0)
+		end
+		button.badge.pill:SetColor("gold", 0.18)
+		Style.SetTextColor(button.badge.label, "goldHover")
+		button.badge:SetShown(count > 0)
+		button.badge:SetWidth(math.max(20, fitLabel(button.badge.label, tostring(count)) + 12))
+		layout()
+	end
+	segment:Select(nil)
+	segment:SetScript("OnShow", function(self) self:Select(self.selected) end)
+	return segment
+end
+
+-- Settings pages: Fika's window shows them in its page area; without Fika each is a page in the game's settings. A page
+-- is a frame with its title, a hairline and a scroll area, built at its first show by build(page). The page lays out its
+-- sections with Style.LayoutSettings, in two columns where they fit.
+function Style.SettingsPage(titleText, build)
+	local page = CreateFrame("Frame")
+	page:Hide()
+	page.name = titleText
+	page:SetScript("OnShow", function(self)
+		if not self.area then
+			self.title = Style.Text(self, Style.size.heading, "title", true)
+			self.title:SetPoint("TOPLEFT", 24, -22)
+			self.title:SetText(titleText)
+			local line = Style.Hairline(self)
+			line:SetPoint("TOPLEFT", 0, -64)
+			line:SetPoint("TOPRIGHT", 0, -64)
+			self.area = Style.ScrollArea(self)
+			self.area:SetPoint("TOPLEFT", 24, -84)
+			self.area:SetPoint("BOTTOMRIGHT", -36, 16)
+			self.content = self.area.content
+			build(self)
+		end
+		if self.Render then self:Render() end
+	end)
+	return page
+end
+
+-- A group on a settings page: a gray caption (or none) over a card of rows. column: 1 or 2, the left or right column
+-- while the page is wide enough, or "wide" for the whole width. isLined: a hairline between rows. Add(row, isChild)
+-- adds a row; a child sits indented under the row before it.
+function Style.SettingsSection(content, captionText, column, isLined)
+	local section = { rows = {}, column = column or 1, isLined = isLined, lines = {} }
+	if captionText then section.caption = Style.Caption(content, captionText, "faint") end
+	section.card = Style.Card(content)
+	function section:Add(row, isChild)
+		row:SetParent(self.card)
+		row.indent = isChild and 28 or 0
+		self.rows[#self.rows + 1] = row
+		return row
+	end
+	function section:SetShown(isShown)
+		self.isHidden = not isShown
+		self.card:SetShown(isShown)
+		if self.caption then self.caption:SetShown(isShown) end
+	end
+	return section
+end
+
+-- Places the sections in order: down the left column, the column 2 ones down the right when the page is 620 wide or
+-- more (else in one column), "wide" ones across both under everything before them. Each row gives its own height for
+-- a width (row:Measure). Hidden rows and sections take no room.
+function Style.LayoutSettings(page, sections)
+	local width = page.area:GetWidth()
+	if width < 100 then return end
+	local isTwoColumns = width >= 620
+	local columnWidth = isTwoColumns and math.floor((width - 24) / 2) or width
+	local columnY = { 0, 0 }
+	for _, section in ipairs(sections) do
+		if not section.isHidden then
+			local column, x, cardWidth = 1, 0, columnWidth
+			if section.column == "wide" then
+				columnY[1] = math.max(columnY[1], columnY[2])
+				cardWidth = width
+			elseif isTwoColumns and section.column == 2 then
+				column, x = 2, columnWidth + 24
+			end
+			local y = columnY[column]
+			-- A right column card beside a captioned one lines up with that card.
+			if section.isBesideCaption and column == 2 then y = y + 28 end
+			if section.caption then
+				section.caption:ClearAllPoints()
+				section.caption:SetPoint("TOPLEFT", x, -y)
+				y = y + 28
+			end
+			local rowY, lineCount = 8, 0
+			for _, row in ipairs(section.rows) do
+				if row:IsShown() then
+					if section.isLined and rowY > 8 then
+						lineCount = lineCount + 1
+						local line = section.lines[lineCount] or Style.Hairline(section.card)
+						section.lines[lineCount] = line
+						line:ClearAllPoints()
+						line:SetPoint("TOPLEFT", 16 + row.indent, -rowY)
+						line:SetPoint("TOPRIGHT", -16, -rowY)
+						line:Show()
+					end
+					local rowWidth = cardWidth - 32 - row.indent
+					local height = row:Measure(rowWidth, section.isLined)
+					row:ClearAllPoints()
+					row:SetPoint("TOPLEFT", 16 + row.indent, -rowY)
+					row:SetSize(rowWidth, height)
+					rowY = rowY + height
+				end
+			end
+			for index = lineCount + 1, #section.lines do section.lines[index]:Hide() end
+			section.card:ClearAllPoints()
+			section.card:SetPoint("TOPLEFT", x, -y)
+			section.card:SetSize(cardWidth, rowY + 8)
+			columnY[column] = y + rowY + 8 + 24
+			if section.column == "wide" then columnY[2] = columnY[1] end
+		end
+	end
+	page.area:SetContentHeight(math.max(columnY[1], columnY[2], 24) - 24)
+end
+
+-- Rows for a section. Each has Measure(width), the height it needs at that width, and SetEnabled: off grays it while
+-- its parent is off.
+local function rowTooltip(frame, tooltip)
+	if not tooltip then return end
+	frame:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(tooltip, 1, 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+Style.SetTooltip = rowTooltip
+
+-- A check box and its label, which toggles it too and wraps. iconTexture: an icon between them. row.right: room at the
+-- right for the caller's own parts, rightWidth wide.
+function Style.CheckRow(parent, label, onToggle, tooltip, iconTexture)
+	local row = CreateFrame("Button", nil, parent)
+	row.box = Style.Checkbox(row, onToggle)
+	local labelX = 30
+	if iconTexture then
+		row.icon = row:CreateTexture(nil, "ARTWORK")
+		row.icon:SetSize(24, 24)
+		row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		row.icon:SetTexture(iconTexture)
+		labelX = 64
+	end
+	row.label = Style.Wrap(Style.Text(row, Style.size.body, "text"))
+	row.label:SetText(label)
+	row.rightWidth = 0
+	row:SetScript("OnClick", function() if row.box:IsEnabled() then row.box:Click() end end)
+	rowTooltip(row, tooltip)
+	-- isRoomy: the taller rows of a lined card.
+	function row:Measure(width, isRoomy)
+		local padding = isRoomy and 13 or 7
+		self.label:SetWidth(width - labelX - self.rightWidth)
+		self.label:SetPoint("TOPLEFT", labelX, -padding)
+		self.box:SetPoint("TOPLEFT", 0, -padding - 2)
+		if self.icon then self.icon:SetPoint("TOPLEFT", 30, -padding + 1) end
+		return math.max(22, math.ceil(self.label:GetStringHeight())) + 2 * padding
+	end
+	function row:SetChecked(isChecked) self.box:SetChecked(isChecked) end
+	function row:SetEnabled(isEnabled)
+		self.box:SetEnabled(isEnabled)
+		Style.SetTextColor(self.label, isEnabled and "text" or "faint")
+		if self.icon then self.icon:SetAlpha(isEnabled and 1 or 0.4) end
+	end
+	return row
+end
+
+-- A label left, its value right and a full-width slider under them. format(value) gives the value text; onChange(value)
+-- runs on the player's own drags.
+function Style.SliderRow(parent, label, minValue, maxValue, step, format, onChange)
+	local row = CreateFrame("Frame", nil, parent)
+	row.label = Style.Text(row, Style.size.body, "text")
+	row.label:SetPoint("TOPLEFT", 0, -12)
+	row.label:SetText(label)
+	row.value = Style.Text(row, Style.size.body, "textDim")
+	row.value:SetPoint("TOPRIGHT", 0, -12)
+	row.slider = Style.Slider(row)
+	row.slider:SetPoint("TOPLEFT", 0, -44)
+	row.slider:SetPoint("TOPRIGHT", 0, -44)
+	row.slider:SetMinMaxValues(minValue, maxValue)
+	row.slider:SetValueStep(step)
+	row.slider:EnableMouseWheel(false)
+	local function show(value)
+		row.value:SetText(format(value))
+		row.slider.track:SetProgress((value - minValue) / (maxValue - minValue))
+	end
+	row.slider:SetScript("OnValueChanged", function(_, value, isUserInput)
+		show(value)
+		if isUserInput then onChange(value) end
+	end)
+	function row:SetValue(value)
+		self.slider:SetValue(value)
+		show(value)
+	end
+	function row:Measure() return 72 end
+	function row:SetEnabled(isEnabled)
+		self.slider:EnableMouse(isEnabled)
+		self.slider:SetAlpha(isEnabled and 1 or 0.4)
+		Style.SetTextColor(self.label, isEnabled and "text" or "faint")
+		Style.SetTextColor(self.value, isEnabled and "textDim" or "faint")
+	end
+	return row
+end
+
+-- A label left and quiet buttons right, the first at the right edge. AddButton adds one left of the others.
+function Style.ButtonRow(parent, label, buttonText, onClick, tooltip)
+	local row = CreateFrame("Frame", nil, parent)
+	row:EnableMouse(true)
+	row.label = Style.Text(row, Style.size.body, "text")
+	row.label:SetPoint("LEFT")
+	row.label:SetText(label)
+	row.buttons = {}
+	function row:AddButton(text, onButtonClick)
+		local button = Style.Button(self, text, "quiet", onButtonClick)
+		local last = self.buttons[#self.buttons]
+		if last then button:SetPoint("RIGHT", last, "LEFT", -8, 0) else button:SetPoint("RIGHT") end
+		self.buttons[#self.buttons + 1] = button
+		return button
+	end
+	row.button = row:AddButton(buttonText, onClick)
+	rowTooltip(row, tooltip)
+	function row:Measure() return 48 end
+	function row:SetEnabled(isEnabled)
+		for _, button in ipairs(self.buttons) do button:SetEnabled(isEnabled) end
+		Style.SetTextColor(self.label, isEnabled and "text" or "faint")
+	end
+	return row
+end
+
+-- A label left and a Segment right: one choice of a few.
+function Style.SegmentRow(parent, label, choices, onSelect)
+	local row = CreateFrame("Frame", nil, parent)
+	row.label = Style.Text(row, Style.size.body, "text")
+	row.label:SetPoint("LEFT")
+	row.label:SetText(label)
+	row.segment = Style.Segment(row, choices, onSelect)
+	row.segment:SetPoint("RIGHT")
+	function row:Measure() return 52 end
+	function row:SetEnabled(isEnabled)
+		self.segment:SetAlpha(isEnabled and 1 or 0.4)
+		for _, button in ipairs(self.segment.buttons) do button:EnableMouse(isEnabled) end
+		Style.SetTextColor(self.label, isEnabled and "text" or "faint")
+	end
+	return row
+end
+
+-- A chip that turns something on or off: solid gold with dark text while on, a faint outline while off. SetLabel(text,
+-- count) puts a lighter count after the text.
+function Style.ToggleChip(parent, onClick)
+	local chip = CreateFrame("Button", nil, parent)
+	chip:SetHeight(28)
+	chip.fill = Style.RoundedFill(chip, Style.radius.control)
+	chip.border = Style.RoundedBorder(chip, Style.radius.control)
+	chip.label = pillLabel(chip, Style.size.caption + 1, "text")
+	chip.count = pillLabel(chip, Style.size.caption + 1, "faint")
+	chip:SetScript("OnClick", function(self)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		onClick(self)
+	end)
+	function chip:SetLabel(text, count)
+		local labelWidth = fitLabel(self.label, text)
+		local countWidth = count and fitLabel(self.count, tostring(count)) + 7 or 0
+		self.count:SetShown(count ~= nil)
+		self.label:ClearAllPoints()
+		self.label:SetPoint("LEFT", 12, 0)
+		self.count:ClearAllPoints()
+		self.count:SetPoint("LEFT", self.label, "RIGHT", 7, 0)
+		self:SetWidth(labelWidth + countWidth + 24)
+	end
+	function chip:SetOn(isOn)
+		self.isOn = isOn and true or false
+		self.fill:SetColor(self.isOn and "gold" or "white", self.isOn and 1 or 0.05)
+		self.border:SetColor(self.isOn and "gold" or "white", self.isOn and 1 or 0.16)
+		Style.SetTextColor(self.label, self.isOn and "ink" or "text")
+		Style.SetTextColor(self.count, self.isOn and "ink" or "faint")
+		self.count:SetAlpha(self.isOn and 0.62 or 1)
+	end
+	chip:SetOn(false)
+	return chip
+end
+
+-- Toggle chips that wrap, in groups: each group a line (or more) with its label in a column at the left. SetGroups
+-- takes { { label = text or nil, chips = { chip, ... } }, ... }.
+function Style.ChipRow(parent)
+	local row = CreateFrame("Frame", nil, parent)
+	row.groups = {}
+	row.groupLabels = {}
+	function row:SetGroups(groups)
+		self.groups = groups
+		for index, group in ipairs(groups) do
+			if group.label then
+				local label = self.groupLabels[index] or Style.Text(self, Style.size.caption, "faint")
+				self.groupLabels[index] = label
+				label:SetText(group.label)
+			end
+			for _, chip in ipairs(group.chips) do chip:SetParent(self) end
+		end
+	end
+	function row:Measure(width)
+		local hasLabels = self.groupLabels[1] ~= nil
+		local left = hasLabels and 80 or 0
+		local y = 4
+		for index, group in ipairs(self.groups) do
+			local label = self.groupLabels[index]
+			if label then
+				label:ClearAllPoints()
+				label:SetPoint("TOPLEFT", 0, -y - 6)
+			end
+			local x = left
+			for _, chip in ipairs(group.chips) do
+				if x > left and x + chip:GetWidth() > width then x, y = left, y + 28 + 6 end
+				chip:ClearAllPoints()
+				chip:SetPoint("TOPLEFT", x, -y)
+				x = x + chip:GetWidth() + 6
+			end
+			y = y + 28 + 6
+		end
+		return y + 6
+	end
+	function row:SetEnabled(isEnabled)
+		self:SetAlpha(isEnabled and 1 or 0.4)
+		for _, group in ipairs(self.groups) do
+			for _, chip in ipairs(group.chips) do chip:EnableMouse(isEnabled) end
+		end
+	end
+	return row
 end

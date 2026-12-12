@@ -1,16 +1,14 @@
--- The Fish key page (Options > AddOns > Fika Planner > Fish key): the key itself (click, then press a key), what each
+-- The Fish key page (in the Fika window, or Options > AddOns > Fika Planner > Fish key without Fika): the key itself (click, then press a key), what each
 -- press does (pole, gear pieces, lure and food Off, When needed or Always), the sound while fishing and the wait after
 -- the last cast. Choices in ForeverPlannerDB.fishingKey (Planner.FishingKeySettings).
 local _, Planner = ...
 local Style = Planner.Style
-local PAD, INDENT, ROW = 16, 32, 48
+local INDENT, ROW = 32, 48
 local modes = { "off", "needed", "always" }
 local modeLabels = { "Off", "When needed", "Always" }
 local kindNames = { head = "Head", legs = "Legs", feet = "Feet", gloves = "Hands, Fishing enchant" }
 
-local panel = CreateFrame("Frame")
-panel:Hide()
-local subcategory
+local panel
 local area, content
 local render
 
@@ -134,11 +132,9 @@ end
 
 -- Built once at the first show; render() fills it from the choices and your bags.
 local parts
-local function build()
-	area = Style.ScrollArea(panel)
-	area:SetPoint("TOPLEFT", PAD, -PAD)
-	area:SetPoint("BOTTOMRIGHT", -PAD - 12, PAD)
-	content = area.content
+local function build(page)
+	area = page.area
+	content = page.content
 	parts = { gear = {} }
 	local keySettings = Planner.FishingKeySettings()
 	local function save(name, value)
@@ -146,8 +142,6 @@ local function build()
 		Planner.RequestRefresh("bags")
 		render()
 	end
-	parts.title = Style.Text(content, Style.size.heading, "title", true)
-	parts.title:SetText("Fish key")
 	parts.keyLabel = Style.Text(content, Style.size.body, "text")
 	parts.keyLabel:SetText("Key")
 	keyButton = Style.Button(content, "", "secondary", function() if isCapturing then stopCapture() render() else startCapture() end end)
@@ -159,7 +153,7 @@ local function build()
 		bindKey(nil)
 		render()
 	end)
-	parts.stepsCaption = Style.Caption(content, "Each press does the next step")
+	parts.stepsCaption = Style.Caption(content, "Each press does the next step", "faint")
 	parts.pole = checkRow(content, "Equip your pole", function(isOn) save("pole", isOn) end)
 	parts.poleItem = createItemLine(content)
 	parts.gearRow = checkRow(content, "Wear your fishing gear", function(isOn) save("gear", isOn) end)
@@ -171,7 +165,7 @@ local function build()
 		local segment = Style.Segment(content, modeLabels, function(index) save(kind, modes[index]) end)
 		parts[kind] = { label = label, segment = segment, item = createItemLine(content) }
 	end
-	parts.soundCaption = Style.Caption(content, "While fishing")
+	parts.soundCaption = Style.Caption(content, "While fishing", "faint")
 	parts.sound = checkRow(content, "Set the sound", function(isOn)
 		save("sound", isOn)
 		Planner.ApplyFishingSound()
@@ -184,7 +178,7 @@ local function build()
 				Planner.ApplyFishingSound()
 			end)
 	end
-	parts.afterCaption = Style.Caption(content, "After the last cast")
+	parts.afterCaption = Style.Caption(content, "After the last cast", "faint")
 	parts.wait = sliderRow(content, "Back after", 5, 60, 5, function(value) return math.floor(value + 0.5) .. " s" end,
 		function(value) keySettings.waitSeconds = math.floor(value + 0.5) end)
 	parts.afterText = Style.Text(content, Style.size.body, "textDim")
@@ -253,7 +247,6 @@ render = function()
 		text:SetPoint("TOPLEFT", x or 0, -y)
 		y = y + height
 	end
-	placeText(parts.title, 40)
 	-- The key row.
 	parts.keyLabel:ClearAllPoints()
 	parts.keyLabel:SetPoint("TOPLEFT", 0, -y - 10)
@@ -368,10 +361,6 @@ render = function()
 	area:SetContentHeight(y)
 end
 
-panel:SetScript("OnShow", function()
-	if not parts then build() end
-	render()
-end)
 
 -- A fight stops the wait for a key, so no key of the fight is caught (called at combat start by FishingKey.lua).
 function Planner.StopFishingKeyCapture()
@@ -380,11 +369,11 @@ function Planner.StopFishingKeyCapture()
 	render()
 end
 
-function Planner.RegisterFishingKeyPage(parentCategory)
-	if not (Settings.RegisterCanvasLayoutSubcategory and parentCategory) then return end
-	subcategory = Settings.RegisterCanvasLayoutSubcategory(parentCategory, panel, "Fish key")
-end
-
-function Planner.OpenFishingKeyPage()
-	if subcategory and not InCombatLockdown() then Settings.OpenToCategory(subcategory:GetID()) end
+-- The page frame, built at its first show (Settings.lua hands it to the Fika window or the game's settings).
+function Planner.FishingKeyPage()
+	panel = Style.SettingsPage("Fish key", function(page)
+		build(page)
+		page.Render = render
+	end)
+	return panel
 end

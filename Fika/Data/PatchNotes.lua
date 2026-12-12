@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.225.0", date = "2026-12-12", entries = {
+		{ title = "Fika window", author = "Fredrik", text = "/fika opens one Fika window with What's new and every setting of Fika Planner, Fika HUD and Fika Tweaks in the new look.", addons = { "Fika Planner", "Fika HUD", "Fika Tweaks", "Fika" } },
+	} },
 	{ version = "3.224.3", date = "2026-12-12", entries = {
 		{ title = "Shared design system", author = "Fredrik", text = "Fika, Fika Planner, Fika HUD and Fika Tweaks now share one look in code; the What's new button corners now draw.", addons = { "Fika Planner", "Fika HUD", "Fika Tweaks", "Fika" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.208.0", date = "2026-12-10", entries = {
 		{ title = "Override sets exact counts", author = "Fredrik", text = "Override AH stock now sets every row to its count, also lower, and rows no longer move while your mouse is over the table.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.207.0", date = "2026-12-10", entries = {
-		{ title = "Reset settings to defaults", author = "Fredrik", text = "The Professions settings panel has a Reset to defaults link, with Undo right after.", addons = { "Fika Planner" } },
 	} },
 }

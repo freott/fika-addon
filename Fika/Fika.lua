@@ -1,16 +1,16 @@
 -- Fika: the shared home of Fika Planner, Fika HUD and Fika Tweaks. It owns What's new (the release notes in
--- Data/PatchNotes.lua, written by CI at each release) and the settings page that turns each addon on or off.
+-- Data/PatchNotes.lua, written by CI at each release) and the Fika window: each addon's switch and settings pages.
 -- The other addons find it as the global Fika.
 local _, fika = ...
 Fika = fika
 -- Noto Sans (FikaStyle.lua): Fika HUD's and Fika Tweaks' copies of the design system read it.
 fika.fontFiles = fika.Style.fontFiles
 
--- Our addons, in the order of the settings page and the change log chips.
+-- Our addons, in the order of the window's sidebar and the change log chips.
 fika.addons = {
-    { folder = "ForeverPlanner", name = "Fika Planner", chip = "neutral", about = "Profession routes, gear and consumables plans" },
-    { folder = "ForeverHUD", name = "Fika HUD", chip = "vendor", about = "Buff reminder, consumable bar, Pet is idle" },
-    { folder = "AddonTweaks", name = "Fika Tweaks", chip = "gold", about = "Quickdraw and Angleur changes" },
+    { folder = "ForeverPlanner", name = "Fika Planner", chip = "neutral" },
+    { folder = "ForeverHUD", name = "Fika HUD", chip = "vendor" },
+    { folder = "AddonTweaks", name = "Fika Tweaks", chip = "gold" },
 }
 -- The chip of each addon a change is in; EUI Tweaks is the old name of Fika HUD.
 fika.chipKinds = { Fika = "green", ["EUI Tweaks"] = "vendor" }
@@ -97,4 +97,4 @@ events:SetScript("OnEvent", function(_, event)
 end)
 
 SLASH_FIKA1 = "/fika"
-SlashCmdList.FIKA = function() fika.OpenSettings() end
+SlashCmdList.FIKA = function() fika.ToggleWindow() end

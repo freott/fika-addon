@@ -1,244 +1,30 @@
--- The addon's pages in the game settings (Options > AddOns > Fika Tweaks): a switch per tweak, and with Quickdraw
--- "Quickdraw bag menus": a row per menu with topic chips, and per menu an items view to switch bag items off.
+-- The addon's pages: Angleur, and with Quickdraw "EllesmereUI Quickdraw": a card per bag menu with its topic chips and
+-- what it adds, and per menu an items view to switch bag items off. With Fika they are pages in the Fika window, else
+-- Options > AddOns > Fika Tweaks with the Quickdraw page under it. Built at their first show.
 local _, tweaks = ...
--- Fika's Noto Sans when Fika is on, else the game's font.
-local fontFile = tweaks.Style.fontFiles.regular
+local Style = tweaks.Style
+local MAX_ICONS = 12
 
-local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ACCENT = tweaks.Style.color.gold
-local PAD = 16
-local ROW_GAP = 8
-
-local titleFont = CreateFont("AddonTweaksTitleFont")
-titleFont:SetFont(fontFile, 20, "")
-titleFont:SetTextColor(1, 1, 1)
-local bodyFont = CreateFont("AddonTweaksBodyFont")
-bodyFont:SetFont(fontFile, 16, "")
-bodyFont:SetTextColor(1, 1, 1)
-local headingFont = CreateFont("AddonTweaksHeadingFont")
-headingFont:SetFont(fontFile, 16, "")
-headingFont:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
-local secondaryFont = CreateFont("AddonTweaksSecondaryFont")
-secondaryFont:SetFont(fontFile, 14, "")
-secondaryFont:SetTextColor(0.65, 0.65, 0.65)
-local chipFont = CreateFont("AddonTweaksChipFont")
-chipFont:SetFont(fontFile, 14, "")
-
-local function SetCardBackdrop(frame)
-    frame:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    frame:SetBackdropColor(1, 1, 1, 0.04)
-    frame:SetBackdropBorderColor(1, 1, 1, 0.1)
-end
-
-local function CreateChip(parent, label)
-    local chip = CreateFrame("Button", nil, parent, "BackdropTemplate")
-    chip:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    chip.text = chip:CreateFontString(nil, "OVERLAY")
-    chip.text:SetFontObject(chipFont)
-    chip.text:SetPoint("CENTER")
-    chip.text:SetText(label)
-    chip:SetSize(chip.text:GetStringWidth() + 24, 28)
-    chip:SetHighlightTexture(WHITE)
-    chip:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
-    return chip
-end
-
-local function PaintChip(chip, isOn)
-    if isOn then
-        chip:SetBackdropColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-        chip:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-        chip.text:SetTextColor(0.05, 0.05, 0.05)
-    else
-        chip:SetBackdropColor(1, 1, 1, 0.06)
-        chip:SetBackdropBorderColor(1, 1, 1, 0.2)
-        chip.text:SetTextColor(0.85, 0.85, 0.85)
+local angleurPage = Style.SettingsPage("Angleur", function(page)
+    local oneKey = Style.SettingsSection(page.content, "One Key", "wide", true)
+    local keyDown = oneKey:Add(Style.CheckRow(page.content, "Cast on key down", function(isChecked)
+        tweaks.SetAngleurKeyDown(isChecked)
+        page:Render()
+    end, "One Key method: the cast starts when you press the key, not when you let go."))
+    local sections = { oneKey }
+    page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
+    function page:Render()
+        keyDown:SetChecked(AddonTweaksDB.isAngleurKeyDownOn ~= false)
+        Style.LayoutSettings(self, sections)
     end
-end
-
--- One page: a heading per changed addon with its parts below, in a scroll area. The items view of a bag menu takes
--- the whole page until Back.
-local panel = CreateFrame("Frame")
-panel:Hide()
-
-local title = panel:CreateFontString(nil, "OVERLAY")
-title:SetFontObject(titleFont)
-title:SetPoint("TOPLEFT", PAD, -PAD)
-title:SetText("Fika Tweaks")
-
-local backButton = CreateChip(panel, "Back")
-backButton:SetPoint("TOPRIGHT", -PAD, -PAD)
-PaintChip(backButton, false)
-
-local scroll = CreateFrame("ScrollFrame", nil, panel, "ScrollFrameTemplate")
-scroll:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -PAD)
-scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -32, PAD)
-local content = CreateFrame("Frame", nil, scroll)
-content:SetSize(1, 1)
-scroll:SetScrollChild(content)
-
-local Render, ShowView
-
--- Chips wrap by width, so a resize lays the page out again.
-scroll:SetScript("OnSizeChanged", function(_, width)
-    content:SetWidth(width)
-    if panel:IsShown() then Render() end
 end)
-
-local function CreateText(font)
-    local text = content:CreateFontString(nil, "OVERLAY")
-    text:SetFontObject(font)
-    text:SetJustifyH("LEFT")
-    text:SetWordWrap(true)
-    return text
-end
-
--- The page stacks its parts from the top on each render: y is how far down the next one goes.
-local y
-local function Place(part, height, gapAbove)
-    part:ClearAllPoints()
-    part:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(y + gapAbove))
-    -- TOPRIGHT, not RIGHT: a RIGHT anchor also pins the part's middle to the content's middle.
-    part:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -(y + gapAbove))
-    part:Show()
-    y = y + gapAbove + height
-end
-local function PlaceText(text, gapAbove)
-    text:SetWidth(content:GetWidth())
-    Place(text, text:GetStringHeight(), gapAbove)
-end
-
--- Angleur
-local angleurHeading = CreateText(headingFont)
-angleurHeading:SetText("Angleur")
-
-local toggleRows = {}
-
-local function CreateToggleRow(label, detail, settingKey, saveSetting)
-    local row = CreateFrame("Frame", nil, content, "BackdropTemplate")
-    SetCardBackdrop(row)
-    row:SetHeight(52)
-    row.name = row:CreateFontString(nil, "OVERLAY")
-    row.name:SetFontObject(bodyFont)
-    row.name:SetPoint("TOPLEFT", 12, -8)
-    row.name:SetText(label)
-    row.detail = row:CreateFontString(nil, "OVERLAY")
-    row.detail:SetFontObject(secondaryFont)
-    row.detail:SetPoint("TOPLEFT", 12, -30)
-    row.detail:SetJustifyH("LEFT")
-    row.detail:SetWordWrap(true)
-    row.detail:SetText(detail)
-    row:EnableMouse(true)
-    row.settingKey = settingKey
-    row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
-    row.check:SetSize(32, 32)
-    row.check:SetPoint("RIGHT", -10, 0)
-    row.check:SetScript("OnClick", function(check)
-        saveSetting(check:GetChecked() and true or false)
-        row.check:SetChecked(AddonTweaksDB[settingKey] ~= false)
-    end)
-    row:SetScript("OnMouseUp", function() row.check:Click() end)
-    toggleRows[#toggleRows + 1] = row
-    return row
-end
-
-local angleurRow = CreateToggleRow("Cast on key down", "One Key method: the cast starts when you press the key, not when you let go.",
-    "isAngleurKeyDownOn", tweaks.SetAngleurKeyDown)
 
 -- EllesmereUI: Quickdraw bag menus. Only with Quickdraw.
 local quickdraw = tweaks.quickdraw
 local hasBagMenus = quickdraw ~= nil and tweaks.BAG_TOPICS ~= nil
 
-local euiHeading = CreateText(headingFont)
-euiHeading:SetText("EllesmereUI")
-local bagMenusName = CreateText(bodyFont)
-bagMenusName:SetText("Quickdraw bag menus")
-local bagMenusText = CreateText(secondaryFont)
-bagMenusText:SetText("Each Quickdraw menu can also show items from your bags. Pick topics, and every bag item of that topic shows at the end of the menu, after your own entries.")
-
--- The items view.
-local itemsTitle = CreateText(bodyFont)
-local itemsText = CreateText(secondaryFont)
-itemsText:SetText("Items you switch off stay off, even after you run out and get more.")
-local emptyText = CreateText(secondaryFont)
-emptyText:SetText("No bag items match these topics")
-
--- nil shows the page, a palette index shows that menu's items.
-local viewingPaletteIndex
-local menuRows, itemRows = {}, {}
-
-local CHIPS_TOP = 44
-local CHIP_GAP = 8
-local ICON_SIZE = 24
-local MAX_ICONS = 12
-
--- Chips fill a line, then wrap, so all topics show at any panel width. Then the line of icons the menu adds.
-local function FlowChips(row)
-    local lineWidth = content:GetWidth() - 24
-    local x, chipY = 0, 0
-    for _, chip in ipairs(row.chips) do
-        local chipWidth = chip:GetWidth()
-        if x > 0 and x + chipWidth > lineWidth then
-            x, chipY = 0, chipY + chip:GetHeight() + CHIP_GAP
-        end
-        chip:ClearAllPoints()
-        chip:SetPoint("TOPLEFT", row, "TOPLEFT", 12 + x, -(CHIPS_TOP + chipY))
-        x = x + chipWidth + CHIP_GAP
-    end
-    local addsTop = CHIPS_TOP + chipY + row.chips[1]:GetHeight() + 10
-    row.adds:ClearAllPoints()
-    row.adds:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -(addsTop + 4))
-    row:SetHeight(addsTop + ICON_SIZE + 12)
-end
-
-local function CreateMenuRow()
-    local row = CreateFrame("Frame", nil, content, "BackdropTemplate")
-    SetCardBackdrop(row)
-    row.name = row:CreateFontString(nil, "OVERLAY")
-    row.name:SetFontObject(bodyFont)
-    row.name:SetPoint("TOPLEFT", 12, -14)
-
-    row.itemsButton = CreateChip(row, "Items")
-    row.itemsButton:SetPoint("TOPRIGHT", -12, -8)
-    PaintChip(row.itemsButton, false)
-
-    row.chips = {}
-    for i, topic in ipairs(tweaks.BAG_TOPICS) do
-        local chip = CreateChip(row, topic.label)
-        chip.topicKey = topic.key
-        chip.label = topic.label
-        row.chips[i] = chip
-    end
-    row.adds = row:CreateFontString(nil, "OVERLAY")
-    row.adds:SetFontObject(secondaryFont)
-    row.icons = {}
-    for i = 1, MAX_ICONS do
-        local icon = row:CreateTexture(nil, "ARTWORK")
-        icon:SetSize(ICON_SIZE, ICON_SIZE)
-        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        icon:SetPoint("LEFT", i == 1 and row.adds or row.icons[i - 1], "RIGHT", i == 1 and 8 or 4, 0)
-        row.icons[i] = icon
-    end
-    return row
-end
-
-local function CreateItemRow()
-    local row = CreateFrame("Button", nil, content, "BackdropTemplate")
-    SetCardBackdrop(row)
-    row:SetHeight(52)
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(32, 32)
-    row.icon:SetPoint("LEFT", 10, 0)
-    row.name = row:CreateFontString(nil, "OVERLAY")
-    row.name:SetFontObject(bodyFont)
-    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, 1)
-    row.detail = row:CreateFontString(nil, "OVERLAY")
-    row.detail:SetFontObject(secondaryFont)
-    row.detail:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 10, -1)
-    row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
-    row.check:SetSize(32, 32)
-    row.check:SetPoint("RIGHT", -10, 0)
-    row:SetScript("OnClick", function() row.check:Click() end)
-    return row
+local function MenuName(palette, paletteIndex)
+    return palette and palette.name or quickdraw.AutoPaletteName(paletteIndex)
 end
 
 local function ToggleTopic(paletteIndex, topicKey)
@@ -248,7 +34,6 @@ local function ToggleTopic(paletteIndex, topicKey)
     topics[topicKey] = not topics[topicKey] or nil
     palette.tweaksBagTopics = next(topics) and topics or nil
     tweaks.RefreshBagMenus()
-    Render()
 end
 
 local function SetItemSwitchedOff(paletteIndex, itemID, isOff)
@@ -260,128 +45,244 @@ local function SetItemSwitchedOff(paletteIndex, itemID, isOff)
     tweaks.RefreshBagMenus()
 end
 
-local function MenuName(palette, paletteIndex)
-    return palette and palette.name or quickdraw.AutoPaletteName(paletteIndex)
+local function ShowItemTooltip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetItemByID(self.itemID)
+    GameTooltip:Show()
 end
 
-local function HideAll()
-    for _, part in ipairs({ angleurHeading, angleurRow, euiHeading, bagMenusName, bagMenusText, itemsTitle, itemsText, emptyText }) do
-        part:Hide()
+local panel
+-- nil shows the menus, a palette index shows that menu's items.
+local viewingPaletteIndex
+
+-- The Adds row of a menu card: the icons of the bag items it adds, how many are switched off, and a click opens them.
+local function CreateAddsRow(parent)
+    local row = CreateFrame("Button", nil, parent)
+    row.fill = Style.RoundedFill(row, Style.radius.control)
+    row.label = Style.Text(row, Style.size.body, "textDim")
+    row.label:SetPoint("LEFT", 0, 0)
+    row.label:SetText("Adds")
+    row.icons = {}
+    for index = 1, MAX_ICONS do
+        local icon = row:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(24, 24)
+        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        icon:SetPoint("LEFT", index == 1 and row.label or row.icons[index - 1], "RIGHT", index == 1 and 12 or 4, 0)
+        row.icons[index] = icon
     end
-    for _, row in ipairs(menuRows) do row:Hide() end
-    for _, row in ipairs(itemRows) do row:Hide() end
+    row.chevron = Style.Glyph(row, "chevron", 14, "faint")
+    row.chevron:SetPoint("RIGHT", -4, 0)
+    row.offCount = Style.Text(row, Style.size.caption, "faint")
+    row.offCount:SetPoint("RIGHT", row.chevron, "LEFT", -8, 0)
+    row:SetScript("OnEnter", function(self)
+        self.fill:SetColor("white", 0.04)
+        if self.offCount:IsShown() then
+            GameTooltip:SetOwner(self.offCount, "ANCHOR_TOP")
+            GameTooltip:SetText("Items you switch off stay off, even after you run out and get more.", 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end
+    end)
+    row:SetScript("OnLeave", function(self)
+        self.fill:SetColor("white", 0)
+        GameTooltip:Hide()
+    end)
+    function row:Measure() return 48 end
+    return row
 end
 
-local function RenderMenus()
-    angleurRow.check:SetChecked(AddonTweaksDB.isAngleurKeyDownOn ~= false)
-    PlaceText(angleurHeading, 0)
-    -- The detail wraps left of the check box; the row grows with it.
-    angleurRow.detail:SetWidth(content:GetWidth() - 12 - 52)
-    angleurRow:SetHeight(math.max(52, math.ceil(30 + angleurRow.detail:GetStringHeight() + 8)))
-    Place(angleurRow, angleurRow:GetHeight(), 8)
-    if not hasBagMenus then return end
-    PlaceText(euiHeading, 24)
-    PlaceText(bagMenusName, 8)
-    PlaceText(bagMenusText, 4)
+-- A card per Quickdraw menu, made when a menu first shows.
+local menuSections, menuRows = {}, {}
+local function MenuSection(paletteIndex)
+    local section = menuSections[paletteIndex]
+    if section then return section end
+    local content = panel.content
+    section = Style.SettingsSection(content, " ", "wide", true)
+    section.chips = {}
+    for _, topic in ipairs(tweaks.BAG_TOPICS) do
+        local chip = Style.ToggleChip(content, function() ToggleTopic(paletteIndex, topic.key) panel:Render() end)
+        chip.topicKey, chip.topicLabel = topic.key, topic.label
+        section.chips[#section.chips + 1] = chip
+    end
+    section.chipRow = section:Add(Style.ChipRow(content))
+    section.chipRow:SetGroups({ { chips = section.chips } })
+    section.adds = section:Add(CreateAddsRow(content))
+    section.adds:SetScript("OnClick", function()
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        panel:ShowView(paletteIndex)
+    end)
+    menuSections[paletteIndex] = section
+    return section
+end
 
+-- The items view: a section per picked topic, two columns, a check box row per bag item.
+local topicSections, itemRows = {}, {}
+local function TopicSection(index)
+    local section = topicSections[index]
+    if section then return section end
+    section = Style.SettingsSection(panel.content, " ", index % 2 == 1 and 1 or 2, true)
+    topicSections[index] = section
+    return section
+end
+local function ItemRow(index)
+    local row = itemRows[index]
+    if row then return row end
+    row = Style.CheckRow(panel.content, "", function(isChecked)
+        SetItemSwitchedOff(viewingPaletteIndex, itemRows[index].itemID, not isChecked)
+        panel:Render()
+    end, nil, "Interface\\Icons\\INV_Misc_QuestionMark")
+    row.count = Style.Text(row, Style.size.caption, "text", true)
+    row.count:SetPoint("BOTTOMRIGHT", row.icon, "BOTTOMRIGHT", 2, -2)
+    row:SetScript("OnEnter", ShowItemTooltip)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    itemRows[index] = row
+    return row
+end
+
+local function RenderMenus(sections)
     -- One bag scan per render: the chip counts and each menu's icons come from it.
     local byTopic = tweaks.ScanBagTopics()
     local profile = quickdraw.Profile()
     for paletteIndex = 1, quickdraw.PaletteCount() do
-        local row = menuRows[paletteIndex] or CreateMenuRow()
-        menuRows[paletteIndex] = row
+        local section = MenuSection(paletteIndex)
+        section:SetShown(true)
         local palette = profile and profile.palettes and profile.palettes[paletteIndex]
         local topics = palette and tweaks.TopicsOf(palette)
-        row.name:SetText(MenuName(palette, paletteIndex))
-        for _, chip in ipairs(row.chips) do
-            chip.text:SetText(chip.label .. "  " .. #byTopic[chip.topicKey])
-            chip:SetWidth(chip.text:GetStringWidth() + 24)
-            PaintChip(chip, topics and topics[chip.topicKey])
-            chip:SetScript("OnClick", function() ToggleTopic(paletteIndex, chip.topicKey) end)
+        section.caption:SetText(MenuName(palette, paletteIndex):upper())
+        for _, chip in ipairs(section.chips) do
+            chip:SetLabel(chip.topicLabel, #byTopic[chip.topicKey])
+            chip:SetOn(topics and topics[chip.topicKey])
         end
         local switchedOff = palette and palette.tweaksSwitchedOffItems or {}
-        local added = {}
+        local added, offCount = {}, 0
         for _, itemID in ipairs(tweaks.MatchingBagItems(topics or {}, byTopic)) do
-            if not switchedOff[itemID] then added[#added + 1] = itemID end
+            if switchedOff[itemID] then offCount = offCount + 1 else added[#added + 1] = itemID end
         end
-        row.adds:SetText(#added == 0 and "Adds nothing" or ("Adds " .. #added .. ":"))
-        for i, icon in ipairs(row.icons) do
-            icon:SetShown(added[i] ~= nil)
-            if added[i] then icon:SetTexture(C_Item.GetItemIconByID(added[i])) end
+        -- No topic picked: the menu adds nothing, so no Adds row.
+        section.adds:SetShown(topics ~= nil)
+        for index, icon in ipairs(section.adds.icons) do
+            icon:SetShown(added[index] ~= nil)
+            if added[index] then icon:SetTexture(C_Item.GetItemIconByID(added[index])) end
         end
-        FlowChips(row)
-        row.itemsButton:SetEnabled(topics ~= nil)
-        row.itemsButton:SetAlpha(topics and 1 or 0.4)
-        row.itemsButton:SetScript("OnClick", function() ShowView(paletteIndex) end)
-        Place(row, row:GetHeight(), paletteIndex == 1 and 12 or ROW_GAP)
+        section.adds.offCount:SetText(offCount .. " off")
+        section.adds.offCount:SetShown(offCount > 0)
+        sections[#sections + 1] = section
     end
+    for paletteIndex = quickdraw.PaletteCount() + 1, #menuSections do menuSections[paletteIndex]:SetShown(false) end
 end
 
-local function RenderItems(paletteIndex)
-    local palette = quickdraw.EnsurePalette(paletteIndex)
-    itemsTitle:SetText("Quickdraw menu " .. MenuName(palette, paletteIndex) .. ": items")
-    PlaceText(itemsTitle, 0)
-    PlaceText(itemsText, 4)
-
-    local itemIDs = tweaks.MatchingBagItems(palette and tweaks.TopicsOf(palette) or {})
+local function RenderItems(sections)
+    local palette = quickdraw.EnsurePalette(viewingPaletteIndex)
+    panel.menuName:SetText(MenuName(palette, viewingPaletteIndex))
+    local topics = palette and tweaks.TopicsOf(palette) or {}
+    local byTopic = tweaks.ScanBagTopics()
     local switchedOff = palette and palette.tweaksSwitchedOffItems or {}
-    for i, itemID in ipairs(itemIDs) do
-        local row = itemRows[i] or CreateItemRow()
-        itemRows[i] = row
-        row.icon:SetTexture(C_Item.GetItemIconByID(itemID))
-        row.name:SetText(C_Item.GetItemNameByID(itemID) or ("Item " .. itemID))
-        row.detail:SetText(PlayerHasToy(itemID) and "Toy"
-            or (C_Item.GetItemCount(itemID) .. " in your bags"))
-        row.check:SetChecked(not switchedOff[itemID])
-        row.check:SetScript("OnClick", function(check)
-            SetItemSwitchedOff(paletteIndex, itemID, not check:GetChecked())
-        end)
-        Place(row, row:GetHeight(), i == 1 and 12 or ROW_GAP)
+    local isListed, rowCount, sectionCount = {}, 0, 0
+    for _, topic in ipairs(tweaks.BAG_TOPICS) do
+        local itemIDs = {}
+        for _, itemID in ipairs(topics[topic.key] and byTopic[topic.key] or {}) do
+            if not isListed[itemID] then
+                isListed[itemID] = true
+                itemIDs[#itemIDs + 1] = itemID
+            end
+        end
+        if #itemIDs > 0 then
+            sectionCount = sectionCount + 1
+            local section = TopicSection(sectionCount)
+            section:SetShown(true)
+            section.caption:SetText(topic.label:upper())
+            section.rows = {}
+            for _, itemID in ipairs(itemIDs) do
+                rowCount = rowCount + 1
+                local row = ItemRow(rowCount)
+                row:Show()
+                row.itemID = itemID
+                row.icon:SetTexture(C_Item.GetItemIconByID(itemID))
+                local isOff = switchedOff[itemID]
+                row.icon:SetDesaturated(isOff and true or false)
+                row.icon:SetAlpha(isOff and 0.55 or 1)
+                row.label:SetText(C_Item.GetItemNameByID(itemID) or ("Item " .. itemID))
+                row.count:SetText(PlayerHasToy(itemID) and "" or C_Item.GetItemCount(itemID))
+                row:SetChecked(not isOff)
+                section:Add(row)
+            end
+            sections[#sections + 1] = section
+        end
     end
-    if #itemIDs == 0 then PlaceText(emptyText, 12) end
+    for index = sectionCount + 1, #topicSections do topicSections[index]:SetShown(false) end
+    for index = rowCount + 1, #itemRows do itemRows[index]:Hide() end
+    panel.emptyText:SetShown(sectionCount == 0)
 end
 
-function Render()
-    HideAll()
-    y = 0
-    backButton:SetShown(viewingPaletteIndex ~= nil)
-    if viewingPaletteIndex then
-        RenderItems(viewingPaletteIndex)
-    else
-        RenderMenus()
+local function BuildQuickdrawPage(page)
+    page.emptyText = Style.Text(page.content, Style.size.body, "textDim")
+    page.emptyText:SetPoint("TOPLEFT")
+    page.emptyText:SetText("No bag items match these topics")
+    -- The items view's head: back, the page name (a click goes back too), then the menu's name.
+    page.crumb = CreateFrame("Frame", nil, page)
+    page.crumb:SetPoint("TOPLEFT", 16, -16)
+    page.crumb:SetSize(600, 32)
+    local back = Style.GlyphButton(page.crumb, "chevron", function() page:ShowView(nil) end)
+    back.glyph:SetTexCoord(1, 0, 0, 1)
+    back:SetPoint("LEFT")
+    local pageLink = CreateFrame("Button", nil, page.crumb)
+    pageLink.label = Style.Text(pageLink, Style.size.heading, "textDim")
+    pageLink.label:SetPoint("LEFT")
+    pageLink.label:SetText("EllesmereUI Quickdraw")
+    pageLink:SetPoint("LEFT", back, "RIGHT", 8, 0)
+    pageLink:SetSize(pageLink.label:GetStringWidth(), 28)
+    pageLink:SetScript("OnClick", function() page:ShowView(nil) end)
+    pageLink:SetScript("OnEnter", function(self) Style.SetTextColor(self.label, "text") end)
+    pageLink:SetScript("OnLeave", function(self) Style.SetTextColor(self.label, "textDim") end)
+    local slash = Style.Text(page.crumb, Style.size.heading, "faint")
+    slash:SetPoint("LEFT", pageLink.label, "RIGHT", 10, 0)
+    slash:SetText("/")
+    page.menuName = Style.Text(page.crumb, Style.size.heading, "title", true)
+    page.menuName:SetPoint("LEFT", slash, "RIGHT", 10, 0)
+
+    local sections = {}
+    page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
+    function page:Render()
+        for index = #sections, 1, -1 do sections[index] = nil end
+        local isItems = viewingPaletteIndex ~= nil
+        self.title:SetShown(not isItems)
+        self.crumb:SetShown(isItems)
+        for _, section in ipairs(isItems and menuSections or topicSections) do section:SetShown(false) end
+        self.emptyText:Hide()
+        if isItems then RenderItems(sections) else RenderMenus(sections) end
+        Style.LayoutSettings(self, sections)
     end
-    content:SetHeight(math.max(y, 1))
+    -- Only a change of view scrolls back to the top; a tapped chip keeps the place.
+    function page:ShowView(paletteIndex)
+        viewingPaletteIndex = paletteIndex
+        self.area:ScrollToTop()
+        self:Render()
+    end
 end
 
--- Only a change of view scrolls back to the top; a tapped chip keeps the place.
-function ShowView(paletteIndex)
-    viewingPaletteIndex = paletteIndex
-    scroll:SetVerticalScroll(0)
-    Render()
+if hasBagMenus then
+    panel = Style.SettingsPage("EllesmereUI Quickdraw", BuildQuickdrawPage)
+    panel:HookScript("OnShow", function(self) self:RegisterEvent("BAG_UPDATE_DELAYED") end)
+    panel:SetScript("OnHide", function(self)
+        self:UnregisterEvent("BAG_UPDATE_DELAYED")
+        self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+        viewingPaletteIndex = nil
+    end)
+    panel:SetScript("OnEvent", function(self, event)
+        if InCombatLockdown() then
+            self:RegisterEvent("PLAYER_REGEN_ENABLED")
+            return
+        end
+        if event == "PLAYER_REGEN_ENABLED" then self:UnregisterEvent(event) end
+        self:Render()
+    end)
 end
 
-backButton:SetScript("OnClick", function() ShowView(nil) end)
-
-panel:SetScript("OnShow", function(self)
-    if hasBagMenus then self:RegisterEvent("BAG_UPDATE_DELAYED") end
-    ShowView(nil)
-end)
-panel:SetScript("OnHide", function(self)
-    self:UnregisterEvent("BAG_UPDATE_DELAYED")
-    self:UnregisterEvent("PLAYER_REGEN_ENABLED")
-end)
-panel:SetScript("OnEvent", function(self, event)
-    if InCombatLockdown() then
-        self:RegisterEvent("PLAYER_REGEN_ENABLED")
-        return
-    end
-    if event == "PLAYER_REGEN_ENABLED" then self:UnregisterEvent(event) end
-    Render()
-end)
-
--- Under Fika's page when Fika is on, else a page of its own.
-if Fika and Fika.settingsCategory then
-    Settings.RegisterCanvasLayoutSubcategory(Fika.settingsCategory, panel, "Fika Tweaks")
+-- In the Fika window when Fika is on, else the game's settings: Angleur is the Fika Tweaks page, Quickdraw under it.
+if Fika and Fika.RegisterPage then
+    Fika.RegisterPage("AddonTweaks", "Angleur", angleurPage)
+    if panel then Fika.RegisterPage("AddonTweaks", "EllesmereUI Quickdraw", panel) end
 else
-    Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(panel, "Fika Tweaks"))
+    local category = Settings.RegisterCanvasLayoutCategory(angleurPage, "Fika Tweaks")
+    Settings.RegisterAddOnCategory(category)
+    if panel then Settings.RegisterCanvasLayoutSubcategory(category, panel, "EllesmereUI Quickdraw") end
 end
