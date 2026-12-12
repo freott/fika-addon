@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.228.0", date = "2026-12-12", entries = {
+		{ title = "Show more results", author = "Fredrik", text = "The Trends search has a Show 30 more button under the results.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.227.2", date = "2026-12-12", entries = {
 		{ title = "Search finds all items", author = "Fredrik", text = "The Trends search finds every AH item again and shows a loader while item names load.", addons = { "Fika Planner" } },
 	} },
@@ -91,9 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.213.0", date = "2026-12-11", entries = {
 		{ title = "Post 1 when behind", author = "Fredrik", text = "When newer listings at your price are ahead, Selling posts 1 more from your bags instead of asking you to cancel.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.212.1", date = "2026-12-10", entries = {
-		{ title = "AH watch fixes", author = "Fredrik", text = "The 12 minute lines no longer overlap other rows, and AH watch uses the same AH usual as the item tooltip.", addons = { "Fika Planner" } },
-		{ title = "AH watch fixes", author = "Fredrik", text = "The 12 minute lines no longer overlap other rows, and AH watch uses the same AH usual as the item tooltip.", addons = { "Fika Planner" } },
 	} },
 }

@@ -1124,6 +1124,8 @@ function Planner.BuildTrendsTab(panel)
 	-- searchText: the text the list was last searched for; read from the field 0.3 s after the last key (keys come about
 	-- every 0.2 s, so a shorter wait searched between them).
 	local searchText, searchDue, searchDelay = "", nil, 0.3
+	-- How many results the list shows: 30, and 30 more per click on Show more; a new search starts at 30 again.
+	local resultLimit = maxResults
 
 	local detail, scroll
 	local function openPage(newPage, isFromInside)
@@ -1153,7 +1155,7 @@ function Planner.BuildTrendsTab(panel)
 		searchDue = nil
 		local text = searchBox:GetText():lower():match("^%s*(.-)%s*$")
 		if text == searchText then return end
-		searchText = text
+		searchText, resultLimit = text, maxResults
 		if text ~= "" then Planner.PrepareAHItemSearch() end
 		listScroll:ScrollToTop()
 		Planner.RefreshWindow()
@@ -1236,6 +1238,12 @@ function Planner.BuildTrendsTab(panel)
 	headers.results.caption:SetPoint("LEFT", 12, -2)
 	local noMatch = Style.Text(listContent, Style.size.body, "textDim")
 	noMatch:SetText("No AH item found")
+	local moreButton = Style.Button(listContent, "", "quiet", function()
+		resultLimit = resultLimit + maxResults
+		drawnSearch = nil
+		Planner.RefreshWindow()
+	end)
+	moreButton:Hide()
 
 	detail = Style.Card(panel)
 	detail:SetPoint("TOPLEFT", listCard, "TOPRIGHT", Style.gap, 0)
@@ -1330,7 +1338,7 @@ function Planner.BuildTrendsTab(panel)
 			headers.deals.note:SetText(dealScan and ("scan " .. Planner.PeopleAgoText(dealScan.scanAt)) or "no full scan")
 			headers.deals.dealScan = dealScan
 		else
-			found = Planner.SearchAHItems(searchText, maxResults)
+			found = Planner.SearchAHItems(searchText, resultLimit)
 			local results = {}
 			for index, itemID in ipairs(found.itemIDs) do results[index] = { craft = Planner.TrendItem(itemID), isResult = true } end
 			groups = { { "results", results } }
@@ -1419,6 +1427,15 @@ function Planner.BuildTrendsTab(panel)
 			if #entries > 0 then y = y + 8 end
 		end
 		for index = used + 1, #listRows do listRows[index]:Hide() end
+		local moreCount = found and math.min(maxResults, found.total - #found.itemIDs) or 0
+		moreButton:SetShown(moreCount > 0)
+		if moreCount > 0 then
+			moreButton:SetLabel("Show " .. moreCount .. " more")
+			moreButton:ClearAllPoints()
+			moreButton:SetPoint("TOPLEFT", 12, -y)
+			moreButton:SetWidth(rowWidth - 24)
+			y = y + moreButton:GetHeight() + 12
+		end
 		listScroll:SetContentHeight(y)
 	end
 
