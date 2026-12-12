@@ -40,10 +40,10 @@ local function buildGeneralPage(page)
 	for _, openWith in ipairs(openWithKeys) do checkRow(opens, openWith[1], openWith[2], openWith[3], nil, true) end
 
 	local tooltips = Style.SettingsSection(content, "Tooltips")
-	checkRow(tooltips, "showPeopleInTooltips", "People line on players",
-		"A saved player's tags and note. Off: no planner code runs on unit tooltips after a /reload.", Planner.HookPeopleTooltip)
-	checkRow(tooltips, "showDisenchantInTooltips", "AH usual and Disenchant lines on items",
-		"AH usual and the price now against it. What the materials of one disenchant sell for at AH, after the cut. Hold Shift for each material. Off: no planner code runs on item tooltips after a /reload.",
+	checkRow(tooltips, "showPeopleInTooltips", "Your People tags and notes on players",
+		"Hover a player you saved on the People tab: their tooltip shows the tags and note you gave them.", Planner.HookPeopleTooltip)
+	checkRow(tooltips, "showDisenchantInTooltips", "AH price and disenchant value on items",
+		"Item tooltips show the usual AH price with today's price against it, and what the materials of one disenchant sell for at AH after the cut. Hold Shift for each material.",
 		Planner.HookDisenchantTooltip)
 
 	local notices = Style.SettingsSection(content, "Notices")

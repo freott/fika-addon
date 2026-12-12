@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.225.2", date = "2026-12-12", entries = {
+		{ title = "Clearer tooltip settings", author = "Fredrik", text = "The General page's tooltip settings now say what they add and where.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.225.1", date = "2026-12-12", entries = {
 		{ title = "Faster Trends search", author = "Fredrik", text = "Typing in the Trends search no longer lags.", addons = { "Fika Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.210.0", date = "2026-12-10", entries = {
 		{ title = "Craft tiles and USED IN", author = "Fredrik", text = "The shopping list shows reagents you craft, like Bolts of Runecloth, as Craft tiles, and each tooltip shows the price of one and what the item is used in.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.209.0", date = "2026-12-10", entries = {
-		{ title = "Settings show path change", author = "Fredrik", text = "The Settings panel shows how much cheaper or dearer the best path gets after you change a setting.", addons = { "Fika Planner" } },
 	} },
 }
