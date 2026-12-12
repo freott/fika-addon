@@ -1242,11 +1242,12 @@ local function buildDetail(card, measures)
 		label:SetText(text)
 		return label
 	end
-	-- SELL AT: "AH | Vendor | Disenchant | Keep", the reset glyph when you picked one.
+	-- SELL AT: radios AH, Vendor, Disenchant and Keep in two columns, the reset glyph on the caption line when you
+	-- picked one.
 	panel.wayCaption = caption("SELL AT")
-	panel.waySwitch = Style.Segment(content, { "AH", "Vendor", "Disenchant", "Keep" }, function(index)
+	panel.waySwitch = Style.Radios(content, { "AH", "Vendor", "Disenchant", "Keep" }, function(index)
 		Planner.SetSellingWay(panel.row.itemID, ({ "ah", "vendor", "de", "keep" })[index])
-	end)
+	end, 2)
 	panel.wayReset = Style.GlyphButton(content, "reset", function() Planner.SetSellingWay(panel.row.itemID, nil) end)
 	Style.SetTooltip(panel.wayReset, function() return "Reset to " .. wayNames[panel.row.defaultWay] end)
 	-- Under AH OR VENDOR: one click to the way that brings the most, when it is not the way now.
@@ -1520,25 +1521,6 @@ local function buildDetail(card, measures)
 			frame:Show()
 			y = y + lineHeight + 4
 		end
-		local function placeSwitch(switch, reset, stepper, isReset, stepperValue, maxValue)
-			switch:ClearAllPoints()
-			switch:SetPoint("TOPLEFT", 0, -y)
-			local controlY = y + switch:GetHeight() / 2
-			local controlRight = width
-			if stepper then stepper:SetShown(stepperValue ~= nil) end
-			if stepper and stepperValue then
-				stepper:SetValue(stepperValue, 0, maxValue)
-				stepper:ClearAllPoints()
-				stepper:SetPoint("RIGHT", content, "TOPLEFT", controlRight, -controlY)
-				controlRight = controlRight - stepper:GetWidth() - 8
-			end
-			if reset then
-				reset:SetShown(isReset)
-				reset:ClearAllPoints()
-				reset:SetPoint("RIGHT", content, "TOPLEFT", controlRight, -controlY)
-			end
-			y = y + math.max(switch:GetHeight(), 32) + 10
-		end
 		local function placeCaption(label)
 			label:ClearAllPoints()
 			label:SetPoint("TOPLEFT", 0, -(y + 14))
@@ -1643,16 +1625,21 @@ local function buildDetail(card, measures)
 		end
 		-- SELL AT
 		placeCaption(panel.wayCaption)
+		panel.wayReset:SetShown(row.isOwnWay)
+		panel.wayReset:ClearAllPoints()
+		panel.wayReset:SetPoint("RIGHT", panel.wayCaption, "LEFT", width, 0)
+		panel.waySwitch:SetOff(1, row.isAllBound and "Soulbound: cannot be sold at AH" or nil)
 		panel.waySwitch:SetOff(3, disenchantOffReason(row))
 		panel.waySwitch:Select(wayIndex[row.way])
-		placeSwitch(panel.waySwitch, panel.wayReset, nil, row.isOwnWay, nil)
+		panel.waySwitch:ClearAllPoints()
+		panel.waySwitch:SetPoint("TOPLEFT", 0, -(y - 6))
+		panel.waySwitch:SetWidth(width)
+		y = y - 6 + panel.waySwitch:GetHeight() + 14
 		-- AH OR VENDOR (or DISENCHANT): from 3 posts of your own. What one item brings each way, the best with a chip,
 		-- and a button to the best way when it is not the way now.
 		local worth = row.worth
 		panel.chance:SetShown(worth ~= nil)
-		-- Not to AH when every copy is soulbound: it cannot be posted.
-		local isAllBound = row.bags > 0 and row.boundCount >= row.bags
-		local bestButtonWay = worth and worth.ah and row.way ~= "keep" and worth.best ~= row.way and not (worth.best == "ah" and isAllBound) and worth.best or nil
+		local bestButtonWay = worth and worth.ah and row.way ~= "keep" and worth.best ~= row.way and worth.best or nil
 		panel.bestWay:SetShown(bestButtonWay ~= nil)
 		if worth then
 			local restName = worth.fallbackWay and wayNames[worth.fallbackWay]
@@ -2474,8 +2461,8 @@ function Planner.BuildSellingTab(panel)
 
 	refresh = function()
 		local bodyWidth = math.max(1040 - 2 * gap, panel:GetWidth())
-		-- At least as wide as SELL AT and its reset glyph: nothing cut.
-		local detailWidth = math.max(340, math.floor(bodyWidth * 0.28), 32 + detail.waySwitch:GetWidth() + 8 + 28)
+		-- At least as wide as SELL AT's radios: nothing cut.
+		local detailWidth = math.max(340, math.floor(bodyWidth * 0.28), 32 + detail.waySwitch.minWidth)
 		local listWidth = bodyWidth - gap - detailWidth
 		local selling = Planner.SellingRows()
 		-- At an open vendor the right card lists what to sell, while there is anything a vendor buys in the bags.

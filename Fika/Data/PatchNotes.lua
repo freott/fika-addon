@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.227.0", date = "2026-12-12", entries = {
+		{ title = "Way radio buttons", author = "Fredrik", text = "The Selling tab's Sell at choice is now radio buttons, and AH is off for soulbound items.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
+	} },
 	{ version = "3.226.0", date = "2026-12-12", entries = {
 		{ title = "Fika Addon Tweaks", author = "Fredrik", text = "Fika Tweaks is now Fika Addon Tweaks, and its Angleur cast on key down is gone: the Fika Planner Fish key does that job.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.211.1", date = "2026-12-10", entries = {
 		{ title = "Settings without cost", author = "Fredrik", text = "The settings panel no longer shows a gold change next to the setting you moved.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.211.0", date = "2026-12-10", entries = {
-		{ title = "Buy on each row", author = "Fredrik", text = "The shopping list is a table, and at AH each row has its own Buy with an arrow that opens the listings and an amount to buy.", addons = { "Fika Planner" } },
 	} },
 }

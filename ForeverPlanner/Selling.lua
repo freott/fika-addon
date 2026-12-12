@@ -786,6 +786,10 @@ local function rowState(itemID, bags, boundCount, source)
 	local ownWay = Planner.NeverSellIDs()[itemID] and "keep" or data.ways[itemID]
 	-- Your Disenchant holds only while the item can be disenchanted (only with Count disenchanting).
 	if ownWay == "de" and not Planner.CanDisenchant(itemID, false) then ownWay = nil end
+	-- Every copy soulbound and none listed: AH cannot take it, so the rest way (your AH does not hold).
+	local isAllBound = bags > 0 and boundCount >= bags and ahCount == 0
+	if isAllBound and ownWay == "ah" then ownWay = nil end
+	if isAllBound and defaultWay == "ah" then defaultWay = restWay end
 	local way = ownWay or defaultWay
 	-- The carry plan and the Professions plan keep their counts first, soulbound copies first: they can be used, never
 	-- posted.
@@ -811,7 +815,7 @@ local function rowState(itemID, bags, boundCount, source)
 		isOverridden = isOverridden, canVendor = canVendor, vendorCount = vendorCount, keepCount = keepCount, ahShare = ahShare,
 		disenchantCount = disenchantCount, disenchantWorth = disenchantWorth, isDisenchantable = disenchantBand ~= nil, restWay = restWay,
 		carryKeep = way == "keep" and 0 or carryKeep, professionKeep = professionKeep, isAdded = data.added[itemID] ~= nil, source = source.kind, consumable = source.consumable,
-		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil, perPost = perPostOf(itemID), endsAt = endsAt, auctions = auctions,
+		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil, isAllBound = isAllBound, perPost = perPostOf(itemID), endsAt = endsAt, auctions = auctions,
 		firstValue = data.firstValues[itemID] }
 	row.isSearched = ahShare > 0 or ahCount > 0
 	local lowest = check and check.listings[1] and check.listings[1].price
@@ -865,9 +869,12 @@ local function rowState(itemID, bags, boundCount, source)
 		row.cancelAuction, row.rowAction = highest, "cancel"
 	end
 	-- Disenchant counts when a copy in the bags can be disenchanted here: all soulbound only on an enchanter.
-	local isAllBound = bags > 0 and boundCount >= bags
-	row.worth = auctionWorth(itemID, postPrice or row.valueNow, canVendor and vendorSellPrice(itemID) or nil,
-		Planner.CanDisenchant(itemID, isAllBound) and disenchantWorth or nil, restWay)
+	local isBagsAllBound = bags > 0 and boundCount >= bags
+	-- Every copy soulbound: AH is no way, so no AH OR VENDOR either.
+	if not isAllBound then
+		row.worth = auctionWorth(itemID, postPrice or row.valueNow, canVendor and vendorSellPrice(itemID) or nil,
+			Planner.CanDisenchant(itemID, isBagsAllBound) and disenchantWorth or nil, restWay)
+	end
 	-- The icon's sell mark, like the bags': AH with its gain over the rest way, V or DE; none when kept.
 	local restValue, markPrice = restWay == "de" and disenchantWorth or vendorSellPrice(itemID), postPrice or row.valueNow
 	local gainPercent = way == "ah" and markPrice and restValue and math.floor((markPrice * (1 - Planner.auctionCut) / restValue - 1) * 100)

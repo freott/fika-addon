@@ -3,7 +3,7 @@
 ## Group: Fika
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## Notes: Small changes to other addons: EllesmereUI's Quickdraw and Cooldown Manager.
-## Version: 1.8.0
+## Version: 1.9.0
 ## OptionalDeps: Fika, EllesmereUI, EllesmereUIQuickdraw, EllesmereUICooldownManager
 ## SavedVariables: AddonTweaksDB
 

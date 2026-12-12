@@ -825,6 +825,90 @@ function Style.Switch(parent, onToggle, size)
 	return switch
 end
 
+-- Radio buttons for a saved value (a Segment switches views): a 16 px ring and its label per option, in columns
+-- of equal width, 32 high per line. The whole cell is the click. The pick: a gold ring with a gold dot, its label
+-- semibold. SetWidth lays it out; minWidth is the narrowest that cuts no label. Select and SetOff as on a Segment.
+function Style.Radios(parent, labels, onSelect, columns)
+	local group = CreateFrame("Frame", nil, parent)
+	group.buttons, group.columns = {}, columns or 1
+	local lineHeight, cellWidest = 32, 0
+	local function paint(button, isHover)
+		local isSelected = group.selected == button.index
+		Style.SetGlyph(button.ring, "ring", isSelected and "gold" or isHover and "goldHover" or "faint")
+		button.dot:SetShown(isSelected)
+		button.label:SetFontObject(fontObject(Style.size.body, isSelected))
+		Style.SetTextColor(button.label, isSelected and "title" or isHover and "text" or "textDim")
+		-- Off: ring and label faint, no hover change.
+		button:SetAlpha(button.offReason and not isSelected and 0.4 or 1)
+	end
+	for index, label in ipairs(labels) do
+		local button = CreateFrame("Button", nil, group)
+		button.index = index
+		button.ring = Style.Glyph(button, "ring", 16, "faint")
+		button.ring:SetPoint("LEFT")
+		button.dot = button:CreateTexture(nil, "OVERLAY")
+		button.dot:SetTexture(media .. "circle")
+		button.dot:SetSize(8, 8)
+		button.dot:SetPoint("CENTER", button.ring)
+		local rgb = color.gold
+		button.dot:SetVertexColor(rgb[1], rgb[2], rgb[3])
+		button.label = Style.Text(button, Style.size.body, "textDim")
+		button.label:SetPoint("LEFT", button.ring, "RIGHT", 8, 0)
+		-- Measured semibold, so the pick keeps its width.
+		button.label:SetFontObject(fontObject(Style.size.body, true))
+		button.label:SetText(label)
+		cellWidest = math.max(cellWidest, 16 + 8 + evenWidth(button.label:GetStringWidth()) + 12)
+		button:SetScript("OnEnter", function()
+			if button.offReason then
+				GameTooltip:SetOwner(button, "ANCHOR_TOP")
+				GameTooltip:SetText(button.offReason, 1, 1, 1, 1, true)
+				if Style.ShowTooltip then Style.ShowTooltip() else GameTooltip:Show() end
+			elseif group.selected ~= index then
+				paint(button, true)
+			end
+		end)
+		button:SetScript("OnLeave", function()
+			if button.offReason then GameTooltip:Hide() else paint(button, false) end
+		end)
+		button:SetScript("OnClick", function()
+			if group.selected == index or button.offReason then return end
+			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+			onSelect(index)
+		end)
+		group.buttons[index] = button
+		paint(button, false)
+	end
+	group.minWidth = cellWidest * group.columns
+	group:SetHeight(math.ceil(#labels / group.columns) * lineHeight)
+	local setWidth = group.SetWidth
+	function group:SetWidth(width)
+		width = math.max(width, self.minWidth)
+		setWidth(self, width)
+		local cellWidth = math.floor(width / self.columns)
+		for index, button in ipairs(self.buttons) do
+			local column, line = (index - 1) % self.columns, math.floor((index - 1) / self.columns)
+			button:ClearAllPoints()
+			button:SetPoint("TOPLEFT", column * cellWidth, -line * lineHeight)
+			button:SetSize(cellWidth, lineHeight)
+		end
+	end
+	group:SetWidth(group.minWidth)
+	function group:Select(selectedIndex)
+		self.selected = selectedIndex
+		for _, button in ipairs(self.buttons) do paint(button, false) end
+	end
+	-- An option that cannot be picked now: faint, a click does nothing, its hover says why (nil: on again).
+	function group:SetOff(index, reason)
+		local button = self.buttons[index]
+		if button.offReason == reason then return end
+		button.offReason = reason
+		-- Turned on or off under the mouse: its reason must not stay up.
+		if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+		paint(button, false)
+	end
+	return group
+end
+
 -- A switch between views or values: a bordered track with a raised pill on the picked one, like a radio group. isTabBar
 -- makes the window's tab bar instead: underline tabs, the picked one over a 2 px gold line. SetBadge(index, count)
 -- puts a gold count on a faint gold pill after a label. 0 removes it.
