@@ -1,23 +1,9 @@
--- The addon's pages: Angleur, and with Quickdraw "EllesmereUI Quickdraw": a card per bag menu with its topic chips and
--- what it adds, and per menu an items view to switch bag items off. With Fika they are pages in the Fika window, else
--- Options > AddOns > Fika Tweaks with the Quickdraw page under it. Built at their first show.
+-- The addon's page, only with Quickdraw: "EllesmereUI Quickdraw", a card per bag menu with its topic chips and what it
+-- adds, and per menu an items view to switch bag items off. With Fika it is a page in the Fika window, else
+-- Options > AddOns > Fika Addon Tweaks. Built at its first show.
 local _, tweaks = ...
 local Style = tweaks.Style
 local MAX_ICONS = 12
-
-local angleurPage = Style.SettingsPage("Angleur", function(page)
-    local oneKey = Style.SettingsSection(page.content, "One Key", "wide", true)
-    local keyDown = oneKey:Add(Style.CheckRow(page.content, "Cast on key down", function(isChecked)
-        tweaks.SetAngleurKeyDown(isChecked)
-        page:Render()
-    end, "One Key method: the cast starts when you press the key, not when you let go."))
-    local sections = { oneKey }
-    page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
-    function page:Render()
-        keyDown:SetChecked(AddonTweaksDB.isAngleurKeyDownOn ~= false)
-        Style.LayoutSettings(self, sections)
-    end
-end)
 
 -- EllesmereUI: Quickdraw bag menus. Only with Quickdraw.
 local quickdraw = tweaks.quickdraw
@@ -277,12 +263,10 @@ if hasBagMenus then
     end)
 end
 
--- In the Fika window when Fika is on, else the game's settings: Angleur is the Fika Tweaks page, Quickdraw under it.
+-- In the Fika window when Fika is on, else the game's settings.
+if not panel then return end
 if Fika and Fika.RegisterPage then
-    Fika.RegisterPage("AddonTweaks", "Angleur", angleurPage)
-    if panel then Fika.RegisterPage("AddonTweaks", "EllesmereUI Quickdraw", panel) end
+    Fika.RegisterPage("AddonTweaks", "EllesmereUI Quickdraw", panel)
 else
-    local category = Settings.RegisterCanvasLayoutCategory(angleurPage, "Fika Tweaks")
-    Settings.RegisterAddOnCategory(category)
-    if panel then Settings.RegisterCanvasLayoutSubcategory(category, panel, "EllesmereUI Quickdraw") end
+    Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(panel, "Fika Addon Tweaks"))
 end

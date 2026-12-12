@@ -1,15 +1,14 @@
 ## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
-## Title: Fika Tweaks
+## Title: Fika Addon Tweaks
 ## Group: Fika
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
-## Notes: Small changes to other addons: EllesmereUI's Quickdraw and Cooldown Manager, and Angleur.
-## Version: 1.7.0
-## OptionalDeps: Fika, EllesmereUI, EllesmereUIQuickdraw, EllesmereUICooldownManager, Angleur
+## Notes: Small changes to other addons: EllesmereUI's Quickdraw and Cooldown Manager.
+## Version: 1.8.0
+## OptionalDeps: Fika, EllesmereUI, EllesmereUIQuickdraw, EllesmereUICooldownManager
 ## SavedVariables: AddonTweaksDB
 
 FikaStyle.lua
 Quickdraw_HideEmpty.lua
 Quickdraw_BagMenus.lua
 CDM_Potions.lua
-Angleur_KeyDown.lua
 Settings.lua

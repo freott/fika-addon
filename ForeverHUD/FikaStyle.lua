@@ -49,7 +49,7 @@ Style.lineSpacing = 4
 Style.radius = { window = 10, card = 8, control = 6, box = 4 }
 
 -- Noto Sans for Latin locales; other locales get the game's own font so text never shows as boxes. Fika and Fika Planner
--- ship the font files; Fika HUD and Fika Tweaks use Fika's while Fika is on (it loads first), else the game's font.
+-- ship the font files; Fika HUD and Fika Addon Tweaks use Fika's while Fika is on (it loads first), else the game's font.
 local latinLocales = { enUS = true, enGB = true, deDE = true, frFR = true, esES = true, esMX = true, ptBR = true, itIT = true }
 local addonsWithFonts = { Fika = true, ForeverPlanner = true }
 if latinLocales[GetLocale()] and addonsWithFonts[addonName] then

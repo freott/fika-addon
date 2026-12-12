@@ -1,4 +1,4 @@
-# Downloads the latest Fika Planner release (Fika Planner, Fika HUD, Fika Tweaks and Fika) and installs it into the WoW Forever AddOns folder.
+# Downloads the latest Fika Planner release (Fika Planner, Fika HUD, Fika Addon Tweaks and Fika) and installs it into the WoW Forever AddOns folder.
 # Removes the old Forever Export and EUI Tweaks addons and, once, moves their saved data to Fika Planner and Fika HUD.
 # Also replaces itself and watch-addon-updates.ps1 with the scripts from the latest release, so they never need a manual download.
 # Run it by hand with the game closed. watch-addon-updates.ps1 runs it with the game open: new files load on /reload.
@@ -25,7 +25,7 @@ New-Item -ItemType Directory -Path $downloadFolder | Out-Null
 $addons = @(
 	@{ Folder = "ForeverPlanner"; Name = "Fika Planner" },
 	@{ Folder = "ForeverHUD"; Name = "Fika HUD" },
-	@{ Folder = "AddonTweaks"; Name = "Fika Tweaks" },
+	@{ Folder = "AddonTweaks"; Name = "Fika Addon Tweaks" },
 	@{ Folder = "Fika"; Name = "Fika" }
 )
 function Get-AddonVersion($folder) {
@@ -75,7 +75,7 @@ foreach ($addon in $addons) {
 
 # Saved data is stored per addon name. Copying ForeverExport.lua to ForeverPlanner.lua lets the addon
 # load the old data on its first start and move it over. Only when the new addon has no data yet.
-# EUI Tweaks is now Fika HUD (its Quickdraw parts, saved in Quickdraw's own data, are in Fika Tweaks).
+# EUI Tweaks is now Fika HUD (its Quickdraw parts, saved in Quickdraw's own data, are in Fika Addon Tweaks).
 $renamedAddons = @(
 	@{ Old = "ForeverExport"; New = "ForeverPlanner" },
 	@{ Old = "EUITweaks"; New = "ForeverHUD" }

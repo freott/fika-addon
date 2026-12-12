@@ -2,7 +2,7 @@ Last checked: 2026-12-09
 
 # Fika Planner
 
-An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the buff reminder and the consumable bar; Fika Tweaks holds small changes to other addons; Fika holds What's new and turns each of them on or off.
+An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the buff reminder and the consumable bar; Fika Addon Tweaks holds small changes to other addons; Fika holds What's new and turns each of them on or off.
 
 Profession routes: Alchemy, Leatherworking and Tailoring (1 to 300). Gear plans: Enhancement Shaman, Affliction Warlock, Arcane Mage. Consumables: Shaman, Rogue, Druid, Priest, Warlock, Mage. Talents: every class but Rogue. Other professions show "No path yet", other classes an empty plan.
 
@@ -16,7 +16,7 @@ Profession routes: Alchemy, Leatherworking and Tailoring (1 to 300). Gear plans:
 1. Download [ForeverPlanner.zip](https://github.com/freott/fika-addon/releases/latest/download/ForeverPlanner.zip). The link always gives the newest version.
 2. Close the game.
 3. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`. You now have the folders `ForeverPlanner`, `ForeverHUD`, `AddonTweaks` and `Fika` there.
-4. Start the game. At character select, check that Fika Planner, Fika HUD, Fika Tweaks and Fika are on in the AddOns list.
+4. Start the game. At character select, check that Fika Planner, Fika HUD, Fika Addon Tweaks and Fika are on in the AddOns list.
 
 ## Update
 
@@ -61,9 +61,9 @@ The character picker left of the tabs plans for another of your characters or a 
 
 Out of combat, icons above your action bars for buffs you are missing and carry an item for. Click one to use it. Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: the Fika window (`/fika`). [How it works](../spec/forever-hud.md)
 
-## Fika Tweaks
+## Fika Addon Tweaks
 
-Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides empty items, its Cooldown Manager gets a health and a mana potion (in its Potions & Healthstone menu), and Angleur's One Key cast starts on key down. Settings: the Fika window (`/fika`). [How it works](../spec/addon-tweaks.md)
+Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides empty items, its Cooldown Manager gets a health and a mana potion (in its Potions & Healthstone menu). Settings: the Fika window (`/fika`). [How it works](../spec/addon-tweaks.md)
 
 ## Fika
 

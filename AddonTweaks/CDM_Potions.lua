@@ -10,7 +10,7 @@ if not cdm then return end
 
 if type(cdm.CDM_ITEM_PRESETS) ~= "table" or not cdm.ItemPresetForKey
    or not cdm._BumpPotResolveGen or not cdm._MarkPresetCdDirty then
-    print(tweaks.Style.Colorize("gold", "Fika Tweaks:") .. " EllesmereUI's Cooldown Manager changed. Its health and mana potion icons are off.")
+    print(tweaks.Style.Colorize("gold", "Fika Addon Tweaks:") .. " EllesmereUI's Cooldown Manager changed. Its health and mana potion icons are off.")
     return
 end
 

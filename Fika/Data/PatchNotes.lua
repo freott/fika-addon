@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.226.0", date = "2026-12-12", entries = {
+		{ title = "Fika Addon Tweaks", author = "Fredrik", text = "Fika Tweaks is now Fika Addon Tweaks, and its Angleur cast on key down is gone: the Fika Planner Fish key does that job.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
+	} },
 	{ version = "3.225.2", date = "2026-12-12", entries = {
 		{ title = "Clearer tooltip settings", author = "Fredrik", text = "The General page's tooltip settings now say what they add and where.", addons = { "Fika Planner" } },
 	} },
@@ -9,10 +12,10 @@ fika.patchNotes = {
 		{ title = "Faster Trends search", author = "Fredrik", text = "Typing in the Trends search no longer lags.", addons = { "Fika Planner" } },
 	} },
 	{ version = "3.225.0", date = "2026-12-12", entries = {
-		{ title = "Fika window", author = "Fredrik", text = "/fika opens one Fika window with What's new and every setting of Fika Planner, Fika HUD and Fika Tweaks in the new look.", addons = { "Fika Planner", "Fika HUD", "Fika Tweaks", "Fika" } },
+		{ title = "Fika window", author = "Fredrik", text = "/fika opens one Fika window with What's new and every setting of Fika Planner, Fika HUD and Fika Tweaks in the new look.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
 	{ version = "3.224.3", date = "2026-12-12", entries = {
-		{ title = "Shared design system", author = "Fredrik", text = "Fika, Fika Planner, Fika HUD and Fika Tweaks now share one look in code; the What's new button corners now draw.", addons = { "Fika Planner", "Fika HUD", "Fika Tweaks", "Fika" } },
+		{ title = "Shared design system", author = "Fredrik", text = "Fika, Fika Planner, Fika HUD and Fika Tweaks now share one look in code; the What's new button corners now draw.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
 	{ version = "3.224.2", date = "2026-12-12", entries = {
 		{ title = "Real reminder tooltips", author = "Fredrik", text = "Fika HUD: hovering a buff reminder icon shows the game's own item or spell tooltip, with the slot, bag count and right-click hint under it.", addons = { "Fika Planner", "Fika HUD" } },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.211.0", date = "2026-12-10", entries = {
 		{ title = "Buy on each row", author = "Fredrik", text = "The shopping list is a table, and at AH each row has its own Buy with an arrow that opens the listings and an amount to buy.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.210.0", date = "2026-12-10", entries = {
-		{ title = "Craft tiles and USED IN", author = "Fredrik", text = "The shopping list shows reagents you craft, like Bolts of Runecloth, as Craft tiles, and each tooltip shows the price of one and what the item is used in.", addons = { "Fika Planner" } },
 	} },
 }

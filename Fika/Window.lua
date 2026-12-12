@@ -1,5 +1,5 @@
 -- The Fika window (/fika): a sidebar with What's new and a row per installed addon of ours (its icon, name and switch,
--- its pages under it) and the chosen page at the right. Fika Planner, Fika HUD and Fika Tweaks hand their pages over
+-- its pages under it) and the chosen page at the right. Fika Planner, Fika HUD and Fika Addon Tweaks hand their pages over
 -- with Fika.RegisterPage. Built at the first open.
 local _, fika = ...
 local Style = fika.Style

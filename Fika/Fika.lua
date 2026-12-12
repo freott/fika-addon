@@ -1,19 +1,19 @@
--- Fika: the shared home of Fika Planner, Fika HUD and Fika Tweaks. It owns What's new (the release notes in
+-- Fika: the shared home of Fika Planner, Fika HUD and Fika Addon Tweaks. It owns What's new (the release notes in
 -- Data/PatchNotes.lua, written by CI at each release) and the Fika window: each addon's switch and settings pages.
 -- The other addons find it as the global Fika.
 local _, fika = ...
 Fika = fika
--- Noto Sans (FikaStyle.lua): Fika HUD's and Fika Tweaks' copies of the design system read it.
+-- Noto Sans (FikaStyle.lua): Fika HUD's and Fika Addon Tweaks' copies of the design system read it.
 fika.fontFiles = fika.Style.fontFiles
 
 -- Our addons, in the order of the window's sidebar and the change log chips.
 fika.addons = {
     { folder = "ForeverPlanner", name = "Fika Planner", chip = "neutral" },
     { folder = "ForeverHUD", name = "Fika HUD", chip = "vendor" },
-    { folder = "AddonTweaks", name = "Fika Tweaks", chip = "gold" },
+    { folder = "AddonTweaks", name = "Fika Addon Tweaks", chip = "gold" },
 }
 -- The chip of each addon a change is in; EUI Tweaks is the old name of Fika HUD.
-fika.chipKinds = { Fika = "green", ["EUI Tweaks"] = "vendor" }
+fika.chipKinds = { Fika = "green", ["EUI Tweaks"] = "vendor", ["Fika Tweaks"] = "gold" }
 for _, addon in ipairs(fika.addons) do fika.chipKinds[addon.name] = addon.chip end
 
 -- True when version a is newer than version b, part by part as numbers ("10" after "9"). A missing b counts as older than anything.
