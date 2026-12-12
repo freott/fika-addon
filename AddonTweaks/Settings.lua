@@ -2,10 +2,10 @@
 -- "Quickdraw bag menus": a row per menu with topic chips, and per menu an items view to switch bag items off.
 local _, tweaks = ...
 -- Fika's Noto Sans when Fika is on, else the game's font.
-local fontFile = Fika and Fika.fontFiles and Fika.fontFiles.regular or STANDARD_TEXT_FONT
+local fontFile = tweaks.Style.fontFiles.regular
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ACCENT = { 0.831, 0.690, 0.420 }
+local ACCENT = tweaks.Style.color.gold
 local PAD = 16
 local ROW_GAP = 8
 

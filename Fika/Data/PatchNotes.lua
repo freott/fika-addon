@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.224.3", date = "2026-12-12", entries = {
+		{ title = "Shared design system", author = "Fredrik", text = "Fika, Fika Planner, Fika HUD and Fika Tweaks now share one look in code; the What's new button corners now draw.", addons = { "Fika Planner", "Fika HUD", "Fika Tweaks", "Fika" } },
+	} },
 	{ version = "3.224.2", date = "2026-12-12", entries = {
 		{ title = "Real reminder tooltips", author = "Fredrik", text = "Fika HUD: hovering a buff reminder icon shows the game's own item or spell tooltip, with the slot, bag count and right-click hint under it.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.207.0", date = "2026-12-10", entries = {
 		{ title = "Reset settings to defaults", author = "Fredrik", text = "The Professions settings panel has a Reset to defaults link, with Undo right after.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.206.1", date = "2026-12-10", entries = {
-		{ title = "Plan reagents not sold", author = "Fredrik", text = "Selling no longer posts, vendors or disenchants reagents your Professions plan still needs.", addons = { "Fika Planner" } },
 	} },
 }

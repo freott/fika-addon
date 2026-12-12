@@ -3,6 +3,8 @@
 -- The other addons find it as the global Fika.
 local _, fika = ...
 Fika = fika
+-- Noto Sans (FikaStyle.lua): Fika HUD's and Fika Tweaks' copies of the design system read it.
+fika.fontFiles = fika.Style.fontFiles
 
 -- Our addons, in the order of the settings page and the change log chips.
 fika.addons = {

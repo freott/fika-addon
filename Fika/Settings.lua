@@ -1,16 +1,16 @@
 -- The settings page (Options > AddOns > Fika): a row per addon of ours with its switch, and a Reload button while a
 -- switch differs from what is loaded. Fika HUD and Fika Tweaks put their own pages under it.
 local _, fika = ...
-local style = fika.style
+local Style = fika.Style
 local PAD = 16
 
 local panel = CreateFrame("Frame")
 panel:Hide()
 
-local title = style.Text(panel, 20, "title")
+local title = Style.Text(panel, 20, "title")
 title:SetPoint("TOPLEFT", PAD, -PAD)
 title:SetText("Fika")
-local whatsNewButton = style.Button(panel, "What's new", "secondary", function() fika.ToggleWhatsNew() end)
+local whatsNewButton = Style.Button(panel, "What's new", "outline", function() fika.ToggleWhatsNew() end)
 whatsNewButton:SetPoint("TOPRIGHT", -PAD, -PAD + 4)
 
 local function characterName() return UnitName("player") end
@@ -67,7 +67,7 @@ local function setAddonOn(folder, isOn)
 end
 
 for _, addon in ipairs(fika.addons) do
-    local row = style.Card(panel)
+    local row = Style.Card(panel)
     row:SetHeight(60)
     row.addon = addon
     local icon = row:CreateTexture(nil, "ARTWORK")
@@ -75,20 +75,20 @@ for _, addon in ipairs(fika.addons) do
     icon:SetPoint("LEFT", 12, 0)
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     icon:SetTexture(C_AddOns.GetAddOnMetadata(addon.folder, "IconTexture") or "Interface\\Icons\\INV_Misc_QuestionMark")
-    row.switch = style.Switch(row, function(isOn) setAddonOn(addon.folder, isOn) end)
+    row.switch = Style.Switch(row, function(isOn) setAddonOn(addon.folder, isOn) end, "large")
     row.switch:SetPoint("RIGHT", -12, 0)
-    row.pending = style.Chip(row)
+    row.pending = Style.Chip(row, nil, 20)
     row.pending:SetPoint("RIGHT", row.switch, "LEFT", -12, 0)
-    local name = style.Text(row, 16, "text")
+    local name = Style.Text(row, 16, "text")
     name:SetPoint("TOPLEFT", icon, "TOPRIGHT", 12, 2)
     name:SetText(addon.name)
-    local version = style.Text(row, 14, "faint")
+    local version = Style.Text(row, 14, "faint")
     version:SetPoint("LEFT", name, "RIGHT", 8, 0)
     version:SetText(C_AddOns.GetAddOnMetadata(addon.folder, "Version") or "")
-    local notes = style.Text(row, 16, "textDim")
+    local notes = Style.Text(row, 16, "textDim")
     notes:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -4)
     notes:SetPoint("RIGHT", row.pending, "LEFT", -12, 0)
-    style.Wrap(notes)
+    Style.Wrap(notes, nil, 0):SetNonSpaceWrap(true)
     notes:SetText(addon.about)
     row.notes = notes
     rows[#rows + 1] = row
@@ -96,14 +96,14 @@ end
 
 footer = CreateFrame("Frame", nil, panel)
 footer:SetHeight(40)
-showAtLogin = style.Checkbox(footer, function(isChecked) fika.SetShowWhatsNewOnUpdate(isChecked) end)
+showAtLogin = Style.Checkbox(footer, function(isChecked) fika.SetShowWhatsNewOnUpdate(isChecked) end)
 showAtLogin:SetPoint("LEFT", 0, 0)
-local showAtLoginLabel = style.Text(footer, 16, "text")
+local showAtLoginLabel = Style.Text(footer, 16, "text")
 showAtLoginLabel:SetPoint("LEFT", showAtLogin, "RIGHT", 10, 0)
 showAtLoginLabel:SetText("Show what's new after an update")
-reloadButton = style.Button(footer, "Reload", "primary", function() ReloadUI() end)
+reloadButton = Style.Button(footer, "Reload", "flat", function() ReloadUI() end, nil, 40)
 reloadButton:SetPoint("RIGHT")
-changeCount = style.Text(footer, 14, "textDim")
+changeCount = Style.Text(footer, 14, "textDim")
 changeCount:SetPoint("RIGHT", reloadButton, "LEFT", -12, 0)
 
 panel:SetScript("OnShow", render)

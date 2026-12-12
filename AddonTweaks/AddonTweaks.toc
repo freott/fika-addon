@@ -3,10 +3,11 @@
 ## Group: Fika
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## Notes: Small changes to other addons: EllesmereUI's Quickdraw and Cooldown Manager, and Angleur.
-## Version: 1.6.3
+## Version: 1.6.4
 ## OptionalDeps: Fika, EllesmereUI, EllesmereUIQuickdraw, EllesmereUICooldownManager, Angleur
 ## SavedVariables: AddonTweaksDB
 
+FikaStyle.lua
 Quickdraw_HideEmpty.lua
 Quickdraw_BagMenus.lua
 CDM_Potions.lua

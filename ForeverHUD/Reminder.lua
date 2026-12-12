@@ -3,7 +3,7 @@
 
 local _, hud = ...
 -- The font of every Fika HUD text: Fika's Noto Sans when Fika is on, else the game's font.
-hud.fontFile = Fika and Fika.fontFiles and Fika.fontFiles.regular or STANDARD_TEXT_FONT
+hud.fontFile = hud.Style.fontFiles.regular
 local data = hud.reminderData
 
 hud.reminderSnoozeSeconds = 15 * 60
@@ -672,7 +672,7 @@ end
 -- the most per click; the last click buys what the money left pays for. Out of combat only. Else a chat line says why.
 function hud.BuyAmmo(slot)
     if InCombatLockdown() then return end
-    local function say(text) print("|cffd4b06bFika HUD:|r " .. text) end
+    local function say(text) print(hud.Style.Colorize("gold", "Fika HUD:") .. " " .. text) end
     local ammo = hud.ReadAmmo(slot)
     if not ammo.itemID then return say("Put ammo in your ammo slot first.") end
     local name = C_Item.GetItemNameByID(ammo.itemID) or "your ammo"

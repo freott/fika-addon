@@ -1,12 +1,12 @@
 ## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
 ## Title: Fika
 ## Notes: What's new in Fika Planner, Fika HUD and Fika Tweaks, and a page to turn each of them on or off.
-## Version: 1.3.2
+## Version: 1.3.3
 ## IconTexture: Interface\Icons\INV_Drink_04
 ## SavedVariables: FikaDB
 
 Data\PatchNotes.lua
-Style.lua
+FikaStyle.lua
 Fika.lua
 WhatsNew.lua
 Settings.lua

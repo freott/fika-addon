@@ -14,7 +14,7 @@ local usableMemo = internals and rawget(internals, "usableMemo")
 local usableSlots = internals and rawget(internals, "UsableSlots")
 if type(usableMemo) ~= "table" or not usableSlots
    or not moduleNS.Refresh or not moduleNS.PaletteProfile then
-    print("|cffd4b06bFika Tweaks:|r Quickdraw changed. Hiding empty items and bag menus are off.")
+    print(tweaks.Style.Colorize("gold", "Fika Tweaks:") .. " Quickdraw changed. Hiding empty items and bag menus are off.")
     return
 end
 tweaks.quickdraw = moduleNS

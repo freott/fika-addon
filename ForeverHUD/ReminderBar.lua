@@ -4,7 +4,7 @@
 local _, hud = ...
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ACCENT = { 0.831, 0.690, 0.420 }
+local ACCENT = hud.Style.color.gold
 local AMBER = { 0.95, 0.76, 0.31 }
 local DIM = { 0.65, 0.65, 0.65 }
 local iconSize, iconGap, edgeSize = 46, 8, 2
@@ -437,7 +437,7 @@ end
 
 function hud.MoveReminderBar()
     if InCombatLockdown() then
-        print("|cffd4b06bFika HUD:|r Move the buff reminder after combat.")
+        print(hud.Style.Colorize("gold", "Fika HUD:") .. " Move the buff reminder after combat.")
         return
     end
     if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end

@@ -3,7 +3,7 @@
 local _, hud = ...
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ACCENT = { 0.831, 0.690, 0.420 }
+local ACCENT = hud.Style.color.gold
 local PAD = 16
 local ROW_GAP = 8
 
@@ -18,26 +18,6 @@ secondaryFont:SetFont(hud.fontFile, 14, "")
 secondaryFont:SetTextColor(0.65, 0.65, 0.65)
 local chipFont = CreateFont("ForeverHUDChipFont")
 chipFont:SetFont(hud.fontFile, 14, "")
-
--- A rounded bar: two half-circle caps and a flat middle, the same textures as Fika Planner's pills.
-local MEDIA = "Interface\\AddOns\\ForeverHUD\\media\\"
-local function CreatePill(frame, height, r, g, b, a)
-    local left = frame:CreateTexture(nil, "ARTWORK")
-    left:SetTexture(MEDIA .. "capL")
-    left:SetPoint("TOPLEFT")
-    left:SetPoint("BOTTOMLEFT")
-    left:SetWidth(height / 2)
-    local right = frame:CreateTexture(nil, "ARTWORK")
-    right:SetTexture(MEDIA .. "capR")
-    right:SetPoint("TOPRIGHT")
-    right:SetPoint("BOTTOMRIGHT")
-    right:SetWidth(height / 2)
-    local middle = frame:CreateTexture(nil, "ARTWORK")
-    middle:SetTexture(WHITE)
-    middle:SetPoint("TOPLEFT", left, "TOPRIGHT")
-    middle:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT")
-    for _, texture in ipairs({ left, right, middle }) do texture:SetVertexColor(r, g, b, a) end
-end
 
 local function SetCardBackdrop(frame)
     frame:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
@@ -330,11 +310,11 @@ local function CreateSizeSlider(card, minSize, maxSize, readSize, saveSize)
     sizeTrack:SetHeight(4)
     sizeTrack:SetPoint("LEFT")
     sizeTrack:SetPoint("RIGHT")
-    CreatePill(sizeTrack, 4, 1, 1, 1, 0.08)
+    hud.Style.Pill(sizeTrack, 4, "white", 0.08, "ARTWORK")
     local sizeFill = CreateFrame("Frame", nil, sizeTrack)
     sizeFill:SetHeight(4)
     sizeFill:SetPoint("LEFT")
-    CreatePill(sizeFill, 4, ACCENT[1], ACCENT[2], ACCENT[3], 1)
+    hud.Style.Pill(sizeFill, 4, "gold", 1, "ARTWORK")
     sizeSlider:SetThumbTexture(WHITE)
     local sizeThumb = sizeSlider:GetThumbTexture()
     sizeThumb:SetSize(16, 16)
@@ -342,7 +322,7 @@ local function CreateSizeSlider(card, minSize, maxSize, readSize, saveSize)
     local sizeKnob = CreateFrame("Frame", nil, sizeSlider)
     sizeKnob:SetAllPoints(sizeThumb)
     sizeKnob:SetFrameLevel(sizeFill:GetFrameLevel() + 1)
-    CreatePill(sizeKnob, 16, 0.949, 0.918, 0.847, 1)
+    hud.Style.Pill(sizeKnob, 16, "title", 1, "ARTWORK")
     local function LayoutSizeFill()
         local low, high = sizeSlider:GetMinMaxValues()
         sizeFill:SetWidth(math.max(4, sizeTrack:GetWidth() * (sizeSlider:GetValue() - low) / (high - low)))

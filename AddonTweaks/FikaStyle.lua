@@ -1,0 +1,825 @@
+-- The Fika design system: the tokens (colors, sizes, corners, fonts) and the widgets all four Fika addons are built
+-- from. The source is addon/shared/FikaStyle.lua; tools/design-system.py copies it into each addon, which loads its own
+-- copy, so each works alone. Never edit the copies. The design is in addon/spec/design-system.md.
+
+local addonName, namespace = ...
+local Style = {}
+namespace.Style = Style
+
+local media = "Interface\\AddOns\\" .. addonName .. "\\media\\"
+Style.media = media
+local white8 = "Interface\\Buttons\\WHITE8X8"
+
+Style.color = {
+	ink = { 0.067, 0.071, 0.078 }, -- #111214 dark text on gold, badges
+	window = { 0.137, 0.141, 0.157 }, -- #232428 window
+	panel = { 0.235, 0.239, 0.259 }, -- #3C3D42 popup card
+	panel2 = { 0.204, 0.208, 0.227 }, -- #34353A card, 1.27:1 on the window
+	panel3 = { 0.102, 0.106, 0.118 }, -- #1A1B1E inputs and dropdowns
+	text = { 0.949, 0.949, 0.949 }, -- #F2F2F2
+	textDim = { 0.706, 0.718, 0.745 }, -- #B4B7BE 5.4:1 on a popover
+	faint = { 0.647, 0.663, 0.698 }, -- #A5A9B2 5.2:1 on a card, 4.6:1 on a popover
+	title = { 0.949, 0.918, 0.847 }, -- #F2EAD8
+	gold = { 0.831, 0.690, 0.420 }, -- #D4B06B
+	goldHover = { 0.890, 0.769, 0.529 }, -- #E3C487
+	amber = { 0.949, 0.757, 0.306 }, -- #F2C14E
+	green = { 0.290, 0.871, 0.502 }, -- #4ADE80 profit, ready and done, 7:1 on a card
+	redHi = { 1.000, 0.549, 0.451 }, -- #FF8C73
+	-- Raised buttons (Style.Button): the primary in gold, the others in steel, the warning in amber; top to bottom.
+	buttonGoldTop = { 0.886, 0.753, 0.490 }, -- #E2C07D
+	buttonGoldBottom = { 0.769, 0.604, 0.322 }, -- #C49A52
+	buttonSteelTop = { 0.290, 0.310, 0.345 }, -- #4A4F58
+	buttonSteelBottom = { 0.227, 0.243, 0.275 }, -- #3A3E46
+	buttonAmberBottom = { 0.878, 0.663, 0.227 }, -- #E0A93A
+	-- Sell marks and their chips: a muted warm tone for a vendor, lilac for disenchant.
+	sellVendor = { 0.788, 0.635, 0.494 }, -- #C9A27E
+	sellDisenchant = { 0.718, 0.608, 0.878 }, -- #B79BE0
+	white = { 1, 1, 1 },
+}
+local color = Style.color
+
+-- Sizes are units: Style.PixelScale makes 1 unit 1.1 screen pixels at Scale 100%.
+Style.size = { caption = 14, body = 16, title = 18, heading = 20 }
+-- Spacing is on a 4 px grid: 16 between cards and from a card edge to its content.
+Style.gap = 16
+-- Extra space between the lines of a wrapping text: without it two lines touch.
+Style.lineSpacing = 4
+
+-- Corners: window 10, cards and popovers 8, buttons, inputs and rows 6, check boxes 4.
+Style.radius = { window = 10, card = 8, control = 6, box = 4 }
+
+-- Noto Sans for Latin locales; other locales get the game's own font so text never shows as boxes. Fika and Fika Planner
+-- ship the font files; Fika HUD and Fika Tweaks use Fika's while Fika is on (it loads first), else the game's font.
+local latinLocales = { enUS = true, enGB = true, deDE = true, frFR = true, esES = true, esMX = true, ptBR = true, itIT = true }
+local addonsWithFonts = { Fika = true, ForeverPlanner = true }
+if latinLocales[GetLocale()] and addonsWithFonts[addonName] then
+	Style.fontFiles = { regular = media .. "notosans.ttf", semibold = media .. "notosanssb.ttf" }
+elseif latinLocales[GetLocale()] and Fika and Fika.fontFiles then
+	Style.fontFiles = Fika.fontFiles
+else
+	Style.fontFiles = { regular = STANDARD_TEXT_FONT, semibold = STANDARD_TEXT_FONT }
+end
+
+-- No drop shadow: at 12 to 14 px a 1 px shadow doubles every edge and the text looks jagged.
+local fontObjects = {}
+local function fontObject(size, isSemibold)
+	size = math.floor(size + 0.5)
+	local key = (isSemibold and "Semibold" or "Regular") .. size
+	if not fontObjects[key] then
+		local font = CreateFont(addonName .. "Font" .. key)
+		font:SetFont(isSemibold and Style.fontFiles.semibold or Style.fontFiles.regular, size, "")
+		font:SetShadowColor(0, 0, 0, 0)
+		font:SetShadowOffset(0, 0)
+		fontObjects[key] = font
+	end
+	return fontObjects[key]
+end
+Style.FontObject = fontObject
+
+-- A whole, even width: a centered label then starts on a whole unit, not half a pixel off.
+local function evenWidth(width)
+	return 2 * math.ceil(width / 2)
+end
+Style.EvenWidth = evenWidth
+
+-- The label of a button, chip or tab: flat, and as wide as its text in whole units.
+local function pillLabel(parent, size, colorName, isSemibold)
+	local label = Style.Text(parent, size, colorName, isSemibold)
+	label:SetFontObject(fontObject(size, isSemibold))
+	return label
+end
+Style.PillLabel = pillLabel
+
+local function fitLabel(label, text)
+	-- The game measures a text no wider than the width set before: a longer new text would be cut.
+	label:SetWidth(0)
+	label:SetText(text)
+	label:SetWidth(evenWidth(label:GetStringWidth()))
+	return label:GetWidth()
+end
+Style.FitLabel = fitLabel
+
+function Style.SetTextColor(fontString, colorName)
+	local rgb = color[colorName]
+	fontString:SetTextColor(rgb[1], rgb[2], rgb[3])
+end
+
+-- A left-aligned single-line text. Style.Wrap makes it a wrapping one.
+function Style.Text(parent, size, colorName, isSemibold)
+	local fontString = parent:CreateFontString(nil, "OVERLAY")
+	fontString:SetFontObject(fontObject(size or Style.size.body, isSemibold))
+	fontString:SetJustifyH("LEFT")
+	fontString:SetWordWrap(false)
+	Style.SetTextColor(fontString, colorName or "text")
+	return fontString
+end
+
+-- A text that wraps, top-aligned, with the line spacing token (or lineSpacing). It needs a width: two side anchors or
+-- SetWidth.
+function Style.Wrap(fontString, maxLines, lineSpacing)
+	fontString:SetWordWrap(true)
+	fontString:SetSpacing(lineSpacing or Style.lineSpacing)
+	fontString:SetJustifyV("TOP")
+	if maxLines then fontString:SetMaxLines(maxLines) end
+	return fontString
+end
+
+function Style.Hex(colorName)
+	local rgb = color[colorName]
+	return string.format("ff%02x%02x%02x", rgb[1] * 255 + 0.5, rgb[2] * 255 + 0.5, rgb[3] * 255 + 0.5)
+end
+
+function Style.Colorize(colorName, text)
+	return "|c" .. Style.Hex(colorName) .. text .. "|r"
+end
+
+function Style.Fill(parent, layer, colorName, alpha)
+	local texture = parent:CreateTexture(nil, layer or "BACKGROUND")
+	local rgb = color[colorName]
+	texture:SetColorTexture(rgb[1], rgb[2], rgb[3], alpha or 1)
+	return texture
+end
+
+-- 1 unit is 1.1 screen pixels at Scale 100%, whatever the game's UI scale: Noto Sans at 1 px per unit read too small.
+Style.baseScale = 1.1
+function Style.PixelScale()
+	local _, screenHeight = GetPhysicalScreenSize()
+	return Style.baseScale * 768 / (screenHeight > 0 and screenHeight or 1080) / UIParent:GetEffectiveScale()
+end
+
+-- A length in a window on UIParent, rounded to whole screen pixels. Text on a half pixel draws blurred.
+function Style.SnapToPixel(window, length)
+	local _, screenHeight = GetPhysicalScreenSize()
+	local pixelsPerUnit = window:GetScale() * UIParent:GetEffectiveScale() * (screenHeight > 0 and screenHeight or 1080) / 768
+	return math.floor(length * pixelsPerUnit + 0.5) / pixelsPerUnit
+end
+
+-- Puts a window on UIParent on whole screen pixels: its size, and its top left corner, anchored to UIParent's bottom
+-- left. StopMovingOrSizing, a CENTER point and the window scale leave it on a fraction of a pixel. isSizeKept: only the
+-- corner moves; Fika's popup lays its cards out from its fixed size.
+function Style.SnapWindow(window, isSizeKept)
+	if not isSizeKept then window:SetSize(Style.SnapToPixel(window, window:GetWidth()), Style.SnapToPixel(window, window:GetHeight())) end
+	local left, top = window:GetLeft(), window:GetTop()
+	if not (left and top) then return end
+	window:ClearAllPoints()
+	window:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", Style.SnapToPixel(window, left), Style.SnapToPixel(window, top))
+end
+
+-- Fika Planner's Scale setting: its windows, notices and Fika's popups grow with it. 1 while the planner is off.
+function Style.WindowScale()
+	local settings = ForeverPlannerDB and ForeverPlannerDB.settings
+	return settings and settings.windowScale or 1
+end
+
+-- One screen pixel inside a window whose scale is Style.PixelScale times the window scale.
+function Style.PixelSize()
+	return 1 / (Style.baseScale * Style.WindowScale())
+end
+
+function Style.Hairline(parent, alpha)
+	local line = Style.Fill(parent, "BORDER", "white", alpha or 0.07)
+	line:SetHeight(Style.PixelSize())
+	return line
+end
+
+-- 1 px border from four thin textures: crisper than an edge file.
+function Style.Border(frame, colorName, alpha)
+	local pixel = Style.PixelSize()
+	local sides = {}
+	for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+		local texture = Style.Fill(frame, "BORDER", colorName or "white", alpha or 0.07)
+		if side == "TOP" or side == "BOTTOM" then
+			texture:SetPoint(side .. "LEFT")
+			texture:SetPoint(side .. "RIGHT")
+			texture:SetHeight(pixel)
+		else
+			texture:SetPoint("TOP" .. side)
+			texture:SetPoint("BOTTOM" .. side)
+			texture:SetWidth(pixel)
+		end
+		sides[#sides + 1] = texture
+	end
+	return sides
+end
+
+function Style.SetBorderColor(sides, colorName, alpha)
+	local rgb = color[colorName]
+	for _, texture in ipairs(sides) do texture:SetColorTexture(rgb[1], rgb[2], rgb[3], alpha) end
+end
+
+-- A rounded-end fill from Pacekeeper's cap textures. Returns an object with SetColor(colorName, alpha).
+function Style.Pill(frame, height, colorName, alpha, layer)
+	local capWidth = height / 2
+	local left = frame:CreateTexture(nil, layer or "BACKGROUND")
+	left:SetTexture(media .. "capL")
+	left:SetPoint("TOPLEFT")
+	left:SetPoint("BOTTOMLEFT")
+	left:SetWidth(capWidth)
+	local right = frame:CreateTexture(nil, layer or "BACKGROUND")
+	right:SetTexture(media .. "capR")
+	right:SetPoint("TOPRIGHT")
+	right:SetPoint("BOTTOMRIGHT")
+	right:SetWidth(capWidth)
+	local middle = frame:CreateTexture(nil, layer or "BACKGROUND")
+	middle:SetTexture(white8)
+	middle:SetPoint("TOPLEFT", left, "TOPRIGHT")
+	middle:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT")
+	local pill = { parts = { left, right, middle } }
+	function pill:SetColor(newColorName, newAlpha)
+		local rgb = color[newColorName]
+		for _, texture in ipairs(self.parts) do texture:SetVertexColor(rgb[1], rgb[2], rgb[3], newAlpha) end
+	end
+	pill:SetColor(colorName, alpha)
+	return pill
+end
+
+-- A white glyph from media/glyphs, tinted.
+function Style.Glyph(parent, glyphName, size, colorName, layer)
+	local texture = parent:CreateTexture(nil, layer or "ARTWORK")
+	texture:SetSize(size, size)
+	Style.SetGlyph(texture, glyphName, colorName)
+	return texture
+end
+
+function Style.SetGlyph(texture, glyphName, colorName)
+	texture:SetTexture(media .. "glyphs\\" .. glyphName)
+	local rgb = color[colorName]
+	texture:SetVertexColor(rgb[1], rgb[2], rgb[3])
+end
+
+-- A glyph inside a text, tinted, as tall as the text: "|T...wand:0:0:...|t".
+function Style.GlyphText(glyphName, colorName)
+	local rgb = color[colorName]
+	return string.format("|T%sglyphs\\%s:0:0:0:0:32:32:0:32:0:32:%d:%d:%d|t", media, glyphName, math.floor(rgb[1] * 255 + 0.5),
+		math.floor(rgb[2] * 255 + 0.5), math.floor(rgb[3] * 255 + 0.5))
+end
+
+-- A faint rounded fill on hover: the shared "you can click this" sign. The highlight layer shows only under the mouse;
+-- its textures are made on the first hover. A later OnEnter must be hooked, as SetScript drops this hook.
+function Style.AddHighlight(button, alpha, isSquareLeft)
+	button.highlight = Style.RoundedFill(button, Style.radius.control, "HIGHLIGHT", isSquareLeft)
+	button.highlight:SetShown(false)
+	button.highlight:SetColor("white", alpha or 0.06)
+	button:HookScript("OnEnter", function(self) self.highlight:SetShown(true) end)
+end
+
+-- A fill with round corners: the corners are quarters of the pill caps, three plain strips fill the rest. The frame
+-- must be at least two radii high. Returns an object with SetColor(colorName, alpha) and SetShown. Its textures are made
+-- the first time it shows, and a call that changes nothing does no work: most rows are never selected.
+local capFiles = { media .. "capL", media .. "capR" }
+local corners = { { "TOPLEFT", 1, 0, 0.5 }, { "BOTTOMLEFT", 1, 0.5, 1 }, { "TOPRIGHT", 2, 0, 0.5 }, { "BOTTOMRIGHT", 2, 0.5, 1 } }
+local roundedFill = {}
+roundedFill.__index = roundedFill
+
+local function createRoundedParts(fill)
+	local frame, radius, layer, parts = fill.frame, fill.radius, fill.layer, {}
+	for _, corner in ipairs(corners) do
+		local texture = frame:CreateTexture(nil, layer)
+		if fill.isSquareLeft and corner[2] == 1 then texture:SetTexture(white8)
+		else
+			texture:SetTexture(capFiles[corner[2]])
+			texture:SetTexCoord(0, 1, corner[3], corner[4])
+		end
+		texture:SetSize(radius, radius)
+		texture:SetPoint(corner[1])
+		parts[#parts + 1] = texture
+	end
+	for _, band in ipairs({ { "TOPLEFT", radius, 0, "BOTTOMRIGHT", "TOPRIGHT", -radius, -radius }, { "TOPLEFT", 0, -radius, "BOTTOMRIGHT", "BOTTOMRIGHT", 0, radius },
+		{ "BOTTOMLEFT", radius, 0, "TOPRIGHT", "BOTTOMRIGHT", -radius, radius } }) do
+		local texture = frame:CreateTexture(nil, layer)
+		texture:SetTexture(white8)
+		texture:SetPoint(band[1], band[2], band[3])
+		texture:SetPoint(band[4], frame, band[5], band[6], band[7])
+		parts[#parts + 1] = texture
+	end
+	fill.parts = parts
+end
+
+local function paintRoundedFill(fill)
+	if not fill.isShown then
+		if fill.parts then for _, texture in ipairs(fill.parts) do texture:Hide() end end
+		return
+	end
+	if not fill.parts then createRoundedParts(fill) end
+	local rgb = color[fill.colorName]
+	for _, texture in ipairs(fill.parts) do
+		texture:SetVertexColor(rgb[1], rgb[2], rgb[3], fill.alpha)
+		texture:Show()
+	end
+end
+
+function roundedFill:SetColor(colorName, alpha)
+	if colorName == self.colorName and alpha == self.alpha and not self.gradient then return end
+	self.colorName, self.alpha, self.gradient = colorName, alpha, nil
+	paintRoundedFill(self)
+end
+
+-- A vertical gradient from topColorName to bottomColorName over the frame's height, set once: each part gets the
+-- colors at its own top and bottom edge.
+function roundedFill:SetGradient(topColorName, bottomColorName)
+	local height = self.frame:GetHeight()
+	if self.gradient and self.top == topColorName and self.bottom == bottomColorName and self.height == height and self.isShown then return end
+	self.gradient, self.top, self.bottom, self.height, self.colorName, self.isShown = true, topColorName, bottomColorName, height, nil, true
+	if not self.parts then createRoundedParts(self) end
+	local top, bottom = color[topColorName], color[bottomColorName]
+	local height, radius = self.frame:GetHeight(), self.radius
+	local function at(y)
+		local share = y / height
+		return CreateColor(top[1] + (bottom[1] - top[1]) * share, top[2] + (bottom[2] - top[2]) * share, top[3] + (bottom[3] - top[3]) * share, 1)
+	end
+	-- Parts in createRoundedParts order: the corners TOPLEFT, BOTTOMLEFT, TOPRIGHT, BOTTOMRIGHT, then the top, middle and bottom strip.
+	local spans = { { 0, radius }, { height - radius, height }, { 0, radius }, { height - radius, height }, { 0, radius }, { radius, height - radius }, { height - radius, height } }
+	for index, texture in ipairs(self.parts) do
+		texture:SetVertexColor(1, 1, 1, 1)
+		texture:SetGradient("VERTICAL", at(spans[index][2]), at(spans[index][1]))
+		texture:Show()
+	end
+end
+
+function roundedFill:SetShown(isShown)
+	isShown = isShown and true or false
+	if isShown == self.isShown then return end
+	self.isShown = isShown
+	-- A gradient fill keeps its gradient: it is painted again from its colors.
+	if isShown and self.gradient then
+		self.gradient = nil
+		self.isShown = false
+		self:SetGradient(self.top, self.bottom)
+		return
+	end
+	paintRoundedFill(self)
+end
+
+-- isSquareLeft: square left corners, for the right part of a split button.
+function Style.RoundedFill(frame, radius, layer, isSquareLeft)
+	return setmetatable({ frame = frame, radius = radius, layer = layer or "BACKGROUND", isShown = true, colorName = "white", alpha = 0,
+		isSquareLeft = isSquareLeft }, roundedFill)
+end
+
+-- A 1 px outline with round corners (media/corner<radius>, made by tools/theme-textures.py) around a Style.RoundedFill
+-- of the same radius. Returns an object with SetColor(colorName, alpha); its textures are made at the first visible color.
+local cornerCoords = { TOPLEFT = { 0, 1, 0, 1 }, TOPRIGHT = { 1, 0, 0, 1 }, BOTTOMLEFT = { 0, 1, 1, 0 }, BOTTOMRIGHT = { 1, 0, 1, 0 } }
+local roundedBorder = {}
+roundedBorder.__index = roundedBorder
+
+local function createBorderParts(border)
+	local frame, radius, parts = border.frame, border.radius, {}
+	for corner, coords in pairs(cornerCoords) do
+		local texture = frame:CreateTexture(nil, "BORDER")
+		texture:SetTexture(media .. "corner" .. radius)
+		texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+		texture:SetSize(radius, radius)
+		texture:SetPoint(corner)
+		parts[#parts + 1] = texture
+	end
+	for _, edge in ipairs({ { "TOPLEFT", radius, 0, "TOPRIGHT", -radius, 0, true }, { "BOTTOMLEFT", radius, 0, "BOTTOMRIGHT", -radius, 0, true },
+		{ "TOPLEFT", 0, -radius, "BOTTOMLEFT", 0, radius }, { "TOPRIGHT", 0, -radius, "BOTTOMRIGHT", 0, radius } }) do
+		local texture = frame:CreateTexture(nil, "BORDER")
+		texture:SetTexture(white8)
+		texture:SetPoint(edge[1], edge[2], edge[3])
+		texture:SetPoint(edge[4], edge[5], edge[6])
+		if edge[7] then texture:SetHeight(1) else texture:SetWidth(1) end
+		parts[#parts + 1] = texture
+	end
+	border.parts = parts
+end
+
+function roundedBorder:SetColor(colorName, alpha)
+	if colorName == self.colorName and alpha == self.alpha then return end
+	self.colorName, self.alpha = colorName, alpha
+	if not self.parts then
+		if alpha == 0 then return end
+		createBorderParts(self)
+	end
+	local rgb = color[colorName]
+	for _, texture in ipairs(self.parts) do texture:SetVertexColor(rgb[1], rgb[2], rgb[3], alpha) end
+end
+
+function Style.RoundedBorder(frame, radius, colorName, alpha)
+	local border = setmetatable({ frame = frame, radius = radius }, roundedBorder)
+	border:SetColor(colorName or "white", alpha or 0.08)
+	return border
+end
+
+-- A soft shadow outside a window or popover: the corners and edges of media/shadow, spread px wide. radius is the
+-- frame's corner radius: the round fill leaves its square corners open, so they get the shadow's tone at the edge.
+function Style.Shadow(frame, spread, radius)
+	spread, radius = spread or 24, radius or Style.radius.card
+	local file = media .. "shadow"
+	local parts = {}
+	local function part(point, x, y, width, height, left, right, top, bottom)
+		local texture = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+		parts[#parts + 1] = texture
+		texture:SetTexture(file)
+		texture:SetTexCoord(left, right, top, bottom)
+		texture:SetVertexColor(0, 0, 0, 0.5)
+		texture:SetPoint(point, x, y)
+		if width then texture:SetWidth(width) end
+		if height then texture:SetHeight(height) end
+		return texture
+	end
+	part("TOPLEFT", -spread, spread, spread, spread, 0, 1, 0, 1)
+	part("TOPRIGHT", spread, spread, spread, spread, 1, 0, 0, 1)
+	part("BOTTOMLEFT", -spread, -spread, spread, spread, 0, 1, 1, 0)
+	part("BOTTOMRIGHT", spread, -spread, spread, spread, 1, 0, 1, 0)
+	-- The edges stretch the shadow's last row or column.
+	local top = part("TOPLEFT", 0, spread, nil, spread, 1, 1, 0, 1)
+	top:SetPoint("TOPRIGHT", 0, spread)
+	local bottom = part("BOTTOMLEFT", 0, -spread, nil, spread, 1, 1, 1, 0)
+	bottom:SetPoint("BOTTOMRIGHT", 0, -spread)
+	local left = part("TOPLEFT", -spread, 0, spread, nil, 0, 1, 1, 1)
+	left:SetPoint("BOTTOMLEFT", -spread, 0)
+	local right = part("TOPRIGHT", spread, 0, spread, nil, 1, 0, 1, 1)
+	right:SetPoint("BOTTOMRIGHT", spread, 0)
+	-- Inside the frame's corners: the shadow's innermost texel, under the round fill.
+	for _, corner in ipairs({ "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" }) do
+		part(corner, 0, 0, radius, radius, 1, 1, 1, 1)
+	end
+	return parts
+end
+
+-- A panel: a panel2 fill with round corners and a faint 1 px border.
+function Style.Card(parent)
+	local card = CreateFrame("Frame", nil, parent)
+	Style.RoundedFill(card, Style.radius.card):SetColor("panel2", 1)
+	Style.RoundedBorder(card, Style.radius.card, "white", 0.10)
+	return card
+end
+
+-- A movable top-level window: rounded ink fill with a border and a shadow, a 40 px title bar with a close glyph and a
+-- hairline under it. Escape closes it. The caller sets the point and the strata.
+function Style.Window(frameName, titleText, width, height)
+	local window = CreateFrame("Frame", frameName, UIParent)
+	window:SetScale(Style.PixelScale())
+	window:SetSize(width, height)
+	window:SetToplevel(true)
+	window:SetClampedToScreen(true)
+	window:SetMovable(true)
+	window:EnableMouse(true)
+	window:RegisterForDrag("LeftButton")
+	window:SetScript("OnDragStart", window.StartMoving)
+	window:SetScript("OnDragStop", function()
+		window:StopMovingOrSizing()
+		Style.SnapWindow(window)
+	end)
+	tinsert(UISpecialFrames, frameName)
+	window.background = Style.RoundedFill(window, Style.radius.window)
+	window.background:SetColor("window", 1)
+	window.border = Style.RoundedBorder(window, Style.radius.window, "white", 0.09)
+	Style.Shadow(window, 32, Style.radius.window)
+	window.title = Style.Text(window, Style.size.body, "title", true)
+	window.title:SetPoint("TOPLEFT", 16, -12)
+	window.title:SetText(titleText)
+	window.closeButton = Style.GlyphButton(window, "close", function() window:Hide() end)
+	window.closeButton:SetPoint("TOPRIGHT", -6, -6)
+	local titleLine = Style.Hairline(window)
+	titleLine:SetPoint("TOPLEFT", 0, -40)
+	titleLine:SetPoint("TOPRIGHT", 0, -40)
+	return window
+end
+
+-- The small gold uppercase caption above a group.
+function Style.Caption(parent, text)
+	local caption = Style.Text(parent, Style.size.caption, "gold")
+	caption:SetText(text:upper())
+	return caption
+end
+
+-- Every button is raised like the "Switch to cheaper path" button, so it reads as a button and never as a status pill:
+-- a fill (a top-to-bottom gradient or flat), a light top edge, a dark outline and, for the raised ones, a soft shadow.
+-- Under 32 px no shadow: squeezed into 4 px it draws a hard dark frame with square corners.
+local buttonColors = {
+	primary = { top = "buttonGoldTop", bottom = "buttonGoldBottom", text = "ink", edge = 0.45, isRaised = true, isSemibold = true },
+	secondary = { top = "buttonSteelTop", bottom = "buttonSteelBottom", text = "text", edge = 0.18, outline = 0.6, isRaised = true },
+	quiet = { fill = "buttonSteelBottom", text = "text", edge = 0.12, outline = 0.5 },
+	-- The Buy on a row: the primary's gold, small, with the price after the label.
+	buy = { top = "buttonGoldTop", bottom = "buttonGoldBottom", text = "ink", edge = 0.45, isRaised = true, isSemibold = true },
+	-- The primary while it buys an item far above AH usual.
+	warning = { top = "amber", bottom = "buttonAmberBottom", text = "ink", edge = 0.45, isRaised = true, isSemibold = true },
+	-- Fika's popups and pages: a flat gold one, and a gold outline on a faint gold fill. Hover sets their fill.
+	flat = { fill = "gold", hoverFill = "goldHover", text = "ink", isSemibold = true },
+	outline = { fill = "gold", fillAlpha = 0.10, hoverAlpha = 0.18, text = "title", border = "gold", outline = 0.5 },
+}
+
+-- kind: "primary" (gold, one per view), "secondary" (raised steel), "quiet" (flat steel: row and card-foot buttons),
+-- "buy", "warning" (amber), "flat" or "outline". height 24 makes the small one for a list row.
+-- SetLabel(text, detail): detail is lighter text after the label. A disabled button stays visible, flat, with faint text.
+function Style.Button(parent, text, kind, onClick, glyphName, height)
+	local look = buttonColors[kind or "secondary"]
+	local button = CreateFrame("Button", nil, parent)
+	height = height or 32
+	local labelSize = height < 32 and Style.size.caption + 1 or Style.size.body
+	button:SetHeight(height)
+	button.pill = Style.RoundedFill(button, Style.radius.control)
+	-- Hover lightens and a press darkens the fill, whatever its color. Its textures are made at the first hover.
+	button.wash = Style.RoundedFill(button, Style.radius.control, "BORDER")
+	button.wash:SetShown(false)
+	button.border = Style.RoundedBorder(button, Style.radius.control)
+	button.edge = button:CreateTexture(nil, "BORDER", nil, 1)
+	button.edge:SetHeight(1)
+	button.edge:SetPoint("TOPLEFT", Style.radius.control, 0)
+	button.edge:SetPoint("TOPRIGHT", -Style.radius.control, 0)
+	button.label = pillLabel(button, labelSize, look.text, look.isSemibold)
+	button.label:SetPoint("CENTER", glyphName and 10 or 0, 0)
+	button.detail = pillLabel(button, labelSize, look.text)
+	button.detail:SetPoint("LEFT", button.label, "RIGHT", 6, 0)
+	if glyphName then
+		button.glyph = Style.Glyph(button, glyphName, 14, look.text)
+		button.glyph:SetPoint("RIGHT", button.label, "LEFT", -8, 0)
+	end
+	local isHovered, isPressed, isActive, isShadowShown, hasShadow = false, false, false, false, false
+	-- The shadow is made the first time a raised button shows: many buttons are made and never shown.
+	local function showShadow()
+		if hasShadow and not button.shadow and button:IsVisible() then button.shadow = Style.Shadow(button, 4, Style.radius.control) isShadowShown = true end
+		if button.shadow and hasShadow ~= isShadowShown then
+			for _, texture in ipairs(button.shadow) do texture:SetShown(hasShadow) end
+			isShadowShown = hasShadow
+		end
+	end
+	button:HookScript("OnShow", showShadow)
+	-- Paints only when what it reads changed: SetEnabled fires OnEnable on every redraw.
+	local paintedLook, paintedState
+	local function paint()
+		local isEnabled = button:IsEnabled() and true or false
+		local state = (isEnabled and 1 or 0) + (isActive and 2 or 0) + (isHovered and 4 or 0) + (isPressed and 8 or 0)
+		if paintedLook == look and paintedState == state then return end
+		paintedLook, paintedState = look, state
+		local isFlat = not isEnabled or isActive
+		hasShadow = not isFlat and look.isRaised and height >= 32 or false
+		showShadow()
+		button.edge:SetColorTexture(1, 1, 1, isFlat and 0 or look.edge or 0)
+		button.border:SetColor(look.border or "ink", not isFlat and look.outline or 0)
+		local labelColor = look.text
+		if not isEnabled then
+			button.pill:SetColor("white", 0.04)
+			labelColor = "faint"
+		elseif isActive then
+			button.pill:SetColor("gold", isHovered and 0.32 or 0.24)
+			labelColor = "goldHover"
+		elseif look.top then
+			button.pill:SetGradient(look.top, look.bottom)
+		elseif isHovered and (look.hoverFill or look.hoverAlpha) then
+			button.pill:SetColor(look.hoverFill or look.fill, look.hoverAlpha or 1)
+		else
+			button.pill:SetColor(look.fill, look.fillAlpha or 1)
+		end
+		-- Fika's flat and outline kinds show hover in their fill and have no wash.
+		local hasWash = not isFlat and not (look.hoverFill or look.hoverAlpha) and (isPressed or isHovered)
+		if hasWash then button.wash:SetColor(isPressed and "ink" or "white", isPressed and 0.18 or 0.10) end
+		button.wash:SetShown(hasWash)
+		Style.SetTextColor(button.label, labelColor)
+		Style.SetTextColor(button.detail, labelColor)
+		if button.glyph and not button.isGlyphTinted then Style.SetGlyph(button.glyph, glyphName, labelColor) end
+		button.detail:SetAlpha(isEnabled and 0.8 or 1)
+	end
+	button:SetScript("OnEnter", function() isHovered = true paint() end)
+	button:SetScript("OnLeave", function() isHovered, isPressed = false, false paint() end)
+	button:SetScript("OnMouseDown", function() isPressed = true paint() end)
+	button:SetScript("OnMouseUp", function() isPressed = false paint() end)
+	button:SetScript("OnEnable", paint)
+	button:SetScript("OnDisable", paint)
+	button:SetScript("OnClick", function(...)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		if onClick then onClick(...) end
+	end)
+	function button:SetLabel(newText, detailText)
+		local detailWidth = detailText and (6 + fitLabel(self.detail, detailText)) or 0
+		if not detailText then self.detail:SetText("") end
+		self.label:SetPoint("CENTER", (glyphName and 10 or 0) - detailWidth / 2, 0)
+		self:SetWidth(fitLabel(self.label, newText) + detailWidth + (glyphName and 52 or height < 32 and 24 or 32))
+	end
+	function button:SetActive(newIsActive)
+		isActive = newIsActive
+		paint()
+	end
+	-- One primary per view: a view with two actions makes the one to do first the primary.
+	function button:SetKind(newKind)
+		look = buttonColors[newKind]
+		self.kind = newKind
+		self.label:SetFontObject(fontObject(labelSize, look.isSemibold))
+		fitLabel(self.label, self.label:GetText() or "")
+		paint()
+	end
+	-- The glyph in its own color, whatever the label's: the Selling row's gold Post and red Cancel.
+	function button:SetGlyph(newGlyphName, colorName)
+		glyphName = newGlyphName
+		self.isGlyphTinted = true
+		Style.SetGlyph(self.glyph, newGlyphName, colorName)
+	end
+	button.kind = kind or "secondary"
+	button:SetLabel(text)
+	paint()
+	return button
+end
+
+-- A 24 px chip. kind: "neutral", "green", "amber", "red", "gold", "locked", "vendor" or "disenchant". padding: the
+-- room around the label, 16 by default.
+local chipColors = {
+	neutral = { "white", 0.05, "textDim" }, green = { "green", 0.12, "green" }, amber = { "amber", 0.12, "amber" },
+	red = { "redHi", 0.16, "redHi" }, gold = { "gold", 0.14, "gold" },
+	locked = { "white", 0.03, "faint" }, vendor = { "sellVendor", 0.14, "sellVendor" }, disenchant = { "sellDisenchant", 0.14, "sellDisenchant" },
+}
+function Style.Chip(parent, kind, padding)
+	local chip = CreateFrame("Frame", nil, parent)
+	chip:SetHeight(24)
+	chip.pill = Style.Pill(chip, 24, "white", 0.05)
+	chip.label = pillLabel(chip, Style.size.caption)
+	chip.label:SetPoint("CENTER")
+	function chip:Set(newKind, text)
+		local chipColor = chipColors[newKind] or chipColors.neutral
+		self.pill:SetColor(chipColor[1], chipColor[2])
+		Style.SetTextColor(self.label, chipColor[3])
+		self:SetWidth(fitLabel(self.label, text) + (padding or 16))
+	end
+	if kind then chip:Set(kind, "") end
+	return chip
+end
+
+
+-- A 6 px rounded track with a rounded fill in one palette color, gold by default. SetProgress(0..1);
+-- SetFillColor(colorName) changes the color.
+function Style.Bar(parent, height, fillColorName)
+	height = height or 6
+	local bar = CreateFrame("Frame", nil, parent)
+	bar:SetHeight(height)
+	Style.Pill(bar, height, "white", 0.08)
+	bar.fill = CreateFrame("Frame", nil, bar)
+	bar.fill:SetPoint("TOPLEFT")
+	bar.fill:SetPoint("BOTTOMLEFT")
+	local fillPill = Style.Pill(bar.fill, height, fillColorName or "gold", 1, "ARTWORK")
+	function bar:SetFillColor(colorName)
+		self.fillColorName = colorName
+		fillPill:SetColor(colorName, 1)
+	end
+	bar.progress = 0
+	local function layout()
+		-- Never narrower than its two round caps.
+		bar.fill:SetWidth(math.max(height, bar:GetWidth() * bar.progress))
+		bar.fill:SetShown(bar.progress > 0)
+	end
+	bar:SetScript("OnSizeChanged", layout)
+	function bar:SetProgress(progress)
+		self.progress = math.max(0, math.min(1, progress))
+		layout()
+	end
+	return bar
+end
+
+-- A horizontal slider: a 4 px gold track and a 16 px cream knob. The caller sets the range, the step and
+-- OnValueChanged, and calls slider.track:SetProgress there.
+function Style.Slider(parent)
+	local slider = CreateFrame("Slider", nil, parent)
+	slider:SetHeight(16)
+	slider:SetOrientation("HORIZONTAL")
+	slider:SetObeyStepOnDrag(true)
+	slider:EnableMouseWheel(true)
+	slider.track = Style.Bar(slider, 4, "gold")
+	slider.track:SetPoint("LEFT")
+	slider.track:SetPoint("RIGHT")
+	-- The thumb texture only gives the knob its place.
+	slider:SetThumbTexture(white8)
+	local thumb = slider:GetThumbTexture()
+	thumb:SetSize(16, 16)
+	thumb:SetVertexColor(1, 1, 1, 0)
+	-- The knob sits over the track's fill, so the fill never runs across it.
+	local knob = CreateFrame("Frame", nil, slider)
+	knob:SetAllPoints(thumb)
+	knob:SetFrameLevel(slider.track.fill:GetFrameLevel() + 1)
+	Style.Pill(knob, 16, "title", 1, "OVERLAY")
+	return slider
+end
+
+-- A 28 px square glyph button (title bar settings and close).
+function Style.GlyphButton(parent, glyphName, onClick)
+	local button = CreateFrame("Button", nil, parent)
+	button:SetSize(28, 28)
+	button.glyph = Style.Glyph(button, glyphName, 16, "textDim")
+	button.glyph:SetPoint("CENTER")
+	Style.AddHighlight(button, 0.06)
+	-- isSelected: the glyph stays gold, also on hover (the title bar's Tools while it shows).
+	button:HookScript("OnEnter", function() Style.SetGlyph(button.glyph, glyphName, button.isSelected and "gold" or "text") end)
+	button:SetScript("OnLeave", function() Style.SetGlyph(button.glyph, glyphName, button.isSelected and "gold" or "textDim") end)
+	button:SetScript("OnClick", onClick)
+	return button
+end
+
+-- A scroll area for a panel that can be taller than its card, with a thin thumb shown only when it overflows.
+-- Lay out into area.content, then call SetContentHeight. trackTopInset keeps the thumb clear of a close button.
+function Style.ScrollArea(parent, trackTopInset)
+	local area = CreateFrame("ScrollFrame", nil, parent)
+	local content = CreateFrame("Frame", nil, area)
+	content:SetSize(1, 1)
+	area:SetScrollChild(content)
+	area.content = content
+	area:EnableMouseWheel(true)
+	local track = Style.Fill(parent, "ARTWORK", "white", 0.05)
+	track:SetWidth(2)
+	track:SetPoint("TOPLEFT", area, "TOPRIGHT", 7, -(trackTopInset or 0))
+	track:SetPoint("BOTTOMLEFT", area, "BOTTOMRIGHT", 7, 0)
+	local thumb = Style.Fill(parent, "OVERLAY", "white", 0.22)
+	thumb:SetWidth(4)
+	local contentHeight = 0
+	local function scrollRange() return math.max(0, contentHeight - area:GetHeight()) end
+	local function layout()
+		local range, viewHeight = scrollRange(), area:GetHeight()
+		if area:GetVerticalScroll() > range then area:SetVerticalScroll(range) end
+		track:SetShown(range > 0)
+		thumb:SetShown(range > 0)
+		if range <= 0 then return end
+		local trackHeight = viewHeight - (trackTopInset or 0)
+		local thumbHeight = math.max(24, trackHeight * viewHeight / contentHeight)
+		thumb:SetHeight(thumbHeight)
+		thumb:ClearAllPoints()
+		thumb:SetPoint("TOP", track, "TOP", 0, -area:GetVerticalScroll() / range * (trackHeight - thumbHeight))
+	end
+	-- Returns whether the content moved (not at its end); onScrolled, when set, hears each move.
+	function area:ScrollBy(delta)
+		local before = self:GetVerticalScroll()
+		self:SetVerticalScroll(math.max(0, math.min(scrollRange(), before - delta * 48)))
+		layout()
+		local isMoved = self:GetVerticalScroll() ~= before
+		if isMoved and self.onScrolled then self.onScrolled() end
+		return isMoved
+	end
+	area:SetScript("OnMouseWheel", function(self, delta) self:ScrollBy(delta) end)
+	area:SetScript("OnSizeChanged", function(_, width)
+		content:SetWidth(width)
+		layout()
+	end)
+	function area:SetContentHeight(height)
+		contentHeight = height
+		content:SetHeight(math.max(1, height))
+		layout()
+	end
+	function area:ScrollToTop()
+		self:SetVerticalScroll(0)
+		layout()
+	end
+	return area
+end
+
+-- An 18 px check box with round corners: dark with a border, gold with a dark check when on. onToggle(isChecked)
+-- runs after a click. SetChecked sets it without the callback.
+function Style.Checkbox(parent, onToggle)
+	local box = CreateFrame("Button", nil, parent)
+	box:SetSize(18, 18)
+	local fill = Style.RoundedFill(box, Style.radius.box)
+	local border = Style.RoundedBorder(box, Style.radius.box)
+	local check = Style.Glyph(box, "check", 14, "ink")
+	check:SetPoint("CENTER")
+	-- Some of a group on: a dash instead of the check.
+	local dash = Style.Fill(box, "ARTWORK", "ink")
+	dash:SetSize(8, 2)
+	dash:SetPoint("CENTER")
+	box:SetScript("OnEnter", function(self) if not self.isOn then border:SetColor("white", 0.45) end end)
+	box:SetScript("OnLeave", function(self) if not self.isOn then border:SetColor("white", 0.28) end end)
+	function box:SetChecked(isChecked, isPartial)
+		self.isChecked = isChecked and true or false
+		self.isOn = self.isChecked or isPartial or false
+		fill:SetColor(self.isOn and "gold" or "panel3", 1)
+		border:SetColor(self.isOn and "gold" or "white", self.isOn and 1 or 0.28)
+		check:SetShown(self.isChecked)
+		dash:SetShown(not self.isChecked and isPartial or false)
+	end
+	function box:GetChecked() return self.isChecked end
+	box:SetScript("OnEnable", function(self) self:SetAlpha(1) end)
+	box:SetScript("OnDisable", function(self) self:SetAlpha(0.35) end)
+	box:SetScript("OnClick", function(self)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		self:SetChecked(not self.isChecked)
+		onToggle(self.isChecked)
+	end)
+	box:SetChecked(false)
+	return box
+end
+
+-- An on and off switch, gold while on. onToggle(isOn) gets the new state. size "small" (36 x 20, a light knob in both
+-- states: the track says on or off) or "large" (Fika's page: 40 x 22, a dark knob on, a faint one off).
+local switchLooks = {
+	small = { width = 36, height = 20, knob = 14, offAlpha = 0.16, knobOn = "title", knobOff = "title" },
+	large = { width = 40, height = 22, knob = 16, offAlpha = 0.12, knobOn = "ink", knobOff = "faint" },
+}
+function Style.Switch(parent, onToggle, size)
+	local look = switchLooks[size or "small"]
+	local switch = CreateFrame("Button", nil, parent)
+	switch:SetSize(look.width, look.height)
+	local track = Style.Pill(switch, look.height, "white", look.offAlpha)
+	local knob = switch:CreateTexture(nil, "ARTWORK")
+	knob:SetTexture(media .. "circle")
+	knob:SetSize(look.knob, look.knob)
+	function switch:SetOn(isOn)
+		self.isOn = isOn and true or false
+		track:SetColor(self.isOn and "gold" or "white", self.isOn and 1 or look.offAlpha)
+		local rgb = color[self.isOn and look.knobOn or look.knobOff]
+		knob:SetVertexColor(rgb[1], rgb[2], rgb[3])
+		knob:ClearAllPoints()
+		knob:SetPoint("LEFT", self.isOn and (look.width - look.knob - 3) or 3, 0)
+	end
+	switch:SetScript("OnClick", function(self)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		self:SetOn(not self.isOn)
+		onToggle(self.isOn)
+	end)
+	switch:SetOn(false)
+	return switch
+end
