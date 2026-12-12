@@ -14,7 +14,7 @@ hud.reminderWarningCharges = 20
 local kindSettings = { food = "isReminderFoodOn", scroll = "isReminderBuffsOn", elixir = "isReminderBuffsOn", flask = "isReminderBuffsOn", stone = "isReminderStonesOn",
     poison = "isReminderStonesOn", imbue = "isReminderImbuesOn", classBuff = "isReminderClassBuffsOn", pet = "isReminderPetOn",
     healthstone = "isReminderHealthstoneOn", firestone = "isReminderFirestoneOn", manaGem = "isReminderManaGemsOn",
-    ammo = "isReminderAmmoOn" }
+    ammo = "isReminderAmmoOn", attractor = "isReminderBuffsOn" }
 
 local defaults = { isReminderShown = true, reminderWhere = "notInCities", isReminderFoodOn = true, isReminderBuffsOn = true,
     isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true, isReminderExpiringOn = true,
@@ -224,7 +224,17 @@ function hud.ReadReminderState(bagCounts)
         ForeverHUDDB.lastSelfBuffs[guid] = ForeverHUDDB.lastSelfBuffs[guid] or {}
         state.lastSelfBuffs = ForeverHUDDB.lastSelfBuffs[guid]
     end
+    local _, instanceType = IsInInstance()
+    state.isInInstance = instanceType == "party" or instanceType == "raid"
     for _, slot in ipairs(data.slots) do
+        if slot.buffSpellID then
+            local aura = C_UnitAuras.GetPlayerAuraBySpellID(slot.buffSpellID)
+            if aura then
+                local secondsLeft = auraSecondsLeft(aura)
+                if not secondsLeft then return nil end
+                record(slot.key, secondsLeft)
+            end
+        end
         if slot.itemKind == "selfBuff" and slot.classFile == state.classFile then
             local countedIDs = {}
             for _, spellID in ipairs(slot.castSpellIDs) do countedIDs[#countedIDs + 1] = spellID end
@@ -513,7 +523,7 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
         local isRunningOut = (isLowOnTime or isLowOnCharges) and settings.isReminderExpiringOn
         local isSnoozed = (settings.reminderSnoozes[slot.key] or 0) > clockTime
         local isForClass = (slot.classFile == nil or slot.classFile == state.classFile) and hud.IsReminderSlotChosen(settings, slot)
-            and (slot.anyPlace or not onlyAnyPlace)
+            and (slot.anyPlace or not onlyAnyPlace) and (not slot.onlyInInstance or state.isInInstance)
         local isStonePlaceFree = not (slot.itemKind == "stone" and stonePlaceTaken[slot.hand])
         -- A class buff of the stat comes first, whatever scroll or elixir is on (an Intellect elixir stacks with
         -- Arcane Intellect).
@@ -600,6 +610,7 @@ function hud.ReminderRuleText(slotKey, level, isClassBuff)
     if slotKey == "manaGems" then return "one of each rank" end
     if slotKey == "aspect" then return "the one you had on last, else Hawk" end
     if slotKey == "ammo" then return "under 200, or not full in a city" end
+    if slotKey == "elementalAttractor" then return "in dungeons and raids" end
     if isClassBuff then
         for _, slot in ipairs(data.slots) do
             if slot.key == slotKey and slot.itemKind == "selfBuff" then

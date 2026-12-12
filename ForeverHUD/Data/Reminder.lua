@@ -67,6 +67,9 @@ hud.reminderData = {
         { key = "zanza", label = "Zanza", group = "other" },
         { key = "rum", label = "Rum", group = "other" },
         { key = "familiar", label = "Familiar", group = "other" },
+        -- Elemental Attractor (player, 2026-12-12): its buff Magical Awareness (spell 1297774, 2 hours, read in game)
+        -- lets Motes of Unstable Magic drop from spellcasters, so it is asked for only in a dungeon or raid.
+        { key = "elementalAttractor", label = "Elemental Attractor", group = "other", buffSpellID = 1297774, onlyInInstance = true },
         -- Utility drinks: off until the player turns one on (player, 2026-11-28).
         { key = "waterBreathing", label = "Water breathing", group = "utility", isOffByDefault = true },
         { key = "waterWalking", label = "Water walking", group = "utility", isOffByDefault = true },
@@ -228,6 +231,8 @@ hud.reminderData = {
     -- Mind-numbing and Wound are an imbue (spell effect 360) and sit beside a stone; Occult, Sebacious, Numbing and
     -- Atrophic are a temporary enchant (effect 54), the stone's own place: replacesStone. No poison fits a thrown weapon.
     items = {
+        -- A Unique item used again and again; its buff has its own id above (the slot's buffSpellID).
+        [281371] = { name = "Elemental Attractor", kind = "attractor", slot = "elementalAttractor", value = 1, requiredLevel = 1, minutes = 120, effect = "Motes of Unstable Magic, 2 h" },
         -- Added 2026-11-28 from the Wowhead Forever tooltips (read that day); slots from db.json groupKey where it has one.
         -- Left out: the Endless items (Wowhead: not available to players), Noggenfogger (a random effect), buffs under
         -- 10 minutes (Petrification, Giant Growth, Predatory Senses, Demon Slaying), and Juju, Toasted Smorc and

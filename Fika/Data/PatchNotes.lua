@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.224.0", date = "2026-12-12", entries = {
+		{ title = "Elemental Attractor reminder", author = "Fredrik", text = "Fika HUD now reminds you to use the Elemental Attractor in dungeons when Magical Awareness is off.", addons = { "Fika Planner", "Fika HUD" } },
+	} },
 	{ version = "3.223.0", date = "2026-12-12", entries = {
 		{ title = "Sell marks in Selling", author = "Fredrik", text = "The Selling table shows the AH, V or DE tag on each item icon, like in your bags.", addons = { "Fika Planner" } },
 	} },
@@ -93,8 +96,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.205.0", date = "2026-12-10", entries = {
 		{ title = "Count disenchanting per character", author = "Viktor", text = "A Count disenchanting checkbox in the Professions settings, per character and off by default without Enchanting, so crafts go to a vendor or AH instead.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.204.1", date = "2026-12-10", entries = {
-		{ title = "Smaller bag marks", author = "Viktor", text = "The set, V, AH and DE marks in your bags are now all the same small size, so they cover less of the icon.", addons = { "Fika Planner" } },
 	} },
 }
