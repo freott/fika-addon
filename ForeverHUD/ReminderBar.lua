@@ -17,12 +17,25 @@ bar:SetSize(iconSize, iconSize)
 bar:SetFrameStrata("MEDIUM")
 bar:Hide()
 
-local function showImbueTooltip(button)
+-- The game's own tooltip of the item the icon uses or the spell it casts; the reminder's lines go under it.
+local function setGameTooltip(button, titleWithoutGameTooltip)
     local icon = button.icon
     GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT")
-    GameTooltip:SetText(icon.imbue.name, 1, 1, 1)
+    if icon.itemID then
+        GameTooltip:SetItemByID(icon.itemID)
+    elseif icon.spellID then
+        GameTooltip:SetSpellByID(icon.spellID)
+    else
+        GameTooltip:SetText(titleWithoutGameTooltip, 1, 1, 1)
+        return
+    end
+    GameTooltip:AddLine(" ")
+end
+
+local function showImbueTooltip(button)
+    local icon = button.icon
+    setGameTooltip(button)
     GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key), DIM[1], DIM[2], DIM[3])
-    GameTooltip:AddLine("Rank " .. icon.imbue.rank .. ", 60 min", 1, 1, 1)
     local imbueNote = hud.ReminderImbueNote(icon)
     if imbueNote then GameTooltip:AddLine(imbueNote, DIM[1], DIM[2], DIM[3]) end
     if icon.expiresAt then
@@ -36,8 +49,7 @@ end
 -- Power Word: Fortitude, Divine Spirit, Arcane Intellect: cast on yourself.
 local function showClassBuffTooltip(button)
     local icon = button.icon
-    GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT")
-    GameTooltip:SetText(C_Spell.GetSpellName(icon.spellID) or "", 1, 1, 1)
+    setGameTooltip(button)
     GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key, nil, true), DIM[1], DIM[2], DIM[3])
     GameTooltip:AddLine("Click: cast it on yourself", 1, 1, 1)
     if icon.expiresAt then
@@ -51,8 +63,7 @@ end
 -- The warlock's demon: what it costs, or why the Imp comes instead.
 local function showPetTooltip(button)
     local icon = button.icon
-    GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT")
-    GameTooltip:SetText(C_Spell.GetSpellName(icon.spellID) or "", 1, 1, 1)
+    setGameTooltip(button)
     GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key), DIM[1], DIM[2], DIM[3])
     GameTooltip:AddLine("Click: summon it", 1, 1, 1)
     if icon.noShardFor then
@@ -69,8 +80,7 @@ end
 -- The warlock's Healthstone: the rank it makes, and why it is greyed without a Soul Shard.
 local function showHealthstoneTooltip(button)
     local icon = button.icon
-    GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT")
-    GameTooltip:SetText(icon.stoneName, 1, 1, 1)
+    setGameTooltip(button)
     GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key), DIM[1], DIM[2], DIM[3])
     if icon.lowerStoneName then
         GameTooltip:AddLine("You have a " .. icon.lowerStoneName .. ", a lower rank", DIM[1], DIM[2], DIM[3])
@@ -89,8 +99,7 @@ end
 -- The mage's mana gems: the one a click conjures, and every gem still missing.
 local function showManaGemTooltip(button)
     local icon = button.icon
-    GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT")
-    GameTooltip:SetText(icon.missingNames[1], 1, 1, 1)
+    setGameTooltip(button)
     GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key), DIM[1], DIM[2], DIM[3])
     GameTooltip:AddLine("Click: conjure it", 1, 1, 1)
     if #icon.missingNames > 1 then
@@ -104,8 +113,7 @@ end
 -- The warlock's Firestone: put it on the main hand, or create it first.
 local function showFirestoneTooltip(button)
     local icon = button.icon
-    GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT")
-    GameTooltip:SetText(icon.stoneName, 1, 1, 1)
+    setGameTooltip(button)
     GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key), DIM[1], DIM[2], DIM[3])
     if not icon.spellID then
         GameTooltip:AddLine("Click: put it on your main hand", 1, 1, 1)
@@ -132,8 +140,7 @@ end
 -- Hunter ammo: how much is left, what the ammo bags hold, and what a click at a vendor buys.
 local function showAmmoTooltip(button)
     local icon = button.icon
-    GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT")
-    GameTooltip:SetText(icon.itemID and (C_Item.GetItemNameByID(icon.itemID) or "Ammo") or "No ammo in your ammo slot", 1, 1, 1)
+    setGameTooltip(button, "No ammo in your ammo slot")
     GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key), DIM[1], DIM[2], DIM[3])
     local leftText = hud.NumberText(icon.count) .. " left"
     if icon.capacity > 0 then leftText = leftText .. ", quiver holds " .. hud.NumberText(icon.capacity) end
@@ -160,16 +167,9 @@ local function showTooltip(button)
     if icon.isHealthstone then return showHealthstoneTooltip(button) end
     if icon.isManaGem then return showManaGemTooltip(button) end
     if icon.isClassBuff then return showClassBuffTooltip(button) end
-    local name, _, quality = C_Item.GetItemInfo(icon.itemID)
-    local qualityColor = ITEM_QUALITY_COLORS[quality or 1]
-    GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT")
-    if qualityColor then
-        GameTooltip:SetText(name or icon.item.name, qualityColor.r, qualityColor.g, qualityColor.b)
-    else
-        GameTooltip:SetText(name or icon.item.name, 1, 1, 1)
-    end
+    setGameTooltip(button)
     GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key), DIM[1], DIM[2], DIM[3])
-    GameTooltip:AddDoubleLine(icon.item.effect, icon.count .. " in bags", 1, 1, 1, DIM[1], DIM[2], DIM[3])
+    GameTooltip:AddLine(icon.count .. " in bags", DIM[1], DIM[2], DIM[3])
     local poisonNote = hud.ReminderPoisonNote(icon)
     if poisonNote then GameTooltip:AddLine(poisonNote, DIM[1], DIM[2], DIM[3]) end
     if icon.expiresAt then
