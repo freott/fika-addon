@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.227.2", date = "2026-12-12", entries = {
+		{ title = "Search finds all items", author = "Fredrik", text = "The Trends search finds every AH item again and shows a loader while item names load.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.227.1", date = "2026-12-12", entries = {
 		{ title = "No search freeze", author = "Fredrik", text = "Starting a search on the Trends tab no longer freezes the game.", addons = { "Fika Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	{ version = "3.212.1", date = "2026-12-10", entries = {
 		{ title = "AH watch fixes", author = "Fredrik", text = "The 12 minute lines no longer overlap other rows, and AH watch uses the same AH usual as the item tooltip.", addons = { "Fika Planner" } },
 		{ title = "AH watch fixes", author = "Fredrik", text = "The 12 minute lines no longer overlap other rows, and AH watch uses the same AH usual as the item tooltip.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.212.0", date = "2026-12-10", entries = {
-		{ title = "AH watch", author = "Fredrik", text = "The shopping list watches AH prices every 10 s with one AH watch switch: each row shows its last 12 minutes and a sound plays when a price dips under AH usual.", addons = { "Fika Planner" } },
 	} },
 }

@@ -1205,6 +1205,12 @@ function Planner.BuildTrendsTab(panel)
 		header.key = group[1]
 		headers[group[1]] = header
 	end
+	-- While names are still read: a 2 px bar of names read in the header's bottom gap (no row moves), and the count
+	-- says "so far".
+	headers.results.loader = Style.Bar(headers.results, 2)
+	headers.results.loader:SetPoint("BOTTOMLEFT", 12, 2)
+	headers.results.loader:SetPoint("BOTTOMRIGHT", -12, 2)
+	headers.results.loader:Hide()
 	-- Deals: what the scan saw, so no deals and too few days of prices differ.
 	headers.deals:SetScript("OnEnter", function(self)
 		local dealScan = self.dealScan
@@ -1297,7 +1303,7 @@ function Planner.BuildTrendsTab(panel)
 	local function pageName(shownPage)
 		if not shownPage then return "Profit per day" end
 		if shownPage.isItem then
-			local itemName = C_Item.GetItemInfo(shownPage.itemID)
+			local itemName = C_Item.GetItemInfo(shownPage.itemID) or Planner.SearchItemName(shownPage.itemID)
 			if not itemName then Planner.RequestItemData(shownPage.itemID) end
 			shownPage.name = itemName or shownPage.name
 		end
@@ -1346,12 +1352,21 @@ function Planner.BuildTrendsTab(panel)
 			local header, entries = headers[group[1]], group[2]
 			local isFolded = folds[group[1]] == true
 			-- An empty Favorites group shows nothing. Deals shows its header: a scan with no deals and no scan differ.
-			local hasHeader = #entries > 0 or group[1] == "deals"
+			local isReading = group[1] == "results" and found.isReading
+			local hasHeader = #entries > 0 or group[1] == "deals" or isReading
 			header:SetShown(hasHeader)
 			if hasHeader then
 				header.chevron:SetRotation(isFolded and math.pi / 2 or 0)
 				local countText = group[1] ~= "cooldowns" and (group[1] ~= "deals" or headers.deals.dealScan) and tostring(#entries) or ""
 				if found and found.total > #entries then countText = #entries .. " of " .. found.total end
+				if isReading then countText = countText .. Style.Colorize("faint", " so far") end
+				if group[1] == "results" then
+					header.loader:SetShown(isReading)
+					if isReading then
+						local pending, total = Planner.SearchNamesPending()
+						header.loader:SetProgress(total > 0 and (total - pending) / total or 0)
+					end
+				end
 				header.count:SetText(countText)
 				header:ClearAllPoints()
 				header:SetPoint("TOPLEFT", 0, -y)

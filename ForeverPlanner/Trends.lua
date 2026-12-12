@@ -753,7 +753,7 @@ local favoriteCrafts = {}
 function Planner.FavoriteCraft(itemID)
 	local craft = favoriteCrafts[itemID] or { itemID = itemID, reagents = {}, isItem = true }
 	favoriteCrafts[itemID] = craft
-	craft.name = (C_Item.GetItemInfo(itemID)) or craft.name or ("Item " .. itemID)
+	craft.name = (C_Item.GetItemInfo(itemID)) or Planner.SearchItemName(itemID) or craft.name or ("Item " .. itemID)
 	return craft
 end
 
@@ -767,25 +767,47 @@ end
 
 -- Search on the Trends tab: every item Auctionator has a price for (its keys that are an item id; gear also has a
 -- "g:" key per item level) and every item in the price log, by name.
--- The index: searchNames item id -> name in lower case (false while the game has not loaded it), namedIDs the ids
--- with a name in the order read (a search reads only those). Ids only grow: a new Auctionator key or log item is added, nothing is built again. Names are read a few
--- ms per frame (askNames): a full scan leaves tens of thousands, and reading them in one frame froze the game. Each
--- read of an unloaded name is a server request, so those are read again once 1 s after their first read, then at most
--- every 10 s on a search, never on every key.
-local searchKnown, searchNames, namedIDs, unloadedIDs = {}, {}, {}, {}
-local askQueue, askAt, isAskingNew, isAsking, isRetryDue = {}, 1, false, false, false
--- maxUnloadedPerFrame: each read of an unloaded name is a server request, and each answer an event for every addon.
-local sourceKey, nextAskAt, frameMs, maxUnloadedPerFrame = nil, 0, 4, 100
+-- The index: searchNames item id -> name in lower case, displayNames the name as the game writes it (a result row
+-- shows it when the game's cache has dropped the item), namedIDs the ids with a name in the order read (a search reads
+-- only those), Planner.searchWanted the known ids with no name yet. Ids only grow: a new Auctionator key or log item
+-- is added, nothing is built again.
+-- Reading: names in the game's cache are read a few ms per frame. The cache is small: a name asked for and read later
+-- is often pushed out again by the next ones ("Cache that forgets"). So each name it does not have is loaded on its
+-- own, at most 50 at a time, and read the moment any load event brings it (Planner.OnSearchItemLoaded), also a late
+-- answer or a load another addon asked for.
+local searchKnown, searchNames, displayNames, namedIDs, unloadedIDs = {}, {}, {}, {}, {}
+local searchWanted = Planner.searchWanted
+local readQueue, readAt, loadQueue, loadAt = {}, 1, {}, 1
+-- searchLoading: item id -> the time its load was asked.
+local searchLoading, loadingCount = {}, 0
+local isStepDue, isCheckDue, isRetry = false, false, false
+local sourceKey, nextRetryAt, searchTotal, checkedPending = nil, 0, 0, nil
+local frameMs, maxLoading, loadSeconds, retrySeconds = 4, 50, 10, 30
 local readsSearchNames = { searchNames = true }
--- Goes up when names were read and when a reading round ends or stops: the Trends list then searches again, which
--- also goes on with a stopped round.
+-- Goes up when names were added, the count still to read changed, or reading ends or stops: the Trends list then
+-- searches again, which also goes on with a stopped reading.
 local indexVersion = 0
 function Planner.SearchIndexVersion() return indexVersion end
 
+local function pendingCount()
+	return #readQueue - readAt + 1 + #loadQueue - loadAt + 1 + loadingCount
+end
+-- How many of the known items still wait for their name, and how many there are: the loader under the search field.
+function Planner.SearchNamesPending() return pendingCount(), searchTotal end
+-- The item's name as the search read it, for a row whose item the game's cache has dropped.
+function Planner.SearchItemName(itemID) return displayNames[itemID] end
+
 local function addSearchID(itemID)
-	searchKnown[itemID] = true
-	askQueue[#askQueue + 1] = itemID
-	isAskingNew = true
+	searchKnown[itemID], searchWanted[itemID] = true, true
+	searchTotal = searchTotal + 1
+	readQueue[#readQueue + 1] = itemID
+	isRetry = false
+end
+
+local function addName(itemID, name)
+	searchWanted[itemID] = nil
+	searchNames[itemID], displayNames[itemID] = name:lower(), name
+	namedIDs[#namedIDs + 1] = itemID
 end
 
 -- Adds the ids Auctionator or the price log got since the last call: a lookup per key, no new tables. Only on the
@@ -806,76 +828,139 @@ local function addNewSearchIDs()
 	end
 end
 
-local askNames
-local function askUnloaded()
-	nextAskAt = GetTime() + 10
-	local idsToAsk = unloadedIDs
-	unloadedIDs = {}
-	for _, itemID in ipairs(idsToAsk) do askQueue[#askQueue + 1] = itemID end
-	askNames()
-end
-local function askUnloadedWhenDue()
-	isRetryDue = false
-	if Planner.ShownTabReads(readsSearchNames) and not InCombatLockdown() and not isAsking and #unloadedIDs > 0
-		and GetTime() >= nextAskAt - 0.01 then
-		askUnloaded()
-	end
+-- A name only if the game has it now: never a load request (IsItemDataCachedByID asks nothing).
+local function cachedName(itemID)
+	if C_Item.IsItemDataCachedByID and not C_Item.IsItemDataCachedByID(itemID) then return nil end
+	return C_Item.GetItemNameByID(itemID)
 end
 
--- One frame's share of the names to read, then the next frame. Stops in combat and when the Trends tab does not show:
--- the redraw after combat, or when it shows again, searches again and goes on from there. At the end the Trends list
--- draws again with every name.
-local askStep
-askStep = Planner.Measured("timer:search names", function()
-	if InCombatLockdown() or not Planner.ShownTabReads(readsSearchNames) then
-		isAsking = false
+local function isPaused()
+	return InCombatLockdown() or not Planner.ShownTabReads(readsSearchNames)
+end
+
+local step, check
+local function scheduleStep()
+	if isStepDue then return end
+	isStepDue = true
+	C_Timer.After(0, step)
+end
+local function scheduleCheck()
+	if isCheckDue then return end
+	isCheckDue = true
+	C_Timer.After(0.5, check)
+end
+
+-- Every 0.5 s while names are read: the Trends list shows the names and the loader, and a load with no answer after
+-- 10 s counts as not loaded (its answer is still read when it comes). Stops in combat and when the Trends tab does not
+-- show, like the frames; the redraw after combat or on show goes on. When nothing waits any more the reading has ended.
+check = Planner.Measured("timer:search names check", function()
+	isCheckDue = false
+	if isPaused() then
+		indexVersion = indexVersion + 1
+		return
+	end
+	local now = GetTime()
+	for itemID, askedAt in pairs(searchLoading) do
+		if now - askedAt >= loadSeconds then
+			searchLoading[itemID] = nil
+			loadingCount = loadingCount - 1
+			unloadedIDs[#unloadedIDs + 1] = itemID
+		end
+	end
+	local pending = pendingCount()
+	if pending ~= checkedPending or pending == 0 then
+		checkedPending = pending
+		indexVersion = indexVersion + 1
+		Planner.RequestRefresh("searchNames")
+	end
+	if pending == 0 then
+		isRetry = false
+		nextRetryAt = now + retrySeconds
+		return
+	end
+	scheduleCheck()
+	if loadingCount < maxLoading then scheduleStep() end
+end)
+
+-- One frame: names in the cache for at most 4 ms; once those are all read, loads for the others up to 50 at a time.
+-- Stops in combat and when the Trends tab does not show: the redraw after combat, or when it shows again, searches
+-- again and goes on.
+step = Planner.Measured("timer:search names", function()
+	isStepDue = false
+	if isPaused() then
 		indexVersion = indexVersion + 1
 		return
 	end
 	local stopAt = debugprofilestop() + frameMs
-	local isNamed, unloadedInFrame = false, 0
-	while askAt <= #askQueue do
-		local itemID = askQueue[askAt]
-		askAt = askAt + 1
-		local name = C_Item.GetItemInfo(itemID)
-		if name then
-			searchNames[itemID], isNamed = name:lower(), true
-			namedIDs[#namedIDs + 1] = itemID
-		else
-			searchNames[itemID] = false
-			unloadedIDs[#unloadedIDs + 1] = itemID
-			unloadedInFrame = unloadedInFrame + 1
-			if unloadedInFrame >= maxUnloadedPerFrame then break end
+	while readAt <= #readQueue do
+		local itemID = readQueue[readAt]
+		readAt = readAt + 1
+		if searchWanted[itemID] then
+			local name = cachedName(itemID)
+			if name then addName(itemID, name) else loadQueue[#loadQueue + 1] = itemID end
 		end
-		if askAt % 10 == 0 and debugprofilestop() >= stopAt then break end
+		if readAt % 10 == 0 and debugprofilestop() >= stopAt then break end
 	end
-	if askAt <= #askQueue then
-		if isNamed then indexVersion = indexVersion + 1 end
-		C_Timer.After(0, askStep)
+	if readAt <= #readQueue then
+		scheduleStep()
+		scheduleCheck()
 		return
 	end
-	local wasNew = isAskingNew
-	askQueue, askAt, isAsking, isAskingNew = {}, 1, false, false
-	indexVersion = indexVersion + 1
-	Planner.RequestRefresh("searchNames")
-	if wasNew and #unloadedIDs > 0 and not isRetryDue then
-		isRetryDue = true
-		nextAskAt = GetTime() + 1
-		C_Timer.After(1, askUnloadedWhenDue)
+	readQueue, readAt = {}, 1
+	-- A load can answer inside the request: the count of requests a frame sends is capped too.
+	local now, sent = GetTime(), 0
+	while loadingCount < maxLoading and sent < maxLoading and loadAt <= #loadQueue do
+		local itemID = loadQueue[loadAt]
+		loadAt = loadAt + 1
+		if searchWanted[itemID] and not searchLoading[itemID] then
+			searchLoading[itemID] = now
+			loadingCount, sent = loadingCount + 1, sent + 1
+			C_Item.RequestLoadItemDataByID(itemID)
+		end
 	end
+	if loadAt > #loadQueue then loadQueue, loadAt = {}, 1 end
+	scheduleCheck()
 end)
 
-function askNames()
-	if isAsking or askAt > #askQueue then return end
-	isAsking = true
-	C_Timer.After(0, askStep)
+-- From the item load events (ForeverPlanner.lua), for a known item with no name yet: its name is read now, before the
+-- next answers push it out of the cache. The next loads start on the next frame, once for a burst of answers.
+function Planner.OnSearchItemLoaded(itemID, isLoaded)
+	local wasLoading = searchLoading[itemID] ~= nil
+	if wasLoading then
+		searchLoading[itemID] = nil
+		loadingCount = loadingCount - 1
+	end
+	local name = isLoaded and C_Item.GetItemNameByID(itemID)
+	if name then
+		addName(itemID, name)
+	elseif wasLoading then
+		unloadedIDs[#unloadedIDs + 1] = itemID
+	end
+	if wasLoading and #loadQueue >= loadAt and not isPaused() then scheduleStep() end
+end
+
+-- Goes on with the reading, and 30 s after one ended reads again the names the game could not load (from the cache
+-- first). That retry does not count as reading: the list and the loader hold still.
+local function readNames()
+	if InCombatLockdown() then return end
+	if pendingCount() == 0 and #unloadedIDs > 0 and GetTime() >= nextRetryAt then
+		for _, itemID in ipairs(unloadedIDs) do
+			if searchWanted[itemID] then readQueue[#readQueue + 1] = itemID end
+		end
+		unloadedIDs, isRetry = {}, true
+	end
+	if pendingCount() > 0 then scheduleStep() end
+end
+
+local function isReading()
+	return pendingCount() > 0 and not isRetry
 end
 
 -- On the search field's focus and on each typed search: new items are added and their names read in the background.
 Planner.PrepareAHItemSearch = Planner.Measured("search:new items", function()
 	if InCombatLockdown() then return end
 	addNewSearchIDs()
-	askNames()
+	readNames()
 end)
 
 -- Names that start with the text first, then by name, then by id (many items share a name).
@@ -892,13 +977,15 @@ local lastSearch = {}
 function Planner.SearchAHItems(text, maxItems)
 	local needle = (text or ""):lower():match("^%s*(.-)%s*$")
 	if needle == "" then return { itemIDs = {}, total = 0 } end
-	if not isAsking and #unloadedIDs > 0 and GetTime() >= nextAskAt then askUnloaded() else askNames() end
-	local key = needle .. ":" .. maxItems .. ":" .. indexVersion
+	readNames()
+	-- Names are only added, so their count says whether the last matches still hold.
+	local namedCount = #namedIDs
+	local key = needle .. ":" .. maxItems .. ":" .. namedCount
 	if lastSearch.key == key then
-		lastSearch.result.isReading = isAsking
+		lastSearch.result.isReading = isReading()
 		return lastSearch.result
 	end
-	local isNarrowing = lastSearch.indexVersion == indexVersion and needle:find(lastSearch.needle, 1, true) ~= nil
+	local isNarrowing = lastSearch.namedCount == namedCount and needle:find(lastSearch.needle, 1, true) ~= nil
 	-- The best maxItems kept in order as they come, so thousands of matches are never sorted.
 	local best, matches, total = {}, {}, 0
 	for _, itemID in ipairs(isNarrowing and lastSearch.matches or namedIDs) do
@@ -918,8 +1005,8 @@ function Planner.SearchAHItems(text, maxItems)
 	end
 	local itemIDs = {}
 	for index, match in ipairs(best) do itemIDs[index] = match.itemID end
-	lastSearch = { key = key, indexVersion = indexVersion, needle = needle, matches = matches,
-		result = { itemIDs = itemIDs, total = total, isReading = isAsking } }
+	lastSearch = { key = key, namedCount = namedCount, needle = needle, matches = matches,
+		result = { itemIDs = itemIDs, total = total, isReading = isReading() } }
 	return lastSearch.result
 end
 

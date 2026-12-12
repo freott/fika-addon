@@ -222,6 +222,8 @@ end
 -- Item data the planner asked for and still waits for. At the AH Auctionator loads thousands of items; only
 -- these redraw.
 local waitingItemIDs = {}
+-- The Trends search's items with no name yet (Trends.lua): a load event for one of them is read at once.
+Planner.searchWanted = {}
 -- Moves with each item that arrived: the gear timeline's first levels read required levels.
 Planner.itemDataVersion = 0
 function Planner.RequestItemData(itemID)
@@ -576,6 +578,7 @@ local function onEvent(_, event, ...)
 	-- these come first and cost nothing. A failed load would ask again on every redraw and redraw forever.
 	if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
 		local itemID, isLoaded = ...
+		if Planner.searchWanted[itemID] then Planner.OnSearchItemLoaded(itemID, isLoaded) end
 		if not (isLoaded and waitingItemIDs[itemID]) then return end
 		waitingItemIDs[itemID] = nil
 		Planner.itemDataVersion = Planner.itemDataVersion + 1
