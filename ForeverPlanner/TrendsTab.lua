@@ -1121,8 +1121,9 @@ function Planner.BuildTrendsTab(panel)
 	local page, backPages, selectedRange, bestDaySide = nil, {}, 2, 1
 	local isTransmuteOpen = false
 	local drawnKey, drawnSearch, foldVersion = nil, nil, 0
-	-- searchText: the text the list was last searched for; read from the field 0.15 s after the last key.
-	local searchText, searchDue = "", nil
+	-- searchText: the text the list was last searched for; read from the field 0.3 s after the last key (keys come about
+	-- every 0.2 s, so a shorter wait searched between them).
+	local searchText, searchDue, searchDelay = "", nil, 0.3
 
 	local detail, scroll
 	local function openPage(newPage, isFromInside)
@@ -1170,10 +1171,19 @@ function Planner.BuildTrendsTab(panel)
 			return
 		end
 		local isWaiting = searchDue ~= nil
-		searchDue = GetTime() + 0.15
-		if not isWaiting then C_Timer.After(0.15, searchWhenDue) end
+		searchDue = GetTime() + searchDelay
+		if not isWaiting then C_Timer.After(searchDelay, searchWhenDue) end
 	end)
 	searchBox:HookScript("OnEscapePressed", function(self) self:SetText("") end)
+	searchBox:HookScript("OnEnterPressed", search)
+	-- After a search that asked the game for names it had not loaded: once more 1 s later, so they show without a key.
+	-- searchAgainFor: the result that timer is for; a redraw before it fires gets the same result and adds none.
+	local searchAgainFor
+	local function searchAgain()
+		if searchText == "" then return end
+		drawnSearch = nil
+		Planner.RefreshWindow()
+	end
 	local listContent = listScroll.content
 	-- Semibold: the open row's name is, and it is the wider.
 	local measures = { name = Style.Text(listCard, Style.size.body, "text", true), value = Style.Text(listCard, Style.size.caption),
@@ -1316,6 +1326,10 @@ function Planner.BuildTrendsTab(panel)
 			headers.deals.dealScan = dealScan
 		else
 			found = Planner.SearchAHItems(searchText, maxResults)
+			if found.isFirstAsk and found ~= searchAgainFor then
+				searchAgainFor = found
+				C_Timer.After(1.05, searchAgain)
+			end
 			local results = {}
 			for index, itemID in ipairs(found.itemIDs) do results[index] = { craft = Planner.TrendItem(itemID), isResult = true } end
 			groups = { { "results", results } }

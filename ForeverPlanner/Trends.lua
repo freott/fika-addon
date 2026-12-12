@@ -766,8 +766,10 @@ function Planner.TrendItem(itemID)
 end
 
 -- Search on the Trends tab: every item Auctionator has a price for (its keys that are an item id; gear also has a
--- "g:" key per item level) and every item in the price log. Item id to its name in lower case, kept once read.
-local searchNames = {}
+-- "g:" key per item level) and every item in the price log. Item id to its name in lower case, kept once read; false
+-- while the game has not loaded it. Each ask for an unloaded name is a server request and a full scan leaves thousands,
+-- so they are never asked on every key: a first ask, once more 1 s later (most have loaded by then), then every 10 s.
+local searchNames, nextAskAt, firstAskAt = {}, nil, nil
 local searchSource = {}
 local function searchItemIDs()
 	if searchSource.priceVersion == Planner.priceVersion and searchSource.logVersion == Planner.priceLogVersion then return searchSource.ids end
@@ -796,26 +798,39 @@ local function isBefore(isStart, name, itemID, other)
 	return itemID < other.itemID
 end
 
--- The items whose name holds the text: { itemIDs = the first maxItems, total = every match }. A name that has not
--- loaded yet is read again on the next search.
+-- The items whose name holds the text: { itemIDs = the first maxItems, total = every match, hasUnloaded, isFirstAsk }.
+-- isFirstAsk: this search asked for names that have not loaded; the caller searches again 1 s later to show them.
+-- lastSearch keeps every match in source order, so a longer text (the next letter) reads only those.
 local lastSearch = {}
 function Planner.SearchAHItems(text, maxItems)
 	local needle = (text or ""):lower():match("^%s*(.-)%s*$")
 	if needle == "" then return { itemIDs = {}, total = 0 } end
-	local key = needle .. ":" .. maxItems .. ":" .. Planner.priceVersion .. ":" .. Planner.priceLogVersion .. ":" .. Planner.itemDataVersion
-	if lastSearch.key == key then return lastSearch.result end
+	local versionKey = Planner.priceVersion .. ":" .. Planner.priceLogVersion .. ":" .. Planner.itemDataVersion
+	local key = needle .. ":" .. maxItems .. ":" .. versionKey
+	local now = GetTime()
+	local isAskTime = nextAskAt == nil or now >= nextAskAt
+	if lastSearch.key == key and not (isAskTime and lastSearch.result.hasUnloaded) then return lastSearch.result end
+	local isFirstAsk = isAskTime and (firstAskAt == nil or now - firstAskAt >= 10)
+	if isFirstAsk then firstAskAt = now end
+	if isAskTime then nextAskAt = isFirstAsk and now + 1 or now + 10 end
+	-- An ask can find a name that loaded since, which the last matches do not hold.
+	local isNarrowing = not isAskTime and lastSearch.versionKey == versionKey and needle:find(lastSearch.needle, 1, true) ~= nil
 	-- The best maxItems kept in order as they come, so thousands of matches are never sorted.
-	local best, total = {}, 0
-	for _, itemID in ipairs(searchItemIDs()) do
+	local best, matches, total, hasUnloaded = {}, {}, 0, false
+	for _, itemID in ipairs(isNarrowing and lastSearch.matches or searchItemIDs()) do
 		local name = searchNames[itemID]
 		if not name then
-			name = C_Item.GetItemInfo(itemID)
-			name = name and name:lower()
-			searchNames[itemID] = name
+			if isAskTime or name == nil then
+				name = C_Item.GetItemInfo(itemID)
+				name = name and name:lower() or false
+				searchNames[itemID] = name
+			end
+			if not name then hasUnloaded = true end
 		end
 		local at = name and name:find(needle, 1, true)
 		if at then
 			total = total + 1
+			matches[total] = itemID
 			local isStart = at == 1
 			if #best < maxItems or isBefore(isStart, name, itemID, best[#best]) then
 				local index = #best + 1
@@ -827,7 +842,8 @@ function Planner.SearchAHItems(text, maxItems)
 	end
 	local itemIDs = {}
 	for index, match in ipairs(best) do itemIDs[index] = match.itemID end
-	lastSearch = { key = key, result = { itemIDs = itemIDs, total = total } }
+	lastSearch = { key = key, versionKey = versionKey, needle = needle, matches = matches,
+		result = { itemIDs = itemIDs, total = total, hasUnloaded = hasUnloaded, isFirstAsk = isFirstAsk and hasUnloaded } }
 	return lastSearch.result
 end
 
