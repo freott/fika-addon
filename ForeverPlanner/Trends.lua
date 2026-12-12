@@ -766,30 +766,117 @@ function Planner.TrendItem(itemID)
 end
 
 -- Search on the Trends tab: every item Auctionator has a price for (its keys that are an item id; gear also has a
--- "g:" key per item level) and every item in the price log. Item id to its name in lower case, kept once read; false
--- while the game has not loaded it. Each ask for an unloaded name is a server request and a full scan leaves thousands,
--- so they are never asked on every key: a first ask, once more 1 s later (most have loaded by then), then every 10 s.
-local searchNames, nextAskAt, firstAskAt = {}, nil, nil
-local searchSource = {}
-local function searchItemIDs()
-	if searchSource.priceVersion == Planner.priceVersion and searchSource.logVersion == Planner.priceLogVersion then return searchSource.ids end
-	local ids, seen = {}, {}
-	local function add(itemID)
-		if itemID and not seen[itemID] then
-			seen[itemID] = true
-			ids[#ids + 1] = itemID
-		end
-	end
+-- "g:" key per item level) and every item in the price log, by name.
+-- The index: searchNames item id -> name in lower case (false while the game has not loaded it), namedIDs the ids
+-- with a name in the order read (a search reads only those). Ids only grow: a new Auctionator key or log item is added, nothing is built again. Names are read a few
+-- ms per frame (askNames): a full scan leaves tens of thousands, and reading them in one frame froze the game. Each
+-- read of an unloaded name is a server request, so those are read again once 1 s after their first read, then at most
+-- every 10 s on a search, never on every key.
+local searchKnown, searchNames, namedIDs, unloadedIDs = {}, {}, {}, {}
+local askQueue, askAt, isAskingNew, isAsking, isRetryDue = {}, 1, false, false, false
+-- maxUnloadedPerFrame: each read of an unloaded name is a server request, and each answer an event for every addon.
+local sourceKey, nextAskAt, frameMs, maxUnloadedPerFrame = nil, 0, 4, 100
+local readsSearchNames = { searchNames = true }
+-- Goes up when names were read and when a reading round ends or stops: the Trends list then searches again, which
+-- also goes on with a stopped round.
+local indexVersion = 0
+function Planner.SearchIndexVersion() return indexVersion end
+
+local function addSearchID(itemID)
+	searchKnown[itemID] = true
+	askQueue[#askQueue + 1] = itemID
+	isAskingNew = true
+end
+
+-- Adds the ids Auctionator or the price log got since the last call: a lookup per key, no new tables. Only on the
+-- field's focus and a typed search, never on a redraw: at AH the prices move all the time.
+local function addNewSearchIDs()
+	local key = Planner.priceVersion .. ":" .. Planner.priceLogVersion
+	if sourceKey == key then return end
+	sourceKey = key
 	local database = Auctionator and Auctionator.Database
 	if database and type(database.db) == "table" then
-		for dbKey in pairs(database.db) do add(tonumber(dbKey)) end
+		for dbKey in pairs(database.db) do
+			local itemID = tonumber(dbKey)
+			if itemID and not searchKnown[itemID] then addSearchID(itemID) end
+		end
 	end
 	for itemID, samples in pairs(realmLog()) do
-		if #samples > 0 then add(itemID) end
+		if not searchKnown[itemID] and #samples > 0 then addSearchID(itemID) end
 	end
-	searchSource = { priceVersion = Planner.priceVersion, logVersion = Planner.priceLogVersion, ids = ids }
-	return ids
 end
+
+local askNames
+local function askUnloaded()
+	nextAskAt = GetTime() + 10
+	local idsToAsk = unloadedIDs
+	unloadedIDs = {}
+	for _, itemID in ipairs(idsToAsk) do askQueue[#askQueue + 1] = itemID end
+	askNames()
+end
+local function askUnloadedWhenDue()
+	isRetryDue = false
+	if Planner.ShownTabReads(readsSearchNames) and not InCombatLockdown() and not isAsking and #unloadedIDs > 0
+		and GetTime() >= nextAskAt - 0.01 then
+		askUnloaded()
+	end
+end
+
+-- One frame's share of the names to read, then the next frame. Stops in combat and when the Trends tab does not show:
+-- the redraw after combat, or when it shows again, searches again and goes on from there. At the end the Trends list
+-- draws again with every name.
+local askStep
+askStep = Planner.Measured("timer:search names", function()
+	if InCombatLockdown() or not Planner.ShownTabReads(readsSearchNames) then
+		isAsking = false
+		indexVersion = indexVersion + 1
+		return
+	end
+	local stopAt = debugprofilestop() + frameMs
+	local isNamed, unloadedInFrame = false, 0
+	while askAt <= #askQueue do
+		local itemID = askQueue[askAt]
+		askAt = askAt + 1
+		local name = C_Item.GetItemInfo(itemID)
+		if name then
+			searchNames[itemID], isNamed = name:lower(), true
+			namedIDs[#namedIDs + 1] = itemID
+		else
+			searchNames[itemID] = false
+			unloadedIDs[#unloadedIDs + 1] = itemID
+			unloadedInFrame = unloadedInFrame + 1
+			if unloadedInFrame >= maxUnloadedPerFrame then break end
+		end
+		if askAt % 10 == 0 and debugprofilestop() >= stopAt then break end
+	end
+	if askAt <= #askQueue then
+		if isNamed then indexVersion = indexVersion + 1 end
+		C_Timer.After(0, askStep)
+		return
+	end
+	local wasNew = isAskingNew
+	askQueue, askAt, isAsking, isAskingNew = {}, 1, false, false
+	indexVersion = indexVersion + 1
+	Planner.RequestRefresh("searchNames")
+	if wasNew and #unloadedIDs > 0 and not isRetryDue then
+		isRetryDue = true
+		nextAskAt = GetTime() + 1
+		C_Timer.After(1, askUnloadedWhenDue)
+	end
+end)
+
+function askNames()
+	if isAsking or askAt > #askQueue then return end
+	isAsking = true
+	C_Timer.After(0, askStep)
+end
+
+-- On the search field's focus and on each typed search: new items are added and their names read in the background.
+Planner.PrepareAHItemSearch = Planner.Measured("search:new items", function()
+	if InCombatLockdown() then return end
+	addNewSearchIDs()
+	askNames()
+end)
 
 -- Names that start with the text first, then by name, then by id (many items share a name).
 local function isBefore(isStart, name, itemID, other)
@@ -798,36 +885,25 @@ local function isBefore(isStart, name, itemID, other)
 	return itemID < other.itemID
 end
 
--- The items whose name holds the text: { itemIDs = the first maxItems, total = every match, hasUnloaded, isFirstAsk }.
--- isFirstAsk: this search asked for names that have not loaded; the caller searches again 1 s later to show them.
--- lastSearch keeps every match in source order, so a longer text (the next letter) reads only those.
+-- The items whose name holds the text, among the names read so far: { itemIDs = the first maxItems, total = every
+-- match, isReading = names are still being read }. It never asks the game itself.
+-- lastSearch keeps every match in index order, so a longer text (the next letter) reads only those.
 local lastSearch = {}
 function Planner.SearchAHItems(text, maxItems)
 	local needle = (text or ""):lower():match("^%s*(.-)%s*$")
 	if needle == "" then return { itemIDs = {}, total = 0 } end
-	local versionKey = Planner.priceVersion .. ":" .. Planner.priceLogVersion .. ":" .. Planner.itemDataVersion
-	local key = needle .. ":" .. maxItems .. ":" .. versionKey
-	local now = GetTime()
-	local isAskTime = nextAskAt == nil or now >= nextAskAt
-	if lastSearch.key == key and not (isAskTime and lastSearch.result.hasUnloaded) then return lastSearch.result end
-	local isFirstAsk = isAskTime and (firstAskAt == nil or now - firstAskAt >= 10)
-	if isFirstAsk then firstAskAt = now end
-	if isAskTime then nextAskAt = isFirstAsk and now + 1 or now + 10 end
-	-- An ask can find a name that loaded since, which the last matches do not hold.
-	local isNarrowing = not isAskTime and lastSearch.versionKey == versionKey and needle:find(lastSearch.needle, 1, true) ~= nil
+	if not isAsking and #unloadedIDs > 0 and GetTime() >= nextAskAt then askUnloaded() else askNames() end
+	local key = needle .. ":" .. maxItems .. ":" .. indexVersion
+	if lastSearch.key == key then
+		lastSearch.result.isReading = isAsking
+		return lastSearch.result
+	end
+	local isNarrowing = lastSearch.indexVersion == indexVersion and needle:find(lastSearch.needle, 1, true) ~= nil
 	-- The best maxItems kept in order as they come, so thousands of matches are never sorted.
-	local best, matches, total, hasUnloaded = {}, {}, 0, false
-	for _, itemID in ipairs(isNarrowing and lastSearch.matches or searchItemIDs()) do
+	local best, matches, total = {}, {}, 0
+	for _, itemID in ipairs(isNarrowing and lastSearch.matches or namedIDs) do
 		local name = searchNames[itemID]
-		if not name then
-			if isAskTime or name == nil then
-				name = C_Item.GetItemInfo(itemID)
-				name = name and name:lower() or false
-				searchNames[itemID] = name
-			end
-			if not name then hasUnloaded = true end
-		end
-		local at = name and name:find(needle, 1, true)
+		local at = name:find(needle, 1, true)
 		if at then
 			total = total + 1
 			matches[total] = itemID
@@ -842,8 +918,8 @@ function Planner.SearchAHItems(text, maxItems)
 	end
 	local itemIDs = {}
 	for index, match in ipairs(best) do itemIDs[index] = match.itemID end
-	lastSearch = { key = key, versionKey = versionKey, needle = needle, matches = matches,
-		result = { itemIDs = itemIDs, total = total, hasUnloaded = hasUnloaded, isFirstAsk = isFirstAsk and hasUnloaded } }
+	lastSearch = { key = key, indexVersion = indexVersion, needle = needle, matches = matches,
+		result = { itemIDs = itemIDs, total = total, isReading = isAsking } }
 	return lastSearch.result
 end
 

@@ -1154,6 +1154,7 @@ function Planner.BuildTrendsTab(panel)
 		local text = searchBox:GetText():lower():match("^%s*(.-)%s*$")
 		if text == searchText then return end
 		searchText = text
+		if text ~= "" then Planner.PrepareAHItemSearch() end
 		listScroll:ScrollToTop()
 		Planner.RefreshWindow()
 	end
@@ -1176,13 +1177,11 @@ function Planner.BuildTrendsTab(panel)
 	end)
 	searchBox:HookScript("OnEscapePressed", function(self) self:SetText("") end)
 	searchBox:HookScript("OnEnterPressed", search)
-	-- After a search that asked the game for names it had not loaded: once more 1 s later, so they show without a key.
-	-- searchAgainFor: the result that timer is for; a redraw before it fires gets the same result and adds none.
-	local searchAgainFor
-	local function searchAgain()
-		if searchText == "" then return end
-		drawnSearch = nil
-		Planner.RefreshWindow()
+	-- The item names are read in the background from the focus on, so they are ready by the first search.
+	searchBox:HookScript("OnEditFocusGained", function() Planner.PrepareAHItemSearch() end)
+	-- What the list was drawn for: the text, and the names read so far while it has one.
+	local function searchKey()
+		return searchText == "" and "" or (searchText .. ":" .. Planner.SearchIndexVersion())
 	end
 	local listContent = listScroll.content
 	-- Semibold: the open row's name is, and it is the wider.
@@ -1326,10 +1325,6 @@ function Planner.BuildTrendsTab(panel)
 			headers.deals.dealScan = dealScan
 		else
 			found = Planner.SearchAHItems(searchText, maxResults)
-			if found.isFirstAsk and found ~= searchAgainFor then
-				searchAgainFor = found
-				C_Timer.After(1.05, searchAgain)
-			end
 			local results = {}
 			for index, itemID in ipairs(found.itemIDs) do results[index] = { craft = Planner.TrendItem(itemID), isResult = true } end
 			groups = { { "results", results } }
@@ -1338,8 +1333,10 @@ function Planner.BuildTrendsTab(panel)
 		local rowWidth = listWidth - 8 - 14
 		local textWidth = rowWidth - 12 - 32 - 12 - 8 - sparkWidth - 12
 		local y, used = 0, 0
-		noMatch:SetShown(found ~= nil and found.total == 0)
-		if found and found.total == 0 then
+		-- While names are still read, no match yet is not "none": the list fills when they are.
+		local isNoMatch = found ~= nil and found.total == 0 and not found.isReading
+		noMatch:SetShown(isNoMatch)
+		if isNoMatch then
 			noMatch:ClearAllPoints()
 			noMatch:SetPoint("TOPLEFT", 12, -12)
 			noMatch:SetWidth(rowWidth - 24)
@@ -1520,15 +1517,15 @@ function Planner.BuildTrendsTab(panel)
 		local key = table.concat({ pageKey, #backPages, selectedRange, bestDaySide, Planner.priceVersion, Planner.priceLogVersion, math.floor(width),
 			-- The hour keeps the Deals scan's "3 h ago" current.
 			date("%j %H"), Planner.favoritesVersion, Planner.itemDataVersion, Planner.auctionResultsVersion, tostring(isTransmuteOpen), foldVersion, Planner.gameReagentsVersion }, ":")
-		-- A new search redraws only the list.
+		-- A new search, or more names read, redraws only the list.
 		if key == drawnKey then
-			if searchText ~= drawnSearch then
-				drawnSearch = searchText
+			if searchKey() ~= drawnSearch then
+				drawnSearch = searchKey()
 				drawList(Planner.FavoriteItems())
 			end
 			return
 		end
-		drawnKey, drawnSearch = key, searchText
+		drawnKey, drawnSearch = key, searchKey()
 		detail.drawnWidth = width
 		local favorites = Planner.FavoriteItems()
 		local favoriteByItem = {}

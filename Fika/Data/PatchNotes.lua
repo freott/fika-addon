@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.227.1", date = "2026-12-12", entries = {
+		{ title = "No search freeze", author = "Fredrik", text = "Starting a search on the Trends tab no longer freezes the game.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.227.0", date = "2026-12-12", entries = {
 		{ title = "Way radio buttons", author = "Fredrik", text = "The Selling tab's Sell at choice is now radio buttons, and AH is off for soulbound items.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.212.0", date = "2026-12-10", entries = {
 		{ title = "AH watch", author = "Fredrik", text = "The shopping list watches AH prices every 10 s with one AH watch switch: each row shows its last 12 minutes and a sound plays when a price dips under AH usual.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.211.1", date = "2026-12-10", entries = {
-		{ title = "Settings without cost", author = "Fredrik", text = "The settings panel no longer shows a gold change next to the setting you moved.", addons = { "Fika Planner" } },
 	} },
 }

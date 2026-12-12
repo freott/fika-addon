@@ -389,7 +389,7 @@ local tabDefinitions = {
 	{ name = "Characters", build = function(panel) return Planner.BuildCharactersTab(panel) end,
 		reasons = { bags = true, money = true, xp = true, mail = true, cooldowns = true } },
 	{ name = "People", build = function(panel) return Planner.BuildPeopleTab(panel) end, reasons = { people = true } },
-	{ name = "Trends", build = function(panel) return Planner.BuildTrendsTab(panel) end, reasons = { prices = true, priceLog = true, items = true, auctionResults = true } },
+	{ name = "Trends", build = function(panel) return Planner.BuildTrendsTab(panel) end, reasons = { prices = true, priceLog = true, items = true, auctionResults = true, searchNames = true } },
 	{ name = "Tools", build = function(panel) return Planner.BuildToolsTab(panel) end,
 		reasons = { bags = true, macros = true, mail = true, mailbox = true } },
 }
