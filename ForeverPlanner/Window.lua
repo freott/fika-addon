@@ -646,7 +646,7 @@ local function createMainFrame()
 	mainFrame:Hide()
 
 	local appIcon = mainFrame:CreateTexture(nil, "ARTWORK")
-	appIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_11")
+	appIcon:SetTexture(Planner.APP_ICON)
 	appIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	appIcon:SetSize(20, 20)
 	appIcon:SetPoint("TOPLEFT", 16, -10)

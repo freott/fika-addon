@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.230.0", date = "2026-12-13", entries = {
+		{ title = "New semla icon", author = "Fredrik", text = "Fika Planner has its own semla icon in the AddOn list, on the minimap button and in its windows.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.229.2", date = "2026-12-13", entries = {
 		{ title = "Missing gear added", author = "Fredrik", text = "The Gear tab now lists vendor items like Fine Shortbow and many more quest and dungeon pieces for every class.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.216.0", date = "2026-12-11", entries = {
 		{ title = "Guided cooldown craft", author = "Fredrik", text = "The cooldown toast now says what the craft still needs, with Buy at AH and Take at the mailbox or bank, and shows the bar it will make.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.215.1", date = "2026-12-11", entries = {
-		{ title = "Dropped profession cooldowns fixed", author = "Viktor", text = "A character who dropped Alchemy or Tailoring no longer shows a ready transmute or Mooncloth after their next login.", addons = { "Fika Planner" } },
 	} },
 }

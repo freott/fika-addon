@@ -2,6 +2,9 @@
 -- searches through Auctionator, plus the export tools (/fe) and macro find and replace. Every file adds to Planner.
 
 local addonName, Planner = ...
+
+-- The planner's own icon (a semla); the .toc IconTexture points at the same file.
+Planner.APP_ICON = "Interface\\AddOns\\ForeverPlanner\\media\\icon"
 Planner.addonName = addonName
 Planner.addonVersion = C_AddOns.GetAddOnMetadata(addonName, "Version")
 Planner.routes = {}
