@@ -815,8 +815,9 @@ local function createDropdown(mainCard, field, onToggle)
 		self:UnregisterEvent("SPELL_DATA_LOAD_RESULT")
 	end)
 	Style.MakeMovable(dropdown)
-	dropdown:SetScript("OnEvent", function(self, event)
+	dropdown:SetScript("OnEvent", function(self, event, spellID, isLoaded)
 		if event == "SPELL_DATA_LOAD_RESULT" then
+			if not Planner.TakeEffectSpellAnswer(spellID) or not isLoaded then return end
 			-- One redraw for a burst: the All list asks for hundreds of spells at once.
 			if not self.isEffectRedrawDue then
 				self.isEffectRedrawDue = true
@@ -1187,7 +1188,7 @@ function Planner.BuildConsumablesTab(panel)
 			consumablePlan = consumablePlan, band = band, level = Planner.BandViewLevel(band, plan.level), classFile = plan.classFile,
 			characterGUID = plan.characterGUID,
 			characterLevel = plan.level, shownRows = allRows, removedRows = allRemovedRows, isBandageHidden = isBandageHidden,
-			weights = Planner.GearWeights(plan.classFile), craftRecipes = ownership.craftRecipes, isFiltered = Planner.IsAuctionatorReady(),
+			weights = Planner.GearWeights(plan.classFile) or Planner.consumableWeights[plan.classFile], craftRecipes = ownership.craftRecipes, isFiltered = Planner.IsAuctionatorReady(),
 			professions = professions,
 		}
 		dropdown.context = mainCard.addContext

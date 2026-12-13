@@ -297,20 +297,30 @@ function Planner.GameEffect(itemID)
 	if gameEffects[itemID] ~= nil then return gameEffects[itemID] or nil end
 	local _, spellID = C_Item.GetItemSpell(itemID)
 	if not spellID then
-		Planner.RequestItemData(itemID)
+		-- A known item with no use spell (a reagent, ammo) has none: asking again on every redraw, each answer redrew.
+		if C_Item.GetItemInfo(itemID) then gameEffects[itemID] = false else Planner.RequestItemData(itemID) end
 		return nil
 	end
 	local description = C_Spell.GetSpellDescription(spellID)
 	if not description or description == "" then
 		-- Ask once: a loaded spell can have no text, and each answer redraws the list, which would ask again forever.
-		if not requestedSpellIDs[spellID] then
+		if requestedSpellIDs[spellID] == nil then
 			requestedSpellIDs[spellID] = true
 			C_Spell.RequestLoadSpellData(spellID)
 		end
 		return nil
 	end
+	if requestedSpellIDs[spellID] then requestedSpellIDs[spellID] = false end
 	gameEffects[itemID] = Planner.ShortEffect(description) or false
 	return gameEffects[itemID] or nil
+end
+
+-- Whether a loaded spell is one GameEffect asked for and still waits on (true once). The add list redraws only for
+-- those: the item tooltip on hover loads spells too, and each of those redrew the whole list.
+function Planner.TakeEffectSpellAnswer(spellID)
+	if not requestedSpellIDs[spellID] then return false end
+	requestedSpellIDs[spellID] = false
+	return true
 end
 
 -- Food: the Well Fed buff from the game files (the game's text is the health it restores). Others: the game's own
@@ -595,6 +605,8 @@ local function effectSection(effect)
 	if not statAmount then statAmount, stats = effect:match("^%+(%d+) (.-) for %d") end
 	if not statAmount then statAmount, stats = effect:match("^%+(%d+) ([^%%]+)$") end
 	if not statAmount then return nil end
+	-- A plan's "+35 melee AP" is the game's "+35 AP".
+	stats = stats:gsub("^melee AP$", "AP")
 	local titles, weightKeys = {}, {}
 	for part in (stats .. " and "):gmatch("(.-) and ") do
 		titles[#titles + 1] = statTitles[part] or part
@@ -603,7 +615,11 @@ local function effectSection(effect)
 		weightKeys[#weightKeys + 1] = school and { "ITEM_MOD_" .. school:upper() .. "_DAMAGE_DONE_SHORT" } or statWeightKeys[part] or {}
 	end
 	local title = table.concat(titles, " and ")
-	return { kind = "stat", key = stats:lower(), title = title:sub(1, 1):upper() .. title:sub(2), amount = tonumber(statAmount), weightKeys = weightKeys }
+	-- "+25 Agi, +2% crit": the crit adds to the worth, not to the section. On Int or Spi (the Owl, the Whale) it is spell crit.
+	local isPhysical = stats:find("Str") or stats:find("Agi") or stats:find("AP")
+	local critPercent = isPhysical and tonumber(effect:match(", %+(%d+)%% crit") or 0) or 0
+	return { kind = "stat", key = stats:lower(), title = title:sub(1, 1):upper() .. title:sub(2), amount = tonumber(statAmount), weightKeys = weightKeys,
+		critPercent = critPercent }
 end
 
 -- What one point of a section's stats is worth to the class: each stat's best gear weight, summed.
@@ -616,6 +632,13 @@ local function statWorth(weightKeys, weights)
 	end
 	return worth
 end
+
+-- Weights for the add list of a class with no gear plan (no Pawn scale), per point, crit per 1%. Rogue: 1 Str is 1 AP,
+-- 1 Agi about 1.8 AP (basics/stats.md), so 1% crit is about 0.8 x 29 = 23 AP.
+Planner.consumableWeights = {
+	ROGUE = { ITEM_MOD_AGILITY_SHORT = 1.8, ITEM_MOD_ATTACK_POWER_SHORT = 1.0, ITEM_MOD_STRENGTH_SHORT = 1.0, ITEM_MOD_STAMINA_SHORT = 0.1,
+		ITEM_MOD_CRIT_RATING_SHORT = 23 },
+}
 
 -- The cheaper way to buy one: its price and "vendor" or "ah", or nil.
 local function cheaperPrice(itemID)
@@ -723,7 +746,7 @@ function Planner.AddChoices(context, groupKey, text)
 		local itemGroup = Planner.ItemGroup(item.itemID)
 		local camp = itemGroup == "camp" and campOfItem(item.itemID)
 		local effect = not camp and effectSection(item.effect) or nil
-		item.amount = effect and effect.amount
+		item.amount, item.critPercent = effect and effect.amount, effect and effect.critPercent
 		local key = (groupKey == nil and (itemGroup .. ":") or "") .. (camp and ("camp:" .. camp.profession) or effect and (effect.kind .. ":" .. effect.key) or "other")
 		local section = sectionByKey[key]
 		if not section then
@@ -750,10 +773,16 @@ function Planner.AddChoices(context, groupKey, text)
 		elseif section.kind == "stat" then
 			table.sort(choices, function(first, second)
 				if first.amount ~= second.amount then return first.amount > second.amount end
+				if first.critPercent ~= second.critPercent then return first.critPercent > second.critPercent end
 				return byPriceThenName(first, second)
 			end)
 			section.title, section.rank = section.effect.title, 3
-			section.worth = weights and statWorth(section.effect.weightKeys, weights) * choices[1].amount or 0
+			-- The best item's worth: its stats, plus its crit ("+25 Agi, +2% crit" beats "+18 Str and Agi), only with stats the class wants.
+			local pointWorth = weights and statWorth(section.effect.weightKeys, weights) or 0
+			for _, item in ipairs(choices) do
+				local critWorth = pointWorth > 0 and item.critPercent * (weights.ITEM_MOD_CRIT_RATING_SHORT or 0) or 0
+				section.worth = math.max(section.worth, pointWorth * item.amount + critWorth)
+			end
 			local hasCarried = false
 			for _, item in ipairs(choices) do hasCarried = hasCarried or item.isCarried end
 			section.isFolded = weights ~= nil and section.worth <= 0 and not hasCarried

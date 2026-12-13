@@ -346,7 +346,7 @@ Planner.consumablePlans = {
 				{ category = "Food", level = 60, itemIDs = { 18045 }, name = "Tender Wolf Steak", effect = "+15 Agi", source = "ah" },
 				{ category = "Food", level = 60, itemIDs = { 13928 }, name = "Grilled Squid", effect = "+1% crit", source = "ah" },
 				{ category = "Agility buff", level = 60, itemIDs = { 250328 }, name = "Elixir of Cunning", effect = "+25 Agi, +25 Int, 30 min", source = "ah" },
-				{ category = "Strength buff", level = 60, itemIDs = { 250387 }, name = "Elixir of the Grizzly", effect = "+25 Str, +2% crit, 30 min", source = "ah" },
+				{ category = "Strength buff", level = 60, itemIDs = { 250351 }, name = "Elixir of the Grizzly", effect = "+25 Str, +2% crit, 1 hour", source = "ah" },
 			} },
 		},
 	},

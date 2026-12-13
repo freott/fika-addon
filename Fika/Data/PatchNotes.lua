@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.230.1", date = "2026-12-13", entries = {
+		{ title = "Rogue elixir order", author = "Fredrik", text = "The Add an item list shows a rogue's Agility, Strength and attack power first and no longer lags on hover.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.230.0", date = "2026-12-13", entries = {
 		{ title = "New semla icon", author = "Fredrik", text = "Fika Planner has its own semla icon in the AddOn list, on the minimap button and in its windows.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.217.0", date = "2026-12-11", entries = {
 		{ title = "Reminder follows Consumables plan", author = "Viktor", text = "Fika HUD's buff reminder now shows the food, elixir or scroll from your Consumables plan first when it is in your bags.", addons = { "Fika Planner", "Fika HUD" } },
-	} },
-	{ version = "3.216.0", date = "2026-12-11", entries = {
-		{ title = "Guided cooldown craft", author = "Fredrik", text = "The cooldown toast now says what the craft still needs, with Buy at AH and Take at the mailbox or bank, and shows the bar it will make.", addons = { "Fika Planner" } },
 	} },
 }
