@@ -367,10 +367,11 @@ local function bestItem(slot, state, bagCounts, settings, level)
     local recommendedFamily = slot.itemKind == "poison" and data.poisonPerHand[slot.hand].family
     local isOilFirst = data.oilFirstClasses[state.classFile] == true
     local plannedItemIDs = state.plannedItemIDs or {}
-    -- An item in the Consumables plan comes first, then the build's poison, the class's stone or oil, the value.
+    -- The build's poison comes first (the rogue plan holds Instant and Deadly both, so the plan must not decide the
+    -- hand), then an item in the Consumables plan, the class's stone or oil, the value.
     local function worth(item, itemID)
         local isPreferredKind = item.kind == "stone" and (item.isOil == true) == isOilFirst
-        return (plannedItemIDs[itemID] and 10000 or 0) + (item.family ~= nil and item.family == recommendedFamily and 1000 or 0)
+        return (plannedItemIDs[itemID] and 10000 or 0) + (item.family ~= nil and item.family == recommendedFamily and 20000 or 0)
             + (isPreferredKind and 1000 or 0) + item.value
     end
     local bestID
