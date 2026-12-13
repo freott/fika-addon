@@ -223,6 +223,7 @@ function hud.ReadReminderState(bagCounts)
         local guid = UnitGUID("player") or "player"
         ForeverHUDDB.lastSelfBuffs[guid] = ForeverHUDDB.lastSelfBuffs[guid] or {}
         state.lastSelfBuffs = ForeverHUDDB.lastSelfBuffs[guid]
+        state.reminderPicks = (ForeverHUDDB.reminderPicks or {})[guid]
     end
     local _, instanceType = IsInInstance()
     state.isInInstance = instanceType == "party" or instanceType == "raid"
@@ -365,16 +366,19 @@ end
 -- A caster gets an oil before a stone (oilFirstClasses), the rest a stone first.
 local function bestItem(slot, state, bagCounts, settings, level)
     local recommendedFamily = slot.itemKind == "poison" and data.poisonPerHand[slot.hand].family
+    local pick = (state.reminderPicks or {})[slot.key]
     local isOilFirst = data.oilFirstClasses[state.classFile] == true
     local plannedItemIDs = state.plannedItemIDs or {}
-    -- The build's poison comes first (the rogue plan holds Instant and Deadly both, so the plan must not decide the
-    -- hand), then an item in the Consumables plan, the class's stone or oil, the value.
+    -- The player's pick from the hover list comes first (a family keeps a pick across ranks), then the build's poison
+    -- (the rogue plan holds Instant and Deadly both, so the plan must not decide the hand), then an item in the
+    -- Consumables plan, the class's stone or oil, the value.
     local function worth(item, itemID)
         local isPreferredKind = item.kind == "stone" and (item.isOil == true) == isOilFirst
-        return (plannedItemIDs[itemID] and 10000 or 0) + (item.family ~= nil and item.family == recommendedFamily and 20000 or 0)
+        local isPicked = pick ~= nil and (pick == itemID or item.family ~= nil and pick == item.family)
+        return (isPicked and 100000 or 0) + (plannedItemIDs[itemID] and 10000 or 0) + (item.family ~= nil and item.family == recommendedFamily and 20000 or 0)
             + (isPreferredKind and 1000 or 0) + item.value
     end
-    local bestID
+    local usableIDs, worths = {}, {}
     for itemID, item in pairs(data.items) do
         local isInSlot = item.slot == slot.key or (slot.itemKind ~= nil and item.kind == slot.itemKind)
         local hasClassBuff = (state.classBuffSlots or {})[item.slot] or (state.knownClassBuffSlots or {})[item.slot]
@@ -385,15 +389,31 @@ local function bestItem(slot, state, bagCounts, settings, level)
             and (item.requiredLevel or 1) <= level
             and (not item.weaponMask or fitsWeapon(item.weaponMask, state.weaponSubclasses[slot.hand]))
         if isUsable then
-            local best = data.items[bestID]
-            local itemWorth, bestWorth = worth(item, itemID), best and worth(best, bestID)
-            if not best or itemWorth > bestWorth or (itemWorth == bestWorth and (item.minutes or 0) > (best.minutes or 0))
-                or (itemWorth == bestWorth and item.minutes == best.minutes and itemID < bestID) then
-                bestID = itemID
-            end
+            usableIDs[#usableIDs + 1] = itemID
+            worths[itemID] = worth(item, itemID)
         end
     end
-    return bestID
+    if #usableIDs == 0 then return nil end
+    table.sort(usableIDs, function(a, b)
+        if worths[a] ~= worths[b] then return worths[a] > worths[b] end
+        local minutesA, minutesB = data.items[a].minutes or 0, data.items[b].minutes or 0
+        if minutesA ~= minutesB then return minutesA > minutesB end
+        return a < b
+    end)
+    -- The others go in the list the icon shows on hover, best first.
+    local alternativeIDs = {}
+    for index = 2, #usableIDs do alternativeIDs[#alternativeIDs + 1] = usableIDs[index] end
+    local bestID = usableIDs[1]
+    return bestID, alternativeIDs, bestID ~= nil and worths[bestID] >= 100000
+end
+
+-- A click in the hover list: the slot shows this item (or its family's best rank) first from now on, per character.
+function hud.SetReminderPick(slotKey, itemID)
+    local guid = UnitGUID("player") or "player"
+    ForeverHUDDB.reminderPicks = ForeverHUDDB.reminderPicks or {}
+    ForeverHUDDB.reminderPicks[guid] = ForeverHUDDB.reminderPicks[guid] or {}
+    ForeverHUDDB.reminderPicks[guid][slotKey] = data.items[itemID].family or itemID
+    hud.RequestReminderRefresh()
 end
 
 function hud.BuildImbue(level)
@@ -556,7 +576,8 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
                 secondsLeft = classBuffLeft and classBuffLeft <= hud.reminderWarningSeconds and classBuffLeft or nil }
         elseif (secondsLeft == nil or isRunningOut) and not isSnoozed and not (slot.key == "food" and state.isEating)
             and isForClass and isStonePlaceFree then
-            local itemID = slot.itemKind ~= "imbue" and bestItem(slot, state, bagCounts, settings, level)
+            local itemID, alternativeIDs, isPicked
+            if slot.itemKind ~= "imbue" then itemID, alternativeIDs, isPicked = bestItem(slot, state, bagCounts, settings, level) end
             local spellID = slot.itemKind == "imbue" and bestImbue(slot, state, settings, level)
             if spellID then
                 local imbue = data.imbues[spellID]
@@ -569,7 +590,8 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
                 icons[#icons + 1] = { slot = slot, itemID = itemID, item = item, count = bagCounts[itemID],
                     secondsLeft = isRunningOut and isLowOnTime and secondsLeft or nil,
                     chargesLeft = isRunningOut and isLowOnCharges and chargesLeft or nil,
-                    isBuildPoison = item.kind == "poison" and item.family == data.poisonPerHand[slot.hand].family }
+                    isBuildPoison = item.kind == "poison" and item.family == data.poisonPerHand[slot.hand].family,
+                    alternativeIDs = alternativeIDs, isPicked = isPicked }
             end
         end
     end
@@ -639,7 +661,7 @@ function hud.ReminderRuleText(slotKey, level, isClassBuff)
 end
 
 function hud.ReminderPoisonNote(icon)
-    if icon.item.kind ~= "poison" or icon.isBuildPoison then return nil end
+    if icon.item.kind ~= "poison" or icon.isBuildPoison or icon.isPicked then return nil end
     return "No " .. data.poisonPerHand[icon.slot.hand].name .. " you can use in your bags"
 end
 

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.231.0", date = "2026-12-13", entries = {
+		{ title = "Pick other consumables", author = "Fredrik", text = "Fika HUD: hover a buff reminder icon with a gold arrow to pick another item from your bags, and it shows first next time.", addons = { "Fika Planner", "Fika HUD" } },
+	} },
 	{ version = "3.230.2", date = "2026-12-13", entries = {
 		{ title = "Off hand Deadly Poison", author = "Fredrik", text = "Fika HUD now asks for Deadly Poison on the off hand and Instant Poison on the main hand.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.217.2", date = "2026-12-11", entries = {
 		{ title = "Orange skill bar", author = "Fredrik", text = "Skill-up bars are orange wherever a craft is sure to give a point.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.217.1", date = "2026-12-11", entries = {
-		{ title = "Cleaner Buy buttons", author = "Fredrik", text = "The Buy buttons on the shopping list are flat and clean, without a dark frame around them.", addons = { "Fika Planner" } },
 	} },
 }

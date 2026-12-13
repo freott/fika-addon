@@ -8,7 +8,8 @@ local ACCENT = hud.Style.color.gold
 local AMBER = { 0.95, 0.76, 0.31 }
 local DIM = { 0.65, 0.65, 0.65 }
 local iconSize, iconGap, edgeSize = 46, 8, 2
-local buttons = {}
+local flyoutIconSize, flyoutGap = 36, 4
+local buttons, flyoutButtons = {}, {}
 local isDriverOn, isRefreshPending = false, false
 local nextCheckTimer, countdownTicker, mover
 
@@ -20,7 +21,8 @@ bar:Hide()
 -- The game's own tooltip of the item the icon uses or the spell it casts; the reminder's lines go under it.
 local function setGameTooltip(button, titleWithoutGameTooltip)
     local icon = button.icon
-    GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT")
+    -- With a hover list above the icon, the tooltip goes beside it, not over the list.
+    GameTooltip:SetOwner(button, #(icon.alternativeIDs or {}) > 0 and "ANCHOR_RIGHT" or "ANCHOR_TOPRIGHT")
     if icon.itemID then
         GameTooltip:SetItemByID(icon.itemID)
     elseif icon.spellID then
@@ -168,7 +170,8 @@ local function showTooltip(button)
     if icon.isManaGem then return showManaGemTooltip(button) end
     if icon.isClassBuff then return showClassBuffTooltip(button) end
     setGameTooltip(button)
-    GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key), DIM[1], DIM[2], DIM[3])
+    local ruleText = icon.isPicked and "your pick" or hud.ReminderRuleText(icon.slot.key)
+    GameTooltip:AddLine(icon.slot.label .. " · " .. ruleText, DIM[1], DIM[2], DIM[3])
     GameTooltip:AddLine(icon.count .. " in bags", DIM[1], DIM[2], DIM[3])
     local poisonNote = hud.ReminderPoisonNote(icon)
     if poisonNote then GameTooltip:AddLine(poisonNote, DIM[1], DIM[2], DIM[3]) end
@@ -181,9 +184,10 @@ local function showTooltip(button)
     GameTooltip:Show()
 end
 
-local function createButton(index)
-    local button = CreateFrame("Button", "ForeverHUDReminderButton" .. index, bar, "SecureActionButtonTemplate, BackdropTemplate")
-    button:SetSize(iconSize, iconSize)
+-- The look of a bar icon and of an icon in the hover list: a quality edge, the icon, the count.
+local function createIconButton(name, parent, size)
+    local button = CreateFrame("Button", name, parent, "SecureActionButtonTemplate, BackdropTemplate")
+    button:SetSize(size, size)
     -- The template acts on the key-down or key-up click, by the ActionButtonUseKeyDown setting.
     button:RegisterForClicks("AnyUp", "AnyDown")
     button:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = edgeSize })
@@ -200,13 +204,31 @@ local function createButton(index)
     button.count:SetTextColor(1, 1, 1)
     button.count:SetJustifyH("RIGHT")
     button.count:SetPoint("BOTTOMRIGHT", -3, 3)
+    return button
+end
+
+local flyout, openFlyout, closeFlyoutSoon
+
+local function createButton(index)
+    local button = createIconButton("ForeverHUDReminderButton" .. index, bar, iconSize)
+    -- The gold arrow on top: other items for this slot are in the bags, the hover list shows them.
+    button.more = hud.Style.Glyph(button, "chevron", 16, "gold", "OVERLAY")
+    button.more:SetRotation(math.pi)
+    -- Its drawn part sits on the icon's top edge, inside the button, so hovering the arrow opens the list.
+    button.more:SetPoint("CENTER", button, "TOP", 0, -3)
     button.timeLeft = button:CreateFontString(nil, "OVERLAY")
     button.timeLeft:SetFont(hud.fontFile, 14, "OUTLINE")
     button.timeLeft:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
     button.timeLeft:SetJustifyH("CENTER")
     button.timeLeft:SetPoint("BOTTOM", button, "TOP", 0, 4)
-    button:SetScript("OnEnter", showTooltip)
-    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    button:SetScript("OnEnter", function(self)
+        showTooltip(self)
+        openFlyout(self)
+    end)
+    button:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+        closeFlyoutSoon()
+    end)
     -- Left click is the secure action; right click has no action type, so it only snoozes.
     button:HookScript("OnClick", function(self, mouseButton, isDown)
         if isDown then return end
@@ -250,6 +272,113 @@ end
 -- Out of combat only: sets the secure buttons for these icons and hides the rest.
 local handInventorySlots = { mainHand = INVSLOT_MAINHAND, offHand = INVSLOT_OFFHAND }
 
+-- A stone or poison by the hand macro, any other item by the secure item action.
+local function setItemAction(button, slot, itemID)
+    button:SetAttribute("unit", nil)
+    button:SetAttribute("spell", nil)
+    if slot.hand then
+        -- A secure "item" action takes no target slot, so a stone or poison uses a macro: the item, then its hand.
+        -- On a weapon that has one already, the game asks to replace it.
+        button:SetAttribute("type1", "macro")
+        button:SetAttribute("macrotext", "/use item:" .. itemID .. "\n/use " .. handInventorySlots[slot.hand])
+        button:SetAttribute("item", nil)
+    else
+        button:SetAttribute("type1", "item")
+        button:SetAttribute("item", "item:" .. itemID)
+        button:SetAttribute("macrotext", nil)
+    end
+end
+
+-- The hover list: the slot's other items in the bags, above the icon, best first next to it. A child of the bar, so
+-- the bar's state driver hides it in combat too.
+flyout = CreateFrame("Frame", nil, bar)
+flyout:SetFrameStrata("HIGH")
+-- The padding between its buttons counts as the list: leaving it closes the list.
+flyout:EnableMouse(true)
+flyout:Hide()
+local flyoutFill = hud.Style.RoundedFill(flyout, hud.Style.radius.control)
+flyoutFill:SetColor("panel", 1)
+
+local function showFlyoutTooltip(button)
+    GameTooltip:SetOwner(button, "ANCHOR_LEFT")
+    GameTooltip:SetItemByID(button.itemID)
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(button.slot.label .. " · " .. hud.ReminderRuleText(button.slot.key), DIM[1], DIM[2], DIM[3])
+    GameTooltip:AddLine(button.bagCount .. " in bags", DIM[1], DIM[2], DIM[3])
+    GameTooltip:Show()
+end
+
+local function hideFlyout()
+    if InCombatLockdown() then return end
+    if GameTooltip:GetOwner() and GameTooltip:GetOwner():GetParent() == flyout then GameTooltip:Hide() end
+    flyout:Hide()
+    flyout.owner, flyout.slotKey = nil, nil
+end
+
+local function createFlyoutButton(index)
+    local button = createIconButton("ForeverHUDReminderFlyoutButton" .. index, flyout, flyoutIconSize)
+    button.count:SetFont(hud.fontFile, 14, "OUTLINE")
+    button:SetScript("OnEnter", showFlyoutTooltip)
+    button:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+        closeFlyoutSoon()
+    end)
+    -- The secure action uses the item on the down or the up half (ActionButtonUseKeyDown); the hook remembers the pick
+    -- on both, then closes the list on the up half, so the list cannot use a second one. Right click does nothing here.
+    button:HookScript("OnClick", function(self, mouseButton, isDown)
+        if mouseButton ~= "LeftButton" then return end
+        hud.SetReminderPick(self.slot.key, self.itemID)
+        if isDown then return end
+        GameTooltip:Hide()
+        hideFlyout()
+    end)
+    return button
+end
+
+-- Out of combat only, like every change to the secure buttons. An icon without other items closes the list.
+function openFlyout(owner)
+    if InCombatLockdown() then return end
+    local alternativeIDs = owner.icon and owner.icon.alternativeIDs or {}
+    if #alternativeIDs == 0 then return hideFlyout() end
+    for index, itemID in ipairs(alternativeIDs) do
+        local button = flyoutButtons[index] or createFlyoutButton(index)
+        flyoutButtons[index] = button
+        button.slot, button.itemID, button.bagCount = owner.icon.slot, itemID, C_Item.GetItemCount(itemID)
+        setItemAction(button, owner.icon.slot, itemID)
+        button.texture:SetTexture(C_Item.GetItemIconByID(itemID))
+        button.count:SetText(button.bagCount)
+        local quality = C_Item.GetItemQualityByID(itemID)
+        local qualityColor = quality and quality >= 2 and ITEM_QUALITY_COLORS[quality]
+        if qualityColor then
+            button:SetBackdropBorderColor(qualityColor.r, qualityColor.g, qualityColor.b, 1)
+        else
+            button:SetBackdropBorderColor(1, 1, 1, 0.2)
+        end
+        button:ClearAllPoints()
+        button:SetPoint("BOTTOM", flyout, "BOTTOM", 0, flyoutGap + (index - 1) * (flyoutIconSize + flyoutGap))
+        button:Show()
+        if GameTooltip:GetOwner() == button then showFlyoutTooltip(button) end
+    end
+    for index = #alternativeIDs + 1, #flyoutButtons do flyoutButtons[index]:Hide() end
+    flyout:SetSize(flyoutIconSize + 2 * flyoutGap, #alternativeIDs * (flyoutIconSize + flyoutGap) + flyoutGap)
+    flyout:ClearAllPoints()
+    -- Flush on the icon's top: no gap where the mouse would leave both on its way up.
+    flyout:SetPoint("BOTTOM", owner, "TOP", 0, 0)
+    flyout.owner, flyout.slotKey = owner, owner.icon.slot.key
+    flyout:Show()
+end
+
+-- The mouse left the icon or the list: close unless it is on one of them a moment later (on its way from one to the other).
+function closeFlyoutSoon()
+    if InCombatLockdown() then return end
+    C_Timer.After(0.2, function()
+        if InCombatLockdown() or not flyout:IsShown() or flyout:IsMouseOver() or (flyout.owner and flyout.owner:IsMouseOver()) then return end
+        hideFlyout()
+    end)
+end
+
+flyout:SetScript("OnLeave", closeFlyoutSoon)
+
 local function applyIcons(icons)
     for index, icon in ipairs(icons) do
         local button = buttons[index] or createButton(index)
@@ -288,23 +417,16 @@ local function applyIcons(icons)
             button:SetAttribute("spell", icon.spellID)
             button:SetAttribute("item", nil)
             button:SetAttribute("macrotext", nil)
-        elseif icon.slot.hand then
-            -- A secure "item" action takes no target slot, so a stone or poison uses a macro: the item, then its hand.
-            -- On a weapon that has one already, the game asks to replace it.
-            button:SetAttribute("type1", "macro")
-            button:SetAttribute("macrotext", "/use item:" .. icon.itemID .. "\n/use " .. handInventorySlots[icon.slot.hand])
-            button:SetAttribute("item", nil)
-            button:SetAttribute("spell", nil)
         else
-            button:SetAttribute("type1", "item")
-            button:SetAttribute("item", "item:" .. icon.itemID)
-            button:SetAttribute("macrotext", nil)
-            button:SetAttribute("spell", nil)
+            setItemAction(button, icon.slot, icon.itemID)
         end
         button.texture:SetTexture(icon.texture or icon.spellID and C_Spell.GetSpellTexture(icon.spellID) or C_Item.GetItemIconByID(icon.itemID))
         button.texture:SetDesaturated(icon.hasNoShard == true)
         button.count:SetText(icon.count or "")
         paintEdge(button, icon)
+        local hasAlternatives = #(icon.alternativeIDs or {}) > 0
+        button.more:SetShown(hasAlternatives)
+        button.timeLeft:SetPoint("BOTTOM", button, "TOP", 0, hasAlternatives and 10 or 4)
         button.timeLeft:SetShown(icon.expiresAt ~= nil or icon.chargesLeft ~= nil)
         if icon.chargesLeft and not icon.expiresAt then button.timeLeft:SetText(icon.chargesLeft .. " charges") end
         button:ClearAllPoints()
@@ -314,6 +436,11 @@ local function applyIcons(icons)
         if GameTooltip:GetOwner() == button then showTooltip(button) end
     end
     for index = #icons + 1, #buttons do buttons[index]:Hide() end
+    -- The list stays while the mouse is on its icon, or on the list and the icon still shows that slot.
+    local owner = flyout.owner
+    local isStillHovered = owner and owner:IsShown() and (owner:IsMouseOver()
+        or flyout:IsMouseOver() and owner.icon.slot.key == flyout.slotKey)
+    if isStillHovered then openFlyout(owner) else hideFlyout() end
     bar:SetSize(math.max(1, #icons) * (iconSize + iconGap) - iconGap, iconSize)
     if countdownTicker then countdownTicker:Cancel() end
     countdownTicker = nil
@@ -483,6 +610,8 @@ bar:SetScript("OnEvent", function(_, event, ...)
         if nextCheckTimer then nextCheckTimer:Cancel() end
         countdownTicker, nextCheckTimer = nil, nil
         if mover then mover:Hide() end
+        -- Before the lockdown: a list left open would show again, stale, when combat ends.
+        hideFlyout()
         return
     elseif event == "PLAYER_REGEN_ENABLED" then
         listenOutOfCombat()
