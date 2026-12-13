@@ -192,7 +192,7 @@ end
 Planner.consumableGroups = {
 	{ key = "food", name = "Food and drink" }, { key = "elixir", name = "Elixirs" }, { key = "flask", name = "Flasks" },
 	{ key = "scroll", name = "Scrolls" }, { key = "potion", name = "Potions" }, { key = "weapon", name = "Weapon buffs" },
-	{ key = "reagent", name = "Reagents" }, { key = "camp", name = "Camp" }, { key = "bandage", name = "Bandages" },
+	{ key = "ammo", name = "Ammo" }, { key = "reagent", name = "Reagents" }, { key = "camp", name = "Camp" }, { key = "bandage", name = "Bandages" },
 }
 local groupBySubclass = { [1] = "potion", [2] = "elixir", [3] = "flask", [4] = "scroll", [5] = "food", [6] = "weapon", [7] = "bandage" }
 
@@ -227,12 +227,13 @@ local function campProfession(camp, professions)
 end
 
 -- The group key of an item: a camp object is "camp"; else its group in the game files, or for an item the list does
--- not hold (Dark Rune is a trade good) its consumable subclass, anything else "reagent".
+-- not hold (Dark Rune is a trade good) its consumable subclass, arrows and bullets "ammo", anything else "reagent".
 function Planner.ItemGroup(itemID)
 	if isCampItem(itemID) then return "camp" end
 	local entry = consumableEntry(itemID)
 	if entry then return entry[4] end
 	local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(itemID)
+	if classID == Enum.ItemClass.Projectile then return "ammo" end
 	return classID == Enum.ItemClass.Consumable and groupBySubclass[subclassID] or "reagent"
 end
 
@@ -332,7 +333,7 @@ end
 -- How many to carry of an item added to a group: one full stack, or before the client knows the item 5 hours of an
 -- elixir, flask or scroll, else the group's count.
 local groupCarry = { food = { carry = 20 }, elixir = { carryHours = 5 }, flask = { carryHours = 5 }, scroll = { carryHours = 5 },
-	potion = { carry = 5 }, weapon = { carry = 10 }, reagent = { carry = 20 }, camp = { carry = 5 }, bandage = { carry = 10 } }
+	potion = { carry = 5 }, weapon = { carry = 10 }, ammo = { carry = 200 }, reagent = { carry = 20 }, camp = { carry = 5 }, bandage = { carry = 10 } }
 function Planner.GroupCarryCount(groupKey, itemID)
 	local stackSize = select(8, C_Item.GetItemInfo(itemID))
 	if stackSize and stackSize > 1 then return stackSize end

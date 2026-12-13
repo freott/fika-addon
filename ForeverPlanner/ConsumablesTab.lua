@@ -23,7 +23,7 @@ local isDoneBandsShown = false
 
 local fillColors = { full = "green", short = "amber", low = "redHi" }
 -- An icon per group for the dropdown's group list: an item of that kind.
-local groupIconItemIDs = { food = 4592, elixir = 3390, flask = 13510, scroll = 955, potion = 929, weapon = 2863, reagent = 17030, camp = 279981, bandage = 1251 }
+local groupIconItemIDs = { food = 4592, elixir = 3390, flask = 13510, scroll = 955, potion = 929, weapon = 2863, ammo = 2512, reagent = 17030, camp = 279981, bandage = 1251 }
 
 local function bandName(band)
 	if band.minLevel == band.maxLevel then return "Level " .. band.minLevel end

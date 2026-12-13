@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.229.0", date = "2026-12-13", entries = {
+		{ title = "Ammo group", author = "Fredrik", text = "Consumables has an Ammo group with every arrow and bullet, and searching \"arrow\" finds them.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.228.0", date = "2026-12-12", entries = {
 		{ title = "Show more results", author = "Fredrik", text = "The Trends search has a Show 30 more button under the results.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.214.0", date = "2026-12-11", entries = {
 		{ title = "Compact shopping at AH", author = "Fredrik", text = "At AH the shopping list fits far more items: small names, the total and how far it is from AH usual, fewest left first, bought items on one line, and a green glow on a new low.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.213.0", date = "2026-12-11", entries = {
-		{ title = "Post 1 when behind", author = "Fredrik", text = "When newer listings at your price are ahead, Selling posts 1 more from your bags instead of asking you to cancel.", addons = { "Fika Planner" } },
 	} },
 }
