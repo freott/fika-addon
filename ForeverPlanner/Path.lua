@@ -1911,9 +1911,8 @@ end
 -- Prices the rows of a shopping list, for both tabs: what you have, what to buy, AH or vendor, the section and the line
 -- total. A row: { itemID, name, need } with reagent ({ vendor, vendorPrice }) or isPattern and patternRecipe; a
 -- reagent the path makes also has make and toMake (made, not in need), and Professions rows have uses (USED IN).
--- reserved: item id to the count another plan takes from the bags, bank and mail first (row.reserved). Returns the
--- rows with a need, in order.
-function Planner.PriceShoppingRows(rows, stock, reserved)
+-- Returns the rows with a need, in order.
+function Planner.PriceShoppingRows(rows, stock)
 	local neededRows = {}
 	-- At a vendor that sells the item for gold there is no trip to weigh: it wins when it saves at all.
 	local soldHere = {}
@@ -1926,15 +1925,12 @@ function Planner.PriceShoppingRows(rows, stock, reserved)
 	end
 	for _, row in ipairs(rows) do
 		row.bags, row.bank, row.inMail = stock.carriedBags[row.itemID] or 0, stock.bank[row.itemID] or 0, stock.inMail[row.itemID] or 0
-		row.reserved = math.min(reserved and reserved[row.itemID] or 0, row.bags + row.bank + row.inMail)
-		row.have = row.bags + row.bank + row.inMail - row.reserved
+		row.have = row.bags + row.bank + row.inMail
 		-- A gear piece to buy: the slot is not done, so the one you have is not it (another suffix, or a piece the
 		-- band cannot wear yet).
-		row.professionNeed = reserved and reserved[row.itemID] or 0
-		if row.isPiece then row.bags, row.bank, row.inMail, row.reserved, row.have, row.professionNeed = 0, 0, 0, 0, 0, 0 end
+		if row.isPiece then row.bags, row.bank, row.inMail, row.have = 0, 0, 0, 0 end
 		if row.boughtCount then row.inMail, row.have = row.boughtCount, row.boughtCount end
-		-- What the Professions steps still lack is bought too: else each buy goes to them and the list asks again.
-		row.buy = math.max(0, row.need + row.professionNeed - row.reserved - row.have)
+		row.buy = math.max(0, row.need - row.have)
 		local isVendorItem, vendorPrice
 		if row.isPattern then
 			local recipe = row.patternRecipe
@@ -2009,7 +2005,7 @@ function Planner.PathPriceSpikes(steps, skill, shoppingRows, isBuysOnly)
 end
 
 -- What the steps to the goal of a profession take from the bags, bank and mail (item id to count), saved per planned character
--- and route each time the Professions tab works them out. The Gear tab gets what is left. A profession not shown since
+-- and route each time the Professions tab works them out, for Selling to keep. A profession not shown since
 -- a change keeps its last saved needs.
 Planner.professionNeedsVersion = 0
 

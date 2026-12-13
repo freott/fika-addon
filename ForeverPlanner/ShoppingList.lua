@@ -558,9 +558,7 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 	local isCompactRow = Planner.isAuctionHouseOpen and shoppingRow.section == "ah"
 	if tile.spikeBadge then tile.spikeBadge:SetShown(spikeUsual ~= nil and not isCompactRow) end
 	tile.glow:SetShown(ringColor ~= nil)
-	-- With a Professions need for it too, the row counts both, so it matches the Buy count.
-	local professionNeed = shoppingRow.professionNeed or 0
-	tile.count:SetText((shoppingRow.have + (shoppingRow.reserved or 0)) .. "/" .. (shownNeed + professionNeed))
+	tile.count:SetText(shoppingRow.have .. "/" .. shownNeed)
 	Style.SetTextColor(tile.count, fillState == "full" and "green" or "faint")
 	-- A craft row: what it is made from, a chip after have/need.
 	local isCraft = shoppingRow.section == "craft"
@@ -1064,19 +1062,13 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		GameTooltip:SetItemByID(shoppingRow.itemID)
 		local count = shoppingRow.buy > 0 and shoppingRow.buy or shoppingRow.need
 		-- The tile shows have and need, so the need gets lines only where it splits: Gear enchants ("Minor Speed 1"),
-		-- then the rest, and what the Professions steps to the goal need of it too, per profession.
+		-- then the rest.
 		local lines, enchantNeed = {}, 0
 		for _, use in ipairs(shoppingRow.enchantUses or {}) do
 			lines[#lines + 1] = { use.name, use.count }
 			enchantNeed = enchantNeed + use.count
 		end
-		local professionNeed = shoppingRow.professionNeed or 0
-		if (enchantNeed > 0 or professionNeed > 0) and shoppingRow.need > enchantNeed then lines[#lines + 1] = { "Need", shoppingRow.need - enchantNeed } end
-		if professionNeed > 0 then
-			for routeName, needs in pairs(column.reservedByRoute or {}) do
-				if needs[shoppingRow.itemID] then lines[#lines + 1] = { routeName .. " plan", needs[shoppingRow.itemID] } end
-			end
-		end
+		if enchantNeed > 0 and shoppingRow.need > enchantNeed and not shoppingRow.uses then lines[#lines + 1] = { "Need", shoppingRow.need - enchantNeed } end
 		-- Where your copies are, only when some are not in the bags.
 		if shoppingRow.bank > 0 or shoppingRow.inMail > 0 then
 			if shoppingRow.bags > 0 then lines[#lines + 1] = { "In bags", shoppingRow.bags, "textDim" } end
@@ -1085,7 +1077,6 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 			end
 			if shoppingRow.inMail > 0 then lines[#lines + 1] = { "Bought, in your mail", shoppingRow.inMail, "green" } end
 		end
-		if professionNeed > 0 then lines[#lines + 1] = { "To buy", shoppingRow.buy } end
 		-- The price of one item (a pattern or gear piece is one); the tile has the line's total. A reagent only made has none.
 		local isCraft = shoppingRow.section == "craft"
 		local vendorPrice, auctionPrice = not isCraft and shoppingRow.vendorPrice, not isCraft and shoppingRow.auctionPrice
@@ -1127,9 +1118,9 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		local uses = shoppingRow.uses
 		if uses then
 			local columns, rows = { { head = "Crafts" }, { head = "Per craft" } }, {}
-			if #uses > 1 then columns[3] = { head = "Total" } end
+			if #uses > 1 or #(shoppingRow.enchantUses or {}) > 0 then columns[3] = { head = "Total" } end
 			for _, use in ipairs(uses) do
-				rows[#rows + 1] = { icon = Planner.StepIcon(use), name = use.name,
+				rows[#rows + 1] = { icon = use.icon or Planner.StepIcon(use), name = use.name,
 					cells = { { use.crafts, use.spare > 0 and ("(" .. use.spare .. " spare)") or nil }, use.perCraft, use.count } }
 			end
 			Style.AddTooltipTable("USED IN", columns, rows)
@@ -1243,7 +1234,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 
 	-- groups: { key, rows, total, toBuy, inMail, unpriced } each; highlighted: the item ids the button acts on.
 	function column.Refresh(info)
-		column.stock, column.reservedByRoute = info.stock, info.reservedByRoute
+		column.stock = info.stock
 		local width = info.cardWidth - 32 - (column.footerWidth and column.footerWidth + 24 or 0)
 		-- The head: the total to buy, and the crafts stepper beside it or under it when they do not fit.
 		local crafts = info.crafts
@@ -1489,7 +1480,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 
 	-- The list from its rows (Planner.PriceShoppingRows) and the button's state, for both tabs: the groups, the total to
 	-- buy (red above your gold on your own plan) and the tiles the button acts on. info: stock, cardWidth, isOwnPlan,
-	-- emptyTitle, titleTooltipTitle, titleTooltip, crafts, onCraftLimit, reservedByRoute.
+	-- emptyTitle, titleTooltipTitle, titleTooltip, crafts, onCraftLimit.
 	function column.ShowRows(rows, barState, info)
 		local groups, toBuy, total, unpriced = {}, 0, 0, 0
 		for _, key in ipairs({ "ah", "vendor", "favor", "craft", "bags" }) do
@@ -1536,7 +1527,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		end
 		column.Refresh({ stock = info.stock, cardWidth = info.cardWidth, groups = groups, highlighted = highlighted,
 			titleText = titleText, isMoneyTitle = isMoneyTitle, titleTooltipTitle = info.titleTooltipTitle, titleTooltip = info.titleTooltip,
-			crafts = info.crafts, onCraftLimit = info.onCraftLimit, reservedByRoute = info.reservedByRoute, isHeld = isHeld })
+			crafts = info.crafts, onCraftLimit = info.onCraftLimit, isHeld = isHeld })
 		column.RefreshFooter(barState, info.cardWidth - 32)
 	end
 

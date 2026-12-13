@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.229.1", date = "2026-12-13", entries = {
+		{ title = "Gear list apart", author = "Fredrik", text = "The Gear shopping list no longer counts your profession plans, each reagent says which piece it is for, and a planned profession shows no skill warning.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.229.0", date = "2026-12-13", entries = {
 		{ title = "Ammo group", author = "Fredrik", text = "Consumables has an Ammo group with every arrow and bullet, and searching \"arrow\" finds them.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.215.0", date = "2026-12-11", entries = {
 		{ title = "Proper buttons", author = "Fredrik", text = "Every button in Fika Planner now looks like a real button, and Post and Cancel in the Selling table are buttons you can click.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.214.0", date = "2026-12-11", entries = {
-		{ title = "Compact shopping at AH", author = "Fredrik", text = "At AH the shopping list fits far more items: small names, the total and how far it is from AH usual, fewest left first, bought items on one line, and a green glow on a new low.", addons = { "Fika Planner" } },
 	} },
 }

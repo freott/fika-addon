@@ -227,8 +227,7 @@ local function textWidthOf(measure, text)
 end
 
 -- The tooltip lines of a craft's parts.
-local function craftLines(option, craft)
-	local source = option.source
+local function craftLines(craft)
 	local lines = {
 		{ "Reagents", craft.cost.unpriced and "No price yet" or Style.GoldText(craft.cost.craft), craft.cost.unpriced and "amber" or "text" },
 		{ "Pattern", craft.isKnown and "Known" or craft.favorCost and (craft.favorCost .. " Favor")
@@ -242,7 +241,6 @@ local function craftLines(option, craft)
 		lines[#lines + 1] = { "Turn-in silver", "-" .. Style.GoldText(plan.cost - plan.netCost), "textDim" }
 	end
 	if craft.total then lines[#lines + 1] = { "Craft", Style.GoldText(craft.total) } end
-	if craft.skill and craft.skill < source.skill then lines[#lines + 1] = { source.profession, craft.skill .. " of " .. source.skill, "amber" } end
 	local ageText = not craft.cost.unpriced and Planner.PriceAgeText(craft.cost.maxAge)
 	if ageText then lines[#lines + 1] = { ageText, nil, "amber" } end
 	return lines
@@ -1891,12 +1889,13 @@ function Planner.BuildGearTab(panel)
 			segments = {
 				{ optionKey = option.key, label = "AH", costText = rowCost(option), isChosen = not isCraftChosen },
 				{ optionKey = "craft:" .. option.itemID, label = "Craft", costText = rowCost(option, craft), isChosen = isCraftChosen,
-					extraLines = craftLines(option, craft) },
+					extraLines = craftLines(craft) },
 			}
 			cost = isCraftChosen and rowCost(option, craft) or rowCost(option)
 		else
 			if source.kind == "crafted" then
-				chips[#chips + 1] = { (skill or 0) >= source.skill and "neutral" or "amber", source.profession .. " " .. source.skill }
+				-- A saved or planned profession is assumed to reach the skill by then; amber only without it.
+				chips[#chips + 1] = { skill and "neutral" or "amber", source.profession .. " " .. source.skill }
 			elseif option.isSold then
 				chips[#chips + 1] = { "neutral", "AH" }
 			elseif sourceChipLabels[source.kind] then
@@ -1911,7 +1910,7 @@ function Planner.BuildGearTab(panel)
 				nil, choice.percent and upgradeColor(choice.percent) or "textDim" }
 		end
 		if craft then
-			for _, line in ipairs(craftLines(option, craft)) do extraLines[#extraLines + 1] = line end
+			for _, line in ipairs(craftLines(craft)) do extraLines[#extraLines + 1] = line end
 		elseif not option.isSold and source.kind and source.kind ~= "crafted" and source.kind ~= "ah" and source.text then
 			for _, line in ipairs(sourceLines(option, context.plan.level)) do extraLines[#extraLines + 1] = line end
 		end
@@ -2127,13 +2126,12 @@ function Planner.BuildGearTab(panel)
 			slotPopover.Close()
 		end
 
-		-- The range's shopping list: what the chosen pieces not done and the enchants need, after the Professions plans.
+		-- The range's shopping list: what the chosen pieces not done and the enchants need.
 		local rows = Planner.GearShoppingRows(range, ownership, favor, enchantRows)
 		barState = Planner.BuyActionBarState(rows)
 		local bankNote = not ownership.bankSavedAt and (ownerName and (ownerName .. "'s bank is not saved yet.") or "Bank not seen yet: open your bank once.")
 		shopping.ShowRows(rows, barState, { stock = ownership, cardWidth = shoppingCard:GetWidth(), isOwnPlan = plan.character == nil,
-			reservedByRoute = Planner.ProfessionNeeds(plan.characterGUID).byRoute,
 			titleTooltipTitle = shopFrom == shopTo and ("The ticked pieces of level " .. shopTo) or ("The ticked pieces of levels " .. shopFrom .. " to " .. shopTo),
-			titleTooltip = "Less what your bags, bank and mail hold after your profession steps to their goals." .. (bankNote and ("\n" .. bankNote) or "") })
+			titleTooltip = "Less what your bags, bank and mail hold." .. (bankNote and ("\n" .. bankNote) or "") })
 	end
 end

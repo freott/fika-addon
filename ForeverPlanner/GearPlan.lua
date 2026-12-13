@@ -1144,15 +1144,13 @@ function Planner.GearRowChoices(timeline, row, rowTicks)
 end
 
 -- One row per reagent of one craft of a gear piece, shaped like Planner.ReagentRows for the shopping list.
--- reserved: item id to what the Professions plans take first (Planner.ProfessionNeeds).
-function Planner.GearReagentRows(item, bagCounts, bankCounts, mailCounts, reserved)
+function Planner.GearReagentRows(item, bagCounts, bankCounts, mailCounts)
 	local rows = {}
 	for _, reagent in ipairs(Planner.GearCraftReagents(item.itemID, item.source.reagents) or {}) do
 		local bags, bank, inMail = bagCounts[reagent.itemID] or 0, bankCounts[reagent.itemID] or 0, mailCounts and mailCounts[reagent.itemID] or 0
-		local taken = math.min(reserved and reserved[reagent.itemID] or 0, bags + bank + inMail)
 		rows[#rows + 1] = {
 			itemID = reagent.itemID, name = reagent.name, vendor = reagent.vendor, isAuctionCheaper = reagent.isAuctionCheaper, need = reagent.count,
-			bags = bags, bank = bank, inMail = inMail, reserved = taken, buy = math.max(0, reagent.count - (bags + bank + inMail - taken)),
+			bags = bags, bank = bank, inMail = inMail, buy = math.max(0, reagent.count - (bags + bank + inMail)),
 		}
 	end
 	return rows
@@ -1160,11 +1158,10 @@ end
 
 -- The craft of a crafted option: reagent rows, their cost, whether the recipe is known, the pattern's price and item,
 -- the Merchant's Favor it costs and the crates for what is missing of it (favor: what the planned character has, nil
--- when not known), the whole cost (nil while anything has no price) and the skill.
+-- when not known) and the whole cost (nil while anything has no price).
 function Planner.GearCraft(entry, ownership, favor)
 	local source = entry.source
-	local reserved = Planner.ProfessionNeeds(ownership.guid).total
-	local rows = Planner.ShoppingOrder(Planner.GearReagentRows(entry, ownership.carriedBags, ownership.bank, ownership.inMail, reserved))
+	local rows = Planner.ShoppingOrder(Planner.GearReagentRows(entry, ownership.carriedBags, ownership.bank, ownership.inMail))
 	local cost = Planner.CraftCost(rows)
 	local recipe = recipeOf(entry.itemID)
 	local isKnown = ownership.knownCraftItems[entry.itemID] or (recipe and ownership.knownRecipes[recipe.spellID]) or false
@@ -1193,8 +1190,7 @@ function Planner.GearCraft(entry, ownership, favor)
 	local total = not cost.unpriced and patternPrice and cost.craft + patternPrice + (cratePlan and cratePlan.netCost or 0) or nil
 	return { rows = rows, cost = cost, isKnown = isKnown, recipe = recipe, patternPrice = patternPrice,
 		patternItemID = not isKnown and recipe and recipe.learn == "ah" and patternItemID or nil,
-		favorCost = favorCost, missingFavor = missingFavor, crateChoice = crateChoice, cratePlan = cratePlan, total = total,
-		skill = ownership.professionRanks[source.profession] }
+		favorCost = favorCost, missingFavor = missingFavor, crateChoice = crateChoice, cratePlan = cratePlan, total = total }
 end
 
 -- What the planner's own AH check looks for in a band: named options for sale you do not have, the reagents and AH
@@ -1258,7 +1254,7 @@ local favorTurnIns = {
 
 -- The shopping list of a band: what the chosen options of the shown slots not done need. A piece to buy at AH, the
 -- reagents and pattern of a craft, the crates and fill items for the Favor its patterns still need, priced like the
--- Professions list (Planner.PriceShoppingRows) after what the Professions steps to the goal take. Then the Favor rows: the
+-- Professions list (Planner.PriceShoppingRows), apart from the Professions plans. Then the Favor rows: the
 -- Favor "have/need" and each Favor pattern. An "any" pick is not on it: Check AH finds its listings first.
 function Planner.GearShoppingRows(bandOrRange, ownership, favor, enchantRows)
 	local rows, rowByKey = {}, {}
@@ -1269,6 +1265,20 @@ function Planner.GearShoppingRows(bandOrRange, ownership, favor, enchantRows)
 			rows[#rows + 1] = row
 		end
 		return rowByKey[key]
+	end
+	-- What a row is for (row.uses, the tile tooltip's USED IN, like the Professions list): one use per crafted piece or
+	-- crate, its crafts (or crates) and what each takes.
+	local function addUse(row, itemID, name, perCraft, crafts)
+		row.uses = row.uses or {}
+		local use
+		for _, existing in ipairs(row.uses) do
+			if existing.itemID == itemID then use = existing end
+		end
+		if not use then
+			use = { name = name, itemID = itemID, perCraft = perCraft, crafts = 0, spare = 0, count = 0 }
+			row.uses[#row.uses + 1] = use
+		end
+		use.crafts, use.count = use.crafts + crafts, use.count + perCraft * crafts
 	end
 	local favorNeed, favorPatterns = 0, {}
 	for _, slotEntry in ipairs(slotEntries(bandOrRange, ownership)) do
@@ -1291,6 +1301,7 @@ function Planner.GearShoppingRows(bandOrRange, ownership, favor, enchantRows)
 				for _, reagent in ipairs(Planner.GearCraftReagents(chosen.itemID, chosen.source.reagents) or {}) do
 					local row = rowFor("item:" .. reagent.itemID, { itemID = reagent.itemID, name = reagent.name, reagent = reagent })
 					row.need = row.need + reagent.count
+					addUse(row, chosen.itemID, C_Item.GetItemInfo(chosen.itemID) or chosen.entry.name, reagent.count, 1)
 				end
 			elseif chosen.isSold and chosen.kind ~= "any" then
 				local name = C_Item.GetItemInfo(chosen.itemID) or (chosen.entry and chosen.entry.name) or ("item " .. chosen.itemID)
@@ -1326,21 +1337,26 @@ function Planner.GearShoppingRows(bandOrRange, ownership, favor, enchantRows)
 		local crate, cratePlan = choice.crate, Planner.CratePlan(choice, missingFavor)
 		local crateRow = rowFor("item:" .. crate.itemID, { itemID = crate.itemID, name = crate.name, reagent = { itemID = crate.itemID } })
 		crateRow.need = crateRow.need + cratePlan.crateCount
+		addUse(crateRow, crate.itemID, "Merchant's Favor " .. missingFavor, 1, cratePlan.crateCount)
+		local favorCurrency = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(Planner.favorCurrencyID)
+		crateRow.uses[#crateRow.uses].icon = favorCurrency and favorCurrency.iconFileID or "Interface\\Icons\\INV_Misc_Coin_17"
 		local fillRow = rowFor("item:" .. crate.fillItemID, { itemID = crate.fillItemID, name = crate.fillName, reagent = { itemID = crate.fillItemID } })
 		fillRow.need = fillRow.need + cratePlan.fillCount
+		addUse(fillRow, crate.itemID, crate.name, crate.fillCount, cratePlan.crateCount)
 	end
-	local priced = Planner.PriceShoppingRows(rows, ownership, Planner.ProfessionNeeds(ownership.guid).total)
+	-- Separate from the Professions plans: their needs are on their own list.
+	local priced = Planner.PriceShoppingRows(rows, ownership)
 	if favorNeed > 0 then
 		local have = math.min(favor or 0, favorNeed)
 		local currency = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(Planner.favorCurrencyID)
 		priced[#priced + 1] = { section = "favor", isFavor = true, name = "Merchant's Favor", need = favorNeed, have = have, buy = favorNeed - have,
-			bags = 0, bank = 0, inMail = 0, reserved = 0, isFavorKnown = favor ~= nil,
+			bags = 0, bank = 0, inMail = 0, isFavorKnown = favor ~= nil,
 			icon = currency and currency.iconFileID or "Interface\\Icons\\INV_Misc_Coin_17", turnIn = favorTurnIns[UnitFactionGroup("player")] }
 		for _, pattern in ipairs(favorPatterns) do
 			local source = pattern.entry.source
 			priced[#priced + 1] = { section = "favor", isFavorPattern = true, itemID = pattern.recipe and pattern.recipe.patternItemID,
 				icon = "Interface\\Icons\\INV_Scroll_03", name = "Pattern: " .. (C_Item.GetItemInfo(pattern.entry.itemID) or pattern.entry.name),
-				need = 1, have = 0, buy = 1, bags = 0, bank = 0, inMail = 0, reserved = 0, priceText = pattern.favorCost .. " Favor",
+				need = 1, have = 0, buy = 1, bags = 0, bank = 0, inMail = 0, priceText = pattern.favorCost .. " Favor",
 				place = source.x and { name = source.npc, zone = source.zone or source.where, x = source.x, y = source.y } or nil, source = source }
 		end
 	end
