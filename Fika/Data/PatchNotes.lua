@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.229.2", date = "2026-12-13", entries = {
+		{ title = "Missing gear added", author = "Fredrik", text = "The Gear tab now lists vendor items like Fine Shortbow and many more quest and dungeon pieces for every class.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.229.1", date = "2026-12-13", entries = {
 		{ title = "Gear list apart", author = "Fredrik", text = "The Gear shopping list no longer counts your profession plans, each reagent says which piece it is for, and a planned profession shows no skill warning.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.215.1", date = "2026-12-11", entries = {
 		{ title = "Dropped profession cooldowns fixed", author = "Viktor", text = "A character who dropped Alchemy or Tailoring no longer shows a ready transmute or Mooncloth after their next login.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.215.0", date = "2026-12-11", entries = {
-		{ title = "Proper buttons", author = "Fredrik", text = "Every button in Fika Planner now looks like a real button, and Post and Cancel in the Selling table are buttons you can click.", addons = { "Fika Planner" } },
 	} },
 }
