@@ -1862,10 +1862,19 @@ function Planner.BuildGearTab(panel)
 		empty:Show()
 	end
 
-	-- A row's cost: the AH price without its age (the tooltip has it), a craft's whole cost, or a faint dash.
+	-- A vendor piece costs Auctionator's saved vendor price, or the AH price when lower or no vendor price is saved yet.
+	local function vendorPiecePrice(option)
+		return not option.isSold and option.source and option.source.kind == "vendor" and Planner.BuyPrice(option.itemID, true) or nil
+	end
+	-- A row's cost: the AH price without its age (the tooltip has it), a craft's whole cost, a vendor piece's price, or a
+	-- faint dash.
 	local function rowCost(option, craft)
 		if option.place then return Style.Colorize("faint", "–") end
 		if craft then return craft.total and Style.GoldText(craft.total) or Style.Colorize("amber", "No price yet") end
+		if option.source and option.source.kind == "vendor" and not option.isSold then
+			local price = vendorPiecePrice(option)
+			return price and Style.GoldText(price) or Style.Colorize("textDim", "No price yet")
+		end
 		if not option.isSold then return Style.Colorize("faint", "–") end
 		if option.isNoneListed then return Style.Colorize("amber", "None on AH") end
 		return option.price and Style.GoldText(option.price) or Style.Colorize("textDim", "No price yet")
@@ -1915,7 +1924,8 @@ function Planner.BuildGearTab(panel)
 			for _, line in ipairs(sourceLines(option, context.plan.level)) do extraLines[#extraLines + 1] = line end
 		end
 		local isOtherSource = not option.isSold and source.kind ~= "crafted" and source.kind ~= "ah" and source.text ~= nil
-		local price = not option.place and ((craft and not option.isSold and craft.total) or (option.isSold and option.price)) or nil
+		local price = not option.place and ((craft and not option.isSold and craft.total) or (option.isSold and option.price)
+			or vendorPiecePrice(option)) or nil
 		return { choice = choice, option = option, band = context.band, nameText = nameText, quality = quality, chips = chips,
 			segments = segments, subText = isOtherSource and source.text or nil, cost = cost, extraLines = extraLines, price = price }
 	end

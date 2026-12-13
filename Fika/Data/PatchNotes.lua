@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.232.1", date = "2026-12-13", entries = {
+		{ title = "Vendor gear prices", author = "Fredrik", text = "Vendor gear in the slot list now shows its price.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.232.0", date = "2026-12-13", entries = {
 		{ title = "Rogue poisons card", author = "Fredrik", text = "Rogues get a Poisons card on the Professions tab that lists the poisons you are short of, buys their reagents and crafts them.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	{ version = "3.218.0", date = "2026-12-11", entries = {
 		{ title = "Make or buy switch", author = "Fredrik", text = "Craft rows in the shopping list have a switch to buy the reagent instead of making it, with what making saves.", addons = { "Fika Planner" } },
 		{ title = "Right-click searches AH", author = "Fredrik", text = "Right-click on any item in the planner now searches it at AH, also the Selling card icon and menus.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.217.3", date = "2026-12-11", entries = {
-		{ title = "Gear posts 1", author = "Fredrik", text = "Gear and other items that do not stack post 1 per click by default; stackable items still post all.", addons = { "Fika Planner" } },
 	} },
 }
