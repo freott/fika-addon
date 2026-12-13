@@ -843,9 +843,9 @@ local function fillHeader(state, maxText)
 	if profession and not profession.isPlanned then header.openButton:SetProfession(profession) end
 	if profession and profession.isPlanned then header.appIcon:SetIcon(profession.icon) else header.appIcon:SetIcon(Planner.APP_ICON) end
 	header.name:SetText(profession and profession.name or "Fika Planner")
-	header.skill:SetShown(profession ~= nil)
+	header.skill:SetShown(profession ~= nil and not profession.isPoisons)
 	header.skill:SetText(profession and (profession.rank .. " / " .. (maxText or (profession.max or 0) > 0 and profession.max or maxSkill)) or "")
-	header.bar:SetShown(profession ~= nil)
+	header.bar:SetShown(profession ~= nil and not profession.isPoisons)
 	header.bar:SetProgress(profession and math.min(1, profession.rank / maxSkill) or 0)
 	return profession
 end

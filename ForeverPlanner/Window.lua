@@ -209,6 +209,11 @@ function Planner.ResolvePlan(isLoggedInCharacter)
 			}
 		end
 	end
+	-- A rogue's poisons get their own card: no skill route, the poisons to carry (Poisons.lua).
+	if Planner.HasPoisonsCard(plan) and not plan.isProfessionsUnknown then
+		plan.professions[#plan.professions + 1] = { name = Planner.poisons.name, icon = Planner.poisons.icon, rank = 0, max = 0, isPoisons = true,
+			isPlanned = plan.isClassPlan }
+	end
 	return plan
 end
 

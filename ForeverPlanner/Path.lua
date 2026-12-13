@@ -2254,6 +2254,9 @@ function Planner.SaveRouteVendors()
 				end
 			end
 		end
+		for _, recipe in ipairs(Planner.poisons and Planner.poisons.recipes or {}) do
+			for _, reagent in ipairs(recipe.reagents) do routeReagentIDs[reagent.itemID] = true end
+		end
 	end
 	local npcName, mapID = UnitName("npc"), C_Map.GetBestMapForUnit("player")
 	local mapInfo = mapID and C_Map.GetMapInfo(mapID)

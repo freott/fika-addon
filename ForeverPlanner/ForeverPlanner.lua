@@ -379,6 +379,10 @@ local function routeProfessionName(isMatch)
 end
 local function professionWindowProfession()
 	local skillLine = Planner.OpenProfessionSkillLine()
+	-- Poisons is no route and the client lists no Poisons profession: its own card (Poisons.lua).
+	if skillLine and Planner.poisons and skillLine == Planner.poisons.skillLine and Planner.HasPoisonsCard(Planner.ResolvePlan(true)) then
+		return Planner.poisons.name
+	end
 	return skillLine and routeProfessionName(function(profession) return profession.skillLine == skillLine end)
 end
 local function trainerProfession()

@@ -370,8 +370,9 @@ end
 -- The width a card wants: icon, name, rank and skill on one line.
 local function professionCardWidth(profession, measures)
 	local route = professionRoute(profession)
-	local rankText = route and rankNameOf(profession, route) or (not route and "No path yet") or nil
-	local skillWidth = textWidth(measures.bodySemibold, tostring(profession.rank)) + 4 + textWidth(measures.caption, "/ " .. maxSkill)
+	local rankText = route and rankNameOf(profession, route) or (not route and not profession.isPoisons and "No path yet") or nil
+	-- Poisons has no skill to show: the client lists it with no profession.
+	local skillWidth = profession.isPoisons and 0 or textWidth(measures.bodySemibold, tostring(profession.rank)) + 4 + textWidth(measures.caption, "/ " .. maxSkill)
 	local rankWidth = rankText and (10 + textWidth(measures.caption, rankText)) or 0
 	return cardTextX + textWidth(measures.bodySemibold, profession.name) + rankWidth + 16 + skillWidth + 12
 end
@@ -389,12 +390,14 @@ local function fillProfessionCard(card, profession, level, isSelected, width, me
 	card.openButton:SetShown(isOpenable)
 	if isOpenable then card.openButton:SetProfession(profession) end
 	card.statusText, card.statusColor = professionStatus(profession, route, level)
-	local rankText = route and rankNameOf(profession, route) or (not route and "No path yet") or nil
+	local rankText = route and rankNameOf(profession, route) or (not route and not profession.isPoisons and "No path yet") or nil
+	card.skill:SetShown(not profession.isPoisons)
+	card.skillMax:SetShown(not profession.isPoisons)
 	card.skill:SetText(tostring(profession.rank))
 	Style.SetTextColor(card.skill, card.statusColor == "amber" and "amber" or "text")
 	-- The trained cap, not 300: everyone knows 300 is the end.
 	card.skillMax:SetText("/ " .. (profession.max > 0 and profession.max or maxSkill))
-	local skillWidth = textWidth(measures.bodySemibold, tostring(profession.rank)) + 4 + textWidth(measures.caption, card.skillMax:GetText())
+	local skillWidth = profession.isPoisons and 0 or textWidth(measures.bodySemibold, tostring(profession.rank)) + 4 + textWidth(measures.caption, card.skillMax:GetText())
 	local nameWidth = textWidth(measures.bodySemibold, profession.name)
 	local rankWidth = rankText and (10 + textWidth(measures.caption, rankText)) or 0
 	local right = width - 12
@@ -3581,6 +3584,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		listArea:Hide()
 		if column.historyList then column.historyList:Hide() end
 		if column.sessionList then column.sessionList:Hide() end
+		if column.poisonList then column.poisonList:Hide() end
 		column.cheaperButton:Hide()
 		column.followButton:Hide()
 		column.goalControl:Hide()
@@ -3630,12 +3634,38 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		list.Fill(sessions, pickedStart, cardWidth - 16, liveSession)
 	end
 
+	-- A rogue's poisons (PoisonsList.lua): no switch, chip, goal or blacklist. craftStep: the step the button crafts.
+	function column.ShowPoisons(poisonRows, cardWidth, craftStep)
+		if #poisonRows == 0 then
+			column.ShowMessage("No poisons in your Consumables plan at this level")
+			return
+		end
+		-- The other views' parts hide, the list itself never: a hide and show in one redraw drops a click (BUG-CLASSES.md).
+		local list = column.poisonList
+		local isShown = list and list:IsShown()
+		if not isShown then
+			column.ShowMessage("")
+			column.message:Hide()
+		end
+		-- Built on the first Poisons draw: only rogues see it.
+		list = list or Planner.CreatePoisonList(card, { ChangeCount = actions.SetPoisonCount, ShowTooltip = actions.ShowPoisonTooltip })
+		column.poisonList = list
+		if not isShown then
+			list:ClearAllPoints()
+			list:SetPoint("TOPLEFT", 8, -10)
+			list:SetPoint("BOTTOMRIGHT", -8, 12)
+			list:Show()
+		end
+		list.Fill(poisonRows, cardWidth - 16, craftStep)
+	end
+
 	-- rows: the route's row data in order.
 	function column.Refresh(rows, info, cardWidth)
 		column.routeData = info.routeData
 		column.message:Hide()
 		if column.historyList then column.historyList:Hide() end
 		if column.sessionList then column.sessionList:Hide() end
+		if column.poisonList then column.poisonList:Hide() end
 		listArea:Show()
 		layout.craftsWidth, layout.costWidth = 0, 0
 		layout.noAuctionWidth = textWidth(captionMeasure, noAuctionText) + 20
@@ -5748,6 +5778,35 @@ function Planner.BuildProfessionsTab(panel)
 	function Planner.ProfessionsActionClick(isSecond, state)
 		if isSecond then actions.SecondClick() else actions.ActionClick(state) end
 	end
+	-- A Poisons row's count is the Consumables plan's (Planner.SetCarryCount), so both tabs show the same need.
+	function actions.SetPoisonCount(data, count)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		local plan = Planner.ResolvePlan()
+		Planner.SetCarryCount(plan.classFile, data.carryRow.countKey, math.max(0, count), data.carryRow.defaultNeed, plan.characterGUID)
+		Planner.RefreshWindow()
+		Planner.RequestRefillCheck()
+	end
+	-- The game's item tooltip, then what one craft takes (the reagents the shopping list buys for).
+	function actions.ShowPoisonTooltip(button, data)
+		GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+		GameTooltip:SetItemByID(data.recipe.itemID)
+		GameTooltip:AddLine(" ")
+		local dim, text = Style.color.textDim, Style.color.text
+		local reagents = data.reagents
+		if data.isUntrained then
+			GameTooltip:AddLine("Learn it at a rogue trainer", Style.color.amber[1], Style.color.amber[2], Style.color.amber[3], true)
+		elseif #reagents == 0 then
+			GameTooltip:AddLine("No reagents with Reagent Economy", dim[1], dim[2], dim[3], true)
+		else
+			GameTooltip:AddLine("Each craft", dim[1], dim[2], dim[3])
+			for _, reagent in ipairs(reagents) do
+				local icon = C_Item.GetItemIconByID(reagent.itemID)
+				GameTooltip:AddLine((icon and ("|T" .. icon .. ":0|t ") or "") .. reagent.count .. " " .. (C_Item.GetItemInfo(reagent.itemID) or reagent.name),
+					text[1], text[2], text[3])
+			end
+		end
+		Style.ShowTooltip()
+	end
 	function actions.SelectProfession(professionName)
 		Planner.WindowState().professionName = professionName
 		Planner.RefreshWindow()
@@ -6153,6 +6212,34 @@ function Planner.BuildProfessionsTab(panel)
 			blacklistedRecipes = blacklistedRecipes, changedRecipes = changedRecipes, professionName = profession.name, stock = ownership, skill = skill }, widths[1])
 		refreshShopping(ownership, shoppingRows, barState, widths[2], not goldStep and "Nothing to buy" or nil, nil, nil,
 			goldStep and { limit = crafts, total = maxGoldCrafts } or nil, actions.SetGoldCrafts, isOwnPlan, "gold:" .. routeData.name)
+	end
+
+	-- A rogue's poisons: the poisons of the Consumables plan at this level that are short, as steps for the shopping
+	-- list and the button (each from skill 0, no rank, no cap); the Craft button takes the first the bags can make.
+	local function refreshPoisons(plan, profession, widths, isStateOnly)
+		local ownership = Planner.CollectOwnership(plan)
+		local poisonRows = Planner.PoisonRows(plan, ownership)
+		local steps = {}
+		for _, row in ipairs(poisonRows) do
+			if row.step then steps[#steps + 1] = row.step end
+		end
+		-- A class plan is no character: nothing to buy or craft for it.
+		local isOwnPlan = plan.character == nil and not plan.isClassPlan
+		local currentStep = Planner.PoisonCurrentStep(poisonRows, isOwnPlan)
+		local shoppingRows = Planner.ShoppingRows(steps, 0, ownership)
+		if not plan.isClassPlan then Planner.SaveProfessionNeeds(plan.characterGUID, profession.name, shoppingRows) end
+		-- A route with no ranks or trainers: the button, the mini planner and its trainer view read these.
+		local poisonRoute = { name = Planner.poisons.name, skillLine = Planner.poisons.skillLine, ranks = {}, trainers = {}, steps = {} }
+		local barState = currentStep and Planner.ActionBarState({ route = poisonRoute,
+			profession = setmetatable({ max = math.huge }, { __index = profession }), level = plan.level, steps = steps,
+			currentStep = currentStep, rows = shoppingRows, skill = 0, isOwnPlan = isOwnPlan })
+		current = { route = poisonRoute, profession = profession, skill = 0, isOwnPlan = isOwnPlan, currentStep = currentStep, barState = barState,
+			isGold = true, rows = shoppingRows, steps = steps, ownership = ownership }
+		if isStateOnly then return end
+		local craftStep = barState and barState.highlight == "step" and currentStep or nil
+		route.ShowPoisons(poisonRows, widths[1], craftStep)
+		refreshShopping(ownership, shoppingRows, barState, widths[2], #steps == 0 and "Nothing to buy" or nil, nil, nil, nil, nil, isOwnPlan,
+			"poisons")
 	end
 
 	-- Gold per hour from your catches: { worth, seconds } (Planner.CatchRates); nil under a minute of fishing.
@@ -7032,6 +7119,22 @@ function Planner.BuildProfessionsTab(panel)
 		local bodyWidth = math.max(minBodyWidth, panel:GetWidth())
 		if not isStateOnly then refreshCards(plan, windowState.professionName, bodyWidth) end
 		windowState.professionViews = windowState.professionViews or {}
+		if profession and profession.isPoisons then
+			if not isStateOnly and fishingColumn then
+				fishingColumn:Hide()
+				shopping.SetHost(nil)
+			end
+			local leftWidth, rightWidth = setColumnWidths(bodyWidth, false, isStateOnly)
+			if not isStateOnly then
+				shoppingCard:Show()
+				routeCard:ClearAllPoints()
+				routeCard:SetPoint("TOPLEFT", switch, "BOTTOMLEFT", 0, -gap)
+				routeCard:SetPoint("BOTTOMLEFT")
+				routeCard:SetWidth(leftWidth)
+			end
+			refreshPoisons(plan, profession, { leftWidth, rightWidth }, isStateOnly)
+			return
+		end
 		local shownView = profession and windowState.professionViews[profession.name]
 		local professionRouteData = profession and professionRoute(profession)
 		if not isStateOnly and fishingColumn and not (professionRouteData and professionRouteData.isGathering) then

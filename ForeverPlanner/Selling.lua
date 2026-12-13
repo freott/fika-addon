@@ -910,7 +910,7 @@ function Planner.SellingProfessionNeeds()
 	local total, byRoute = {}, Planner.ProfessionNeeds(guid).byRoute
 	for _, profession in ipairs(Planner.ResolvePlan(true).professions) do
 		local route = profession.routeKey and Planner.routes[profession.routeKey]
-		local needs = route and profession.rank < 300 and byRoute[route.name]
+		local needs = route and profession.rank < 300 and byRoute[route.name] or profession.isPoisons and byRoute[profession.name]
 		for itemID, count in pairs(needs or {}) do total[itemID] = (total[itemID] or 0) + count end
 	end
 	professionNeedsCache = { needsVersion = Planner.professionNeedsVersion, planVersion = Planner.planVersion, guid = guid, total = total }
