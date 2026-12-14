@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.238.2", date = "2026-12-14", entries = {
+		{ title = "Warrior plan for Protection", author = "Viktor", text = "A Protection warrior now gets the warrior gear plan on the Gear tab instead of an empty page.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.238.1", date = "2026-12-14", entries = {
 		{ title = "Shift works everywhere", author = "Fredrik", text = "Holding Shift over any item tooltip now shows the craft reagents and disenchant materials, also on AH rows, chat links and planner rows.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.224.0", date = "2026-12-12", entries = {
 		{ title = "Elemental Attractor reminder", author = "Fredrik", text = "Fika HUD now reminds you to use the Elemental Attractor in dungeons when Magical Awareness is off.", addons = { "Fika Planner", "Fika HUD" } },
-	} },
-	{ version = "3.223.0", date = "2026-12-12", entries = {
-		{ title = "Sell marks in Selling", author = "Fredrik", text = "The Selling table shows the AH, V or DE tag on each item icon, like in your bags.", addons = { "Fika Planner" } },
 	} },
 }

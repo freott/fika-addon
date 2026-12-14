@@ -24,12 +24,19 @@ Planner.gearPlans = setmetatable({}, { __index = function(plans, classFile)
 	return classPlans
 end })
 
+-- The spec whose plan serves this spec: a plan can serve other specs too (Planner.gearPlanSpecs, the warrior plan
+-- serves Protection as well as Fury).
+local function planSpecName(classFile, specName)
+	local otherSpecs = Planner.gearPlanSpecs and Planner.gearPlanSpecs[classFile]
+	return otherSpecs and otherSpecs[specName] or specName
+end
+
 -- The bands of the plan for a class and spec. Planning as another class has no spec: its first plan.
 -- Returns nil when the class or the spec has no plan.
 function Planner.GearBands(classFile, specName)
 	local classPlans = Planner.gearPlans[classFile]
 	if not classPlans then return nil end
-	if specName then return classPlans[specName] end
+	if specName then return classPlans[planSpecName(classFile, specName)] end
 	local specNames = {}
 	for name in pairs(classPlans) do specNames[#specNames + 1] = name end
 	table.sort(specNames)
@@ -40,7 +47,7 @@ end
 function Planner.GearWeights(classFile, specName)
 	local classWeights = Planner.gearWeights[classFile]
 	if not classWeights then return nil end
-	if specName then return classWeights[specName] end
+	if specName then return classWeights[planSpecName(classFile, specName)] end
 	local specNames = {}
 	for name in pairs(classWeights) do specNames[#specNames + 1] = name end
 	table.sort(specNames)

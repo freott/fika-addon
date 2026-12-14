@@ -11397,6 +11397,9 @@ Planner.gearWeights = {
 		["Fury"] = { ITEM_MOD_STRENGTH_SHORT = 1.0, ITEM_MOD_AGILITY_SHORT = 0.34, ITEM_MOD_ATTACK_POWER_SHORT = 0.5, ITEM_MOD_CRIT_RATING_SHORT = 6.74, ITEM_MOD_HIT_RATING_SHORT = 6.74, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 4.31 },
 	},
 }
+Planner.gearPlanSpecs = {
+	WARRIOR = { ["Protection"] = "Fury" },
+}
 Planner.suffixAmounts = {
 	["Gorilla"] = {
 		{ minLevel = 13, maxLevel = 13, amounts = { Head = 3, Chest = 3, Legs = 3, Shoulder = 3, Hands = 3, Waist = 3, Feet = 3, Neck = 2, Wrist = 2, Back = 2, Finger = 2 } },
