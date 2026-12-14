@@ -63,7 +63,7 @@ Out of combat, icons above your action bars for buffs you are missing and carry 
 
 ## Fika Addon Tweaks
 
-Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides empty items, its Cooldown Manager gets a health and a mana potion (in its Potions & Healthstone menu). Settings: the Fika window (`/fika`). [How it works](../spec/addon-tweaks.md)
+Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides empty items. Settings: the Fika window (`/fika`). [How it works](../spec/addon-tweaks.md)
 
 ## Fika
 

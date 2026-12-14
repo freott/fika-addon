@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.236.0", date = "2026-12-14", entries = {
+		{ title = "CDM potions removed", author = "Fredrik", text = "Fika Addon Tweaks no longer adds Health Potion and Mana Potion to the EllesmereUI Cooldown Manager, since it has its own now.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
+	} },
 	{ version = "3.235.0", date = "2026-12-14", entries = {
 		{ title = "AH gear any suffix", author = "Fredrik", text = "The Gear tab's slot popover now lists AH gear with any useful random suffix, like Quartz Ring of the Wolf, and Check AH looks for it.", addons = { "Fika Planner" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.220.0", date = "2026-12-11", entries = {
 		{ title = "Override post count", author = "Fredrik", text = "AH stock is gone: Selling posts your Per post count each click, and the footer switch now overrides that count until you leave AH.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.219.1", date = "2026-12-11", entries = {
-		{ title = "Cancel clears its row", author = "Fredrik", text = "After you cancel an auction in Selling, the row no longer keeps offering Cancel for it.", addons = { "Fika Planner" } },
 	} },
 }
