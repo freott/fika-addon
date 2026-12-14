@@ -1,4 +1,4 @@
--- The planner's General page: window scale, the minimap button, the tooltip lines, the ready notice and when the planner
+-- The planner's General page: window scale, the minimap button, the tooltip text size and lines, the ready notice and when the planner
 -- opens by itself. With Fika it is a page in the Fika window, else Options > AddOns > Fika Planner. Bound to
 -- ForeverPlannerDB.settings.
 
@@ -40,6 +40,20 @@ local function buildGeneralPage(page)
 	for _, openWith in ipairs(openWithKeys) do checkRow(opens, openWith[1], openWith[2], openWith[3], nil, true) end
 
 	local tooltips = Style.SettingsSection(content, "Tooltips")
+	local textSize
+	textSize = tooltips:Add(Style.SliderRow(content, "Text size", 12, 18, 1, function(value) return tostring(math.floor(value + 0.5)) end,
+		function(value)
+			save("tooltipTextSize", math.floor(value + 0.5), Style.SetGameTooltipTextSize)
+			-- A Hearthstone as the example: every character has it, so it shows at once at the new size.
+			GameTooltip:SetOwner(textSize.slider, "ANCHOR_RIGHT")
+			GameTooltip:SetItemByID(6948)
+			GameTooltip:Show()
+		end))
+	-- A drag can leave the thin slider and end outside it, or the page can close, while the example shows.
+	local function hideExample(slider) if GameTooltip:IsOwned(slider) and not slider:IsMouseOver() then GameTooltip:Hide() end end
+	textSize.slider:HookScript("OnLeave", hideExample)
+	textSize.slider:HookScript("OnMouseUp", hideExample)
+	textSize.slider:HookScript("OnHide", function(slider) if GameTooltip:IsOwned(slider) then GameTooltip:Hide() end end)
 	checkRow(tooltips, "showPeopleInTooltips", "Your People tags and notes on players",
 		"Hover a player you saved on the People tab: their tooltip shows the tags and note you gave them.", Planner.HookPeopleTooltip)
 	checkRow(tooltips, "showDisenchantInTooltips", "AH price, craft cost and disenchant value",
@@ -62,6 +76,7 @@ local function buildGeneralPage(page)
 	page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
 	function page:Render()
 		scale:SetValue(settings.windowScale)
+		textSize:SetValue(settings.tooltipTextSize)
 		for key, row in pairs(checkRows) do row:SetChecked(settings[key]) end
 		for _, openWith in ipairs(openWithKeys) do checkRows[openWith[1]]:SetEnabled(settings.opensByItself) end
 		Style.LayoutSettings(self, sections)

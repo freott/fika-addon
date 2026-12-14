@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.237.0", date = "2026-12-14", entries = {
+		{ title = "Bigger tooltip text", author = "Fredrik", text = "Game tooltips have bigger text, set it with Text size under Tooltips on the General page.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.236.1", date = "2026-12-14", entries = {
 		{ title = "Buy at vendor", author = "Fredrik", text = "At a vendor that also sells an AH reagent you need, Buy gets it there when it costs at most 1g more.", addons = { "Fika Planner" } },
 	} },
@@ -88,9 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.221.1", date = "2026-12-11", entries = {
 		{ title = "Mouse 4 posts", author = "Fredrik", text = "Mouse 4 over the Selling tab posts or cancels; the key binding is gone, so mouse 4 keeps your spell elsewhere.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.221.0", date = "2026-12-11", entries = {
-		{ title = "Faster AH watch", author = "Fredrik", text = "The AH watch checks the whole shopping list in one search, and an open row's listings refresh every pass.", addons = { "Fika Planner" } },
-		{ title = "One-line Selling rows", author = "Fredrik", text = "Selling rows always keep one height: long names end in \"...\" and the table is wider.", addons = { "Fika Planner" } },
 	} },
 }

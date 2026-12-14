@@ -207,14 +207,38 @@ local function restoreTooltipFonts()
 	-- Reset first, so an error on one line cannot make every later clear fail again.
 	local fontsToRestore = tooltipFontsToRestore
 	tooltipFontsToRestore, tooltipLineSizes, hasTooltipFontChanges = {}, {}, false
-	-- The exact font too: a tooltip addon may have set it with SetFont, which the font object does not hold.
+	-- The exact font too, only for a line a tooltip addon pinned with SetFont: the others follow their font object again,
+	-- so they take a later Tooltip text size.
 	for line, saved in pairs(fontsToRestore) do
 		line:SetFontObject(saved.font)
-		if saved.file and saved.height and saved.height > 0 then line:SetFont(saved.file, saved.height, saved.flags) end
+		if saved.file then line:SetFont(saved.file, saved.height, saved.flags) end
 	end
 end
 GameTooltip:HookScript("OnTooltipCleared", restoreTooltipFonts)
 GameTooltip:HookScript("OnHide", restoreTooltipFonts)
+
+-- Tooltip text size (General page) sets the game's shared tooltip fonts, so every tooltip follows, other addons' too.
+-- The game's heights are read at the first call, so each size scales from them and a change never adds up. Face and
+-- outline are read on every call, so a face another addon set later stays.
+local gameTooltipHeights
+function Style.SetGameTooltipTextSize(size)
+	if not gameTooltipHeights then
+		gameTooltipHeights = {}
+		for _, name in ipairs({ "GameTooltipText", "GameTooltipHeaderText", "GameTooltipTextSmall" }) do
+			local font = _G[name]
+			local height = font and select(2, font:GetFont())
+			if height and height > 0 then gameTooltipHeights[font] = height end
+		end
+	end
+	local textHeight = GameTooltipText and gameTooltipHeights[GameTooltipText]
+	if not textHeight then return end
+	for font, gameHeight in pairs(gameTooltipHeights) do
+		local file, _, flags = font:GetFont()
+		if file then font:SetFont(file, math.floor(gameHeight * size / textHeight + 0.5), flags) end
+	end
+	-- A shown tooltip keeps its old box until it shows again.
+	if ItemRefTooltip and ItemRefTooltip:IsShown() then ItemRefTooltip:Show() end
+end
 
 -- Icons in the text (|T path:18:18|t, |A:atlas:16:16|a) grow with it, so lines still line up.
 local function scaleTextIcons(text, ratio)
@@ -238,8 +262,13 @@ end
 
 -- Icon sizes in the text were picked for the game's tooltip fonts: 14 on the first line, 12 below it.
 local function setTooltipLineFont(line, size, isSemibold, authoredHeight)
-	local file, height, flags = line:GetFont()
-	tooltipFontsToRestore[line] = { font = line:GetFontObject(), file = file, height = height, flags = flags }
+	local font, file, height, flags = line:GetFontObject(), line:GetFont()
+	local saved = { font = font }
+	local objectFile, objectHeight, objectFlags
+	if font then objectFile, objectHeight, objectFlags = font:GetFont() end
+	local isPinned = file and height and height > 0 and (file ~= objectFile or math.abs(height - (objectHeight or 0)) > 0.01 or flags ~= objectFlags)
+	if isPinned then saved.file, saved.height, saved.flags = file, height, flags end
+	tooltipFontsToRestore[line] = saved
 	line:SetFontObject(fontObject(size, isSemibold))
 	local text = line:GetText()
 	if text and text:find("|[TA]") then line:SetText(scaleTextIcons(text, size / authoredHeight)) end
