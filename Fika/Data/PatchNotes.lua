@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.239.0", date = "2026-12-14", entries = {
+		{ title = "Raid buff warning", author = "Fredrik", text = "Fika HUD: in a raid, buff reminders show 6 minutes before a buff ends.", addons = { "Fika Planner", "Fika HUD" } },
+	} },
 	{ version = "3.238.3", date = "2026-12-14", entries = {
 		{ title = "Warrior Protection to 35", author = "Viktor", text = "The warrior plans now level as Protection with a shield to 35, then Fury with two weapons: the talent order and the gear for levels 20 to 34 changed.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.224.2", date = "2026-12-12", entries = {
 		{ title = "Real reminder tooltips", author = "Fredrik", text = "Fika HUD: hovering a buff reminder icon shows the game's own item or spell tooltip, with the slot, bag count and right-click hint under it.", addons = { "Fika Planner", "Fika HUD" } },
-	} },
-	{ version = "3.224.1", date = "2026-12-12", entries = {
-		{ title = "No BoP consumables", author = "Fredrik", text = "Selling no longer lists soulbound consumables, and consumables in your plan show as not for sale under Add from bags.", addons = { "Fika Planner" } },
 	} },
 }

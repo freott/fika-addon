@@ -96,7 +96,7 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
         GameTooltip:Show()
     end)
     notInCities:HookScript("OnLeave", function() GameTooltip:Hide() end)
-    checkRow(reminder, "isReminderExpiringOn", "Buffs with less than 30 seconds left", "Shows the icon again with the time or charges left.", true)
+    checkRow(reminder, "isReminderExpiringOn", "Buffs with less than 30 seconds left", "Shows the icon again with the time or charges left. In a raid: 6 minutes.", true)
     local renderPlace = addPlaceRows(reminder, content, hud.MoveReminderBar, hud.ResetReminderPosition)
 
     local remindAbout = Style.SettingsSection(content, "Remind me about", "wide", true)

@@ -8,6 +8,12 @@ local data = hud.reminderData
 
 hud.reminderSnoozeSeconds = 15 * 60
 hud.reminderWarningSeconds = 30
+-- In a raid a buff that runs out mid-pull costs the whole fight, so it warns before the next pull.
+hud.raidWarningSeconds = 6 * 60
+
+function hud.ReminderWarningSecondsFor(state)
+    return state.isInRaid and hud.raidWarningSeconds or hud.reminderWarningSeconds
+end
 -- About 2 minutes of fighting: a 20 to 30% poison on a weapon that hits every 1.5 to 2 seconds.
 hud.reminderWarningCharges = 20
 
@@ -227,6 +233,7 @@ function hud.ReadReminderState(bagCounts)
     end
     local _, instanceType = IsInInstance()
     state.isInInstance = instanceType == "party" or instanceType == "raid"
+    state.isInRaid = instanceType == "raid"
     for _, slot in ipairs(data.slots) do
         if slot.buffSpellID then
             local aura = C_UnitAuras.GetPlayerAuraBySpellID(slot.buffSpellID)
@@ -460,7 +467,7 @@ local function classBuffToCast(slot, state, settings)
     if not spellID then return nil end
     local secondsLeft = (state.classBuffSecondsLeft or {})[slot.key]
     if (state.classBuffSlots or {})[slot.key] and not (secondsLeft and settings.isReminderExpiringOn
-        and secondsLeft <= hud.reminderWarningSeconds) then
+        and secondsLeft <= hud.ReminderWarningSecondsFor(state)) then
         return nil
     end
     return spellID
@@ -536,10 +543,11 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
     local icons = {}
     local stonePlaceTaken = {}
     for hand, isTaken in pairs(state.stonePlaceTaken or {}) do stonePlaceTaken[hand] = isTaken end
+    local warningSeconds = hud.ReminderWarningSecondsFor(state)
     for _, slot in ipairs(data.slots) do
         local secondsLeft = state.slotSecondsLeft[slot.key]
         local chargesLeft = (state.slotCharges or {})[slot.key]
-        local isLowOnTime = secondsLeft ~= nil and secondsLeft <= hud.reminderWarningSeconds
+        local isLowOnTime = secondsLeft ~= nil and secondsLeft <= warningSeconds
         local isLowOnCharges = chargesLeft ~= nil and chargesLeft <= hud.reminderWarningCharges
         local isRunningOut = (isLowOnTime or isLowOnCharges) and settings.isReminderExpiringOn
         local isSnoozed = (settings.reminderSnoozes[slot.key] or 0) > clockTime
@@ -573,7 +581,7 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
         elseif classBuffSpellID then
             local classBuffLeft = (state.classBuffSecondsLeft or {})[slot.key]
             icons[#icons + 1] = { slot = slot, spellID = classBuffSpellID, isClassBuff = true,
-                secondsLeft = classBuffLeft and classBuffLeft <= hud.reminderWarningSeconds and classBuffLeft or nil }
+                secondsLeft = classBuffLeft and classBuffLeft <= warningSeconds and classBuffLeft or nil }
         elseif (secondsLeft == nil or isRunningOut) and not isSnoozed and not (slot.key == "food" and state.isEating)
             and isForClass and isStonePlaceFree then
             local itemID, alternativeIDs, isPicked
@@ -600,6 +608,7 @@ end
 
 function hud.ReminderNextCheck(state, settings, clockTime)
     local nextCheck
+    local warningSeconds = hud.ReminderWarningSecondsFor(state)
     local function consider(seconds)
         if seconds > 0 and (not nextCheck or seconds < nextCheck) then nextCheck = seconds end
     end
@@ -608,8 +617,8 @@ function hud.ReminderNextCheck(state, settings, clockTime)
     for _, secondsLeft in pairs(state.classBuffSecondsLeft or {}) do allSecondsLeft[#allSecondsLeft + 1] = secondsLeft end
     for _, secondsLeft in ipairs(allSecondsLeft) do
         if secondsLeft ~= math.huge then
-            local isBeforeWarning = settings.isReminderExpiringOn and secondsLeft > hud.reminderWarningSeconds
-            consider(isBeforeWarning and secondsLeft - hud.reminderWarningSeconds or secondsLeft)
+            local isBeforeWarning = settings.isReminderExpiringOn and secondsLeft > warningSeconds
+            consider(isBeforeWarning and secondsLeft - warningSeconds or secondsLeft)
         end
     end
     for _, snoozedUntil in pairs(settings.reminderSnoozes) do consider(snoozedUntil - clockTime) end
