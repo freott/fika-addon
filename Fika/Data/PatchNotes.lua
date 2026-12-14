@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.235.0", date = "2026-12-14", entries = {
+		{ title = "AH gear any suffix", author = "Fredrik", text = "The Gear tab's slot popover now lists AH gear with any useful random suffix, like Quartz Ring of the Wolf, and Check AH looks for it.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.234.0", date = "2026-12-14", entries = {
 		{ title = "Craft cost in tooltips", author = "Fredrik", text = "Recipe and crafted item tooltips show Craft cost and Craft profit, also for recipes you do not know. Hold Shift to see each reagent.", addons = { "Fika Planner" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.219.1", date = "2026-12-11", entries = {
 		{ title = "Cancel clears its row", author = "Fredrik", text = "After you cancel an auction in Selling, the row no longer keeps offering Cancel for it.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.219.0", date = "2026-12-11", entries = {
-		{ title = "Mouse 4 posts", author = "Fredrik", text = "Right-click on a Selling row searches AH; mouse 4 posts or cancels the next item.", addons = { "Fika Planner" } },
 	} },
 }

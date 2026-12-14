@@ -257,7 +257,7 @@ end
 function Planner.SuffixPickStandIns(band, ownership)
 	local plannedIDs, picks = {}, {}
 	for _, item in ipairs(band.items) do
-		if Planner.IsSuffixPick(item) then picks[#picks + 1] = item else plannedIDs[item.itemID] = true end
+		if Planner.IsSuffixPick(item) then picks[#picks + 1] = item elseif not item.itemKey then plannedIDs[item.itemID] = true end
 	end
 	local standIns = {}
 	if #picks == 0 then return standIns end
@@ -336,7 +336,17 @@ function Planner.IsUniqueItem(itemID)
 end
 
 -- Whether the character has the plan's piece itself (not a stand-in): worn, in the bags, the bank or the mail.
+-- Where a listing piece of the timeline is yours: a piece of its base item with its suffix worn, in the bags or the bank
+-- (by its link), else its base item bought at AH or waiting in the mail. Another suffix of the base does not count.
+local function listingPlace(ownership, item)
+	for _, piece in ipairs(ownership.pieces or {}) do
+		if piece.itemID == item.itemID and hasSuffix(piece, item.listingSuffix) then return piece.status end
+	end
+	return ownership.mailPlaces and ownership.mailPlaces[item.itemID] or nil
+end
+
 function Planner.IsGearOwned(item, ownership)
+	if item.itemKey then return listingPlace(ownership, item) ~= nil end
 	return not Planner.IsSuffixPick(item) and ownedPlace(ownership, item.itemID) ~= nil
 end
 
@@ -346,35 +356,22 @@ local function wearableArmorSubClasses(classFile, level)
 	return level >= 40 and { 1, 2, 3 } or { 1, 2 }
 end
 
--- The suffix ids of AH item keys (ItemNameDescription ids).
-local suffixIDs = { Gorilla = 14303, ["Shadow Wrath"] = 14340, ["Arcane Wrath"] = 14335, Elder = 14326, Agility = 14308 }
--- Every suffix the gear plans use, by its AH suffix id: { name, phrase, stats } (Planner.gearSuffixes). Data never changes.
-local suffixByID
-local function suffixesByID()
-	if suffixByID then return suffixByID end
-	suffixByID = {}
-	for name, suffix in pairs(Planner.gearSuffixes) do
-		if suffixIDs[name] then suffixByID[suffixIDs[name]] = { name = name, phrase = suffix.phrase, stats = suffix.stats } end
-	end
-	return suffixByID
-end
+-- The slot group of a slot in Planner.greenStatPoints: 1 head, chest and legs; 2 shoulders, hands, waist and feet;
+-- 3 neck, wrists, back, rings and held off-hands; 5 ranged weapons and wands.
+local statPointGroups = { Head = 1, Chest = 1, Legs = 1, Shoulder = 2, Hands = 2, Waist = 2, Feet = 2, Neck = 3, Wrist = 3, Back = 3,
+	Finger = 3, OffHand = 3, Ranged = 5 }
 
--- The stats of a piece with a suffix at a required level in a slot: each of the suffix's stats at the amount the suffix
--- table gives (a table with `stats` has one amount per stat, in that order). Nil outside the table.
+-- The stats of a green piece with a random suffix (Planner.randomSuffixes, by AH suffix id) at a required level in a
+-- slot: each share of the suffix times the slot's points at the item level (required level + 5). Nil outside the data.
 local function suffixStats(suffix, requiredLevel, slot)
-	local rows = (Planner.suffixAmounts or {})[suffix.name] or {}
-	for _, row in ipairs(rows) do
-		local amount = row.amounts[slot]
-		if requiredLevel >= row.minLevel and requiredLevel <= row.maxLevel and amount then
-			local stats = {}
-			if type(amount) == "table" then
-				for index, key in ipairs(rows.stats) do stats[key] = amount[index] end
-			else
-				for key in pairs(suffix.stats) do stats[key] = amount end
-			end
-			return stats
-		end
+	local points = (Planner.greenStatPoints[requiredLevel + 5] or {})[statPointGroups[slot]]
+	if not points then return nil end
+	local stats = {}
+	for key, share in pairs(suffix.shares) do
+		local amount = math.floor(points * share / 10000 + 0.5)
+		if amount > 0 then stats[key] = amount end
 	end
+	return stats
 end
 
 -- The amounts a suffix gives in a slot from one level to another, lowest first, each once: { 3, 4 }. statKey picks the
@@ -451,7 +448,7 @@ end
 -- A listing as an option for its slot: nil when the band cannot wear it or its stats are not known.
 -- A wand listing gets its DPS from its base item: the suffix does not change a wand's damage.
 local function listingOption(itemKey, price, slot, band, weights, wearable)
-	local suffix = suffixesByID()[itemKey.itemSuffix]
+	local suffix = Planner.randomSuffixes[itemKey.itemSuffix]
 	if not suffix or slotOf(itemKey.itemID) ~= slot then return nil end
 	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemKey.itemID)
 	local _, baseLink, _, _, requiredLevel = C_Item.GetItemInfo(itemKey.itemID)
@@ -461,11 +458,24 @@ local function listingOption(itemKey, price, slot, band, weights, wearable)
 	end
 	local stats = suffixStats(suffix, requiredLevel, slot)
 	local isWand = slot == "Ranged"
+	-- A bow, gun or crossbow with a suffix is no wand: its suffix stats and DPS are not scored here.
+	if isWand and not (classID == 2 and subClassID == 19) then return nil end
 	if not stats or requiredLevel > band.maxLevel or (not isWand and (classID ~= 4 or not wearable[subClassID])) then return nil end
 	local baseStats = isWand and C_Item.GetItemStats(baseLink)
 	return { key = "listing:" .. itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix, kind = "listing", itemID = itemKey.itemID,
 		itemKey = itemKey, suffix = suffix, requiredLevel = requiredLevel, stats = stats, score = weights and Planner.GearScore(stats, weights) or 0,
 		dps = baseStats and baseStats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or nil, isSold = true, price = price, isChecked = price ~= nil }
+end
+
+-- The option of a listing piece of the timeline (an item with an itemKey): its price while this AH visit has seen it.
+local function listingItemOption(item, ownership)
+	local itemKey = item.itemKey
+	local key = itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
+	local listing = Planner.GearListings()[key]
+	local price = listing and listing.price or nil
+	return { key = "listing:" .. key, kind = "listing", itemID = item.itemID, itemKey = itemKey, suffix = item.listingSuffix,
+		requiredLevel = item.requiredLevel, stats = item.stats, score = item.score or 0, dps = item.dps, isSold = true, price = price,
+		isChecked = price ~= nil, place = listingPlace(ownership, item) }
 end
 
 local kindOrder = { pick = 1, any = 1, alt = 2, craft = 3, listing = 4, own = 5 }
@@ -481,11 +491,11 @@ local function rankWands(options)
 	end
 end
 
--- This AH visit's listings with a suffix the plans use, by slot, worked out once per change of the listings.
+-- This AH visit's listings with a random suffix, by slot, worked out once per change of the listings.
 local listingsCache = { version = -1, bySlot = {} }
 local function listingsBySlot()
 	if listingsCache.version == Planner.gearListingsVersion then return listingsCache.bySlot end
-	local bySlot, suffixes = {}, suffixesByID()
+	local bySlot, suffixes = {}, Planner.randomSuffixes
 	for _, listing in pairs(Planner.GearListings()) do
 		local slot = suffixes[listing.itemKey.itemSuffix] and slotOf(listing.itemKey.itemID)
 		if slot then
@@ -513,11 +523,14 @@ local function buildSlot(item, band, ownership, context)
 	if isSuffixPick then
 		pickOption = { key = "any", kind = "any", itemID = item.itemID, entry = item, source = item.source, suffix = item.suffix, score = item.score or 0,
 			dps = item.dps, isSold = true }
+	elseif item.itemKey then
+		pickOption = listingItemOption(item, ownership)
 	else
 		pickOption = namedOption(item, "pick", ownership)
 	end
-	-- A suffix pick's item is only an example base: a piece with that id can be your own.
-	local namedIDs = { [item.itemID] = not isSuffixPick or nil }
+	-- A suffix pick's item is only an example base, and a listing's base has other suffixes: a piece with that id can be
+	-- your own.
+	local namedIDs = { [item.itemID] = not (isSuffixPick or item.itemKey) or nil }
 	-- A Unique piece the other ring (or trinket) slot has chosen is no option here.
 	if context.excludedIDs[item] then namedIDs[context.excludedIDs[item]] = true end
 	-- A crafted piece that binds on pickup is an option only for a character with its profession.
@@ -544,26 +557,35 @@ local function buildSlot(item, band, ownership, context)
 	end
 	local storedKey = storedChoice(ownership.choices, band, item)
 	if storedKey == true then storedKey = "own" end
-	-- Listings with the same stats (and wand DPS) are the same piece to the plan: only the cheapest shows (and the chosen one).
-	local hasListingOfPick, cheapestByScore, scoreKeys = false, {}, {}
+	-- A listing shows only when it scores (a wand: has DPS) and no cheaper listing has as much score and wand DPS. The chosen
+	-- one always shows.
+	local hasListingOfPick, candidates = false, {}
 	for _, listing in ipairs(listingsBySlot()[item.slot] or {}) do
 		local option = listingOption(listing.itemKey, listing.price, item.slot, band, weights, context.wearable)
 		-- On a timeline level a listing is only a piece of the ticked "any" pick's suffix.
 		if option and isTimelineLevel and not (isSuffixPick and option.suffix.name == item.suffix.name) then option = nil end
 		if option then
 			if isSuffixPick and option.suffix.name == item.suffix.name then hasListingOfPick = true end
-			local scoreKey = math.floor(option.score * 100 + 0.5) + math.floor((option.dps or 0) * 100 + 0.5) * 1000000
-			local kept = cheapestByScore[scoreKey]
 			if option.key == storedKey then
 				others[#others + 1] = option
-			elseif not kept or option.price < kept.price or (option.price == kept.price and option.key < kept.key) then
-				if not kept then scoreKeys[#scoreKeys + 1] = scoreKey end
-				cheapestByScore[scoreKey] = option
+			elseif option.score > 0 or option.dps then
+				candidates[#candidates + 1] = option
 			end
 		end
 	end
-	for _, scoreKey in ipairs(scoreKeys) do
-		if cheapestByScore[scoreKey].key ~= storedKey then others[#others + 1] = cheapestByScore[scoreKey] end
+	table.sort(candidates, function(left, right)
+		if left.price ~= right.price then return left.price < right.price end
+		return left.key < right.key
+	end)
+	local kept = {}
+	for _, option in ipairs(candidates) do
+		local score, dps = math.floor(option.score * 100 + 0.5), math.floor((option.dps or 0) * 100 + 0.5)
+		local isBeaten = false
+		for _, cheaper in ipairs(kept) do isBeaten = isBeaten or (cheaper.score >= score and cheaper.dps >= dps) end
+		if not isBeaten then
+			kept[#kept + 1] = { score = score, dps = dps }
+			others[#others + 1] = option
+		end
 	end
 	-- "None on AH" for a suffix slot: the planner's own browse found none this visit.
 	if isSuffixPick then pickOption.isNoneListed = not hasListingOfPick and Planner.IsGearBrowseAnswered(Planner.GearBrowseKey(item, band)) end
@@ -686,7 +708,7 @@ function Planner.BandSlots(band, ownership)
 	-- The pieces you have by slot, best first, worn before bags before bank; the band's named pieces stay with their slot.
 	local plannedIDs = {}
 	for _, item in ipairs(band.items) do
-		if not Planner.IsSuffixPick(item) then plannedIDs[item.itemID] = true end
+		if not Planner.IsSuffixPick(item) and not item.itemKey then plannedIDs[item.itemID] = true end
 	end
 	for _, piece in ipairs(ownership.pieces or {}) do
 		local slot = slotOf(piece.itemID)
@@ -816,9 +838,25 @@ local rowKeyByInventorySlot = { [1] = "Head", [2] = "Neck", [3] = "Shoulder", [1
 	[10] = "Hands", [6] = "Waist", [7] = "Legs", [8] = "Feet", [11] = "Finger", [12] = "Finger2", [13] = "Trinket", [14] = "Trinket2",
 	[16] = "MainHand", [17] = "OffHand", [18] = "Ranged" }
 
+-- This AH visit's listings with a random suffix as a list, made once per change of the listings (an Auctionator scan
+-- leaves thousands).
+local visitListingsCache = { version = -1, list = {} }
+local function visitListings()
+	if visitListingsCache.version == Planner.gearListingsVersion then return visitListingsCache.list end
+	local list = {}
+	for key, listing in pairs(Planner.GearListings()) do
+		if Planner.randomSuffixes[listing.itemKey.itemSuffix] and slotOf(listing.itemKey.itemID) then
+			list[#list + 1] = { key = key, itemKey = listing.itemKey, price = listing.price }
+		end
+	end
+	visitListingsCache.version, visitListingsCache.list = Planner.gearListingsVersion, list
+	return list
+end
+
 -- The pieces you wear and the ones you added (plans[guid].gearAdded[rowKey][itemID]), per row: they join the plan's
--- pieces on the timeline; and the professions. key changes when one of them does.
-function Planner.GearExtras(ownership, addedByRow)
+-- pieces on the timeline; the professions; and the AH listings with a random suffix, this visit's and the ones ticked
+-- in ticks (plans[guid].gearTicks). key changes when one of them does.
+function Planner.GearExtras(ownership, addedByRow, ticks)
 	local rows, parts = {}, {}
 	for _, piece in ipairs(ownership.pieces or {}) do
 		local rowKey = piece.status == "equipped" and rowKeyByInventorySlot[piece.inventorySlot]
@@ -841,8 +879,31 @@ function Planner.GearExtras(ownership, addedByRow)
 		professions[name] = true
 		parts[#parts + 1] = "profession=" .. name
 	end
+	-- AH listings with a random suffix: this visit's, and each ticked one, also after the AH closes (without a price).
+	local listings, seenListings, tickedListings = visitListings(), Planner.GearListings(), {}
+	local isCopied = false
+	for _, rowTicks in pairs(ticks or {}) do
+		for entryKey, isTicked in pairs(rowTicks) do
+			local itemID, itemLevel, suffixID = tostring(entryKey):match("^listing:(%d+):(%d+):(%d+)$")
+			local key = itemID and (itemID .. ":" .. itemLevel .. ":" .. suffixID)
+			if key and isTicked then tickedListings[key] = true end
+			if key and isTicked and not seenListings[key] then
+				if not isCopied then
+					local copy = {}
+					for index, listing in ipairs(listings) do copy[index] = listing end
+					listings, isCopied, seenListings = copy, true, setmetatable({}, { __index = seenListings })
+				end
+				seenListings[key] = true
+				listings[#listings + 1] = { key = key, itemKey = { itemID = tonumber(itemID), itemLevel = tonumber(itemLevel),
+					itemSuffix = tonumber(suffixID), battlePetSpeciesID = 0 } }
+				parts[#parts + 1] = "ticked=" .. entryKey
+			end
+		end
+	end
+	if listings[1] then parts[#parts + 1] = "listings=" .. Planner.gearListingsVersion end
 	table.sort(parts)
-	return { rows = rows, key = table.concat(parts, ","), weights = ownership.weights, professions = professions }
+	return { rows = rows, key = table.concat(parts, ","), weights = ownership.weights, professions = professions, listings = listings,
+		tickedListings = tickedListings, classFile = ownership.classFile }
 end
 
 -- Every piece of each row over the plan's bands, once (kept per plan table and extras): a plan pick from the first band
@@ -976,6 +1037,83 @@ function Planner.GearTimeline(bands, extras)
 			if piece.isWorn then entry.isWorn, entry.link = true, piece.link end
 			if piece.isAdded then entry.isAdded, entry.isDefault = true, true end
 			if entry.isWorn and not entry.isDefault then wornToCheck[#wornToCheck + 1] = { row = row, entry = entry } end
+		end
+	end
+	-- AH listings with a random suffix: a piece of its row from the level it needs, when it scores there (a wand: has
+	-- DPS) and no cheaper listing of the slot needs no more level and has as much score and DPS there. A ticked one
+	-- always.
+	local listingsBySlotKey, wearableByBand = {}, {}
+	for index, band in ipairs(bands) do
+		local wearable = { [0] = true }
+		for _, subClassID in ipairs(wearableArmorSubClasses(extras and extras.classFile, band.minLevel)) do wearable[subClassID] = true end
+		wearableByBand[index] = wearable
+	end
+	local anyArmor = { [0] = true, [1] = true, [2] = true, [3] = true, [4] = true }
+	for _, listing in ipairs(extras and extras.listings or {}) do
+		local itemID = listing.itemKey.itemID
+		local slot = Planner.randomSuffixes[listing.itemKey.itemSuffix] and slotOf(itemID)
+		-- Only a row the plan has, and a piece the class can use there (a hunter has no wand).
+		if slot and not (byKey[slot] and fitsClassSlot(itemID, slot, extras.classFile)) then slot = nil end
+		local requiredLevel = slot and select(5, C_Item.GetItemInfo(itemID))
+		if slot and not requiredLevel then Planner.RequestItemData(itemID) end
+		local firstIndex = requiredLevel and requiredLevel <= bands[#bands].maxLevel
+			and Planner.CurrentBandIndex(bands, math.max(bands[1].minLevel, requiredLevel))
+		local first = firstIndex and listingOption(listing.itemKey, listing.price, slot, bands[#bands],
+			bands[firstIndex].weights or extras.weights, anyArmor)
+		local scores, startIndex, bestScore = {}, nil, 0
+		if first then
+			-- The suffix stats are the same in every band; the weights and, for armor, the types the class wears change
+			-- (mail from a band at 40: a level 37 mail piece is a piece from there).
+			local subClassID = select(7, C_Item.GetItemInfoInstant(itemID))
+			for index = firstIndex, #bands do
+				if slot == "Ranged" or wearableByBand[index][subClassID] then
+					scores[index] = Planner.GearScore(first.stats, bands[index].weights or extras.weights or {})
+					startIndex = startIndex or index
+					bestScore = math.max(bestScore, scores[index])
+				end
+			end
+		end
+		if startIndex and (extras.tickedListings[listing.key] or bestScore > 0 or first.dps) then
+			local list = listingsBySlotKey[slot] or {}
+			listingsBySlotKey[slot] = list
+			list[#list + 1] = { listing = listing, option = first, scores = scores, startIndex = startIndex,
+				start = math.max(bands[startIndex].minLevel, requiredLevel), isTicked = extras.tickedListings[listing.key] }
+		end
+	end
+	local function rounded(value) return math.floor((value or 0) * 100 + 0.5) end
+	for slot, list in pairs(listingsBySlotKey) do
+		table.sort(list, function(left, right)
+			if (left.listing.price or math.huge) ~= (right.listing.price or math.huge) then
+				return (left.listing.price or math.huge) < (right.listing.price or math.huge)
+			end
+			return left.option.key < right.option.key
+		end)
+		local keptListings = {}
+		for _, candidate in ipairs(list) do
+			-- Beaten: a cheaper listing from no later level scores as much in every band and has as much wand DPS.
+			local isBeaten = false
+			for _, cheaper in ipairs(keptListings) do
+				local isAsGood = cheaper.start <= candidate.start and rounded(cheaper.option.dps) >= rounded(candidate.option.dps)
+				for index, score in pairs(candidate.scores) do
+					isAsGood = isAsGood and rounded(cheaper.scores[index]) >= rounded(score)
+				end
+				isBeaten = isBeaten or isAsGood
+			end
+			if candidate.listing.price and not isBeaten then keptListings[#keptListings + 1] = candidate end
+			if candidate.isTicked or not isBeaten then
+				local option = candidate.option
+				local name = C_Item.GetItemInfo(option.itemID)
+				local item = { itemID = option.itemID, slot = slot, name = (name or ("item " .. option.itemID)) .. " " .. option.suffix.phrase,
+					source = { kind = "ah" }, itemKey = option.itemKey, listingSuffix = option.suffix, requiredLevel = option.requiredLevel,
+					stats = option.stats, dps = option.dps, score = candidate.scores[candidate.startIndex] }
+				for ordinal = 1, (slot == "Finger" or slot == "Trinket") and 2 or 1 do
+					local row = rowOf(rowKeyOf(slot, ordinal), slot)
+					local entry = { key = option.key, item = item, firstBandIndex = candidate.startIndex, scores = candidate.scores,
+						fixedStart = candidate.start, quality = 2 }
+					row.byKey[option.key] = entry
+					row.entries[#row.entries + 1] = entry
+				end
+			end
 		end
 	end
 	table.sort(rows, function(left, right) return (rowOrder[left.key] or 99) < (rowOrder[right.key] or 99) end)
@@ -1185,6 +1323,7 @@ function Planner.GearEntryOption(entry, ownership)
 	if Planner.IsSuffixPick(item) then
 		return { key = "any", kind = "any", itemID = item.itemID, entry = item, source = item.source, suffix = item.suffix, score = item.score or 0, isSold = true }
 	end
+	if item.itemKey then return listingItemOption(item, ownership) end
 	return namedOption(item, "alt", ownership)
 end
 
@@ -1312,6 +1451,19 @@ function Planner.GearCheckRequests(bandOrRange, ownership, enchantRows)
 					browses[#browses + 1] = { key = key, phrase = item.suffix.phrase, itemID = item.itemID, minLevel = item.suffix.minLevel,
 						maxLevel = band.maxLevel, armorSubClassIDs = item.slot == "Ranged" and {} or wearableArmorSubClasses(ownership.classFile, band.minLevel) }
 				end
+			end
+			-- An armor slot (no trinket) and a wand slot also browse their category with no name: green listings of any
+			-- random suffix up to the band's last level join the slot's pieces. From 9 levels below it: a lower piece is
+			-- weaker, and every page is 50 listings (up to 4 pages are read).
+			local classID, subClassID = select(6, C_Item.GetItemInfoInstant(item.itemID))
+			local isWand = item.slot == "Ranged" and classID == 2 and subClassID == 19
+			local minLevel = math.max(1, band.maxLevel - 9)
+			local key = "any suffix|" .. item.slot .. "|" .. minLevel .. "|" .. band.maxLevel
+			if item.slot ~= "Trinket" and (classID == 4 or isWand) and not seenBrowses[key] then
+				seenBrowses[key] = true
+				browses[#browses + 1] = { key = key, phrase = "", itemID = item.itemID, minLevel = minLevel, maxLevel = band.maxLevel,
+					armorSubClassIDs = isWand and {} or wearableArmorSubClasses(ownership.classFile, band.minLevel),
+					filters = Enum.AuctionHouseFilter and { Enum.AuctionHouseFilter.UncommonQuality } or nil, pages = 3 }
 			end
 		end
 	end

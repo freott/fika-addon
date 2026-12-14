@@ -432,12 +432,27 @@ local function sendQueuedSearches()
 	if not pendingBrowse and not pendingBulk and browseQueue[1] and index > #searchQueue and auctionHouse.SendBrowseQuery and auctionHouse.IsThrottledMessageSystemReady() then
 		local browse = table.remove(browseQueue, 1)
 		pendingBrowse = browse
-		pcall(auctionHouse.SendBrowseQuery, { searchString = browse.phrase, minLevel = browse.minLevel, maxLevel = browse.maxLevel, filters = {},
+		pcall(auctionHouse.SendBrowseQuery, { searchString = browse.phrase, minLevel = browse.minLevel, maxLevel = browse.maxLevel, filters = browse.filters or {},
 			itemClassFilters = Planner.AuctionSlotFilters(browse.itemID, browse.armorSubClassIDs) or {}, sorts = priceSort })
 		C_Timer.After(10, function()
 			if pendingBrowse == browse then answerBrowse() end
 		end)
 	end
+end
+
+-- A browse with more pages (pages: how many more it may read) asks for the next one while the AH has more; its
+-- answer is then the page's BROWSE_RESULTS_ADDED, or 10 s.
+local function askNextBrowsePage()
+	local browse, auctionHouse = pendingBrowse, C_AuctionHouse
+	if not (browse and (browse.pages or 0) > 0 and auctionHouse.RequestMoreBrowseResults and auctionHouse.HasFullBrowseResults
+		and not auctionHouse.HasFullBrowseResults() and auctionHouse.IsThrottledMessageSystemReady()) then return false end
+	browse.pages = browse.pages - 1
+	pcall(auctionHouse.RequestMoreBrowseResults)
+	C_Timer.After(10, function()
+		if pendingBrowse == browse and browse.pages == browse.pagesAtAsk then answerBrowse() end
+	end)
+	browse.pagesAtAsk = browse.pages
+	return true
 end
 
 answerBrowse = function()
@@ -784,12 +799,13 @@ function Planner.HandleListingEvent(event, ...)
 			Planner.ReadFavorites(C_AuctionHouse.GetBrowseResults())
 			endOpeningSearch()
 		elseif pendingBrowse then
-			answerBrowse()
+			if not askNextBrowsePage() then answerBrowse() end
 		elseif pendingBulk then
 			return answerBulk()
 		end
 	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
 		rememberListings(...)
+		if pendingBrowse and pendingBrowse.pagesAtAsk and not askNextBrowsePage() then answerBrowse() end
 	elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then
 		local answer = ...
 		local answerItemID = type(answer) == "table" and answer.itemID or answer

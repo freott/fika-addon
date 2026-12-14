@@ -30,6 +30,12 @@ local statLabels = {
 	{ "ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT", "Shadow damage" }, { "ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT", "Arcane damage" },
 	{ "ITEM_MOD_FIRE_DAMAGE_DONE_SHORT", "Fire damage" }, { "ITEM_MOD_ATTACK_POWER_SHORT", "attack power" },
 	{ "ITEM_MOD_CRIT_RATING_SHORT", "crit" }, { "ITEM_MOD_HIT_RATING_SHORT", "hit" }, { "ITEM_MOD_POWER_REGEN0_SHORT", "mana per 5 sec" },
+	{ "ITEM_MOD_HOLY_DAMAGE_DONE_SHORT", "Holy damage" }, { "ITEM_MOD_NATURE_DAMAGE_DONE_SHORT", "Nature damage" },
+	{ "ITEM_MOD_FROST_DAMAGE_DONE_SHORT", "Frost damage" }, { "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "healing" },
+	{ "ITEM_MOD_HEALTH_REGEN_SHORT", "health per 5 sec" }, { "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", "Defense" },
+	{ "ITEM_MOD_FIRE_RESISTANCE_SHORT", "Fire resistance" }, { "ITEM_MOD_FROST_RESISTANCE_SHORT", "Frost resistance" },
+	{ "ITEM_MOD_SHADOW_RESISTANCE_SHORT", "Shadow resistance" }, { "ITEM_MOD_NATURE_RESISTANCE_SHORT", "Nature resistance" },
+	{ "ITEM_MOD_ARCANE_RESISTANCE_SHORT", "Arcane resistance" },
 }
 local function statsText(stats)
 	if not stats then return nil end
@@ -546,6 +552,7 @@ local function entryName(entry)
 	if Planner.IsSuffixPick(item) then return anyName(item), 2 end
 	local name, _, quality = C_Item.GetItemInfo(entry.link or item.itemID)
 	if not name then Planner.RequestItemData(item.itemID) end
+	if item.itemKey then return (name or ("item " .. item.itemID)) .. " " .. item.listingSuffix.phrase, quality or 2 end
 	return (entry.link and entry.link:match("%[(.-)%]")) or name or item.name, quality or entry.quality
 end
 
@@ -708,7 +715,15 @@ local function buildTimeline(parent, handlers)
 		end)
 		block:HookScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			if self.link then GameTooltip:SetHyperlink(self.link) else GameTooltip:SetItemByID(self.itemID) end
+			if self.link then
+				GameTooltip:SetHyperlink(self.link)
+			elseif self.itemKey and GameTooltip.SetItemKey then
+				-- A listing: the game's tooltip of an AH group has no suffix stats; the planner's amounts stand in.
+				GameTooltip:SetItemKey(self.itemKey.itemID, self.itemKey.itemLevel, self.itemKey.itemSuffix)
+				Style.AddTooltipBlock({ { statsText(self.stats), nil, "green" } })
+			else
+				GameTooltip:SetItemByID(self.itemID)
+			end
 			Style.AddTooltipBlock({ { self.finish > self.start and ("Level " .. self.start .. " to " .. self.finish) or ("Level " .. self.start), nil, "textDim" } })
 		end)
 		block:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -784,6 +799,7 @@ local function buildTimeline(parent, handlers)
 					blockCount = blockCount + 1
 					local block = blockAt(blockCount)
 					block.rowKey, block.entryKey, block.itemID, block.link = row.key, piece.entry.key, piece.entry.item.itemID, piece.entry.link
+					block.itemKey, block.stats = piece.entry.item.itemKey, piece.entry.item.stats
 					block.start, block.finish = piece.start, piece.finish
 					block:Show()
 					block:ClearAllPoints()
@@ -2069,7 +2085,7 @@ function Planner.BuildGearTab(panel)
 		local level = math.max(firstLevel, math.min(lastLevel, windowState.gearLevel or nowLevel))
 		local planSettings = Planner.PlanSettings(plannedGUID)
 		local ticks = planSettings.gearTicks or noTicks
-		local extras = Planner.GearExtras(ownership, planSettings.gearAdded)
+		local extras = Planner.GearExtras(ownership, planSettings.gearAdded, planSettings.gearTicks)
 		local band = Planner.LevelBand(bands, level, ticks, extras)
 		-- The shopping list, the enchants and Check AH cover your level up to the picked one; a level at or below yours alone.
 		local shopFrom, shopTo = level > nowLevel and nowLevel or level, level
@@ -2092,8 +2108,8 @@ function Planner.BuildGearTab(panel)
 		local checkBlocker = not Planner.isAuctionHouseOpen and "Open the Auction House"
 			or #requests.itemIDs + #requests.browses == 0 and "Nothing to check for these levels" or nil
 		checkButton:SetEnabled(checkBlocker == nil and not isChecking)
-		shoppingCard.checkTooltip = checkBlocker or string.format("Searches %d %s and %d %s.", #requests.itemIDs, #requests.itemIDs == 1 and "item" or "items",
-			#requests.browses, #requests.browses == 1 and "random-suffix slot" or "random-suffix slots")
+		shoppingCard.checkTooltip = checkBlocker or string.format("Searches %d %s and %s.", #requests.itemIDs, #requests.itemIDs == 1 and "item" or "items",
+			#requests.browses == 1 and "browses 1 slot" or ("browses " .. #requests.browses .. " slots"))
 		function shoppingCard.onCheck()
 			if Planner.StartGearCheck(requests) then
 				shoppingCard.checkedKey = rangeKey
