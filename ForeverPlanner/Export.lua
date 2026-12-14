@@ -553,7 +553,8 @@ function Planner.ShowExport(partKey)
 		-- Window settings, the People list (other players' names and notes) and friends' AH prices stay out. The game's
 		-- reagents go in as gameReagentChanges only.
 		for key, value in pairs(ForeverPlannerDB) do
-			if key ~= "settings" and key ~= "people" and key ~= "sharedPrices" and key ~= "gameReagents" then exportData[key] = value end
+			if key ~= "settings" and key ~= "people" and key ~= "sharedPrices" and key ~= "gameReagents"
+				and key ~= "tooltipRecipes" and key ~= "gameCraftCounts" then exportData[key] = value end
 		end
 	else
 		for _, key in ipairs(exportHeaderKeys) do exportData[key] = ForeverPlannerDB[key] end
@@ -611,6 +612,7 @@ function Planner.CollectRecipes()
 			end
 		end
 	end
+	Planner.ResetCharacterCrafts()
 	local skillLine, routeKey = Planner.OpenProfessionSkillLine(), nil
 	for key, route in pairs(Planner.routes) do
 		if skillLine and route.skillLine == skillLine then routeKey = key end

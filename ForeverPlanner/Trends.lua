@@ -804,9 +804,17 @@ local function addSearchID(itemID)
 	isRetry = false
 end
 
+-- Numeric keys for search, lowercase string keys for pattern reads. Fill both in the background.
+function Planner.SearchItemID(name)
+	return searchNames[name:lower()]
+end
+
 local function addName(itemID, name)
 	searchWanted[itemID] = nil
-	searchNames[itemID], displayNames[itemID] = name:lower(), name
+	local lower = name:lower()
+	searchNames[itemID], displayNames[itemID], searchNames[lower] = lower, name, itemID
+	Planner.failedPatterns = nil
+	if Planner.pendingCrafts and Planner.pendingCrafts[lower] then Planner.CraftNameLoaded(itemID, name) end
 	namedIDs[#namedIDs + 1] = itemID
 end
 

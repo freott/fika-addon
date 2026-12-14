@@ -272,6 +272,7 @@ local function addTooltipLine(tooltip, itemID, countString)
 	if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
 	if not itemID then return end
 	addUsualLine(tooltip, itemID)
+	Planner.AddCraftLines(tooltip, itemID, coinText)
 	if bandByItemID[itemID] == false then return end
 	local worth, band, materials = Planner.DisenchantValue(itemID)
 	if not band then return end
@@ -291,6 +292,10 @@ end
 
 -- With Auctionator the line follows its Auction line; without it, at the end of the item tooltip. A hook cannot be
 -- removed: turned off, it returns at once, and after a /reload it is not added at all.
+local function clearCraftLines(tooltip)
+	tooltip.fikaCraftLines = nil
+end
+
 local isTooltipHooked = false
 function Planner.HookDisenchantTooltip()
 	if isTooltipHooked or not ForeverPlannerDB.settings.showDisenchantInTooltips then return end
@@ -302,5 +307,9 @@ function Planner.HookDisenchantTooltip()
 		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, Planner.Measured("hook:disenchant tooltip",
 			function(tooltip, data) addTooltipLine(tooltip, data and data.id) end))
 		isTooltipHooked = true
+	end
+	if isTooltipHooked then
+		GameTooltip:HookScript("OnTooltipCleared", clearCraftLines)
+		ItemRefTooltip:HookScript("OnTooltipCleared", clearCraftLines)
 	end
 end

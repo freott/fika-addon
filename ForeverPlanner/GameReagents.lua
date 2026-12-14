@@ -118,7 +118,7 @@ local function readSchematic(recipeID)
 			parts[#parts + 1] = reagent.itemID .. ":" .. slot.quantityRequired
 		end
 	end
-	return #parts > 0 and sortedText(parts) or nil
+	return #parts > 0 and sortedText(parts) or nil, schematic.quantityMin
 end
 
 -- Called by Planner.CollectRecipes, out of combat while the profession window is open: listedIDs are the window's
@@ -127,10 +127,12 @@ end
 function Planner.ReadGameReagents(listedIDs, routeKey)
 	if not C_TradeSkillUI.GetRecipeSchematic then return false end
 	local saved, newTexts, isListed = ForeverPlannerDB.gameReagents, nil, {}
+	local counts, newCounts = ForeverPlannerDB.gameCraftCounts, {}
 	local function read(recipeID)
 		if notInGuide[recipeID] then return end
-		local text = readSchematic(recipeID)
-		if text and saved[recipeID] ~= text then
+		local text, made = readSchematic(recipeID)
+		if made and made > 0 and made ~= counts[recipeID] then newCounts[recipeID] = made end
+		if text and (saved[recipeID] ~= text or newCounts[recipeID]) then
 			newTexts = newTexts or {}
 			newTexts[recipeID] = text
 		end
@@ -147,6 +149,11 @@ function Planner.ReadGameReagents(listedIDs, routeKey)
 	local isChanged = false
 	for recipeID, text in pairs(newTexts) do
 		if entriesBySpell[recipeID] then
+			if newCounts[recipeID] then
+				-- A first explicit one overrides a character count, but leaves the guide's default unchanged.
+				isChanged = isChanged or newCounts[recipeID] ~= (counts[recipeID] or 1)
+				counts[recipeID] = newCounts[recipeID]
+			end
 			saved[recipeID] = text
 			isChanged = apply(entriesBySpell[recipeID], text, guideReagents) or isChanged
 		else

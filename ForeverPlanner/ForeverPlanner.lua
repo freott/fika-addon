@@ -79,6 +79,8 @@ local function loadSavedData()
 	ForeverPlannerDB.auctionSalesByRecipe = ForeverPlannerDB.auctionSalesByRecipe or {}
 	-- Recipe reagents read in the profession window (GameReagents.lua): spell id to "itemID:count,...".
 	ForeverPlannerDB.gameReagents = ForeverPlannerDB.gameReagents or {}
+	ForeverPlannerDB.gameCraftCounts = ForeverPlannerDB.gameCraftCounts or {}
+	ForeverPlannerDB.tooltipRecipes = ForeverPlannerDB.tooltipRecipes or {}
 	-- The craft history (History.lua).
 	local craftHistory = ForeverPlannerDB.craftHistory or { version = 0, characters = {}, crafts = {}, outs = {}, learned = {}, bought = {}, posted = {} }
 	ForeverPlannerDB.craftHistory = craftHistory
@@ -585,7 +587,12 @@ local function onEvent(_, event, ...)
 	-- these come first and cost nothing. A failed load would ask again on every redraw and redraw forever.
 	if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
 		local itemID, isLoaded = ...
-		if Planner.searchWanted[itemID] then Planner.OnSearchItemLoaded(itemID, isLoaded) end
+		if isLoaded then Planner.failedPatterns = nil end
+		if Planner.searchWanted[itemID] then
+			Planner.OnSearchItemLoaded(itemID, isLoaded)
+		elseif isLoaded and Planner.pendingCrafts then
+			Planner.CraftNameLoaded(itemID)
+		end
 		if not (isLoaded and waitingItemIDs[itemID]) then return end
 		waitingItemIDs[itemID] = nil
 		Planner.itemDataVersion = Planner.itemDataVersion + 1
@@ -610,6 +617,7 @@ local function onEvent(_, event, ...)
 			Planner.ResetMeasures()
 			loadSavedData()
 			Planner.ApplyGameReagents()
+			if next(ForeverPlannerDB.tooltipRecipes) then Planner.IndexCraftRecipes() end
 			Planner.RegisterSettings()
 			interactionFlags[Enum.PlayerInteractionType.MailInfo] = "isMailboxOpen"
 			interactionFlags[Enum.PlayerInteractionType.Auctioneer] = "isAuctionHouseOpen"
@@ -708,6 +716,12 @@ local function onEvent(_, event, ...)
 		end
 		-- Cooldowns are not read in combat, and the refill notice waits for its end.
 		if event == "PLAYER_REGEN_ENABLED" then
+			if Planner.heldCraftLoads then
+				for id, name in pairs(Planner.heldCraftLoads) do
+					Planner.CraftNameLoaded(id, name ~= true and name or nil)
+				end
+				Planner.heldCraftLoads = nil
+			end
 			Planner.RequestCooldownRead()
 			Planner.RequestRefillCheck()
 			-- The AH watch's seconds stood still in the fight.
