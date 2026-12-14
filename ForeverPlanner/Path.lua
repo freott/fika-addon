@@ -2090,7 +2090,9 @@ function Planner.CraftCount(step, skill, bagCounts, skillCap)
 end
 
 -- What the open vendor sells of the vendor rows still to buy: never more than needed, rounded up to the vendor's
--- bundle and capped by limited stock. Items with another currency are left out.
+-- bundle and capped by limited stock. Items with another currency are left out. An AH row the vendor sells is bought
+-- here too when it costs at most 1g more than at AH: you stand at the vendor, AH is a trip away.
+local vendorOverAuctionLimit = 10000
 function Planner.MerchantOffers(rows)
 	local indexByItemID = {}
 	for index = 1, GetMerchantNumItems() do
@@ -2099,15 +2101,17 @@ function Planner.MerchantOffers(rows)
 	end
 	local offers = {}
 	for _, row in ipairs(rows) do
-		local index = row.section == "vendor" and row.buy > 0 and indexByItemID[row.itemID]
+		local index = (row.section == "vendor" or row.section == "ah") and row.buy > 0 and indexByItemID[row.itemID]
 		local info = index and C_MerchantFrame.GetItemInfo(index)
 		if info and info.price > 0 and not info.hasExtendedCost and info.numAvailable ~= 0 then
 			local stackCount = math.max(1, info.stackCount or 1)
 			local count = info.numAvailable > 0 and math.min(row.buy, info.numAvailable) or row.buy
 			count = math.ceil(count / stackCount) * stackCount
-			offers[#offers + 1] = { index = index, itemID = row.itemID, name = Planner.ItemName(row), count = count, stackCount = stackCount,
-				bundlePrice = info.price, perClick = math.max(stackCount, GetMerchantItemMaxStack(index) or stackCount),
-				total = count / stackCount * info.price }
+			local total = count / stackCount * info.price
+			if row.section == "vendor" or not row.total or total <= row.total + vendorOverAuctionLimit then
+				offers[#offers + 1] = { index = index, itemID = row.itemID, name = Planner.ItemName(row), count = count, stackCount = stackCount,
+					bundlePrice = info.price, perClick = math.max(stackCount, GetMerchantItemMaxStack(index) or stackCount), total = total }
+			end
 		end
 	end
 	return offers
