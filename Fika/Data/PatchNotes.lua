@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.238.0", date = "2026-12-14", entries = {
+		{ title = "Warrior gear and consumables", author = "Viktor", text = "Warriors get a gear plan for Protection to 20 then Fury dual wield, a consumables plan, and a Protection then Fury talent plan.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.237.0", date = "2026-12-14", entries = {
 		{ title = "Bigger tooltip text", author = "Fredrik", text = "Game tooltips have bigger text, set it with Text size under Tooltips on the General page.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.222.0", date = "2026-12-11", entries = {
 		{ title = "TO POST on top", author = "Fredrik", text = "Selling puts every item to post on top, keeps cancels optional in their own group, and moves undercut items up to TO POST.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.221.1", date = "2026-12-11", entries = {
-		{ title = "Mouse 4 posts", author = "Fredrik", text = "Mouse 4 over the Selling tab posts or cancels; the key binding is gone, so mouse 4 keeps your spell elsewhere.", addons = { "Fika Planner" } },
 	} },
 }
