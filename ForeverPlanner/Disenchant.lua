@@ -280,7 +280,7 @@ local function addTooltipLine(tooltip, itemID, countString)
 	-- Auctionator's look with the label in the planner's gold, the money white.
 	local gold = Style.color.gold
 	tooltip:AddDoubleLine("Disenchant" .. (countString or ""), texts.worth, gold[1], gold[2], gold[3], 1, 1, 1)
-	if IsShiftKeyDown() then addMaterialLines(tooltip, texts) end
+	if IsShiftKeyDown() then addMaterialLines(tooltip, texts) else tooltip.fikaDisenchantShift = texts end
 end
 
 -- After Auctionator's Auction line (it runs even when that line is off or the item is soulbound).
@@ -293,7 +293,41 @@ end
 -- With Auctionator the line follows its Auction line; without it, at the end of the item tooltip. A hook cannot be
 -- removed: turned off, it returns at once, and after a /reload it is not added at all.
 local function clearCraftLines(tooltip)
-	tooltip.fikaCraftLines = nil
+	tooltip.fikaCraftLines, tooltip.fikaCraftShift, tooltip.fikaCraftMoney, tooltip.fikaDisenchantShift = nil, nil, nil, nil
+end
+
+-- A shown tooltip is never built again by the game unless its owner has UpdateTooltip (bags, Blizzard AH rows), so
+-- a Shift press adds only the planner's own Shift lines to it. Running the owner's OnEnter instead tainted action
+-- buttons, closed chat link tooltips and lost lines its owner's children had added.
+local function addShiftLines(tooltip)
+	if tooltip:IsForbidden() or not tooltip:IsShown() then return end
+	local craftTexts, materialTexts = tooltip.fikaCraftShift, tooltip.fikaDisenchantShift
+	if not (craftTexts or materialTexts) then return end
+	local owner = tooltip == GameTooltip and tooltip:GetOwner()
+	if owner and not owner:IsForbidden() and rawget(owner, "UpdateTooltip") then return end
+	tooltip.fikaCraftShift, tooltip.fikaDisenchantShift = nil, nil
+	-- At the end, other addons' lines can sit between them and Craft cost, so they get their own head.
+	if craftTexts then
+		local gold = Style.color.gold
+		tooltip:AddLine("Reagents", gold[1], gold[2], gold[3])
+		Planner.AddCraftReagentLines(tooltip, craftTexts, tooltip.fikaCraftMoney)
+	end
+	if materialTexts then
+		if craftTexts then
+			local gold = Style.color.gold
+			tooltip:AddLine("Disenchant", gold[1], gold[2], gold[3])
+		end
+		addMaterialLines(tooltip, materialTexts)
+	end
+	-- Style.ShowTooltip lays a planner tooltip's tables out again at the new width.
+	if tooltip == GameTooltip then Style.ShowTooltip() else tooltip:Show() end
+end
+
+function Planner.AddShiftLines(key, isDown)
+	if isDown ~= 1 or (key ~= "LSHIFT" and key ~= "RSHIFT") or InCombatLockdown() then return end
+	if not ForeverPlannerDB.settings.showDisenchantInTooltips then return end
+	addShiftLines(GameTooltip)
+	addShiftLines(ItemRefTooltip)
 end
 
 local isTooltipHooked = false
@@ -311,5 +345,9 @@ function Planner.HookDisenchantTooltip()
 	if isTooltipHooked then
 		GameTooltip:HookScript("OnTooltipCleared", clearCraftLines)
 		ItemRefTooltip:HookScript("OnTooltipCleared", clearCraftLines)
+		local shiftFrame = CreateFrame("Frame")
+		shiftFrame:RegisterEvent("MODIFIER_STATE_CHANGED")
+		shiftFrame:SetScript("OnEvent", Planner.Measured("event:MODIFIER_STATE_CHANGED",
+			function(_, _, key, isDown) Planner.AddShiftLines(key, isDown) end))
 	end
 end

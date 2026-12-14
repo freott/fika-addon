@@ -297,5 +297,14 @@ function Planner.AddCraftLines(tooltip, itemID, money)
 	local gold = Style.color.gold
 	tooltip:AddDoubleLine("Craft cost", texts.cost, gold[1], gold[2], gold[3], 1, 1, 1)
 	if texts.profit then tooltip:AddDoubleLine("Craft profit", texts.profit, gold[1], gold[2], gold[3], 1, 1, 1) end
-	if IsShiftKeyDown() then addReagents(tooltip, texts, money) end
+	if IsShiftKeyDown() then
+		addReagents(tooltip, texts, money)
+	else
+		tooltip.fikaCraftShift, tooltip.fikaCraftMoney = texts, money
+	end
+end
+
+-- A Shift press on a shown tooltip (Planner.AddShiftLines in Disenchant.lua).
+function Planner.AddCraftReagentLines(tooltip, texts, money)
+	addReagents(tooltip, texts, money)
 end

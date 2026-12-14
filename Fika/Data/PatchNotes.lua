@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.238.1", date = "2026-12-14", entries = {
+		{ title = "Shift works everywhere", author = "Fredrik", text = "Holding Shift over any item tooltip now shows the craft reagents and disenchant materials, also on AH rows, chat links and planner rows.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.238.0", date = "2026-12-14", entries = {
 		{ title = "Warrior gear and consumables", author = "Viktor", text = "Warriors get a gear plan for Protection to 20 then Fury dual wield, a consumables plan, and a Protection then Fury talent plan.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.223.0", date = "2026-12-12", entries = {
 		{ title = "Sell marks in Selling", author = "Fredrik", text = "The Selling table shows the AH, V or DE tag on each item icon, like in your bags.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.222.0", date = "2026-12-11", entries = {
-		{ title = "TO POST on top", author = "Fredrik", text = "Selling puts every item to post on top, keeps cancels optional in their own group, and moves undercut items up to TO POST.", addons = { "Fika Planner" } },
 	} },
 }
