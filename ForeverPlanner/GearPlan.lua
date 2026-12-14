@@ -183,6 +183,12 @@ function Planner.IsSuffixPick(item)
 	return item.suffix ~= nil
 end
 
+-- A quest, dungeon drop or rare elite piece: it binds on pickup, so only that quest or kill gets it. Never a default.
+local hardKinds = { quest = true, drop = true, rare = true }
+function Planner.IsHardToGet(item)
+	return hardKinds[(item.source or {}).kind] == true
+end
+
 local slotByEquipLocation = {
 	INVTYPE_HEAD = "Head", INVTYPE_NECK = "Neck", INVTYPE_SHOULDER = "Shoulder", INVTYPE_CLOAK = "Back", INVTYPE_CHEST = "Chest",
 	INVTYPE_ROBE = "Chest", INVTYPE_WRIST = "Wrist", INVTYPE_HAND = "Hands", INVTYPE_WAIST = "Waist", INVTYPE_LEGS = "Legs",
@@ -811,7 +817,7 @@ local rowKeyByInventorySlot = { [1] = "Head", [2] = "Neck", [3] = "Shoulder", [1
 	[16] = "MainHand", [17] = "OffHand", [18] = "Ranged" }
 
 -- The pieces you wear and the ones you added (plans[guid].gearAdded[rowKey][itemID]), per row: they join the plan's
--- pieces on the timeline. key changes when one of them does.
+-- pieces on the timeline; and the professions. key changes when one of them does.
 function Planner.GearExtras(ownership, addedByRow)
 	local rows, parts = {}, {}
 	for _, piece in ipairs(ownership.pieces or {}) do
@@ -829,8 +835,14 @@ function Planner.GearExtras(ownership, addedByRow)
 			parts[#parts + 1] = rowKey .. "+" .. itemID
 		end
 	end
+	-- The professions: a craft is a default in place of a quest or drop pick only with its profession.
+	local professions = {}
+	for name in pairs(ownership.professionRanks or {}) do
+		professions[name] = true
+		parts[#parts + 1] = "profession=" .. name
+	end
 	table.sort(parts)
-	return { rows = rows, key = table.concat(parts, ","), weights = ownership.weights }
+	return { rows = rows, key = table.concat(parts, ","), weights = ownership.weights, professions = professions }
 end
 
 -- Every piece of each row over the plan's bands, once (kept per plan table and extras): a plan pick from the first band
@@ -862,18 +874,82 @@ function Planner.GearTimeline(bands, extras)
 			row.entries[#row.entries + 1] = entry
 		end
 		entry.scores[bandIndex] = entry.scores[bandIndex] or item.score or 0
-		if isPick and not entry.pickBandIndex then entry.pickBandIndex, entry.item, entry.isDefault = bandIndex, item, true end
+		if isPick and not entry.pickBandIndex then
+			entry.pickBandIndex, entry.item = bandIndex, item
+			entry.isDefault = not Planner.IsHardToGet(item) or nil
+		end
+		return entry
 	end
+	-- Per band: each row's plan pick and the alternatives of each slot, for the defaults below.
+	local picksByBand, altsByBand = {}, {}
 	for bandIndex, band in ipairs(bands) do
-		local ordinals = {}
+		local ordinals, picks, alts = {}, {}, {}
+		picksByBand[bandIndex], altsByBand[bandIndex] = picks, alts
 		for _, item in ipairs(band.items) do
 			ordinals[item.slot] = (ordinals[item.slot] or 0) + 1
 			local key = Planner.IsSuffixPick(item) and ("any:" .. band.minLevel .. ":" .. item.suffix.name) or ("item:" .. item.itemID)
-			addEntry(rowKeyOf(item.slot, ordinals[item.slot]), key, item, bandIndex, true)
+			local rowKey = rowKeyOf(item.slot, ordinals[item.slot])
+			picks[rowKey] = addEntry(rowKey, key, item, bandIndex, true)
 		end
 		for _, alternative in ipairs(band.alternatives or {}) do
 			local count = (alternative.slot == "Finger" or alternative.slot == "Trinket") and 2 or 1
-			for ordinal = 1, count do addEntry(rowKeyOf(alternative.slot, ordinal), "item:" .. alternative.itemID, alternative, bandIndex, false) end
+			for ordinal = 1, count do
+				local rowKey = rowKeyOf(alternative.slot, ordinal)
+				local list = alts[rowKey] or {}
+				alts[rowKey] = list
+				list[#list + 1] = addEntry(rowKey, "item:" .. alternative.itemID, alternative, bandIndex, false)
+			end
+		end
+	end
+	-- A band whose pick is a quest or drop piece defaults to its best piece you can buy or craft instead (a craft only with
+	-- its profession, extras.professions), when that beats the row's default before it; the two rings or trinkets never
+	-- default to the same piece.
+	local defaultOfRow, professions = {}, extras and extras.professions or {}
+	local rowKeys = { "Head", "Neck", "Shoulder", "Back", "Chest", "Wrist", "Hands", "Waist", "Legs", "Feet", "Finger", "Finger2",
+		"Trinket", "Trinket2", "MainHand", "OffHand", "Ranged" }
+	local function canDefault(entry)
+		local source = entry.item.source or {}
+		return not Planner.IsHardToGet(entry.item) and (source.kind ~= "crafted" or professions[source.profession] == true)
+	end
+	-- Wands as rankWands ranks them: within 10% of the best DPS by stats, else by DPS.
+	local function ranks(entries, bandIndex, slot)
+		local bestDps, byKey = 0, {}
+		for _, entry in ipairs(entries) do bestDps = math.max(bestDps, entry.item.dps or 0) end
+		for _, entry in ipairs(entries) do
+			local score, dps = Planner.GearScoreAt(entry, bandIndex), entry.item.dps or 0
+			byKey[entry.key] = slot ~= "Ranged" and score or (dps >= bestDps * 0.9 and 1000 + score + dps / 1000 or dps)
+		end
+		return byKey
+	end
+	for bandIndex in ipairs(bands) do
+		local picks = picksByBand[bandIndex]
+		for _, rowKey in ipairs(rowKeys) do
+			if picks[rowKey] and picks[rowKey].isDefault then defaultOfRow[rowKey] = picks[rowKey] end
+		end
+		for _, rowKey in ipairs(rowKeys) do
+			local pick = picks[rowKey]
+			if pick and not pick.isDefault then
+				local slot = pick.item.slot
+				local sibling = defaultOfRow[rowKey == slot and (slot .. "2") or slot]
+				local current = defaultOfRow[rowKey]
+				if current and sibling and current.key == sibling.key then current = nil end
+				local candidates = {}
+				for _, alternative in ipairs(altsByBand[bandIndex][rowKey] or {}) do
+					if canDefault(alternative) and not (sibling and sibling.key == alternative.key) then candidates[#candidates + 1] = alternative end
+				end
+				if current then candidates[#candidates + 1] = current end
+				local rankOf = ranks(candidates, bandIndex, slot)
+				local best, bestRank = nil, current and rankOf[current.key] + scoreRounding or -math.huge
+				for _, candidate in ipairs(candidates) do
+					if candidate ~= current and rankOf[candidate.key] > bestRank then best, bestRank = candidate, rankOf[candidate.key] end
+				end
+				if best then
+					best.isDefault, best.defaultBandIndex = true, best.defaultBandIndex or bandIndex
+					defaultOfRow[rowKey] = best
+				else
+					defaultOfRow[rowKey] = current
+				end
+			end
 		end
 	end
 	local wornToCheck = {}
@@ -925,9 +1001,12 @@ end
 Planner.GearScoreAt = scoreAt
 
 -- The first level of a piece: its band's first level, or the level it needs when that is higher.
-function Planner.GearEntryStart(timeline, entry)
+function Planner.GearEntryStart(timeline, entry, rowTicks)
 	if entry.fixedStart then return entry.fixedStart end
-	local band = timeline.bands[entry.pickBandIndex or entry.firstBandIndex]
+	-- A piece ticked by default in place of a quest or drop pick starts at that band; your own tick at its first level.
+	local defaultBandIndex = not (rowTicks and rowTicks[entry.key] ~= nil) and entry.defaultBandIndex or nil
+	local bandIndex = math.min(entry.pickBandIndex or math.huge, defaultBandIndex or math.huge)
+	local band = timeline.bands[bandIndex < math.huge and bandIndex or entry.firstBandIndex]
 	if Planner.IsSuffixPick(entry.item) then return band.minLevel end
 	local requiredLevel = select(5, C_Item.GetItemInfo(entry.item.itemID))
 	if not requiredLevel then Planner.RequestItemData(entry.item.itemID) end
@@ -947,7 +1026,7 @@ function Planner.GearRowBlocks(timeline, row, rowTicks)
 	local ticked = {}
 	for _, entry in ipairs(row.entries) do
 		if Planner.IsGearTicked(entry, rowTicks) then
-			local start = Planner.GearEntryStart(timeline, entry)
+			local start = Planner.GearEntryStart(timeline, entry, rowTicks)
 			local bandIndex = Planner.CurrentBandIndex(timeline.bands, start) or 1
 			ticked[#ticked + 1] = { entry = entry, start = start, score = scoreAt(entry, bandIndex) }
 		end
@@ -1115,7 +1194,7 @@ end
 function Planner.GearRowChoices(timeline, row, rowTicks)
 	local choices = {}
 	for _, entry in ipairs(row.entries) do
-		local start = Planner.GearEntryStart(timeline, entry)
+		local start = Planner.GearEntryStart(timeline, entry, rowTicks)
 		local bandIndex = Planner.CurrentBandIndex(timeline.bands, start) or 1
 		choices[#choices + 1] = { entry = entry, start = start, bandIndex = bandIndex, isTicked = Planner.IsGearTicked(entry, rowTicks),
 			score = scoreAt(entry, bandIndex) }

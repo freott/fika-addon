@@ -826,6 +826,32 @@ local dimmedRowAlpha, slideSeconds = 0.4, 0.16
 -- The chip of how a piece is had, when nothing says you have it.
 local sourceChipLabels = { ah = "AH", quest = "Quest", drop = "Dungeon drop", rare = "Rare elite", vendor = "Vendor" }
 
+-- The dungeons the plan's drops come from, kept on the timeline: a quest there needs the dungeon run too.
+local function dungeonNames(timeline)
+	if timeline.dungeonNames then return timeline.dungeonNames end
+	local names = {}
+	for _, band in ipairs(timeline.bands) do
+		for _, list in ipairs({ band.items, band.alternatives or {} }) do
+			for _, item in ipairs(list) do
+				if item.source and item.source.dungeon then names[item.source.dungeon] = true end
+			end
+		end
+	end
+	timeline.dungeonNames = names
+	return names
+end
+
+-- How hard a piece you do not have is to get: nil when you can buy or craft it, "quest" for an open-world quest's
+-- reward, "hard" for a drop or rare that binds on pickup and a dungeon quest's reward.
+local function pieceTier(option, timeline)
+	local source = option.source or {}
+	if option.place or option.isSold or not Planner.IsHardToGet({ source = source }) then return nil end
+	local dungeons = dungeonNames(timeline)
+	local place = source.where or (source.text and source.text:match(", ([^,]+)$"))
+	if source.kind == "quest" and not source.dungeon and not dungeons[place] then return "quest" end
+	return "hard"
+end
+
 -- The color of an upgrade by its size; a worse piece is red.
 local function upgradeColor(percent)
 	if percent < 0 then return "worse" end
@@ -1072,10 +1098,13 @@ local function buildSlotPopover(parent, handlers)
 		local percent = look.choice.percent
 		row.isDimmed = not look.choice.isTicked and percent ~= nil and percent < -0.005
 		row:SetAlpha(row.isDimmed and not row:IsMouseOver() and dimmedRowAlpha or 1)
-		row.icon:SetIcon(C_Item.GetItemIconByID(look.choice.entry.item.itemID), look.quality)
+		-- A drop or dungeon quest piece is grayed: icon, name and upgrade.
+		local isHard = look.tier == "hard"
+		row.icon:SetIcon(C_Item.GetItemIconByID(look.choice.entry.item.itemID), not isHard and look.quality or nil)
+		row.icon.texture:SetDesaturated(isHard)
 		row.name:SetWidth(textWidth)
 		row.name:SetText(look.nameText)
-		setQualityColor(row.name, look.quality)
+		if isHard then Style.SetTextColor(row.name, "faint") else setQualityColor(row.name, look.quality) end
 		local top = rowPadding
 		local nameHeight = textHeight(lineCount(measure, look.nameText, textWidth))
 		row.name:ClearAllPoints()
@@ -1135,7 +1164,7 @@ local function buildSlotPopover(parent, handlers)
 		row.trackFrame:SetShown(percent ~= nil)
 		row.upgrade:SetShown(percent ~= nil)
 		if percent then
-			local colorName = upgradeColor(percent)
+			local colorName = isHard and "faint" or upgradeColor(percent)
 			local half = upgradeBarWidth / 2
 			local length = math.floor(half * math.min(1, math.abs(percent)) + 0.5)
 			row.bar:SetShown(length > 0)
@@ -1889,6 +1918,7 @@ function Planner.BuildGearTab(panel)
 		local skill = source.kind == "crafted" and ownership.professionRanks[source.profession] or nil
 		local craft = skill and not option.place and Planner.GearCraft(choice.entry.item, ownership, context.favor) or nil
 		local nameText, quality = entryName(choice.entry)
+		local tier = pieceTier(option, context.timeline)
 		local chips, segments = {}, nil
 		if option.place then chips[#chips + 1] = { "green", placeText(option.place) } end
 		local cost
@@ -1908,7 +1938,7 @@ function Planner.BuildGearTab(panel)
 			elseif option.isSold then
 				chips[#chips + 1] = { "neutral", "AH" }
 			elseif sourceChipLabels[source.kind] then
-				chips[#chips + 1] = { "neutral", sourceChipLabels[source.kind] }
+				chips[#chips + 1] = { "neutral", sourceChipLabels[source.kind] .. (tier and " · BoP" or "") }
 			end
 			cost = rowCost(option, not option.isSold and craft or nil)
 		end
@@ -1926,7 +1956,7 @@ function Planner.BuildGearTab(panel)
 		local isOtherSource = not option.isSold and source.kind ~= "crafted" and source.kind ~= "ah" and source.text ~= nil
 		local price = not option.place and ((craft and not option.isSold and craft.total) or (option.isSold and option.price)
 			or vendorPiecePrice(option)) or nil
-		return { choice = choice, option = option, band = context.band, nameText = nameText, quality = quality, chips = chips,
+		return { choice = choice, option = option, band = context.band, nameText = nameText, quality = quality, chips = chips, tier = tier,
 			segments = segments, subText = isOtherSource and source.text or nil, cost = cost, extraLines = extraLines, price = price }
 	end
 	-- The popover's items: the shown rows, and each gap between them folded behind its pill or open in its group.
@@ -1971,7 +2001,8 @@ function Planner.BuildGearTab(panel)
 				local hint
 				for _, look in ipairs(run.looks) do
 					local percent = look.choice.percent
-					if percent and percent >= 0.005 and (not hint or percent > hint) then hint = percent end
+					-- Only a piece you can buy or craft: a quest or drop upgrade would promise what the defaults skip.
+					if not look.tier and percent and percent >= 0.005 and (not hint or percent > hint) then hint = percent end
 				end
 				items[#items + 1] = { kind = "fold", groupKey = run.key, count = #run.looks, hint = hint }
 			end

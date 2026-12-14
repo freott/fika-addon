@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.233.0", date = "2026-12-14", entries = {
+		{ title = "BoP gear marked", author = "Fredrik", text = "The Gear tab no longer picks quest or dungeon pieces by default, and the slot list grays out dungeon drops and marks every BoP piece.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.232.1", date = "2026-12-13", entries = {
 		{ title = "Vendor gear prices", author = "Fredrik", text = "Vendor gear in the slot list now shows its price.", addons = { "Fika Planner" } },
 	} },
@@ -90,9 +93,5 @@ fika.patchNotes = {
 	{ version = "3.218.1", date = "2026-12-11", entries = {
 		{ title = "Make or buy switch", author = "Fredrik", text = "Craft rows in the shopping list have a switch to buy the reagent instead of making it, with what making saves.", addons = { "Fika Planner" } },
 		{ title = "Steady Selling rows", author = "Fredrik", text = "Selling rows keep their height and place while you click through them, and rows first at AH are green.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.218.0", date = "2026-12-11", entries = {
-		{ title = "Make or buy switch", author = "Fredrik", text = "Craft rows in the shopping list have a switch to buy the reagent instead of making it, with what making saves.", addons = { "Fika Planner" } },
-		{ title = "Right-click searches AH", author = "Fredrik", text = "Right-click on any item in the planner now searches it at AH, also the Selling card icon and menus.", addons = { "Fika Planner" } },
 	} },
 }
