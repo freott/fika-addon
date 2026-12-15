@@ -552,7 +552,7 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
         local isRunningOut = (isLowOnTime or isLowOnCharges) and settings.isReminderExpiringOn
         local isSnoozed = (settings.reminderSnoozes[slot.key] or 0) > clockTime
         local isForClass = (slot.classFile == nil or slot.classFile == state.classFile) and hud.IsReminderSlotChosen(settings, slot)
-            and (slot.anyPlace or not onlyAnyPlace) and (not slot.onlyInInstance or state.isInInstance)
+            and (slot.anyPlace or not onlyAnyPlace) and (not slot.onlyInInstance or state.isInInstance) and (not slot.onlyInRaid or state.isInRaid)
         local isStonePlaceFree = not (slot.itemKind == "stone" and stonePlaceTaken[slot.hand])
         -- A class buff of the stat comes first, whatever scroll or elixir is on (an Intellect elixir stacks with
         -- Arcane Intellect).
@@ -665,7 +665,7 @@ function hud.ReminderRuleText(slotKey, level, isClassBuff)
             hasElixir = hasElixir or item.kind == "elixir"
         end
     end
-    if slotKey == "flask" then return "one flask at a time" end
+    if slotKey == "flask" then return "in raids, one flask at a time" end
     return hasScroll and hasElixir and "scroll or elixir, one counts" or hasScroll and "one scroll at a time" or "one elixir at a time"
 end
 

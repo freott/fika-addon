@@ -63,7 +63,7 @@ hud.reminderData = {
         { key = "shadowResistance", label = "Shadow resistance", group = "defense" },
         { key = "allResistances", label = "All resistances", group = "defense" },
         -- One flask at a time (every flask tooltip). Zanza and Rum are groups of their own in the game files.
-        { key = "flask", label = "Flask", group = "other" },
+        { key = "flask", label = "Flask", group = "other", onlyInRaid = true },
         { key = "zanza", label = "Zanza", group = "other" },
         { key = "rum", label = "Rum", group = "other" },
         { key = "familiar", label = "Familiar", group = "other" },

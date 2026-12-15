@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.242.0", date = "2026-12-15", entries = {
+		{ title = "Flasks in raids only", author = "Fredrik", text = "Fika HUD: the buff reminder asks for a flask only inside a raid.", addons = { "Fika Planner", "Fika HUD" } },
+	} },
 	{ version = "3.241.0", date = "2026-12-15", entries = {
 		{ title = "Raid Manager hidden", author = "Fredrik", text = "Fika Addon Tweaks always hides the Raid Manager panel at the left screen edge; your raid frames stay.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.225.1", date = "2026-12-12", entries = {
 		{ title = "Faster Trends search", author = "Fredrik", text = "Typing in the Trends search no longer lags.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.225.0", date = "2026-12-12", entries = {
-		{ title = "Fika window", author = "Fredrik", text = "/fika opens one Fika window with What's new and every setting of Fika Planner, Fika HUD and Fika Tweaks in the new look.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
 }
