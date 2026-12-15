@@ -34,6 +34,7 @@ Profession routes: Alchemy, Leatherworking and Tailoring (1 to 300). Gear plans:
 | `/fp macros` | Opens the window on Tools: macro find and replace. |
 | `/fp perf` | Opens a performance report to copy (Ctrl+C) and paste in the AI chat. |
 | `/fp perf reset` | Starts the counts of `/fp perf` again from zero. |
+| `/fp listings` | At the AH: opens a report of the gear listings seen this visit and which ones the Gear tab shows, to copy and paste in the AI chat. |
 | `/fp dump` | Opens a layout report of the open window's tab to copy and paste in the AI chat: cut texts and texts out of place. |
 | `/fe` | Exports your character as text to paste into an AI chat. |
 | `/fe prof`, `/fe gear`, `/fe quests`, `/fe macros` | Exports only that part: professions, gear and talents, quests, or macros. |

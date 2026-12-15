@@ -1852,3 +1852,57 @@ function Planner.AltKitRows(plan, ownership, bands, choices)
 		ownership, plan.level, Planner.planVersion, bands, choices, rows
 	return rows
 end
+
+-- /fp listings: what the AH's browse results hold and why each gear listing with a random suffix is or is not a piece
+-- of the planned character's slot popover, to copy into the AI chat.
+function Planner.GearListingsReport()
+	local plan = Planner.ResolvePlan()
+	local report = { version = Planner.addonVersion, isAuctionHouseOpen = Planner.isAuctionHouseOpen == true, browse = {}, listings = {} }
+	local results = C_AuctionHouse and C_AuctionHouse.GetBrowseResults and C_AuctionHouse.GetBrowseResults() or {}
+	report.browseCount = #results
+	for index, result in ipairs(results) do
+		local itemKey = result.itemKey or {}
+		if index <= 25 then
+			local name, _, quality, _, requiredLevel = C_Item.GetItemInfo(itemKey.itemID or 0)
+			-- false for a missing value: a nil would end the JSON array there.
+			report.browse[index] = { itemKey.itemID or false, itemKey.itemLevel or false, itemKey.itemSuffix or false, result.minPrice or false,
+				name or false, quality or false, requiredLevel or false }
+		end
+	end
+	if not plan then
+		report.plan = "none"
+		return report
+	end
+	report.plan = { plan.classFile, plan.specName, plan.level }
+	local bands = Planner.GearBands(plan.classFile, plan.specName)
+	local ownership = Planner.CollectOwnership(plan)
+	local settings = Planner.PlanSettings(plan.characterGUID)
+	local extras = Planner.GearExtras(ownership, settings.gearAdded, settings.gearTicks)
+	local timeline = bands and Planner.GearTimeline(bands, extras)
+	local shownKeys = {}
+	for _, row in ipairs(timeline and timeline.rows or {}) do
+		for _, entry in ipairs(row.entries) do
+			if entry.item.itemKey then shownKeys[entry.key] = (shownKeys[entry.key] and (shownKeys[entry.key] .. ",") or "") .. row.key end
+		end
+	end
+	local all = Planner.GearListings()
+	local count = 0
+	for key, listing in pairs(all) do
+		count = count + 1
+		if count <= 40 and bands then
+			local itemKey = listing.itemKey
+			local suffix = Planner.randomSuffixes[itemKey.itemSuffix]
+			local slot = slotOf(itemKey.itemID)
+			local _, _, _, _, requiredLevel = C_Item.GetItemInfo(itemKey.itemID)
+			local classID, subClassID = select(6, C_Item.GetItemInfoInstant(itemKey.itemID))
+			local stats = suffix and slot and requiredLevel and suffixStats(suffix, requiredLevel, slot)
+			local bandIndex = requiredLevel and Planner.CurrentBandIndex(bands, math.max(bands[1].minLevel, requiredLevel))
+			local weights = bandIndex and (bands[bandIndex].weights or extras.weights)
+			report.listings[#report.listings + 1] = { key, listing.price, suffix and suffix.phrase or "unknown suffix", slot or "no slot",
+				classID or false, subClassID or false, requiredLevel or false, stats and weights and Planner.GearScore(stats, weights) or "no score",
+				slot and timeline and timeline.byKey[slot] and "row" or "no row", shownKeys["listing:" .. key] or "not shown" }
+		end
+	end
+	report.listingCount = count
+	return report
+end

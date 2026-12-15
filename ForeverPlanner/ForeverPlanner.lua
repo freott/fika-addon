@@ -910,6 +910,9 @@ SlashCmdList.FOREVERPLANNER = function(message)
 		showPerformance()
 	elseif message == "dump" then
 		Planner.ShowLayoutDump()
+	elseif message == "listings" then
+		Planner.Print("the AH gear listings this visit. Copy the report and paste it in the AI chat.")
+		Planner.ShowCopyText(Planner.GearListingsReport())
 	elseif message == "perf reset" then
 		Planner.ResetMeasures()
 		Planner.Print("performance counts reset.")

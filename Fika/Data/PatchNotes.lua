@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.242.1", date = "2026-12-15", entries = {
+		{ title = "Listings report", author = "Fredrik", text = "Type /fp listings at the AH to copy a report of the gear listings for the AI chat.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.242.0", date = "2026-12-15", entries = {
 		{ title = "Flasks in raids only", author = "Fredrik", text = "Fika HUD: the buff reminder asks for a flask only inside a raid.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.225.2", date = "2026-12-12", entries = {
 		{ title = "Clearer tooltip settings", author = "Fredrik", text = "The General page's tooltip settings now say what they add and where.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.225.1", date = "2026-12-12", entries = {
-		{ title = "Faster Trends search", author = "Fredrik", text = "Typing in the Trends search no longer lags.", addons = { "Fika Planner" } },
 	} },
 }
