@@ -2,12 +2,13 @@
 ## Title: Fika Addon Tweaks
 ## Group: Fika
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
-## Notes: Small changes to other addons: EllesmereUI's Quickdraw.
-## Version: 1.10.0
+## Notes: Small changes to other addons and the game: EllesmereUI's Quickdraw, hides the Raid Manager.
+## Version: 1.11.0
 ## OptionalDeps: Fika, EllesmereUI, EllesmereUIQuickdraw
 ## SavedVariables: AddonTweaksDB
 
 FikaStyle.lua
 Quickdraw_HideEmpty.lua
 Quickdraw_BagMenus.lua
+RaidManager.lua
 Settings.lua

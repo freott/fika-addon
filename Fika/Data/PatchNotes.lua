@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.241.0", date = "2026-12-15", entries = {
+		{ title = "Raid Manager hidden", author = "Fredrik", text = "Fika Addon Tweaks always hides the Raid Manager panel at the left screen edge; your raid frames stay.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
+	} },
 	{ version = "3.240.0", date = "2026-12-15", entries = {
 		{ title = "Gold making deselect", author = "Fredrik", text = "In Gold making a second click on the open recipe closes it, and none is open until you pick one.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.225.0", date = "2026-12-12", entries = {
 		{ title = "Fika window", author = "Fredrik", text = "/fika opens one Fika window with What's new and every setting of Fika Planner, Fika HUD and Fika Tweaks in the new look.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
-	} },
-	{ version = "3.224.3", date = "2026-12-12", entries = {
-		{ title = "Shared design system", author = "Fredrik", text = "Fika, Fika Planner, Fika HUD and Fika Tweaks now share one look in code; the What's new button corners now draw.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
 }
