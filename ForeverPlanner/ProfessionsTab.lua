@@ -3421,6 +3421,9 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		elseif IsModifiedClick("CHATLINK") then
 			local spellID = (data.recipe or data.step).spellID
 			if spellID then HandleModifiedItemClick(C_Spell.GetSpellLink(spellID)) end
+		elseif data.kind == "gold" and data.isOpen then
+			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+			actions.PickGoldRecipe(nil)
 		elseif data.kind == "gold" then
 			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 			actions.PickGoldRecipe(data.recipe.spellID)
@@ -5912,7 +5915,7 @@ function Planner.BuildProfessionsTab(panel)
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 		Planner.RefreshWindow()
 	end
-	-- A recipe's spell id, or in Fishing a spot name.
+	-- A recipe's spell id, or in Fishing a spot name; nil closes the open recipe.
 	function actions.PickGoldRecipe(pick)
 		Planner.WindowState().goldRecipeByRoute[current.route.name] = pick
 		Planner.RefreshWindow()
@@ -6148,8 +6151,6 @@ function Planner.BuildProfessionsTab(panel)
 		for _, entry in ipairs(entries) do
 			if entry.recipe.spellID == windowState.goldRecipeByRoute[routeData.name] then picked = entry end
 		end
-		-- Only a click saves the pick: the first draw can come before the prices and item data, and the top changes.
-		picked = picked or entries[1]
 		-- Without a count of your own, the crafts the AH takes: those that sell at AH, else 20.
 		local auctionCount = picked and picked.money.sellsTo == "ah" and Planner.AuctionSalesCount(picked.recipe)
 		local crafts = windowState.goldCraftsByRoute[routeData.name]

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.240.0", date = "2026-12-15", entries = {
+		{ title = "Gold making deselect", author = "Fredrik", text = "In Gold making a second click on the open recipe closes it, and none is open until you pick one.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.239.0", date = "2026-12-14", entries = {
 		{ title = "Raid buff warning", author = "Fredrik", text = "Fika HUD: in a raid, buff reminders show 6 minutes before a buff ends.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.224.3", date = "2026-12-12", entries = {
 		{ title = "Shared design system", author = "Fredrik", text = "Fika, Fika Planner, Fika HUD and Fika Tweaks now share one look in code; the What's new button corners now draw.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
-	} },
-	{ version = "3.224.2", date = "2026-12-12", entries = {
-		{ title = "Real reminder tooltips", author = "Fredrik", text = "Fika HUD: hovering a buff reminder icon shows the game's own item or spell tooltip, with the slot, bag count and right-click hint under it.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
 }
