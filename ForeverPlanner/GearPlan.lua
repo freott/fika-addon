@@ -1361,7 +1361,10 @@ function Planner.GearRowChoices(timeline, row, rowTicks)
 		if compared then
 			local comparedScore = scoreAt(compared.entry, choice.bandIndex)
 			choice.above, choice.upgrade = compared, choice.score - comparedScore
-			choice.percent = comparedScore > 0 and choice.upgrade / comparedScore or nil
+			-- Against a piece that scores 0 (only armor) any gain is endless: math.huge, shown as the plain score gain.
+			if comparedScore > 0 then choice.percent = choice.upgrade / comparedScore
+			elseif choice.upgrade > 0 then choice.percent = math.huge
+			else choice.percent = 0 end
 		end
 		if choice.isTicked then tickedAbove = choice end
 	end

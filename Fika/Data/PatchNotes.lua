@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.242.2", date = "2026-12-16", entries = {
+		{ title = "Upgrade bar fix", author = "Fredrik", text = "Gear pieces now show their upgrade bar when the worn piece has no stats.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.242.1", date = "2026-12-15", entries = {
 		{ title = "Listings report", author = "Fredrik", text = "Type /fp listings at the AH to copy a report of the gear listings for the AI chat.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.226.0", date = "2026-12-12", entries = {
 		{ title = "Fika Addon Tweaks", author = "Fredrik", text = "Fika Tweaks is now Fika Addon Tweaks, and its Angleur cast on key down is gone: the Fika Planner Fish key does that job.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
-	} },
-	{ version = "3.225.2", date = "2026-12-12", entries = {
-		{ title = "Clearer tooltip settings", author = "Fredrik", text = "The General page's tooltip settings now say what they add and where.", addons = { "Fika Planner" } },
 	} },
 }

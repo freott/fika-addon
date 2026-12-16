@@ -876,7 +876,8 @@ local function upgradeColor(percent)
 	if percent < 0.50 then return "upgradeLarge" end
 	return "upgradeHuge"
 end
-local function percentText(percent)
+local function percentText(percent, upgrade)
+	if percent == math.huge then return string.format("+%.1f", upgrade) end
 	local rounded = math.floor(math.abs(percent) * 100 + 0.5)
 	if rounded == 0 then return "0%" end
 	return (percent > 0 and "+" or "-") .. rounded .. "%"
@@ -1192,7 +1193,7 @@ local function buildSlotPopover(parent, handlers)
 			else row.bar:SetPoint("RIGHT", row.trackFrame, "LEFT", half, 0) end
 			row.trackFrame:ClearAllPoints()
 			row.trackFrame:SetPoint("LEFT", row, "TOPLEFT", upgradeLeft, -middle)
-			row.upgrade:SetText(percentText(percent))
+			row.upgrade:SetText(percentText(percent, look.choice.upgrade))
 			Style.SetTextColor(row.upgrade, math.abs(percent) < 0.005 and "faint" or colorName)
 			row.upgrade:ClearAllPoints()
 			row.upgrade:SetPoint("LEFT", row, "TOPLEFT", upgradeLeft + upgradeBarWidth + 8, -middle)
@@ -1287,7 +1288,7 @@ local function buildSlotPopover(parent, handlers)
 				button.hint:SetShown(item.hint ~= nil)
 				local buttonWidth = 30 + textWidthOf(measure, button.label:GetText()) + 14
 				if item.hint then
-					button.hint:SetText(percentText(item.hint))
+					button.hint:SetText(percentText(item.hint, item.hintUpgrade))
 					Style.SetTextColor(button.hint, upgradeColor(item.hint))
 					button.hint:ClearAllPoints()
 					button.hint:SetPoint("LEFT", 30 + textWidthOf(measure, button.label:GetText()) + 8, 0)
@@ -2014,13 +2015,14 @@ function Planner.BuildGearTab(panel)
 			if isOpen then
 				items[#items + 1] = { kind = "group", groupKey = run.key, looks = run.looks }
 			else
-				local hint
+				local hint, hintUpgrade
 				for _, look in ipairs(run.looks) do
-					local percent = look.choice.percent
+					local percent, upgrade = look.choice.percent, look.choice.upgrade
 					-- Only a piece you can buy or craft: a quest or drop upgrade would promise what the defaults skip.
-					if not look.tier and percent and percent >= 0.005 and (not hint or percent > hint) then hint = percent end
+					if not look.tier and percent and percent >= 0.005
+						and (not hint or percent > hint or (percent == hint and upgrade > hintUpgrade)) then hint, hintUpgrade = percent, upgrade end
 				end
-				items[#items + 1] = { kind = "fold", groupKey = run.key, count = #run.looks, hint = hint }
+				items[#items + 1] = { kind = "fold", groupKey = run.key, count = #run.looks, hint = hint, hintUpgrade = hintUpgrade }
 			end
 			run = nil
 		end
