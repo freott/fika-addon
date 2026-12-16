@@ -9,6 +9,9 @@ local Style = Planner.Style
 local listWidth, rowHeight, sparkWidth, sparkHeight = 336, 56, 64, 24
 local searchHeight, maxResults = 36, 30
 local groupHeight = 36
+local footerHeight = 48
+-- A list row's price older than this shows its age in amber.
+local oldPriceSeconds = 24 * 3600
 local chartHeight, axisHeight, valueRoom = 200, 24, 64
 local barRowHeight, barHeight, barLabelWidth, barValueWidth = 30, 10, 48, 70
 local cellHeight, cellGap, dayLabelWidth, gridMinCell = 30, 4, 36, 58
@@ -1142,7 +1145,58 @@ function Planner.BuildTrendsTab(panel)
 	listCard:SetWidth(listWidth)
 	local listScroll = Style.ScrollArea(listCard)
 	listScroll:SetPoint("TOPLEFT", 8, -12 - searchHeight - 8)
-	listScroll:SetPoint("BOTTOMRIGHT", -14, 8)
+	listScroll:SetPoint("BOTTOMRIGHT", -14, 8 + footerHeight)
+	-- Under the list: when the tracked items were last scanned, and Scan AH. While it runs, a 2 px gold bar of the answers
+	-- on the line above.
+	local footer = CreateFrame("Frame", nil, listCard)
+	footer:SetPoint("BOTTOMLEFT", 12, 8)
+	footer:SetPoint("BOTTOMRIGHT", -12, 8)
+	footer:SetHeight(footerHeight)
+	local footerLine = Style.Hairline(footer)
+	footerLine:SetPoint("TOPLEFT")
+	footerLine:SetPoint("TOPRIGHT")
+	local scanBar = Style.Bar(footer, 2)
+	scanBar:SetPoint("TOPLEFT")
+	scanBar:SetPoint("TOPRIGHT")
+	scanBar:Hide()
+	local scanButton = Style.Button(footer, "Scan AH", "secondary", function()
+		if Planner.StartTrendScan() then Planner.RefreshWindow() end
+	end, "reset")
+	scanButton:SetPoint("RIGHT", 0, -4)
+	local scannedLabel = Style.Text(footer, Style.size.caption, "textDim")
+	scannedLabel:SetPoint("LEFT", 0, -4)
+	scannedLabel:SetPoint("RIGHT", scanButton, "LEFT", -8, 0)
+	scannedLabel:SetJustifyH("LEFT")
+	scanButton:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Scan AH")
+		if not Planner.isAuctionHouseOpen then
+			GameTooltip:AddLine("Open the Auction House", 1, 1, 1)
+		elseif InCombatLockdown() then
+			GameTooltip:AddLine("Not in combat", 1, 1, 1)
+		else
+			local groups = Planner.TrendScanGroups()
+			GameTooltip:AddDoubleLine("Cooldown crafts and reagents", #groups.cooldowns, 1, 1, 1, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Essences", #groups.essences, 1, 1, 1, 1, 1, 1)
+			if #groups.favorites > 0 then GameTooltip:AddDoubleLine("Favorites", #groups.favorites, 1, 1, 1, 1, 1, 1) end
+		end
+		Style.ShowTooltip()
+	end)
+	scanButton:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	-- Every refresh, also one that redraws nothing else: the answers come one by one and the AH opens and closes.
+	local function drawFooter()
+		local answered, total = Planner.TrendScanProgress()
+		scanBar:SetShown(answered ~= nil)
+		if answered then
+			scanBar:SetProgress(answered / total)
+			scanButton:SetLabel(answered .. " / " .. total)
+		else
+			scanButton:SetLabel("Scan AH")
+		end
+		scanButton:SetEnabled(Planner.isAuctionHouseOpen and answered == nil and not InCombatLockdown())
+		local scanAt = Planner.TrendScanAt()
+		scannedLabel:SetText(scanAt and ("Scanned " .. Planner.PeopleAgoText(scanAt)) or "No scan yet")
+	end
 	local searchBox = Style.EditBox(listCard, "Search AH items")
 	searchBox:SetHeight(searchHeight)
 	searchBox:SetPoint("TOPLEFT", 12, -12)
@@ -1412,6 +1466,13 @@ function Planner.BuildTrendsTab(panel)
 						valueText = profitText(trend.lastProfit)
 					end
 					drawSpark(row, trend, isItem)
+					-- The age of the value the row shows: an item's own price, a craft's profit from it and its reagents.
+					local shownSeenAt = isItem and trend.lastSell and trend.sellSeenAt or not isItem and trend.lastProfit and trend.seenAt
+					local priceAge = shownSeenAt and time() - shownSeenAt
+					if priceAge and priceAge >= oldPriceSeconds then
+						local days = math.floor(priceAge / 86400)
+						valueText = valueText .. "  " .. Style.Colorize("amber", days == 1 and "1 day" or (days .. " days"))
+					end
 				end
 				row.name:SetText(nameText)
 				row.value:SetText(valueText)
@@ -1544,6 +1605,7 @@ function Planner.BuildTrendsTab(panel)
 	end
 
 	return function()
+		drawFooter()
 		local width = detail:GetWidth()
 		local pageKey = page and (page.itemID .. ":" .. tostring(page.spellID)) or "compare"
 		local key = table.concat({ pageKey, #backPages, selectedRange, bestDaySide, Planner.priceVersion, Planner.priceLogVersion, math.floor(width),

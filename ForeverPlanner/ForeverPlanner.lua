@@ -257,8 +257,8 @@ local function isWindowShown()
 end
 local function isPriceOnly(reasons)
 	for reason in pairs(reasons) do
-		-- The Selling checks' answers come every few seconds at the AH, like prices.
-		if reason ~= "prices" and reason ~= "listings" and reason ~= "selling" then return false end
+		-- The Selling checks' answers come every few seconds at the AH, like prices, and so do the Trends scan's.
+		if reason ~= "prices" and reason ~= "listings" and reason ~= "selling" and reason ~= "trendScan" then return false end
 	end
 	return true
 end

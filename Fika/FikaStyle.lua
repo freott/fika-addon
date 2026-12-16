@@ -538,6 +538,8 @@ function Style.Button(parent, text, kind, onClick, glyphName, height)
 		end
 	end
 	button:HookScript("OnShow", showShadow)
+	-- An off button still shows its tooltip: it often says why it is off.
+	if button.SetMotionScriptsWhileDisabled then button:SetMotionScriptsWhileDisabled(true) end
 	-- Paints only when what it reads changed: SetEnabled fires OnEnable on every redraw.
 	local paintedLook, paintedState
 	local function paint()

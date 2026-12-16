@@ -557,7 +557,7 @@ end
 
 -- days: how many days the lines cover, nil for all. Returns { firstDay, today, dayZero (a day's time is dayZero + day *
 -- 86400), reagentRows, sell = day -> price, high = day -> Auctionator's highest, reagents = day -> cost, reagentPrices =
--- day -> { price per reagent }, scans = day -> list of times, lastSell, lastSellDay, lastScanAt, lastReagentPrices, usual (AH usual around
+-- day -> { price per reagent }, scans = day -> list of times, lastSell, lastSellDay, lastScanAt, sellSeenAt (the craft's own), seenAt (also its reagents'), lastReagentPrices, usual (AH usual around
 -- the last day with a price, whatever the range), lastCost, lastProfit (one craft after the AH cut, at the last prices:
 -- the last scan of a day, not its lowest) }.
 function Planner.PriceTrend(craft, days)
@@ -619,6 +619,21 @@ function Planner.PriceTrend(craft, days)
 			table.insert(trend.scans[day], samples[index])
 		end
 		trend.lastScanAt = samples[index]
+	end
+
+	-- When its oldest price was seen: the craft or a reagent, each at its newest (the list's amber age).
+	local function seenAt(itemID, lows)
+		local itemSamples = samplesOf(itemID)
+		local sampleAt, lowDay = itemSamples[#itemSamples - 1], latestDay(lows)
+		-- Auctionator keeps only the day: its end, at the latest now.
+		if lowDay and (not sampleAt or lowDay > dayOf(sampleAt)) then return math.min(time(), scanDayZero + (lowDay + 1) * 86400) end
+		return sampleAt
+	end
+	trend.sellSeenAt = seenAt(craft.itemID, sellLows)
+	trend.seenAt = trend.sellSeenAt
+	for index, reagent in ipairs(trend.seenAt and reagents or {}) do
+		local reagentAt = seenAt(reagent.itemID, reagentLows[index])
+		if reagentAt and reagentAt < trend.seenAt then trend.seenAt = reagentAt end
 	end
 
 	trendCache[key] = { priceVersion = Planner.priceVersion, logVersion = Planner.priceLogVersion, today = today, gameReagentsVersion = Planner.gameReagentsVersion, trend = trend }
@@ -1123,6 +1138,94 @@ function Planner.AHDeals()
 	return lastDeals.result
 end
 
+
+----------------------------------------------------------------------------------------------------
+-- Scan AH on the Trends tab: the planner's own lowest listing searches of every tracked item
+----------------------------------------------------------------------------------------------------
+-- The items each group of the left list scans, each once: essences, cooldown crafts and their reagents, favorites.
+function Planner.TrendScanGroups()
+	local isAdded, groups = {}, { essences = {}, cooldowns = {}, favorites = {} }
+	local function add(list, itemID)
+		if isAdded[itemID] then return end
+		isAdded[itemID], list[#list + 1] = true, itemID
+	end
+	for _, craft in ipairs(Planner.trendCrafts) do
+		if craft.isItem then add(groups.essences, craft.itemID) end
+	end
+	for _, craft in ipairs(Planner.trendCrafts) do
+		if not craft.isItem then
+			add(groups.cooldowns, craft.itemID)
+			for _, reagent in ipairs(craftReagents(craft)) do add(groups.cooldowns, reagent.itemID) end
+		end
+	end
+	for _, favorite in ipairs(Planner.FavoriteItems()) do add(groups.favorites, favorite.itemID) end
+	return groups
+end
+
+-- { itemIDs, isAsked, isAnswered, answered, startedAt, visit } while a scan waits for answers. Its own answers: another
+-- search of the same item (the Selling checks) starts that item's answer over in Auction.lua, never the scan's count.
+local trendScan
+
+local function endTrendScan(isSaved)
+	if isSaved then
+		ForeverPlannerDB.trendScans = ForeverPlannerDB.trendScans or {}
+		ForeverPlannerDB.trendScans[GetRealmName()] = trendScan.startedAt
+	end
+	trendScan = nil
+	Planner.RequestRefresh("trendScan")
+end
+
+-- A scan belongs to its AH visit: one that outlived it (the AH closed while the tab was hidden) ends unsaved.
+local function isScanVisitOver(scan)
+	return not Planner.isAuctionHouseOpen or scan.visit ~= Planner.auctionVisit
+end
+
+-- Every lowest listing answer, and every search that counts as answered after 10 s (Auction.lua).
+function Planner.NoteTrendScanAnswer(itemID)
+	local scan = trendScan
+	if not (scan and scan.isAsked[itemID] and not scan.isAnswered[itemID]) then return end
+	if isScanVisitOver(scan) then
+		endTrendScan(false)
+		return
+	end
+	scan.isAnswered[itemID], scan.answered = true, scan.answered + 1
+	if scan.answered >= #scan.itemIDs then endTrendScan(true) else Planner.RequestRefresh("trendScan") end
+end
+
+-- Only at AH, from a click, never in combat.
+function Planner.StartTrendScan()
+	if not Planner.isAuctionHouseOpen or InCombatLockdown() then return false end
+	local groups, itemIDs, isAsked = Planner.TrendScanGroups(), {}, {}
+	for _, group in ipairs({ groups.cooldowns, groups.essences, groups.favorites }) do
+		for _, itemID in ipairs(group) do itemIDs[#itemIDs + 1], isAsked[itemID] = itemID, true end
+	end
+	local scan = { itemIDs = itemIDs, isAsked = isAsked, isAnswered = {}, answered = 0, startedAt = time(), visit = Planner.auctionVisit }
+	trendScan = scan
+	-- A search can wait for ever (an item key that never loads): the scan ends after 10 s plus 2 s an item, saved.
+	C_Timer.After(10 + 2 * #itemIDs, function()
+		if trendScan == scan then endTrendScan(not isScanVisitOver(scan)) end
+	end)
+	Planner.SearchLowestListings(itemIDs, true)
+	return true
+end
+
+-- answered, total while a scan runs this AH visit, else nil.
+function Planner.TrendScanProgress()
+	if not trendScan then return nil end
+	if isScanVisitOver(trendScan) then
+		trendScan = nil
+		return nil
+	end
+	return trendScan.answered, #trendScan.itemIDs
+end
+
+-- The last Scan AH at this realm, or Auctionator's full scan when that is newer: both search every tracked item.
+function Planner.TrendScanAt()
+	local scanAt = (ForeverPlannerDB.trendScans or {})[GetRealmName()]
+	local fullScanAt = Planner.AuctionatorScanTime()
+	if scanAt and fullScanAt then return math.max(scanAt, fullScanAt) end
+	return scanAt or fullScanAt
+end
 
 ----------------------------------------------------------------------------------------------------
 -- Profit per day of each cooldown
