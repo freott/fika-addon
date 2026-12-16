@@ -361,6 +361,8 @@ function Planner.IsBlizzardSearchPending()
 end
 -- Kept after the AH closes, until a reload, so the Professions tab can say "checked 3 min ago". false: none listed.
 local checkedPrices, checkedAt, answeredItemIDs = {}, {}, {}
+-- GetTime() of each item's last answer this AH visit, for the tooltip refetch.
+local answeredAt = {}
 
 -- True when the lowest listing changed.
 local function rememberChecked(itemID, lowest)
@@ -370,7 +372,7 @@ local function rememberChecked(itemID, lowest)
 	-- A new step of the AH watch's line redraws too, also when the price was read before.
 	local isWatchChanged = Planner.NoteWatchPrice(itemID, lowest)
 	lowestListings[itemID] = lowest
-	checkedPrices[itemID], checkedAt[itemID], answeredItemIDs[itemID] = lowest or false, time(), true
+	checkedPrices[itemID], checkedAt[itemID], answeredItemIDs[itemID], answeredAt[itemID] = lowest or false, time(), true, GetTime()
 	Planner.NoteTrendScanAnswer(itemID)
 	return isChanged or isWatchChanged
 end
@@ -422,7 +424,7 @@ local function sendQueuedSearches()
 			searchedItemIDs[itemID] = searched
 			C_Timer.After(10, function()
 				if searchedItemIDs[itemID] == searched and not answeredItemIDs[itemID] then
-					answeredItemIDs[itemID] = true
+					answeredItemIDs[itemID], answeredAt[itemID] = true, GetTime()
 					if checkedPrices[itemID] == nil then checkedPrices[itemID] = false end
 					Planner.NoteTrendScanAnswer(itemID)
 					Planner.RequestRefresh("prices")
@@ -491,21 +493,54 @@ function Planner.IsItemKeyLoaded(itemID)
 	return C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(itemID)) ~= nil
 end
 
+-- Shift on an item tooltip at AH (Planner.RefetchPrices): itemID to the GetTime() its price was asked again. The
+-- tooltip shows a loader until an answer newer than that (answeredAt), or for refetchWaitSeconds: one answer time
+-- (10 s) and a little more.
+local refetchedAt = {}
+local refetchFreshSeconds, refetchWaitSeconds = 30, 11
+
+function Planner.IsPriceRefetching(itemID)
+	local askedAt = refetchedAt[itemID]
+	return askedAt ~= nil and Planner.isAuctionHouseOpen and (answeredAt[itemID] or -math.huge) < askedAt and GetTime() - askedAt < refetchWaitSeconds
+end
+
+local function isOwnSearchWaiting(itemID)
+	return searchedItemIDs[itemID] ~= nil and not answeredItemIDs[itemID]
+end
+
+-- Items a refetch bulk search did not answer get their own search, unless one already waits.
+local function refetchOneByOne(itemIDs)
+	if InCombatLockdown() then return end
+	local missing, now = {}, GetTime()
+	for _, itemID in ipairs(itemIDs) do
+		if Planner.IsPriceRefetching(itemID) and not isOwnSearchWaiting(itemID) then
+			missing[#missing + 1], refetchedAt[itemID] = itemID, now
+		end
+	end
+	if missing[1] then Planner.SearchLowestListings(missing, true) end
+end
+
 -- Without its answer the pass searches its items one by one (Selling.lua). isTimedOut: none came in 10 s, so this visit
 -- sends no more. Another browse replaced the results: a gear browse waiting goes at the next ready.
 local function endBulk(isTimedOut)
 	local bulk = pendingBulk
 	pendingBulk = nil
+	-- A refetch asks for a few items that may all be unlisted, so its empty answer leaves bulk searches on.
+	if bulk.isRefetch then
+		refetchOneByOne(bulk.itemIDs)
+		return
+	end
 	if isTimedOut then unansweredBulkVisit = Planner.auctionVisit end
 	Planner.NoteLowestPricesUnanswered(bulk.itemIDs)
 end
 
-function Planner.SearchLowestPrices(itemIDs)
+-- isRefetch: a tooltip's Shift asked, so the items it misses get their own search.
+function Planner.SearchLowestPrices(itemIDs, isRefetch)
 	local auctionHouse, itemKeys, isAsked = C_AuctionHouse, {}, {}
 	for _, itemID in ipairs(itemIDs) do
 		itemKeys[#itemKeys + 1], isAsked[itemID] = auctionHouse.MakeItemKey(itemID), true
 	end
-	local bulk = { itemIDs = itemIDs, isAsked = isAsked }
+	local bulk = { itemIDs = itemIDs, isAsked = isAsked, isRefetch = isRefetch }
 	pendingBulk = bulk
 	pcall(auctionHouse.SearchForItemKeys, itemKeys, { { sortOrder = Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } })
 	C_Timer.After(10, function()
@@ -539,12 +574,43 @@ local function answerBulk()
 		if (lowest or isFull) and not isOwnSearchWaiting then
 			noteSearchAnswer(itemID)
 			isChanged = rememberChecked(itemID, lowest) or isChanged
-			Planner.NoteLowestPriceAnswer(itemID)
+			if not bulk.isRefetch then Planner.NoteLowestPriceAnswer(itemID) end
 		end
 	end
+	if bulk.isRefetch then refetchOneByOne(bulk.itemIDs) end
 	sendQueuedSearches()
 	if isChanged then Planner.RequestRefresh("prices") end
 	return true
+end
+
+-- Shift on an item tooltip at AH (CraftCost.lua): the reagents and the product, one bulk search when AH takes it, else
+-- one by one. A price checked in the last 30 s or already asked is not asked again. Gear and items whose key info is
+-- not loaded get their own search.
+function Planner.RefetchPrices(itemIDs)
+	if not Planner.isAuctionHouseOpen or InCombatLockdown() or Planner.IsAuctionBusy() then return end
+	local now, openItemID, bulkItemIDs, ownItemIDs = GetTime(), Planner.OpenBuyItemID(), {}, {}
+	for _, itemID in ipairs(itemIDs) do
+		local isFresh = answeredAt[itemID] and now - answeredAt[itemID] < refetchFreshSeconds
+		if Planner.IsPriceRefetching(itemID) then
+			-- Asked already.
+		elseif isOwnSearchWaiting(itemID) then
+			-- Its own search (the AH watch, a Buy row, Check AH) answers for the loader too.
+			refetchedAt[itemID] = now
+		elseif not isFresh then
+			refetchedAt[itemID] = now
+			local classID = select(6, C_Item.GetItemInfoInstant(itemID))
+			-- The open Buy row needs its listings, gear its item level: like the AH watch's bulk (Selling.lua).
+			local isOwnSearch = classID == Enum.ItemClass.Weapon or classID == Enum.ItemClass.Armor or itemID == openItemID
+				or not Planner.IsItemKeyLoaded(itemID)
+			if isOwnSearch then ownItemIDs[#ownItemIDs + 1] = itemID else bulkItemIDs[#bulkItemIDs + 1] = itemID end
+		end
+	end
+	if bulkItemIDs[1] and Planner.CanSearchLowestPrices() then
+		Planner.SearchLowestPrices(bulkItemIDs, true)
+	else
+		for _, itemID in ipairs(bulkItemIDs) do ownItemIDs[#ownItemIDs + 1] = itemID end
+	end
+	if ownItemIDs[1] then Planner.SearchLowestListings(ownItemIDs, true) end
 end
 
 function Planner.ListingSearchProgress(itemIDs)
@@ -694,7 +760,7 @@ function Planner.HandleSellEvent(event, ...)
 	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
 		sendQueuedSearches()
 	elseif event == "AUCTION_HOUSE_CLOSED" then
-		lowestListings, searchedItemIDs, searchQueue, answeredItemIDs, quietItemIDs, buyListings = {}, {}, {}, {}, {}, {}
+		lowestListings, searchedItemIDs, searchQueue, answeredItemIDs, quietItemIDs, buyListings, refetchedAt, answeredAt = {}, {}, {}, {}, {}, {}, {}, {}
 		Planner.CloseBuyListings()
 		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk = {}, nil, {}, nil, nil
 		Planner.priceVersion = Planner.priceVersion + 1

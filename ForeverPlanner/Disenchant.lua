@@ -294,6 +294,7 @@ end
 -- removed: turned off, it returns at once, and after a /reload it is not added at all.
 local function clearCraftLines(tooltip)
 	tooltip.fikaCraftLines, tooltip.fikaCraftShift, tooltip.fikaCraftMoney, tooltip.fikaDisenchantShift = nil, nil, nil, nil
+	Planner.ClearCraftRows(tooltip)
 end
 
 -- A shown tooltip is never built again by the game unless its owner has UpdateTooltip (bags, Blizzard AH rows), so

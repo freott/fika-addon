@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.245.0", date = "2026-12-16", entries = {
+		{ title = "Craft cost refetch", author = "Fredrik", text = "Holding Shift on an item at AH fetches fresh reagent prices, with a loader on each reagent until its price comes.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.244.0", date = "2026-12-16", entries = {
 		{ title = "Trends Scan AH", author = "Fredrik", text = "Trends has a Scan AH button that checks only its own items, and old prices show their age in amber.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.228.0", date = "2026-12-12", entries = {
 		{ title = "Show more results", author = "Fredrik", text = "The Trends search has a Show 30 more button under the results.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.227.2", date = "2026-12-12", entries = {
-		{ title = "Search finds all items", author = "Fredrik", text = "The Trends search finds every AH item again and shows a loader while item names load.", addons = { "Fika Planner" } },
 	} },
 }

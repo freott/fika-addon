@@ -501,6 +501,19 @@ local function isAuctionBusy()
 	return isBrowsing() or Planner.isAuctionatorSearching or Planner.IsAuctionatorScanning() or Planner.BuyBlocker() ~= nil
 end
 
+-- A search would take the message system a post needs.
+local function isPostWaiting()
+	for _, pending in pairs(pendingByItem) do
+		if pending.kind == "post" then return true end
+	end
+	return false
+end
+
+-- An item tooltip's Shift refetch (Auction.lua) asks nothing then, like the checks.
+function Planner.IsAuctionBusy()
+	return isAuctionBusy() or isPostWaiting()
+end
+
 local function checkNext()
 	-- The last view the window or the badge built: a new price does not change which items are checked.
 	local view = viewCache.view or Planner.SellingRows()
@@ -518,10 +531,8 @@ local function checkNext()
 		return
 	end
 	setStatus("live")
-	-- A search would take the message system a post needs: the checks wait while a post waits for its answer.
-	local isPostWaiting = false
-	for _, pending in pairs(pendingByItem) do isPostWaiting = isPostWaiting or pending.kind == "post" end
-	if isPostWaiting or not isAuctionReady() or Planner.IsBlizzardSearchPending() then
+	-- The checks wait while a post waits for its answer.
+	if isPostWaiting() or not isAuctionReady() or Planner.IsBlizzardSearchPending() then
 		scheduleTick(minGapSeconds)
 		return
 	end
