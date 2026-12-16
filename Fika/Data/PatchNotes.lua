@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.243.0", date = "2026-12-16", entries = {
+		{ title = "Clearer cooldown notice", author = "Fredrik", text = "The Cooldown ready notice shows the craft first, and Buy sits next to the reagent it buys.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.242.2", date = "2026-12-16", entries = {
 		{ title = "Upgrade bar fix", author = "Fredrik", text = "Gear pieces now show their upgrade bar when the worn piece has no stats.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.227.0", date = "2026-12-12", entries = {
 		{ title = "Way radio buttons", author = "Fredrik", text = "The Selling tab's Sell at choice is now radio buttons, and AH is off for soulbound items.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
-	} },
-	{ version = "3.226.0", date = "2026-12-12", entries = {
-		{ title = "Fika Addon Tweaks", author = "Fredrik", text = "Fika Tweaks is now Fika Addon Tweaks, and its Angleur cast on key down is gone: the Fika Planner Fish key does that job.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
 }
