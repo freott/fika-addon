@@ -161,7 +161,8 @@ function Planner.HoldBuyTarget(holder, state)
 end
 
 -- A row's Buy at AH: "Buy" buys what is missing, the arrow on its right opens the listings. A gear listing with a
--- suffix has no arrow: the item's search lists the other suffixes too.
+-- suffix has no arrow: the item's search lists the other suffixes too. isCountShown (Cheap at AH): "Buy 8", the count
+-- it buys.
 function Planner.CreateRowBuy(parent, width)
 	local rowBuy = Style.Button(parent, "Buy", "quiet", function(self) Planner.StartPurchase(self.request) end, nil, buyHeight)
 	rowBuy.more = CreateFrame("Button", nil, rowBuy)
@@ -182,13 +183,13 @@ function Planner.CreateRowBuy(parent, width)
 	Style.SetTooltip(rowBuy, function(self) return self.blocker and "Buy " .. self.request.count or nil, self.blocker end)
 	holdWhileHovered(rowBuy)
 	holdWhileHovered(rowBuy.more)
-	function rowBuy:Fill(shoppingRow, shownWidth)
+	function rowBuy:Fill(shoppingRow, shownWidth, isCountShown)
 		local hasMore = shoppingRow.itemKey == nil
 		local blocker = Planner.BuyBlocker()
 		local isHeld = self.request and self.request.itemID == shoppingRow.itemID and isBuyHeld()
 		if not isHeld then self.request = Planner.RowPurchase(shoppingRow) end
 		self.blocker = blocker
-		self:SetLabel("Buy")
+		self:SetLabel(isCountShown and ("Buy " .. self.request.count) or "Buy")
 		self:SetWidth(shownWidth or width)
 		self.label:SetPoint("CENTER", hasMore and -moreWidth / 2 or 0, 0)
 		self:SetEnabled(blocker == nil)
@@ -290,6 +291,7 @@ function Planner.CreateBuyListings(parent)
 		if not hasListings then
 			for _, line in ipairs(self.lines) do line:Hide() end
 			local answered = Planner.ListingSearchProgress({ shoppingRow.itemID })
+			self.totalCost = nil
 			self.status:SetText((entry or answered > 0) and "None listed now" or "Searching AH")
 			self.status:ClearAllPoints()
 			self.status:SetPoint("TOPRIGHT", self, "TOPLEFT", totalRight, -4)
@@ -303,6 +305,7 @@ function Planner.CreateBuyListings(parent)
 		self.eachHead:ClearAllPoints()
 		self.eachHead:SetPoint("TOPRIGHT", self, "TOPLEFT", eachRight, -2)
 		local taken, cost = takenListings(listings, amount)
+		self.totalCost = cost
 		local usual = Planner.WatchUsualPrice(shoppingRow.itemID)
 		local y = 22
 		for index, part in ipairs(taken) do

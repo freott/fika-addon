@@ -955,8 +955,9 @@ function Planner.RefillRows(rows)
 	return refillRows
 end
 
--- The rows under half for the logged-in character at its level, its own plan (not "Plan for"): for the refill notice.
-function Planner.RefillRowsNow()
+-- The carry rows of the logged-in character at its level, its own plan (not "Plan for"), camps last: for the refill
+-- and Cheap at AH notices.
+function Planner.CarryRowsNow()
 	local plan = Planner.ResolvePlan(true)
 	local consumablePlan = Planner.ConsumablePlan(plan.classFile)
 	if not consumablePlan then return {} end
@@ -967,7 +968,12 @@ function Planner.RefillRowsNow()
 	local rows, campRows = Planner.BandRows(plan, consumablePlan, band, Planner.CollectOwnership(plan), Planner.ReadProfessions(),
 		Planner.MainHandWeaponKind(plan))
 	for _, campRow in ipairs(campRows) do rows[#rows + 1] = campRow end
-	return Planner.RefillRows(rows)
+	return rows
+end
+
+-- The rows under half for the logged-in character at its level: for the refill notice.
+function Planner.RefillRowsNow()
+	return Planner.RefillRows(Planner.CarryRowsNow())
 end
 
 -- The items of the logged-in character's carry rows at its level: the plan's picks not removed, and the added items. A

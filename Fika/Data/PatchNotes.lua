@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.246.0", date = "2026-12-16", entries = {
+		{ title = "Cheap at AH", author = "Fredrik", text = "At AH a notice lists your consumables that cost 20% or more under their usual price, with Buy, also when you already have enough.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.245.0", date = "2026-12-16", entries = {
 		{ title = "Craft cost refetch", author = "Fredrik", text = "Holding Shift on an item at AH fetches fresh reagent prices, with a loader on each reagent until its price comes.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.229.0", date = "2026-12-13", entries = {
 		{ title = "Ammo group", author = "Fredrik", text = "Consumables has an Ammo group with every arrow and bullet, and searching \"arrow\" finds them.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.228.0", date = "2026-12-12", entries = {
-		{ title = "Show more results", author = "Fredrik", text = "The Trends search has a Show 30 more button under the results.", addons = { "Fika Planner" } },
 	} },
 }

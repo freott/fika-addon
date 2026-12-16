@@ -161,13 +161,14 @@ local function createTile(parent, owner)
 	tile.vendorGlyph:SetPoint("RIGHT", tile.vendorText, "LEFT", -4, 0)
 	tile.mainButton = createTileButton(tile, false)
 	tile.outlinedButton = createTileButton(tile, true)
-	-- What the AH costs more than the vendor: a red tinted badge on the gold button's top-right corner, solid under its tint.
+	-- A badge on the gold button's top-right corner, solid under its tint: red with what the AH costs more than the
+	-- vendor, green with how far under AH usual the buy is (Cheap at AH).
 	tile.extraBadge = CreateFrame("Frame", nil, tile)
 	tile.extraBadge:SetHeight(18)
 	tile.extraBadge:SetFrameLevel(tile.mainButton:GetFrameLevel() + 2)
 	tile.extraBadge:SetPoint("RIGHT", tile.mainButton, "TOPRIGHT", 0, 0)
 	Style.Pill(tile.extraBadge, 18, "panel2", 1)
-	Style.Pill(tile.extraBadge, 18, "redHi", 0.2, "BORDER")
+	tile.extraBadge.tint = Style.Pill(tile.extraBadge, 18, "redHi", 0.2, "BORDER")
 	tile.extraBadge.label = Style.Text(tile.extraBadge, Style.size.caption, "redHi", true)
 	tile.extraBadge.label:SetPoint("CENTER")
 	tile.extraBadge:Hide()
@@ -238,7 +239,7 @@ local function createTile(parent, owner)
 end
 
 -- The tile's buttons, top down: each { text, isOutlined, blocker, action (the purchase request), vendorOffer (a buy at
--- the open vendor), extra (the badge's text, gold button only) }, under an optional vendor line. Returns the bottom of the last one and the widest part.
+-- the open vendor), extra (the badge's text, gold button only), extraColor (its color, red when nil) }, under an optional vendor line. Returns the bottom of the last one and the widest part.
 local function placeTileButtons(tile, vendorText, buttons)
 	tile.vendorText:SetShown(vendorText ~= nil)
 	tile.vendorGlyph:SetShown(vendorText ~= nil)
@@ -262,6 +263,8 @@ local function placeTileButtons(tile, vendorText, buttons)
 		if spec.extra then
 			y = y + 8
 			tile.extraBadge.label:SetText(spec.extra)
+			Style.SetTextColor(tile.extraBadge.label, spec.extraColor or "redHi")
+			tile.extraBadge.tint:SetColor(spec.extraColor or "redHi", 0.2)
 			tile.extraBadge:SetWidth(tile.extraBadge.label:GetStringWidth() + 12)
 			tile.extraBadge:Show()
 		end
@@ -499,6 +502,8 @@ local function showCarryTooltip(tile, blocker)
 		if craftText and math.floor(craftEach + 0.5) >= buyEach then priceText, craftText = craftText, nil end
 		if priceText then addLine(priceText) end
 		local short = data.need - data.have
+		local deal = Planner.isAuctionHouseOpen and not data.isBlocked and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
+		if deal then addLine(deal.percent .. "% under AH usual " .. Style.GoldText(deal.usual), "green") end
 		if Planner.isAuctionHouseOpen and atVendor and vendorPrice and auctionPrice and auctionPrice > vendorPrice and short > 0 then
 			addLine(Style.GoldText((auctionPrice - vendorPrice) * short) .. " more than the vendor for " .. short, "redHi")
 		end
@@ -526,6 +531,9 @@ local function fillCarryTile(tile, data)
 	local short = data.need - data.have
 	local blocker = Planner.BuyBlocker()
 	local vendorText, buttons = nil, {}
+	-- Cheap at AH (CheapAtAuction.lua): the green % on the AH buy. A full tile gets the buy too, for one carry count more.
+	local deal = Planner.isAuctionHouseOpen and not data.camp and not data.isBlocked and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
+	local dealExtra = deal and ("-" .. deal.percent .. "%")
 	if short > 0 and data.camp then
 		local kitEach = Planner.ItemAuctionPrice(itemID)
 		buttons[1] = { text = short .. (short == 1 and " kit" or " kits") .. (kitEach and (" " .. Style.GoldText(kitEach * short, "plain")) or ""), blocker = blocker,
@@ -547,13 +555,17 @@ local function fillCarryTile(tile, data)
 			if Planner.isAuctionHouseOpen then
 				local extra = auctionPrice and vendorPrice and auctionPrice > vendorPrice and (auctionPrice - vendorPrice) * short
 				buttons[1] = { text = auctionPrice and Style.GoldText(auctionPrice * short, "plain") or ("Buy " .. short), blocker = blocker, action = request,
-					extra = extra and ("+" .. Style.GoldText(extra)) }
+					extra = extra and ("+" .. Style.GoldText(extra)) or dealExtra, extraColor = not extra and deal and "green" or nil }
 			else
 				vendorText = vendorPrice and Style.GoldText(vendorPrice * short) or ""
 			end
 		else
-			buttons[1] = { text = auctionPrice and Style.GoldText(auctionPrice * short, "plain") or ("Buy " .. short), blocker = blocker, action = request }
+			buttons[1] = { text = auctionPrice and Style.GoldText(auctionPrice * short, "plain") or ("Buy " .. short), blocker = blocker, action = request,
+				extra = dealExtra, extraColor = deal and "green" or nil }
 		end
+	elseif short <= 0 and deal then
+		buttons[1] = { text = Style.GoldText(deal.total, "plain"), blocker = blocker, extra = dealExtra, extraColor = "green",
+			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or data.pick.name, count = data.need, shownTotal = deal.total } }
 	end
 	local bottom, widest = placeTileButtons(tile, vendorText, buttons)
 	tile:Show()
@@ -936,6 +948,7 @@ function Planner.BuildConsumablesTab(panel)
 	local function afterEdit()
 		Planner.RefreshWindow()
 		Planner.RequestRefillCheck()
+		Planner.CheckCheapAtAuction()
 	end
 	local dropdown
 	local carryOwner = { FillTile = fillCarryTile, ShowTooltip = showCarryTooltip }

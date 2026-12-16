@@ -281,6 +281,9 @@ function Planner.StartPriceLog()
 		if not trackedKeys then trackedItems() end
 		local itemID = trackedKeys[dbKey]
 		if itemID then Planner.RecordPrice(itemID, buyoutPrice) end
+		-- Cheap at AH counts only prices seen this visit (CheapAtAuction.lua).
+		local carryItemID = Planner.cheapSeenKeys[dbKey]
+		if carryItemID then Planner.NoteCheapSeen(carryItemID) end
 	end))
 end
 

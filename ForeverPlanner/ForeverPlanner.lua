@@ -244,6 +244,13 @@ local snapshotReasons = { all = true, bags = true, plan = true, money = true, xp
 -- mail, item names. Not "buy": it fires on every AH event.
 local readyToastReasons = { all = true, bags = true, plan = true, mail = true, items = true, mailbox = true, auctionHouse = true, bank = true }
 local isReadyToastDue = false
+-- Cheap at AH looks again when a price, the bags, the plan or the AH's state may have changed, only at AH.
+local cheapNoticeReasons = { all = true, bags = true, plan = true, prices = true, auctionHouse = true, cheapSeen = true }
+local isCheapCheckDue = false
+-- While it shows, "buy" too, so its Buy buttons come back after a Buy ends. Set by its show and hide.
+function Planner.SetCheapNoticeWatchesBuy(isShown)
+	cheapNoticeReasons.buy = isShown or nil
+end
 local windowReasons, isMarksRedrawDue, isMarksPriceOnly, isMarksRedrawWaiting = {}, false, true, false
 -- At the AH the sell marks redraw for new prices alone at most every 2 s too: when they last did.
 local marksRedrawTime = -math.huge
@@ -309,6 +316,7 @@ redrawMarks = function(isWaitOver)
 	refreshSellMarks()
 end
 local redrawReadyToast = Planner.Measured("timer:redraw-ready-toast", function() Planner.CheckReadyCooldowns() end)
+local checkCheapNotice = Planner.Measured("timer:cheap-at-ah", function() Planner.CheckCheapAtAuction() end)
 local function redrawAfterBurst()
 	isRefreshPending = false
 	-- Combat started in the wait: the reasons stay, and the redraw when it ends draws them.
@@ -318,6 +326,10 @@ local function redrawAfterBurst()
 	if isReadyToastDue then
 		isReadyToastDue = false
 		redrawReadyToast()
+	end
+	if isCheapCheckDue then
+		isCheapCheckDue = false
+		checkCheapNotice()
 	end
 end
 -- reason: what changed, see above; nil is "all".
@@ -330,7 +342,8 @@ function Planner.RequestRefresh(reason)
 	end
 	if isWindowShown() then windowReasons[reason] = true end
 	if Planner.isReadyToastShown and readyToastReasons[reason] then isReadyToastDue = true end
-	if isRefreshPending or not (isMarksRedrawDue or isReadyToastDue or next(windowReasons)) then return end
+	if cheapNoticeReasons[reason] and (Planner.isAuctionHouseOpen or reason == "auctionHouse") then isCheapCheckDue = true end
+	if isRefreshPending or not (isMarksRedrawDue or isReadyToastDue or isCheapCheckDue or next(windowReasons)) then return end
 	isRefreshPending = true
 	C_Timer.After(0.2, redrawAfterBurst)
 end

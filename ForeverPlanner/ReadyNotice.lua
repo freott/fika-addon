@@ -274,6 +274,7 @@ function Planner.RescaleNotices()
 		refillToast:SetScale(Style.NoticeScale())
 		if not (toast and toast:IsShown()) then placeAtNoticeSpot(refillToast) end
 	end
+	Planner.RestackCheapNotice()
 end
 
 local endNoticeTest
@@ -430,6 +431,7 @@ local function showToast(readyCooldowns, isTest)
 	toast:SetHeight(cardTop + cardHeight + 16 + 32 + 16)
 	placeAtNoticeSpot(toast)
 	toast:Show()
+	Planner.RestackCheapNotice()
 end
 
 function endNoticeTest()
@@ -632,6 +634,7 @@ local function showRefillToast(refillRows)
 		placeAtNoticeSpot(refillToast)
 	end
 	refillToast:Show()
+	Planner.RestackCheapNotice()
 end
 
 -- The six capitals' map ids (Forever added no capitals, basics/world.md). Resting at a camp or an inn is not a city.

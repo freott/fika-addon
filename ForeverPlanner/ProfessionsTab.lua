@@ -5788,6 +5788,7 @@ function Planner.BuildProfessionsTab(panel)
 		Planner.SetCarryCount(plan.classFile, data.carryRow.countKey, math.max(0, count), data.carryRow.defaultNeed, plan.characterGUID)
 		Planner.RefreshWindow()
 		Planner.RequestRefillCheck()
+		Planner.CheckCheapAtAuction()
 	end
 	-- The game's item tooltip, then what one craft takes (the reagents the shopping list buys for).
 	function actions.ShowPoisonTooltip(button, data)

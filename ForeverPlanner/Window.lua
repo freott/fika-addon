@@ -903,6 +903,7 @@ end
 -- that fails then keeps the last drawing, and the redraw after combat brings it up to date.
 function Planner.RefreshWindow()
 	Planner.RefreshMini()
+	Planner.RefreshCheapNotice()
 	if not (mainFrame and mainFrame:IsShown()) then return end
 	local isDrawn = pcall(function()
 		local plan = Planner.ResolvePlan()
