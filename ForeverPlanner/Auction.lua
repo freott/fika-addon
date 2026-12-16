@@ -433,7 +433,7 @@ local function sendQueuedSearches()
 		local browse = table.remove(browseQueue, 1)
 		pendingBrowse = browse
 		pcall(auctionHouse.SendBrowseQuery, { searchString = browse.phrase, minLevel = browse.minLevel, maxLevel = browse.maxLevel, filters = browse.filters or {},
-			itemClassFilters = Planner.AuctionSlotFilters(browse.itemID, browse.armorSubClassIDs) or {}, sorts = priceSort })
+			itemClassFilters = browse.itemClassFilters or Planner.AuctionSlotFilters(browse.itemID, browse.armorSubClassIDs) or {}, sorts = priceSort })
 		C_Timer.After(10, function()
 			if pendingBrowse == browse then answerBrowse() end
 		end)

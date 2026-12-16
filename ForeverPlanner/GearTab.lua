@@ -147,7 +147,12 @@ local function showOptionTooltip(owner, option, slotItem, anchor)
 		local rows = option.kind == "listing" and { { statsText(option.stats), nil, "green" } } or {}
 		Style.AddTooltipBlock(rows)
 		local anyText = Planner.IsSuffixPick(slotItem) and slotItem.suffix.name == option.suffix.name and anyName(slotItem) or ("Any piece " .. option.suffix.phrase)
-		Style.AddTooltipBlock({ { anyText .. " fits this slot. The name before \"of\" does not matter.", nil, "textDim" } })
+		-- A weapon's own type and damage matter, so a weapon listing has no such line.
+		if not (option.kind == "listing" and slotItem.slot == "MainHand") then
+			Style.AddTooltipBlock({ { anyText .. " fits this slot. The name before \"of\" does not matter.", nil, "textDim" } })
+		else
+			GameTooltip:Show()
+		end
 	else
 		GameTooltip:Show()
 	end

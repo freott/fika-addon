@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.243.1", date = "2026-12-16", entries = {
+		{ title = "AH weapons in gear", author = "Fredrik", text = "The Gear tab now lists AH weapons with a random suffix, like \"of the Wolf\", for your main hand.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.243.0", date = "2026-12-16", entries = {
 		{ title = "Clearer cooldown notice", author = "Fredrik", text = "The Cooldown ready notice shows the craft first, and Buy sits next to the reagent it buys.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.227.1", date = "2026-12-12", entries = {
 		{ title = "No search freeze", author = "Fredrik", text = "Starting a search on the Trends tab no longer freezes the game.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.227.0", date = "2026-12-12", entries = {
-		{ title = "Way radio buttons", author = "Fredrik", text = "The Selling tab's Sell at choice is now radio buttons, and AH is off for soulbound items.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
 }

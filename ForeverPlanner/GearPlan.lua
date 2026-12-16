@@ -243,9 +243,25 @@ end
 
 Planner.GearSlotOf = slotOf
 
+-- A two-hander and a one-hander do not compare: the one-hander leaves the off hand free.
+local function isTwoHander(itemID)
+	return select(4, C_Item.GetItemInfoInstant(itemID)) == "INVTYPE_2HWEAPON"
+end
+
 -- Whether a class can use a piece in its slot: a hunter's Ranged slot takes bows, guns and crossbows, any other class's
--- only wands. Every other slot fits (the plans only name what the class wears).
+-- only wands; the Main Hand a weapon type the class can use. Every other slot fits (the plans only name what the class
+-- wears).
+local classWeaponSubclasses
 local function fitsClassSlot(itemID, slot, classFile)
+	if slot == "MainHand" then
+		local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
+		local usable = classWeaponSubclasses[classFile]
+		if classID ~= 2 or not usable then return true end
+		for _, usableID in ipairs(usable) do
+			if usableID == subClassID then return true end
+		end
+		return false
+	end
 	if slot ~= "Ranged" then return true end
 	local subClassID = select(7, C_Item.GetItemInfoInstant(itemID))
 	if classFile == "HUNTER" then return hunterRangedSubclasses[subClassID] == true end
@@ -358,20 +374,60 @@ function Planner.IsGearOwned(item, ownership)
 end
 
 -- The armor types the plans wear at a level: cloth and leather, mail from 40 (class trainer).
+local clothOnly, clothAndLeather, upToMail = { 1 }, { 1, 2 }, { 1, 2, 3 }
 local function wearableArmorSubClasses(classFile, level)
-	if classFile == "MAGE" or classFile == "WARLOCK" then return { 1 } end
-	return level >= 40 and { 1, 2, 3 } or { 1, 2 }
+	if classFile == "MAGE" or classFile == "WARLOCK" then return clothOnly end
+	return level >= 40 and upToMail or clothAndLeather
+end
+
+-- The melee weapon types each class can use, by weapon subclass, lowest first: what it starts with or can train at a
+-- Weapon Master (basics/stats.md). 0 one-hand axe, 1 two-hand axe, 4 one-hand mace, 5 two-hand mace, 6 polearm, 7 one-hand
+-- sword, 8 two-hand sword, 10 staff, 13 fist weapon, 15 dagger.
+classWeaponSubclasses = {
+	DRUID = { 4, 5, 6, 10, 13, 15 },
+	HUNTER = { 0, 1, 6, 7, 8, 10, 13, 15 },
+	MAGE = { 7, 10, 15 },
+	PALADIN = { 0, 1, 4, 5, 6, 7, 8 },
+	PRIEST = { 4, 10, 15 },
+	ROGUE = { 4, 7, 13, 15 },
+	SHAMAN = { 0, 1, 4, 5, 10, 13, 15 },
+	WARLOCK = { 7, 10, 15 },
+	WARRIOR = { 0, 1, 4, 5, 6, 7, 8, 10, 13, 15 },
+}
+
+-- Whether the class can use a listing's piece in the slot at a level: a wand in the Ranged slot, a weapon type it can
+-- train in the Main Hand slot, else an armor type it wears there.
+local function canUseListing(itemID, slot, classFile, level)
+	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
+	local subClassIDs
+	if slot == "Ranged" then
+		return classID == 2 and subClassID == 19
+	elseif slot == "MainHand" then
+		if classID ~= 2 then return false end
+		subClassIDs = classWeaponSubclasses[classFile] or {}
+	else
+		if classID ~= 4 then return false end
+		if subClassID == 0 then return true end
+		subClassIDs = wearableArmorSubClasses(classFile, level)
+	end
+	for _, usable in ipairs(subClassIDs) do
+		if usable == subClassID then return true end
+	end
+	return false
 end
 
 -- The slot group of a slot in Planner.greenStatPoints: 1 head, chest and legs; 2 shoulders, hands, waist and feet;
--- 3 neck, wrists, back, rings and held off-hands; 5 ranged weapons and wands.
+-- 3 neck, wrists, back, rings and held off-hands; 4 one-handed weapons; 5 ranged weapons and wands. A two-handed weapon
+-- is group 1.
 local statPointGroups = { Head = 1, Chest = 1, Legs = 1, Shoulder = 2, Hands = 2, Waist = 2, Feet = 2, Neck = 3, Wrist = 3, Back = 3,
 	Finger = 3, OffHand = 3, Ranged = 5 }
 
 -- The stats of a green piece with a random suffix (Planner.randomSuffixes, by AH suffix id) at a required level in a
 -- slot: each share of the suffix times the slot's points at the item level (required level + 5). Nil outside the data.
-local function suffixStats(suffix, requiredLevel, slot)
-	local points = (Planner.greenStatPoints[requiredLevel + 5] or {})[statPointGroups[slot]]
+local function suffixStats(suffix, requiredLevel, slot, itemID)
+	local group = statPointGroups[slot]
+	if slot == "MainHand" then group = isTwoHander(itemID) and 1 or 4 end
+	local points = (Planner.greenStatPoints[requiredLevel + 5] or {})[group]
 	if not points then return nil end
 	local stats = {}
 	for key, share in pairs(suffix.shares) do
@@ -452,26 +508,27 @@ local function namedOption(entry, kind, ownership)
 	return option
 end
 
--- A listing as an option for its slot: nil when the band cannot wear it or its stats are not known.
--- A wand listing gets its DPS from its base item: the suffix does not change a wand's damage.
-local function listingOption(itemKey, price, slot, band, weights, wearable)
+-- A listing as an option for its slot: nil when the class cannot use it by the band's first level or its stats are not
+-- known. A weapon gets its DPS from its base item: the suffix does not change a weapon's damage. A wand ranks by it
+-- (dps), a melee weapon scores it with the suffix stats.
+local function listingOption(itemKey, price, slot, band, weights, classFile)
 	local suffix = Planner.randomSuffixes[itemKey.itemSuffix]
 	if not suffix or slotOf(itemKey.itemID) ~= slot then return nil end
-	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemKey.itemID)
 	local _, baseLink, _, _, requiredLevel = C_Item.GetItemInfo(itemKey.itemID)
 	if not requiredLevel then
 		Planner.RequestItemData(itemKey.itemID)
 		return nil
 	end
-	local stats = suffixStats(suffix, requiredLevel, slot)
-	local isWand = slot == "Ranged"
+	local stats = suffixStats(suffix, requiredLevel, slot, itemKey.itemID)
 	-- A bow, gun or crossbow with a suffix is no wand: its suffix stats and DPS are not scored here.
-	if isWand and not (classID == 2 and subClassID == 19) then return nil end
-	if not stats or requiredLevel > band.maxLevel or (not isWand and (classID ~= 4 or not wearable[subClassID])) then return nil end
-	local baseStats = isWand and C_Item.GetItemStats(baseLink)
+	if not stats or requiredLevel > band.maxLevel or not canUseListing(itemKey.itemID, slot, classFile, band.minLevel) then return nil end
+	local isWand = slot == "Ranged"
+	local baseStats = (isWand or slot == "MainHand") and C_Item.GetItemStats(baseLink)
+	local baseDps = baseStats and baseStats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or nil
+	if slot == "MainHand" then stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = baseDps end
 	return { key = "listing:" .. itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix, kind = "listing", itemID = itemKey.itemID,
 		itemKey = itemKey, suffix = suffix, requiredLevel = requiredLevel, stats = stats, score = weights and Planner.GearScore(stats, weights) or 0,
-		dps = baseStats and baseStats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or nil, isSold = true, price = price, isChecked = price ~= nil }
+		dps = isWand and baseDps or nil, isSold = true, price = price, isChecked = price ~= nil }
 end
 
 -- The option of a listing piece of the timeline (an item with an itemKey): its price while this AH visit has seen it.
@@ -568,7 +625,7 @@ local function buildSlot(item, band, ownership, context)
 	-- one always shows.
 	local hasListingOfPick, candidates = false, {}
 	for _, listing in ipairs(listingsBySlot()[item.slot] or {}) do
-		local option = listingOption(listing.itemKey, listing.price, item.slot, band, weights, context.wearable)
+		local option = listingOption(listing.itemKey, listing.price, item.slot, band, weights, ownership.classFile)
 		-- On a timeline level a listing is only a piece of the ticked "any" pick's suffix.
 		if option and isTimelineLevel and not (isSuffixPick and option.suffix.name == item.suffix.name) then option = nil end
 		if option then
@@ -587,10 +644,11 @@ local function buildSlot(item, band, ownership, context)
 	local kept = {}
 	for _, option in ipairs(candidates) do
 		local score, dps = math.floor(option.score * 100 + 0.5), math.floor((option.dps or 0) * 100 + 0.5)
+		local isTwoHand = isTwoHander(option.itemID)
 		local isBeaten = false
-		for _, cheaper in ipairs(kept) do isBeaten = isBeaten or (cheaper.score >= score and cheaper.dps >= dps) end
+		for _, cheaper in ipairs(kept) do isBeaten = isBeaten or (cheaper.score >= score and cheaper.dps >= dps and cheaper.isTwoHand == isTwoHand) end
 		if not isBeaten then
-			kept[#kept + 1] = { score = score, dps = dps }
+			kept[#kept + 1] = { score = score, dps = dps, isTwoHand = isTwoHand }
 			others[#others + 1] = option
 		end
 	end
@@ -622,7 +680,7 @@ local function buildSlot(item, band, ownership, context)
 		local itemID, itemLevel, suffixID = tostring(storedKey):match("^listing:(%d+):(%d+):(%d+)$")
 		if itemID then
 			local option = listingOption({ itemID = tonumber(itemID), itemLevel = tonumber(itemLevel), itemSuffix = tonumber(suffixID) }, nil,
-				item.slot, band, weights, context.wearable)
+				item.slot, band, weights, ownership.classFile)
 			if option and isTimelineLevel and not (isSuffixPick and option.suffix.name == item.suffix.name) then option = nil end
 			if option then
 				option.place = ownedPlace(ownership, option.itemID)
@@ -701,9 +759,7 @@ function Planner.BandSlots(band, ownership)
 		return kept.slots
 	end
 	local weights = Planner.BandWeights(band, ownership)
-	local wearable = { [0] = true }
-	for _, subClassID in ipairs(wearableArmorSubClasses(ownership.classFile, band.minLevel)) do wearable[subClassID] = true end
-	local context = { weights = weights, wearable = wearable, standIns = Planner.SuffixPickStandIns(band, ownership),
+	local context = { weights = weights, standIns = Planner.SuffixPickStandIns(band, ownership),
 		piecesBySlot = {}, usedPieces = {}, pairItems = {}, excludedIDs = {} }
 	for _, item in ipairs(band.items) do
 		if item.slot == "Finger" or item.slot == "Trinket" then
@@ -1049,13 +1105,7 @@ function Planner.GearTimeline(bands, extras)
 	-- AH listings with a random suffix: a piece of its row from the level it needs, when it scores there (a wand: has
 	-- DPS) and no cheaper listing of the slot needs no more level and has as much score and DPS there. A ticked one
 	-- always.
-	local listingsBySlotKey, wearableByBand = {}, {}
-	for index, band in ipairs(bands) do
-		local wearable = { [0] = true }
-		for _, subClassID in ipairs(wearableArmorSubClasses(extras and extras.classFile, band.minLevel)) do wearable[subClassID] = true end
-		wearableByBand[index] = wearable
-	end
-	local anyArmor = { [0] = true, [1] = true, [2] = true, [3] = true, [4] = true }
+	local listingsBySlotKey = {}
 	for _, listing in ipairs(extras and extras.listings or {}) do
 		local itemID = listing.itemKey.itemID
 		local slot = Planner.randomSuffixes[listing.itemKey.itemSuffix] and slotOf(itemID)
@@ -1066,14 +1116,13 @@ function Planner.GearTimeline(bands, extras)
 		local firstIndex = requiredLevel and requiredLevel <= bands[#bands].maxLevel
 			and Planner.CurrentBandIndex(bands, math.max(bands[1].minLevel, requiredLevel))
 		local first = firstIndex and listingOption(listing.itemKey, listing.price, slot, bands[#bands],
-			bands[firstIndex].weights or extras.weights, anyArmor)
+			bands[firstIndex].weights or extras.weights, extras.classFile)
 		local scores, startIndex, bestScore = {}, nil, 0
 		if first then
 			-- The suffix stats are the same in every band; the weights and, for armor, the types the class wears change
 			-- (mail from a band at 40: a level 37 mail piece is a piece from there).
-			local subClassID = select(7, C_Item.GetItemInfoInstant(itemID))
 			for index = firstIndex, #bands do
-				if slot == "Ranged" or wearableByBand[index][subClassID] then
+				if canUseListing(itemID, slot, extras.classFile, bands[index].minLevel) then
 					scores[index] = Planner.GearScore(first.stats, bands[index].weights or extras.weights or {})
 					startIndex = startIndex or index
 					bestScore = math.max(bestScore, scores[index])
@@ -1097,10 +1146,12 @@ function Planner.GearTimeline(bands, extras)
 		end)
 		local keptListings = {}
 		for _, candidate in ipairs(list) do
-			-- Beaten: a cheaper listing from no later level scores as much in every band and has as much wand DPS.
+			-- Beaten: a cheaper listing from no later level, two-handed when it is, scores as much in every band and has as
+			-- much wand DPS.
 			local isBeaten = false
 			for _, cheaper in ipairs(keptListings) do
 				local isAsGood = cheaper.start <= candidate.start and rounded(cheaper.option.dps) >= rounded(candidate.option.dps)
+					and isTwoHander(cheaper.option.itemID) == isTwoHander(candidate.option.itemID)
 				for index, score in pairs(candidate.scores) do
 					isAsGood = isAsGood and rounded(cheaper.scores[index]) >= rounded(score)
 				end
@@ -1431,6 +1482,11 @@ function Planner.GearCheckRequests(bandOrRange, ownership, enchantRows)
 			itemIDs[#itemIDs + 1] = itemID
 		end
 	end
+	-- A Main Hand browse asks for every weapon type the class can use.
+	local weaponFilters = {}
+	for _, subClassID in ipairs(classWeaponSubclasses[ownership.classFile] or {}) do
+		weaponFilters[#weaponFilters + 1] = { classID = 2, subClassID = subClassID }
+	end
 	for _, slotEntry in ipairs(slotEntries(bandOrRange, ownership)) do
 		local item, slot, band = slotEntry.item, slotEntry.slot, slotEntry.band
 		if not slot.isDone and not slot.isHidden then
@@ -1459,20 +1515,23 @@ function Planner.GearCheckRequests(bandOrRange, ownership, enchantRows)
 					seenBrowses[key] = true
 					-- A wand browses the wand category: no armor types.
 					browses[#browses + 1] = { key = key, phrase = item.suffix.phrase, itemID = item.itemID, minLevel = item.suffix.minLevel,
-						maxLevel = band.maxLevel, armorSubClassIDs = item.slot == "Ranged" and {} or wearableArmorSubClasses(ownership.classFile, band.minLevel) }
+						maxLevel = band.maxLevel, armorSubClassIDs = (item.slot == "Ranged" or item.slot == "MainHand") and {} or wearableArmorSubClasses(ownership.classFile, band.minLevel),
+						itemClassFilters = item.slot == "MainHand" and #weaponFilters > 0 and weaponFilters or nil }
 				end
 			end
-			-- An armor slot (no trinket) and a wand slot also browse their category with no name: green listings of any
-			-- random suffix up to the band's last level join the slot's pieces. From 9 levels below it: a lower piece is
-			-- weaker, and every page is 50 listings (up to 4 pages are read).
+			-- An armor slot (no trinket), a wand slot and the Main Hand also browse their category with no name: green
+			-- listings of any random suffix up to the band's last level join the slot's pieces. From 9 levels below it: a
+			-- lower piece is weaker, and every page is 50 listings (up to 4 pages are read).
 			local classID, subClassID = select(6, C_Item.GetItemInfoInstant(item.itemID))
 			local isWand = item.slot == "Ranged" and classID == 2 and subClassID == 19
+			local isWeapon = item.slot == "MainHand" and #weaponFilters > 0
 			local minLevel = math.max(1, band.maxLevel - 9)
 			local key = "any suffix|" .. item.slot .. "|" .. minLevel .. "|" .. band.maxLevel
-			if item.slot ~= "Trinket" and (classID == 4 or isWand) and not seenBrowses[key] then
+			if item.slot ~= "Trinket" and (classID == 4 or isWand or isWeapon) and not seenBrowses[key] then
 				seenBrowses[key] = true
 				browses[#browses + 1] = { key = key, phrase = "", itemID = item.itemID, minLevel = minLevel, maxLevel = band.maxLevel,
-					armorSubClassIDs = isWand and {} or wearableArmorSubClasses(ownership.classFile, band.minLevel),
+					armorSubClassIDs = (isWand or isWeapon) and {} or wearableArmorSubClasses(ownership.classFile, band.minLevel),
+					itemClassFilters = isWeapon and weaponFilters or nil,
 					filters = Enum.AuctionHouseFilter and { Enum.AuctionHouseFilter.UncommonQuality } or nil, pages = 3 }
 			end
 		end
@@ -1898,7 +1957,11 @@ function Planner.GearListingsReport()
 			local slot = slotOf(itemKey.itemID)
 			local _, _, _, _, requiredLevel = C_Item.GetItemInfo(itemKey.itemID)
 			local classID, subClassID = select(6, C_Item.GetItemInfoInstant(itemKey.itemID))
-			local stats = suffix and slot and requiredLevel and suffixStats(suffix, requiredLevel, slot)
+			local stats = suffix and slot and requiredLevel and suffixStats(suffix, requiredLevel, slot, itemKey.itemID)
+			if stats and slot == "MainHand" then
+				local baseStats = C_Item.GetItemStats(select(2, C_Item.GetItemInfo(itemKey.itemID)))
+				stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = baseStats and baseStats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
+			end
 			local bandIndex = requiredLevel and Planner.CurrentBandIndex(bands, math.max(bands[1].minLevel, requiredLevel))
 			local weights = bandIndex and (bands[bandIndex].weights or extras.weights)
 			report.listings[#report.listings + 1] = { key, listing.price, suffix and suffix.phrase or "unknown suffix", slot or "no slot",
