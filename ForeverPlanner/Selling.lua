@@ -53,6 +53,8 @@ local lastNeedsVersion
 -- While the mouse is over the table no row moves (Planner.SetSellingListHeld): shownPlaces is the last view's itemID
 -- to { index, group }; isHeldBehind is true when a held view kept rows from their new place or kept new rows back.
 local isListHeld, isHeldBehind, shownPlaces = false, false, {}
+-- The row's random-suffix copy (defined with the row state, read by the checks too).
+local suffixCopy
 -- Each item's state at its last check, for the notice while you craft.
 local lastKinds = {}
 local tracked = {}
@@ -270,12 +272,13 @@ end
 ----------------------------------------------------------------------------------------------------
 -- A sale returns its deposit: only the AH cut is lost. A sold auction stays in your list for a while: noted keeps it
 -- from being added again after its gold was taken.
-local function noteSold(auctionID, itemID, gross, count)
+-- name: the sold copy's own ("Merciless Greaves of the Bandit"), as the mail invoice names it.
+local function noteSold(auctionID, itemID, gross, count, name)
 	local data = saved()
 	if data.noted[auctionID] then return end
 	data.noted[auctionID] = time()
 	local copper = math.floor(gross * (1 - Planner.auctionCut))
-	data.sold[#data.sold + 1] = { at = time(), itemID = itemID, copper = copper, auctionID = auctionID }
+	data.sold[#data.sold + 1] = { at = time(), itemID = itemID, copper = copper, auctionID = auctionID, name = name }
 	changed()
 end
 
@@ -341,7 +344,7 @@ local function settleFromInbox()
 	local kept, now, isChanged = {}, time(), false
 	for index = #data.sold, 1, -1 do
 		local sale = data.sold[index]
-		local name = C_Item.GetItemInfo(sale.itemID)
+		local name = sale.name or C_Item.GetItemInfo(sale.itemID)
 		if not name or now - sale.at < mailDelaySeconds then
 			table.insert(kept, 1, sale)
 		elseif (invoices[name] or 0) > 0 then
@@ -486,7 +489,8 @@ local function dueItemIDs(view)
 	local due, isDue, target = {}, {}, view.target and view.target.itemID
 	for _, itemID in ipairs(view.searchedItemIDs) do
 		local check = checks[itemID]
-		if not check or check.visit ~= visit or itemID == target or view.isListed[itemID] then
+		-- A random-suffix row whose copy changed (one posted, the next suffix up) needs the line of its new copy.
+		if not check or check.visit ~= visit or itemID == target or view.isListed[itemID] or check.copyName ~= suffixCopy(itemID) then
 			due[#due + 1], isDue[itemID] = itemID, true
 		end
 	end
@@ -636,11 +640,29 @@ local function ownAuctions(itemID)
 	for auctionID, auction in pairs(saved().auctions) do
 		if auction[1] == itemID and auction[5] == guid then
 			auctions = auctions or {}
-			auctions[#auctions + 1] = { auctionID = auctionID, price = auction[2], count = auction[3], endsAt = auction[4] }
+			auctions[#auctions + 1] = { auctionID = auctionID, price = auction[2], count = auction[3], endsAt = auction[4], name = auction[6] }
 		end
 	end
 	if auctions then table.sort(auctions, function(first, second) return first.price < second.price end) end
 	return auctions
+end
+
+-- The name of the row's own copy when it has a random suffix ("Merciless Greaves of the Bandit"), else nil: the bag
+-- copy a post takes (Planner.BagItemLink, the same first copy as Planner.ItemBagLocation), else your listed one. Its
+-- listings and prices are that suffix's alone.
+function suffixCopy(itemID)
+	local link = Planner.BagItemLink(itemID)
+	if link then
+		if Planner.IsSuffixLink(link, itemID) then return Planner.LinkName(link) end
+		return nil
+	end
+	local auctions = ownAuctions(itemID)
+	local auction = auctions and auctions[1]
+	if not (auction and auction.name) then return nil end
+	-- A saved auction has its name only.
+	local baseName = C_Item.GetItemInfo(itemID)
+	if (auction.link and Planner.IsSuffixLink(auction.link, itemID)) or (baseName and auction.name ~= baseName) then return auction.name end
+	return nil
 end
 
 -- 1st, 2nd, 3rd, 4th, 11th, 12th, 21st.
@@ -675,22 +697,26 @@ end
 -- item's price, so the others keep theirs (Planner.PriceChangedItems); a disenchantable item's way also drops with the
 -- disenchant version (material prices, the enchanter state).
 local wayCache = {}
-local function computeWay(itemID, source, ruleCount, canVendor)
-	local _, sellsTo, auctionNet, _, isGuess, _, restWay = Planner.SaleValue(itemID, source.costEach, source.kind == "craft" and ruleCount or nil)
+local function computeWay(itemID, source, ruleCount, canVendor, copyName)
+	local _, sellsTo, auctionNet, _, isGuess, _, restWay = Planner.SaleValue(itemID, source.costEach, source.kind == "craft" and ruleCount or nil, copyName)
 	local guess = isGuess and auctionNet and math.floor(auctionNet / (1 - Planner.auctionCut) + 0.5) or nil
 	if source.consumable and canVendor then
 		local consumable = source.consumable
 		local best = Planner.SellAdvice(Planner.SellPrice(itemID), vendorSellPrice(itemID), consumable.pick.source == "vendor", consumable.count)
 		return best == "vendor" and "vendor" or "ah", guess, restWay
 	end
+	-- A random-suffix copy has no price before its item's first search (Auctionator has none per suffix): AH, so it is
+	-- searched, never disenchanted or sold to a vendor unpriced.
+	if copyName and not auctionNet and not Planner.IsSuffixSearched(itemID) then return "ah", guess, restWay end
 	if restWay == "de" and sellsTo ~= "ah" then return "de", guess, restWay end
 	if not canVendor or not auctionNet then return "ah", guess, restWay end
 	return sellsTo, guess, restWay
 end
 
-local function ruleWay(itemID, source, ruleCount, canVendor)
+local function ruleWay(itemID, source, ruleCount, canVendor, copyName)
 	local cached = wayCache[itemID]
 	if cached and cached.ruleCount == ruleCount and cached.source == source.kind and cached.costEach == source.costEach and cached.canVendor == canVendor
+		and cached.copyName == copyName
 		and (not cached.disenchantVersion or cached.disenchantVersion == Planner.DisenchantVersion()) then
 		local changedItems = Planner.PriceChangedItems(cached.priceVersion, cached.searchCount)
 		if cached.priceVersion == Planner.priceVersion and cached.searchCount == Planner.priceSearchCount or (changedItems and not changedItems[itemID]) then
@@ -698,9 +724,10 @@ local function ruleWay(itemID, source, ruleCount, canVendor)
 			return cached.way, cached.guess, cached.restWay
 		end
 	end
-	local way, guess, restWay = computeWay(itemID, source, ruleCount, canVendor)
+	local way, guess, restWay = computeWay(itemID, source, ruleCount, canVendor, copyName)
 	local isDisenchantable = select(2, Planner.DisenchantValue(itemID)) ~= nil
 	wayCache[itemID] = { way = way, guess = guess, restWay = restWay, ruleCount = ruleCount, source = source.kind, costEach = source.costEach, canVendor = canVendor,
+		copyName = copyName,
 		priceVersion = Planner.priceVersion,
 		searchCount = Planner.priceSearchCount, disenchantVersion = isDisenchantable and Planner.DisenchantVersion() or nil }
 	return way, guess, restWay
@@ -784,6 +811,24 @@ local function rowState(itemID, bags, boundCount, source)
 	local check, auctions = checks[itemID], ownAuctions(itemID)
 	-- At AH only this visit's line counts: an older one would post at an old price.
 	if check and Planner.isAuctionHouseOpen and check.visit ~= visit then check = nil end
+	-- A random-suffix copy counts only its own suffix: a line read for another copy (one now posted) is not its line,
+	-- and the other suffixes' copies and auctions wait in the bags until they are the row's copy (none is sold or posted
+	-- at this one's price). An auction saved without its name counts.
+	local copyName = suffixCopy(itemID)
+	if check and check.copyName ~= copyName then check = nil end
+	if copyName then
+		bags, boundCount = Planner.BagCopyCounts(itemID, copyName)
+		local ownCopies = {}
+		for _, auction in ipairs(auctions or {}) do
+			if auction.name == nil or auction.name == copyName then ownCopies[#ownCopies + 1] = auction end
+		end
+		auctions = ownCopies[1] and ownCopies or nil
+	end
+	-- With no line of its own: Auctionator's price; a random-suffix copy has none (Planner.SuffixAuctionPrice).
+	local function auctionatorPrice()
+		if copyName then return nil end
+		return Planner.AuctionPrice(itemID)
+	end
 	local ahCount, ownLowest, highest, endsAt = 0, nil, nil, nil
 	for _, auction in ipairs(auctions or {}) do
 		ahCount = ahCount + auction.count
@@ -792,7 +837,7 @@ local function rowState(itemID, bags, boundCount, source)
 		if auction.endsAt and (not endsAt or auction.endsAt < endsAt) then endsAt = auction.endsAt end
 	end
 	local ruleCount, canVendor = ruleCountOf(itemID)
-	local defaultWay, guessPrice, restWay = ruleWay(itemID, source, ruleCount, canVendor)
+	local defaultWay, guessPrice, restWay = ruleWay(itemID, source, ruleCount, canVendor, copyName)
 	local isOverridden = isPostOverride and Planner.isAuctionHouseOpen
 	local ownWay = Planner.NeverSellIDs()[itemID] and "keep" or data.ways[itemID]
 	-- Your Disenchant holds only while the item can be disenchanted (only with Count disenchanting).
@@ -822,16 +867,16 @@ local function rowState(itemID, bags, boundCount, source)
 	local keepCount = bags - ahShare - vendorCount - disenchantCount
 	local disenchantWorth, disenchantBand = Planner.DisenchantValue(itemID)
 	local isCommodity = isCommodityItem(itemID)
-	local row = { itemID = itemID, bags = bags, boundCount = boundCount, ahCount = ahCount, ownLowest = ownLowest, isCommodity = isCommodity, check = check,
+	local row = { itemID = itemID, copyName = copyName, bags = bags, boundCount = boundCount, ahCount = ahCount, ownLowest = ownLowest, isCommodity = isCommodity, check = check,
 		isOverridden = isOverridden, canVendor = canVendor, vendorCount = vendorCount, keepCount = keepCount, ahShare = ahShare,
 		disenchantCount = disenchantCount, disenchantWorth = disenchantWorth, isDisenchantable = disenchantBand ~= nil, restWay = restWay,
 		carryKeep = way == "keep" and 0 or carryKeep, professionKeep = professionKeep, isAdded = data.added[itemID] ~= nil, source = source.kind, consumable = source.consumable,
 		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil, isAllBound = isAllBound, perPost = perPostOf(itemID), endsAt = endsAt, auctions = auctions,
-		firstValue = data.firstValues[itemID] }
+		firstValue = not copyName and data.firstValues[itemID] or nil }
 	row.isSearched = ahShare > 0 or ahCount > 0
 	local lowest = check and check.listings[1] and check.listings[1].price
 	row.lowest = lowest
-	row.valueNow = lowest or Planner.ItemAuctionPrice(itemID)
+	if copyName then row.valueNow = lowest or Planner.SuffixAuctionPrice(itemID, copyName) else row.valueNow = lowest or Planner.ItemAuctionPrice(itemID) end
 	if way == "keep" and ahCount == 0 then
 		row.kind = "kept"
 	elseif not row.isSearched then
@@ -862,7 +907,7 @@ local function rowState(itemID, bags, boundCount, source)
 	-- first need it (nextKind). With none listed: Auctionator's price, else a craft's never-listed guess. While the checks
 	-- run, a post or cancel waits for this visit's check: your list alone would post at an old price.
 	local isCheckDue = not ForeverPlannerDB.settings.isAuctionChecksOff
-	local postPrice = ahShare > 0 and (check or (row.kind == "notListed" and not isCheckDue)) and (lowest or Planner.AuctionPrice(itemID) or guessPrice)
+	local postPrice = ahShare > 0 and (check or (row.kind == "notListed" and not isCheckDue)) and (lowest or auctionatorPrice() or guessPrice)
 	if postPrice then
 		local ownPostCount = math.min(ahShare, row.perPost or ahShare)
 		-- The override's count, whatever the item's Per post (also None). A first row only tops up to it: a buffer while
@@ -872,7 +917,7 @@ local function rowState(itemID, bags, boundCount, source)
 		row.postPrice, row.postCount = postPrice, overrideCount and math.min(ahShare, overrideCount) or ownPostCount
 		-- With the override: what the item's own Per post would post, for the row's "Post 1 -> 2".
 		if isOverridden then row.ownPostCount = ownPostCount end
-		row.isGuessPrice = not lowest and not Planner.AuctionPrice(itemID)
+		row.isGuessPrice = not lowest and not auctionatorPrice()
 		local vendorPrice = vendorSellPrice(itemID)
 		row.isUnderVendor = vendorPrice ~= nil and postPrice * (1 - Planner.auctionCut) < vendorPrice
 		row.rowAction = "post"
@@ -978,7 +1023,7 @@ local function bagItems(rowsKey, bagCounts, rowItems)
 		if link and (vendorSellPrice(itemID) or Planner.ItemAuctionPrice(itemID)) then
 			local way, _, gainPercent, gain = Planner.SellMark(link, false, false)
 			local isPlanned = not isRow and planned[itemID] == true
-			local item = { itemID = itemID, name = Planner.ItemName({ itemID = itemID, name = "" }), quality = select(3, C_Item.GetItemInfo(itemID)),
+			local item = { itemID = itemID, name = Planner.LinkName(link) or Planner.ItemName({ itemID = itemID, name = "" }), quality = select(3, C_Item.GetItemInfo(itemID)),
 				count = count, isRow = isRow, isHidden = hidden[itemID] == true or isPlanned, isPlanned = isPlanned, mark = way, markLabel = Planner.SellMarkLabel(way, gainPercent),
 				gain = gain or 0, group = bagGroupOfClass[select(6, C_Item.GetItemInfoInstant(itemID))] or "other" }
 			byGroup[item.group] = byGroup[item.group] or {}
@@ -1116,6 +1161,7 @@ function Planner.SellingRows()
 				if row.disenchantCount > 0 then row.kind = "disenchant" elseif row.vendorCount > 0 then row.kind = "vendor" end
 			end
 			row.name, row.quality = nameAndQuality(itemID)
+			row.name = row.copyName or row.name
 			row.chipKind, row.chipText = chipFor(row)
 			rows[#rows + 1] = row
 			if row.kind == "first" then counts.first = counts.first + 1
@@ -1287,7 +1333,8 @@ function Planner.SellingRows()
 			for _, item in ipairs(list) do
 				if key == "kept" or not rowItems[item.itemID] then
 					table.insert(result[key], { itemID = item.itemID, link = item.link, count = item.count, copper = item.copper, isKept = key == "kept",
-						name = Planner.ItemName({ itemID = item.itemID, name = "" }), quality = select(3, C_Item.GetItemInfo(item.itemID)) })
+						name = item.link and Planner.LinkName(item.link) or Planner.ItemName({ itemID = item.itemID, name = "" }),
+						quality = select(3, C_Item.GetItemInfo(item.itemID)) })
 					if key == "marked" then result.copper = result.copper + item.copper end
 				end
 			end
@@ -1459,7 +1506,7 @@ function Planner.DoSellingNext(itemID, shown)
 		return
 	end
 	if row.rowAction == "post" then
-		local location = Planner.ItemBagLocation(row.itemID)
+		local location = Planner.ItemBagLocation(row.itemID, row.copyName)
 		if not location then return end
 		local duration, count = ForeverPlannerDB.settings.sellingPostDuration, row.postCount
 		if row.isCommodity then
@@ -1617,7 +1664,7 @@ function Planner.SellingPostMoney(row)
 		if Planner.isAuctionHouseOpen and row.isCommodity and C_AuctionHouse.CalculateCommodityDeposit then
 			deposit = C_AuctionHouse.CalculateCommodityDeposit(row.itemID, duration, row.postCount)
 		elseif Planner.isAuctionHouseOpen and C_AuctionHouse.CalculateItemDeposit then
-			local location = Planner.ItemBagLocation(row.itemID)
+			local location = Planner.ItemBagLocation(row.itemID, row.copyName)
 			deposit = location and C_AuctionHouse.CalculateItemDeposit(location, duration, row.postCount)
 		end
 		-- No answer (a locked bag slot): asked again next draw.
@@ -1701,7 +1748,7 @@ function fillNotice()
 		hideNotice()
 		return false
 	end
-	local name = C_Item.GetItemInfo(row.itemID) or row.name
+	local name = row.copyName or C_Item.GetItemInfo(row.itemID) or row.name
 	if not name or name == "" then
 		retryWhenNamed(row.itemID)
 		return false
@@ -1810,7 +1857,7 @@ end
 local function readListings(itemID, itemKey)
 	local isOwnKey = itemKey == nil or (itemKey.itemLevel or 0) == 0
 	local isCommodity = itemKey == nil
-	local listings = {}
+	local listings, copyName = {}, suffixCopy(itemID)
 	if isCommodity then
 		local isCounted, count = pcall(C_AuctionHouse.GetNumCommoditySearchResults, itemID)
 		for index = 1, math.min(isCounted and count or 0, maxListings) do
@@ -1818,12 +1865,14 @@ local function readListings(itemID, itemKey)
 			if result then listings[#listings + 1] = { price = result.unitPrice, count = result.quantity, isOwn = result.containsOwnerItem } end
 		end
 	else
+		-- Gear's answer holds every random suffix: a suffix copy reads only listings of its own name.
 		local isCounted, count = pcall(C_AuctionHouse.GetNumItemSearchResults, itemKey)
-		for index = 1, math.min(isCounted and count or 0, maxListings) do
+		for index = 1, isCounted and count or 0 do
 			local result = C_AuctionHouse.GetItemSearchResultInfo(itemKey, index)
 			-- Bid-only auctions have no buyout; they are not in line.
-			if result and result.buyoutAmount then
+			if result and result.buyoutAmount and (not copyName or Planner.LinkName(result.itemLink) == copyName) then
 				listings[#listings + 1] = { price = result.buyoutAmount, count = result.quantity, isOwn = result.containsOwnerItem }
+				if #listings == maxListings then break end
 			end
 		end
 	end
@@ -1836,7 +1885,7 @@ local function readListings(itemID, itemKey)
 	local signatureParts = {}
 	for _, listing in ipairs(listings) do signatureParts[#signatureParts + 1] = listing.price .. "x" .. listing.count .. (listing.isOwn and "y" or "") end
 	local signature, previous = table.concat(signatureParts, ","), checks[itemID]
-	if previous and previous.signature == signature and previous.visit == visit and not pendingByItem[itemID] then
+	if previous and previous.signature == signature and previous.visit == visit and previous.copyName == copyName and not pendingByItem[itemID] then
 		previous.at, previous.visit = time(), visit
 		noteAnswer(itemID, false, isOwnKey)
 		return
@@ -1853,7 +1902,7 @@ local function readListings(itemID, itemKey)
 	-- A commodity has no place in line, only the lowest price and yours.
 	local lineKey = (listings[1] and listings[1].price or 0) .. ":" .. ownPrice .. ":" .. (isCommodity and 0 or ownPlace)
 	local isChanged = previous ~= nil and previous.visit == visit and previous.lineKey ~= lineKey and not pendingByItem[itemID]
-	checks[itemID] = { listings = listings, at = time(), isCommodity = isCommodity, signature = signature, visit = visit, lineKey = lineKey }
+	checks[itemID] = { listings = listings, at = time(), isCommodity = isCommodity, signature = signature, visit = visit, lineKey = lineKey, copyName = copyName }
 	noteAnswer(itemID, isChanged, isOwnKey)
 	local pending = pendingByItem[itemID]
 	if pending and pending.isDone then
@@ -1898,14 +1947,15 @@ local function readOwned()
 		if cancelledIDs[info.auctionID] then
 			itemID = nil
 		elseif itemID and info.status == soldStatus then
-			noteSold(info.auctionID, itemID, (info.buyoutAmount or info.bidAmount or 0) * info.quantity, info.quantity)
+			noteSold(info.auctionID, itemID, (info.buyoutAmount or info.bidAmount or 0) * info.quantity, info.quantity, Planner.LinkName(info.itemLink))
 		elseif itemID and (info.buyoutAmount or info.bidAmount) then
 			-- A bid-only auction (posted in Blizzard's frame) is listed too: its price is its bid.
 			local price = info.buyoutAmount or info.bidAmount
 			local endsAt = info.timeLeftSeconds and (time() + info.timeLeftSeconds) or nil
 			byItem[itemID] = byItem[itemID] or {}
-			table.insert(byItem[itemID], { auctionID = info.auctionID, price = price, count = info.quantity, endsAt = endsAt, timeLeft = info.timeLeft })
-			auctions[info.auctionID] = { itemID, price, info.quantity, endsAt, guid }
+			local name = Planner.LinkName(info.itemLink)
+			table.insert(byItem[itemID], { auctionID = info.auctionID, price = price, count = info.quantity, endsAt = endsAt, timeLeft = info.timeLeft, name = name, link = info.itemLink })
+			auctions[info.auctionID] = { itemID, price, info.quantity, endsAt, guid, name }
 		end
 		if itemID and info.status ~= soldStatus then listed[#listed + 1] = info end
 	end
@@ -2057,7 +2107,7 @@ function Planner.HandleSellingEvent(event, ...)
 		local auctions = saved().auctions
 		local auction = auctionID and auctions[auctionID]
 		if auction and (kind == soldNotice or kind == expiredNotice) then
-			if kind == soldNotice then noteSold(auctionID, auction[1], auction[2] * auction[3], auction[3]) end
+			if kind == soldNotice then noteSold(auctionID, auction[1], auction[2] * auction[3], auction[3], auction[6]) end
 			auctions[auctionID] = nil
 			if ownedByItem then queryOwned() end
 			changed()

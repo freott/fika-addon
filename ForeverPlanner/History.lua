@@ -737,14 +737,16 @@ local function onTakeMail(index)
 			end
 		end
 		-- An item in Selling that is not a craft: only its post is freed.
+		-- A random suffix ("of Agility") is in the invoice's name, not in the item's.
+		local baseName = itemName:match("^(.+) of .+$")
 		for itemID in pairs(history().posted) do
-			if C_Item.GetItemInfo(itemID) == itemName then
+			local postedName = C_Item.GetItemInfo(itemID)
+			if postedName == itemName or (postedName and postedName == baseName) then
 				takePosted(itemID, count or 1)
 				Planner.NoteAuctionMail(itemID, "sold", sentAt, earned, count or 1)
 				return
 			end
 		end
-		-- A random suffix ("of Agility") is in the invoice's name, not in the item's.
 		Planner.NoteAuctionMail(C_Item.GetItemInfoInstant(itemName) or C_Item.GetItemInfoInstant(itemName:match("^(.-) of .+$") or ""), "sold", sentAt,
 			earned, count)
 		return

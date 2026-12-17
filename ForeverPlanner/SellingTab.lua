@@ -1821,8 +1821,10 @@ local function buildDetail(card, measures)
 				sales[#sales + 1] = { scanDay, day.earned / day.items / (1 - Planner.auctionCut) }
 			end
 		end
-		chart:SetShown(#points >= 2)
-		if #points >= 2 then
+		-- None for a random-suffix copy: the price log is the base item's, the cheapest of every suffix.
+		local isChartShown = #points >= 2 and not row.copyName
+		chart:SetShown(isChartShown)
+		if isChartShown then
 			addCaption("PRICE", chartDays .. " days")
 			local low, high = math.huge, 0
 			for _, list in ipairs({ points, sales }) do
@@ -1862,7 +1864,7 @@ local function buildDetail(card, measures)
 			y = y + plotHeight + 26 + 30
 		end
 		-- BEST DAY: a bar per weekday, the best green; the day and its change on the right of the caption.
-		local bestDay = Planner.ItemBestDay(row.itemID)
+		local bestDay = not row.copyName and Planner.ItemBestDay(row.itemID)
 		panel.bestDay:SetShown(bestDay ~= false)
 		if bestDay then
 			addCaption("BEST DAY", bestDayText(bestDay))
@@ -2257,12 +2259,12 @@ local function buildDropZone(panel)
 	zone.text:SetPoint("TOP", zone, "CENTER", 0, -4)
 	zone:Hide()
 	local function update()
-		local kind, itemID = GetCursorInfo()
+		local kind, itemID, itemLink = GetCursorInfo()
 		local isOn = kind == "item" and itemID ~= nil and not InCombatLockdown() and panel:IsVisible()
 		zone:SetShown(isOn)
 		if not isOn then return end
 		local isTracked, isBound = Planner.SellingIsTracked(itemID), Planner.SellingIsBound(itemID)
-		zone.text:SetText(isTracked and "Already in Selling" or isBound and "Soulbound" or ("Drop to add " .. Planner.ItemName({ itemID = itemID, name = "" })))
+		zone.text:SetText(isTracked and "Already in Selling" or isBound and "Soulbound" or ("Drop to add " .. (Planner.LinkName(itemLink) or Planner.ItemName({ itemID = itemID, name = "" }))))
 		Style.SetTextColor(zone.text, (isTracked or isBound) and "textDim" or "gold")
 		zone.plus:SetShown(not (isTracked or isBound))
 	end

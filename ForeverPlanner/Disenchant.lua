@@ -255,8 +255,10 @@ function Planner.AddDisenchantLines(tooltip, itemID)
 end
 
 -- "AH usual" and the price now against it ("-12%  36 10"), first: right under Auctionator's Auction line. The text is
--- kept in the item's entry, so it is built again only when the prices, the log or the day change.
-local function addUsualLine(tooltip, itemID)
+-- kept in the item's entry, so it is built again only when the prices, the log or the day change. None for a
+-- random-suffix copy: the price log is the item id's, the cheapest of every suffix.
+local function addUsualLine(tooltip, itemID, itemLink)
+	if itemLink and Planner.IsSuffixLink(itemLink, itemID) then return end
 	local entry = Planner.ItemUsualNow(itemID)
 	if not entry then return end
 	if not entry.text then
@@ -267,11 +269,11 @@ local function addUsualLine(tooltip, itemID)
 end
 
 -- countString: Auctionator's " x1" on its own lines, so the labels match.
-local function addTooltipLine(tooltip, itemID, countString)
+local function addTooltipLine(tooltip, itemID, countString, itemLink)
 	if InCombatLockdown() or not ForeverPlannerDB.settings.showDisenchantInTooltips then return end
 	if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
 	if not itemID then return end
-	addUsualLine(tooltip, itemID)
+	addUsualLine(tooltip, itemID, itemLink or select(2, tooltip:GetItem()))
 	Planner.AddCraftLines(tooltip, itemID, coinText)
 	if bandByItemID[itemID] == false then return end
 	local worth, band, materials = Planner.DisenchantValue(itemID)
@@ -287,7 +289,7 @@ end
 function Planner.AddDisenchantAfterAuction(tooltip, _, countString)
 	if InCombatLockdown() then return end
 	local _, link, itemID = tooltip:GetItem()
-	addTooltipLine(tooltip, itemID or (link and C_Item.GetItemInfoInstant(link)), countString)
+	addTooltipLine(tooltip, itemID or (link and C_Item.GetItemInfoInstant(link)), countString, link)
 end
 
 -- With Auctionator the line follows its Auction line; without it, at the end of the item tooltip. A hook cannot be

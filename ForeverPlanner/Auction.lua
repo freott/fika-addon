@@ -343,6 +343,10 @@ end
 -- One commodity search per item gives the lowest listing for this visit.
 ----------------------------------------------------------------------------------------------------
 local lowestListings, searchedItemIDs, searchQueue = {}, {}, {}
+-- Gear's lowest listing per name from its last search: itemID to { ["Merciless Greaves of the Bandit"] = copper }. A gear
+-- search answers with every random suffix, so lowestListings holds the cheapest of any suffix. Auctionator keeps one
+-- price per gear item id, so this is the only price of a suffix: kept after the AH closes, until a reload.
+local lowestByLinkName = {}
 -- A shopping row's open Buy (ShoppingList.lua): the listings of its last search this visit, cheapest first, without
 -- your own. { listings = { price (each), count } }. A commodity's are the ones StartCommoditiesPurchase takes in order.
 local buyListings, maxBuyListings = {}, 30
@@ -708,6 +712,16 @@ function Planner.SellPrice(itemID)
 	return price, price and "auctionator" or nil
 end
 
+local function isSamePrices(before, now)
+	for name, price in pairs(before) do
+		if now[name] ~= price then return false end
+	end
+	for name in pairs(now) do
+		if before[name] == nil then return false end
+	end
+	return true
+end
+
 -- Auctionator saves the price of an item its own search found, so an item the planner read since the last price
 -- change may have changed.
 local function isPriceRead(itemID)
@@ -740,19 +754,24 @@ function Planner.HandleSellEvent(event, ...)
 		if itemKey and searchedItemIDs[itemKey.itemID] and (itemKey.itemSuffix or 0) == 0 and isMissingAnswer(itemKey, false) then
 			searchAgain(itemKey.itemID)
 		elseif itemKey and searchedItemIDs[itemKey.itemID] and (itemKey.itemSuffix or 0) == 0 then
-			local lowest, listings = nil, {}
+			local lowest, listings, lowestOfName = nil, {}, {}
 			local isCounted, count = pcall(C_AuctionHouse.GetNumItemSearchResults, itemKey)
 			for index = 1, isCounted and count or 0 do
 				local isRead, result = pcall(C_AuctionHouse.GetItemSearchResultInfo, itemKey, index)
 				local buyout = isRead and result and result.buyoutAmount
 				if buyout and buyout > 0 and (not lowest or buyout < lowest) then lowest = buyout end
+				local name = buyout and buyout > 0 and Planner.LinkName(result.itemLink)
+				if name and buyout < (lowestOfName[name] or math.huge) then lowestOfName[name] = buyout end
 				if buyout and buyout > 0 and not result.containsOwnerItem then listings[#listings + 1] = { price = buyout, count = result.quantity or 1 } end
 			end
 			-- Another search may answer in its own order: sorted before the cut.
 			table.sort(listings, function(a, b) return a.price < b.price end)
 			for index = #listings, maxBuyListings + 1, -1 do listings[index] = nil end
 			local isListingChanged = rememberBuyListings(itemKey.itemID, listings) and Planner.OpenBuyItemID() == itemKey.itemID
-			return rememberChecked(itemKey.itemID, lowest) or isListingChanged or not quietItemIDs[itemKey.itemID]
+			local isNameChanged = not isSamePrices(lowestByLinkName[itemKey.itemID] or {}, lowestOfName)
+			lowestByLinkName[itemKey.itemID] = lowestOfName
+			if isNameChanged then notePriceChange(itemKey.itemID) end
+			return rememberChecked(itemKey.itemID, lowest) or isListingChanged or isNameChanged or not quietItemIDs[itemKey.itemID]
 		end
 		return itemKey ~= nil and isPriceRead(itemKey.itemID)
 	elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
@@ -903,8 +922,36 @@ function Planner.ItemAuctionPrice(itemID, isAgeRead)
 	return price, price and isAgeRead and Planner.AuctionPriceAge(itemID) or nil, nil, checkedPrices[itemID] == false and isNewer
 end
 
--- By link, so a random suffix counts.
+-- The name in an item link, with its random suffix: "Merciless Greaves of the Bandit".
+function Planner.LinkName(itemLink)
+	local name = itemLink and itemLink:match("%[(.-)%]")
+	return name ~= "" and name or nil
+end
+
+-- True when the link is a random-suffix copy: a suffix id in the link (item:id:enchant:gems x4:suffix), or a name that
+-- is not the base item's. Such a copy is priced by its own name, never by its item id (the cheapest of every suffix).
+function Planner.IsSuffixLink(itemLink, itemID)
+	local suffixID = tonumber(itemLink:match("item:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:(%-?%d+)"))
+	if suffixID and suffixID ~= 0 then return true end
+	local name, baseName = Planner.LinkName(itemLink), C_Item.GetItemInfo(itemID)
+	return name ~= nil and baseName ~= nil and name ~= baseName
+end
+
+-- A random-suffix copy's price: the lowest listing of its name in the item's last search, else none. Never Auctionator's:
+-- it keeps one price per gear item id, the cheapest of every suffix.
+function Planner.SuffixAuctionPrice(itemID, name)
+	return (lowestByLinkName[itemID] or {})[name]
+end
+
+-- True once a gear search of the item answered this session: a suffix it did not list is then not for sale.
+function Planner.IsSuffixSearched(itemID)
+	return lowestByLinkName[itemID] ~= nil
+end
+
+-- By link: a random-suffix copy by its own suffix only (Planner.SuffixAuctionPrice), anything else this visit's lowest
+-- listing, else Auctionator's price.
 function Planner.ItemLinkAuctionPrice(itemLink, itemID)
+	if Planner.IsSuffixLink(itemLink, itemID) then return Planner.SuffixAuctionPrice(itemID, Planner.LinkName(itemLink)) end
 	if lowestListings[itemID] then return lowestListings[itemID] end
 	local api = auctionatorApi()
 	if not (api and api.GetAuctionPriceByItemLink) then return nil end
@@ -986,8 +1033,10 @@ end
 -- reagentCost, the craft's reagents in copper), the rest value and the rest way ("vendor" or "de"). The rest way reads
 -- the item's bind type: a bind on pickup item counts as soulbound (a craft needs the crafter's own Enchanting).
 -- auctionCount: the crafts sold at AH, for SellWay.
-function Planner.SaleValue(itemID, reagentCost, auctionCount)
-	local auctionPrice = Planner.ItemAuctionPrice(itemID)
+-- suffixName: a random-suffix copy to sell (Planner.SuffixAuctionPrice), priced as itself.
+function Planner.SaleValue(itemID, reagentCost, auctionCount, suffixName)
+	local auctionPrice
+	if suffixName then auctionPrice = Planner.SuffixAuctionPrice(itemID, suffixName) else auctionPrice = Planner.ItemAuctionPrice(itemID) end
 	local isGuess = not auctionPrice and reagentCost ~= nil and Planner.AuctionListingState(itemID) == "never"
 	if isGuess then auctionPrice = reagentCost * (1 + ForeverPlannerDB.settings.neverListedMarkup) / (1 - Planner.auctionCut) end
 	local vendorSellPrice, _, _, bindType = select(11, C_Item.GetItemInfo(itemID))

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.246.1", date = "2026-12-17", entries = {
+		{ title = "Suffix gear prices", author = "Fredrik", text = "Gear with a random suffix like \"of the Bandit\" is now named and priced as itself in Selling, never at another suffix's price.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.246.0", date = "2026-12-16", entries = {
 		{ title = "Cheap at AH", author = "Fredrik", text = "At AH a notice lists your consumables that cost 20% or more under their usual price, with Buy, also when you already have enough.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.229.1", date = "2026-12-13", entries = {
 		{ title = "Gear list apart", author = "Fredrik", text = "The Gear shopping list no longer counts your profession plans, each reagent says which piece it is for, and a planned profession shows no skill warning.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.229.0", date = "2026-12-13", entries = {
-		{ title = "Ammo group", author = "Fredrik", text = "Consumables has an Ammo group with every arrow and bullet, and searching \"arrow\" finds them.", addons = { "Fika Planner" } },
 	} },
 }

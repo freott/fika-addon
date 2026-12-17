@@ -1218,7 +1218,7 @@ local function bagSlots(itemIDs)
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			if info and itemIDs[info.itemID] and not info.isLocked then
-				slots[#slots + 1] = { bag = bag, slot = slot, itemID = info.itemID, isBound = info.isBound }
+				slots[#slots + 1] = { bag = bag, slot = slot, itemID = info.itemID, isBound = info.isBound, link = info.hyperlink }
 			end
 		end
 	end
@@ -1226,9 +1226,10 @@ local function bagSlots(itemIDs)
 end
 
 -- Where the first unlocked stack of an item that is not soulbound is in the bags, as an ItemLocation for a post, or nil.
-function Planner.ItemBagLocation(itemID)
+-- name: only a copy with that random suffix ("Merciless Greaves of the Bandit"), the one the row priced.
+function Planner.ItemBagLocation(itemID, name)
 	for _, slot in ipairs(bagSlots({ [itemID] = true })) do
-		if not slot.isBound then return ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot) end
+		if not slot.isBound and (not name or Planner.LinkName(slot.link) == name) then return ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot) end
 	end
 end
 
@@ -1249,22 +1250,47 @@ function Planner.ItemBagSlot(itemID)
 end
 
 -- The bag item's own link, or nil when it is not in the bags: random suffix gear ("of Agility") shows its real stats.
--- A copy that is not soulbound first (the one you can post), locked ones too. One bag scan per bags version for every item.
-local linkByItem = {}
-function Planner.BagItemLink(itemID)
-	if linkByItem.bagsVersion ~= Planner.bagsVersion then
-		local found = {}
-		for bag = 0, NUM_BAG_SLOTS + 1 do
-			for slot = 1, C_Container.GetContainerNumSlots(bag) do
-				local info = C_Container.GetContainerItemInfo(bag, slot)
-				local best = info and info.itemID and found[info.itemID]
-				if info and info.itemID and info.hyperlink and (not best or (best.isBound and not info.isBound)) then found[info.itemID] = info end
+-- The copy a post takes first (Planner.ItemBagLocation: not soulbound, not locked), else a locked one, else a soulbound
+-- one. One bag scan per bags version for every item, which also counts the copies of each name.
+local linkByItem, copiesByItem = {}, {}
+local function copyRank(info)
+	if info.isBound then return 1 end
+	return info.isLocked and 2 or 3
+end
+local function scanBagLinks()
+	if linkByItem.bagsVersion == Planner.bagsVersion then return end
+	local found = {}
+	copiesByItem = {}
+	for bag = 0, NUM_BAG_SLOTS + 1 do
+		for slot = 1, C_Container.GetContainerNumSlots(bag) do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			local best = info and info.itemID and found[info.itemID]
+			if info and info.itemID and info.hyperlink then
+				if not best or copyRank(info) > copyRank(best) then found[info.itemID] = info end
+				local name = Planner.LinkName(info.hyperlink) or ""
+				local byName = copiesByItem[info.itemID] or {}
+				local copies = byName[name] or { count = 0, bound = 0 }
+				copies.count = copies.count + (info.stackCount or 1)
+				if info.isBound then copies.bound = copies.bound + (info.stackCount or 1) end
+				byName[name], copiesByItem[info.itemID] = copies, byName
 			end
 		end
-		linkByItem = { bagsVersion = Planner.bagsVersion }
-		for id, info in pairs(found) do linkByItem[id] = info.hyperlink end
 	end
+	linkByItem = { bagsVersion = Planner.bagsVersion }
+	for id, info in pairs(found) do linkByItem[id] = info.hyperlink end
+end
+function Planner.BagItemLink(itemID)
+	scanBagLinks()
 	return linkByItem[itemID]
+end
+
+-- How many copies of an item with this name (a random suffix: "Merciless Greaves of the Bandit") the bags hold, and
+-- how many of those are soulbound.
+function Planner.BagCopyCounts(itemID, name)
+	scanBagLinks()
+	local copies = (copiesByItem[itemID] or {})[name]
+	if not copies then return 0, 0 end
+	return copies.count, copies.bound
 end
 
 -- The item's game tooltip on GameTooltip: the copy in the bags when there is one, else the plain item.
