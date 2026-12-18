@@ -65,7 +65,7 @@ Out of combat, icons above your action bars for buffs you are missing and carry 
 
 ## Fika Addon Tweaks
 
-Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides empty items. Settings: the Fika window (`/fika`). [How it works](../spec/addon-tweaks.md)
+Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides empty items. RestedXP's guide marks quests that lead nowhere, "Side quest" or "Chain end", with XP, items and an Abandon button on hover (needs the Storylines addon). Settings: the Fika window (`/fika`). [How it works](../spec/addon-tweaks.md)
 
 ## Fika
 

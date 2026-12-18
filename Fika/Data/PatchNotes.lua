@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.248.0", date = "2026-12-18", entries = {
+		{ title = "RestedXP quest labels", author = "Viktor", text = "Fika Addon Tweaks marks quests in RestedXP's current steps that lead to no other quest (Side quest or Chain end); hover the label for XP and items, or to abandon the quest. Needs the Storylines addon.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
+	} },
 	{ version = "3.247.0", date = "2026-12-18", entries = {
 		{ title = "Quick Buy", author = "Viktor", text = "Type /fp buy, pick an item, a price and how many you want: each press of the button or its key searches AH or buys what is under your price.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.230.0", date = "2026-12-13", entries = {
 		{ title = "New semla icon", author = "Fredrik", text = "Fika Planner has its own semla icon in the AddOn list, on the minimap button and in its windows.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.229.2", date = "2026-12-13", entries = {
-		{ title = "Missing gear added", author = "Fredrik", text = "The Gear tab now lists vendor items like Fine Shortbow and many more quest and dungeon pieces for every class.", addons = { "Fika Planner" } },
 	} },
 }
