@@ -689,6 +689,7 @@ local function onEvent(_, event, ...)
 			Planner[flagName] = event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW"
 			if flagName == "isAuctionHouseOpen" and Planner.isAuctionHouseOpen then Planner.auctionVisit = Planner.auctionVisit + 1 end
 			Planner.RequestRefresh(interactionReasons[flagName])
+			if flagName == "isAuctionHouseOpen" then Planner.QuickBuyAuctionChanged() end
 		end
 		if flagName == "isAuctionHouseOpen" then
 			Planner.HandleSellingEvent(event, ...)
@@ -917,6 +918,8 @@ SlashCmdList.FOREVERPLANNER = function(message)
 		Planner.SetMinimapButtonHidden(not ForeverPlannerDB.settings.isMinimapButtonHidden)
 	elseif message == "macros" then
 		Planner.ShowMacros()
+	elseif message == "buy" then
+		Planner.ShowQuickBuy()
 	elseif message == "notices" then
 		Planner.TestNotices()
 	elseif message == "perf" then

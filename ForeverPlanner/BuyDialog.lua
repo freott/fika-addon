@@ -107,6 +107,8 @@ end
 
 function Planner.ShowBuyDialog()
 	local purchase = Planner.Purchase()
+	-- Quick Buy shows its purchases in its own window.
+	if purchase and purchase.isQuick then return end
 	if not purchase then
 		if dialog then dialog:Hide() end
 		return

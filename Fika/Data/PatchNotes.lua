@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.247.0", date = "2026-12-18", entries = {
+		{ title = "Quick Buy", author = "Viktor", text = "Type /fp buy, pick an item, a price and how many you want: each press of the button or its key searches AH or buys what is under your price.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.246.1", date = "2026-12-17", entries = {
 		{ title = "Suffix gear prices", author = "Fredrik", text = "Gear with a random suffix like \"of the Bandit\" is now named and priced as itself in Selling, never at another suffix's price.", addons = { "Fika Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.229.2", date = "2026-12-13", entries = {
 		{ title = "Missing gear added", author = "Fredrik", text = "The Gear tab now lists vendor items like Fine Shortbow and many more quest and dungeon pieces for every class.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.229.1", date = "2026-12-13", entries = {
-		{ title = "Gear list apart", author = "Fredrik", text = "The Gear shopping list no longer counts your profession plans, each reagent says which piece it is for, and a planned profession shows no skill warning.", addons = { "Fika Planner" } },
 	} },
 }

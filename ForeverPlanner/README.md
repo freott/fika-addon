@@ -32,6 +32,7 @@ Profession routes: Alchemy, Leatherworking and Tailoring (1 to 300). Gear plans:
 | `/fp` or `/planner` | Opens or closes the window. The minimap button does the same. |
 | `/fp minimap` | Hides or shows the minimap button. |
 | `/fp macros` | Opens the window on Tools: macro find and replace. |
+| `/fp buy` | Opens Quick Buy: pick an item, a price and how many you want. At AH each press of its button or key searches, or buys what is under the price. Set the key in Options > Keybindings > Fika. |
 | `/fp perf` | Opens a performance report to copy (Ctrl+C) and paste in the AI chat. |
 | `/fp perf reset` | Starts the counts of `/fp perf` again from zero. |
 | `/fp listings` | At the AH: opens a report of the gear listings seen this visit and which ones the Gear tab shows, to copy and paste in the AI chat. |

@@ -500,9 +500,10 @@ local function dueItemIDs(view)
 	return due
 end
 
--- AH busy: Blizzard's buy or sell listings, Auctionator's Selling tab or its Shopping search, a scan or a purchase.
+-- AH busy: Blizzard's buy or sell listings, Auctionator's Selling tab or its Shopping search, a scan, a purchase or Quick Buy.
 local function isAuctionBusy()
 	return isBrowsing() or Planner.isAuctionatorSearching or Planner.IsAuctionatorScanning() or Planner.BuyBlocker() ~= nil
+		or Planner.IsQuickBuyActive()
 end
 
 -- A search would take the message system a post needs.

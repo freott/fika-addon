@@ -745,6 +745,7 @@ function Planner.HandleSellEvent(event, ...)
 			local isRead, result = pcall(C_AuctionHouse.GetCommoditySearchResultInfo, itemID, 1)
 			-- Only the open row shows the listings, so only its change redraws.
 			local isListingChanged = readCommodityListings(itemID) and Planner.OpenBuyItemID() == itemID
+			Planner.NoteQuickBuyAnswer(itemID)
 			return rememberChecked(itemID, isRead and result and result.unitPrice or nil) or isListingChanged or not quietItemIDs[itemID]
 		end
 		return isPriceRead(itemID)
@@ -781,6 +782,7 @@ function Planner.HandleSellEvent(event, ...)
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		lowestListings, searchedItemIDs, searchQueue, answeredItemIDs, quietItemIDs, buyListings, refetchedAt, answeredAt = {}, {}, {}, {}, {}, {}, {}, {}
 		Planner.CloseBuyListings()
+		Planner.QuickBuyAuctionChanged()
 		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk = {}, nil, {}, nil, nil
 		Planner.priceVersion = Planner.priceVersion + 1
 		return true
@@ -1112,6 +1114,9 @@ end
 -- run only in a click, never in combat. ItemsInMail counts bought items until taken, so a row does not offer it again.
 ----------------------------------------------------------------------------------------------------
 local purchase, isStartingOwnPurchase
+-- The API docs mark only the start of a commodity purchase as needing a click, so Quick Buy confirms when the price
+-- comes. True once such a confirm got no answer: from then on (until a reload) Quick Buy's next press confirms.
+local isQuickConfirmByPress = false
 -- A real total this much above what the row showed gets a warning in the dialog.
 local priceWarningRatio = 1.2
 local answerSeconds = 10
@@ -1148,6 +1153,12 @@ end
 
 -- The Buy buttons a redraw grayed during the purchase come back with the next one.
 local function fail(message)
+	if purchase.isQuick then
+		purchase = nil
+		Planner.QuickBuyEnded(message)
+		Planner.RequestRefresh("buy")
+		return
+	end
 	purchase.state, purchase.message = "failed", message
 	Planner.ShowBuyDialog()
 	Planner.RequestRefresh("buy")
@@ -1158,7 +1169,10 @@ local function failUnlessAnswered(state, message)
 	waiting.requestNumber = (waiting.requestNumber or 0) + 1
 	local requestNumber = waiting.requestNumber
 	C_Timer.After(answerSeconds, function()
-		if purchase == waiting and waiting.state == state and waiting.requestNumber == requestNumber then fail(waiting.errorMessage or message) end
+		if purchase == waiting and waiting.state == state and waiting.requestNumber == requestNumber then
+			if state == "buying" and waiting.isQuick then isQuickConfirmByPress = true end
+			fail(waiting.errorMessage or message)
+		end
 	end)
 end
 
@@ -1256,7 +1270,9 @@ local function succeed()
 	Planner.Print(string.format("bought %s for %s. In your mail.",
 		purchase.count > 1 and (purchase.count .. " " .. purchase.name) or purchase.name, Planner.Style.GoldText(purchase.totalPrice)))
 	PlaySound(SOUNDKIT.LOOT_WINDOW_COIN_SOUND)
+	local bought = purchase
 	purchase = nil
+	if bought.isQuick then Planner.QuickBuyBought(bought) end
 	Planner.ShowBuyDialog()
 	Planner.RequestRefresh("buy")
 	Planner.RequestRefresh("bags")
@@ -1284,11 +1300,14 @@ function Planner.SendWaitingBuySearch()
 	if purchase and purchase.state == "searching" and purchase.isSearchWaiting then sendItemSearch() end
 end
 
--- shownTotal: the total the row showed, or nil. itemKey: buy that listing's item and suffix only.
+-- shownTotal: the total the row showed, or nil. itemKey: buy that listing's item and suffix only. isQuick: Quick Buy,
+-- no dialog, bought at once when the server's total is at most maxTotal.
 function Planner.StartPurchase(request)
 	if Planner.BuyBlocker() then return false end
+	-- A dialog still showing a failed purchase closes first: closing it later would cancel this one.
+	if request.isQuick then Planner.CancelPurchase() end
 	purchase = { itemID = request.itemID, itemKey = request.itemKey, name = request.name, count = request.count, shownTotal = request.shownTotal,
-		vendorTotal = request.vendorTotal, isCommodity = not request.itemKey and isCommodity(request.itemID) }
+		vendorTotal = request.vendorTotal, isQuick = request.isQuick, maxTotal = request.maxTotal, isCommodity = not request.itemKey and isCommodity(request.itemID) }
 	if purchase.isCommodity then
 		purchase.state = "quoting"
 		isStartingOwnPurchase = true
@@ -1336,7 +1355,9 @@ end
 function Planner.CancelPurchase()
 	if not purchase or purchase.state == "buying" then return end
 	if purchase.isCommodity and (purchase.state == "quoting" or purchase.state == "confirm") then C_AuctionHouse.CancelCommoditiesPurchase() end
+	local isQuick = purchase.isQuick
 	purchase = nil
+	if isQuick then Planner.QuickBuyEnded() end
 	Planner.ShowBuyDialog()
 	Planner.RequestRefresh("buy")
 end
@@ -1366,6 +1387,12 @@ function Planner.HandleBuyEvent(event, ...)
 		sendItemSearch()
 	elseif event == "COMMODITY_PRICE_UPDATED" and purchase.isCommodity and (state == "quoting" or state == "confirm" or state == "buying") then
 		purchase.unitPrice, purchase.totalPrice = ...
+		-- Quick Buy never pays more than its search showed, and a price that changed after its confirm bought nothing.
+		if purchase.isQuick and (state == "buying" or purchase.totalPrice > purchase.maxTotal) then
+			C_AuctionHouse.CancelCommoditiesPurchase()
+			fail("Someone was faster. Nothing was bought.")
+			return
+		end
 		-- After Buy the server answers a changed price this way and buys nothing, so the user confirms again.
 		if state == "buying" then purchase.isPriceChanged = true end
 		purchase.state = "confirm"
@@ -1380,8 +1407,16 @@ function Planner.HandleBuyEvent(event, ...)
 				end
 			end)
 		end
+		if purchase.isQuick and not isQuickConfirmByPress then
+			Planner.ConfirmPurchase()
+			return
+		end
 		Planner.ShowBuyDialog()
 	elseif event == "COMMODITY_PRICE_UNAVAILABLE" and purchase.isCommodity and (state == "quoting" or state == "confirm" or state == "buying") then
+		if purchase.isQuick then
+			fail("Someone was faster. Nothing was bought.")
+			return
+		end
 		-- Fewer listed than the path needs: quote what is listed, once.
 		local isRead, listed = pcall(C_AuctionHouse.GetCommoditySearchResultsQuantity, purchase.itemID)
 		if state == "quoting" and not purchase.isReduced and isRead and listed and listed > 0 and listed < purchase.count then
