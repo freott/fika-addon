@@ -142,7 +142,22 @@ end
 -- On the planned character (see carrySettings): removed, a set of count keys (category name, "Weapon stone:sharp" or
 -- "camp:" and the camp's name), and added, a list of { itemID, name, effect, group, count }.
 function Planner.CarryChanges(classFile, characterGUID)
-	return carrySettings("carryChanges", classFile, characterGUID, function() return { removed = {}, added = {} } end)
+	local carryChanges = carrySettings("carryChanges", classFile, characterGUID, function() return { removed = {}, added = {} } end)
+	-- The rogue plan had only its level 60 band at first: what was removed then was the level 60 list, so it stays out
+	-- there and the leveling bands start whole. Once per saved plan.
+	if classFile == "ROGUE" and not carryChanges.hasLevelingBands then
+		carryChanges.hasLevelingBands = true
+		for countKey in pairs(carryChanges.removed) do
+			if countKey:sub(1, 5) ~= "camp:" then carryChanges.removed[countKey] = 60 end
+		end
+	end
+	return carryChanges
+end
+
+-- Whether a row is removed in the band starting at a level: true is every band, a number only from that level.
+local function isRemovedAt(removed, countKey, bandMinLevel)
+	local from = removed[countKey]
+	return from == true or type(from) == "number" and bandMinLevel >= from
 end
 
 -- Removes a carry or camp row: an added item leaves the list, a plan row is kept out until it is added back.
@@ -466,7 +481,7 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 			local row = carryRow(category, pick, ownership, (ownCounts or {})[countKey] or defaultNeed, defaultNeed, countKey)
 			row.isBlocked = category.needs ~= nil and Planner.KnowsProfession(professions, category.needs) == false
 			row.weapon = weapon
-			local shownRows = removed[countKey] and removedRows or rows
+			local shownRows = isRemovedAt(removed, countKey, band.minLevel) and removedRows or rows
 			shownRows[#shownRows + 1] = row
 		end
 	end
@@ -1104,8 +1119,9 @@ function Planner.ToggleNeverSell(itemID)
 end
 
 -- Whether the player removed a pick's row: its category, or the stone row of its weapon type.
-local function isPickRemoved(pick, removed)
-	return removed[pick.category] or (pick.weapon ~= nil and removed[pick.category .. ":" .. pick.weapon]) or false
+local function isPickRemoved(pick, removed, bandMinLevel)
+	return isRemovedAt(removed, pick.category, bandMinLevel)
+		or pick.weapon ~= nil and isRemovedAt(removed, pick.category .. ":" .. pick.weapon, bandMinLevel)
 end
 
 -- The consumables the plan keeps at this level: picks not outleveled and not removed, added items, camp objects not
@@ -1114,14 +1130,14 @@ function Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChang
 	local removed, kept = carryChanges.removed, {}
 	-- A bandage goes by First Aid skill, not level: the one the Carry view asks for is not for sale.
 	for _, category in ipairs(consumablePlan.categories) do
-		local skill = category.needs and not removed[category.name] and Planner.ProfessionRank(professions, category.needs)
+		local skill = category.needs and not isRemovedAt(removed, category.name, level) and Planner.ProfessionRank(professions, category.needs)
 		local skillPick = skill and pickForSkill(consumablePlan, category.name, skill, level)
 		for _, itemID in ipairs(skillPick and skillPick.itemIDs or {}) do kept[itemID] = true end
 	end
 	local outleveled = Planner.OutleveledItems(consumablePlan, level, weaponKind)
 	for _, band in ipairs(consumablePlan.bands) do
 		for _, pick in ipairs(band.picks) do
-			if not isPickRemoved(pick, removed) then
+			if not isPickRemoved(pick, removed, band.minLevel) then
 				for _, itemID in ipairs(pick.itemIDs) do
 					if not outleveled[itemID] then kept[itemID] = true end
 				end
