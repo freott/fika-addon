@@ -22,13 +22,44 @@ end
 
 -- The Legacy perk Reagent Economy makes poisons cost nothing. The perks are read for the logged-in character only
 -- (ForeverPlannerDB.legacyPerks), so another character's plan keeps the reagents.
-local reagentEconomyName = "Reagent Economy"
+local function legacyPerkRank(name)
+	for _, perk in ipairs(ForeverPlannerDB.legacyPerks or {}) do
+		if perk.name == name then return perk.rank or 0 end
+	end
+	return 0
+end
+
 function Planner.HasReagentEconomy(plan)
 	if plan.character or plan.isClassPlan then return false end
-	for _, perk in ipairs(ForeverPlannerDB.legacyPerks or {}) do
-		if perk.name == reagentEconomyName and (perk.rank or 0) > 0 then return true end
+	return legacyPerkRank("Reagent Economy") > 0
+end
+
+-- What one poison costs the logged-in character to craft, for Cheap at AH (Planner.AuctionDeal): nothing with Reagent
+-- Economy, else each reagent at the guide's vendor price less this character's Bartering (5% per rank). Not Auctionator's
+-- vendor price: one account-wide cache that holds the discounts of whichever character last opened the vendor. Nil when
+-- it is not a poison the logged-in character crafts at its level, or its recipe is not learned yet.
+function Planner.PoisonCraftCostEach(itemID)
+	local recipe = Planner.PoisonRecipe(itemID)
+	if not recipe then return nil end
+	local _, classFile = UnitClass("player")
+	if classFile ~= Planner.poisons.classFile or UnitLevel("player") < recipe.level then return nil end
+	local record = ForeverPlannerDB.characters[UnitGUID("player")] or {}
+	-- Like Planner.PoisonRows: until the Poisons window has saved the learned recipes, every recipe of the level counts.
+	local knownCraftItems, isKnownSaved = record.knownCraftItems or {}, false
+	for _, poison in ipairs(Planner.poisons.recipes) do
+		if knownCraftItems[poison.itemID] ~= nil then isKnownSaved = true break end
 	end
-	return false
+	if isKnownSaved and not (record.knownRecipes or {})[recipe.spellID] then return nil end
+	if recipe.isFreeWithReagentEconomy and legacyPerkRank("Reagent Economy") > 0 then return 0 end
+	local discount = 1 - 0.05 * math.min(2, legacyPerkRank("Bartering"))
+	local cost = 0
+	for _, reagent in ipairs(recipe.reagents) do
+		local price = reagent.vendorPrice and reagent.vendorPrice * discount or Planner.ItemAuctionPrice(reagent.itemID)
+		if not price then return nil end
+		cost = cost + price * reagent.count
+	end
+	local saved = (record.craftRecipes or {})[itemID]
+	return cost / (saved and saved.made or 1)
 end
 
 -- The band of the Consumables plan at a level: the last one that starts at or below it, else the first.

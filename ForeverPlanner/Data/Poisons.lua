@@ -2,12 +2,12 @@
 local _, Planner = ...
 local reagentSets = {
 	{ itemID = 2928, name = "Dust of Decay", count = 1, vendorPrice = 18, vendor = true },
-	{ itemID = 3371, name = "Empty Vial", count = 1, vendorPrice = 18, vendor = true },
+	{ itemID = 3371, name = "Empty Vial", count = 1, vendorPrice = 3.6, vendor = true },
 	{ itemID = 2928, name = "Dust of Decay", count = 3, vendorPrice = 18, vendor = true },
-	{ itemID = 3372, name = "Leaded Vial", count = 1, vendorPrice = 180, vendor = true },
+	{ itemID = 3372, name = "Leaded Vial", count = 1, vendorPrice = 36, vendor = true },
 	{ itemID = 8924, name = "Dust of Deterioration", count = 1, vendorPrice = 90, vendor = true },
 	{ itemID = 8924, name = "Dust of Deterioration", count = 2, vendorPrice = 90, vendor = true },
-	{ itemID = 8925, name = "Crystal Vial", count = 1, vendorPrice = 2250, vendor = true },
+	{ itemID = 8925, name = "Crystal Vial", count = 1, vendorPrice = 450, vendor = true },
 	{ itemID = 8924, name = "Dust of Deterioration", count = 3, vendorPrice = 90, vendor = true },
 	{ itemID = 8924, name = "Dust of Deterioration", count = 4, vendorPrice = 90, vendor = true },
 	{ itemID = 5173, name = "Deathweed", count = 1, vendorPrice = 90, vendor = true },

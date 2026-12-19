@@ -1,6 +1,6 @@
 -- Cheap at AH (spec/consumables.md, Cheap at AH): a notice at AH when an item of the logged-in character's carry list is
--- 20% or more under AH usual. Its rows buy like the shopping list's: Buy takes what is missing (one carry count when
--- nothing is), the arrow opens the listings. The Consumables tab marks the same buys (Planner.AuctionDeal).
+-- 20% or more under AH usual (a poison the rogue crafts: under its craft cost). Its rows buy like the shopping list's:
+-- Buy takes what is missing (one carry count when nothing is), the arrow opens the listings. The Consumables tab marks the same buys (Planner.AuctionDeal).
 
 local _, Planner = ...
 local Style = Planner.Style
@@ -63,21 +63,23 @@ local function buyCost(itemID, count, price)
 	return cost + math.max(0, left) * lastPrice
 end
 
--- An AH buy of count items now against AH usual (Planner.WatchUsualPrice, the shopping list's): { total, unitPrice,
--- usual, percent, saved, checkedAt (the planner's own check, else nil) }. Nil unless 20% or more under and 0.10g saved;
--- nil when the planner's search found none for sale, and when a vendor sells it for no more.
+-- An AH buy of count items now against AH usual (Planner.WatchUsualPrice, the shopping list's), or for a poison the
+-- logged-in character crafts against its craft cost (Planner.PoisonCraftCostEach): { total, unitPrice, comparedPrice,
+-- comparedName ("AH usual" or "crafting"), percent, saved, checkedAt (the planner's own check, else nil) }. Nil unless
+-- 20% or more under and 0.10g saved; nil when the planner's search found none for sale, and when a vendor sells it for no more.
 function Planner.AuctionDeal(itemID, count)
 	if not (itemID and count > 0) then return nil end
 	local price, _, checkedAt, isNoneNow = Planner.ItemAuctionPrice(itemID)
 	if not price or isNoneNow then return nil end
-	local usual = usualFor(itemID, price)
-	if not usual or usual <= 0 or price > usual * dealRatio then return nil end
+	local comparedPrice, comparedName = Planner.PoisonCraftCostEach(itemID), "crafting"
+	if not comparedPrice then comparedPrice, comparedName = usualFor(itemID, price), "AH usual" end
+	if not comparedPrice or comparedPrice <= 0 or price > comparedPrice * dealRatio then return nil end
 	local vendorPrice = Planner.VendorPrice(itemID)
 	if vendorPrice and vendorPrice > 0 and vendorPrice <= price then return nil end
-	local total, usualTotal = buyCost(itemID, count, price), usual * count
-	if total > usualTotal * dealRatio or usualTotal - total < savedFloor then return nil end
-	return { total = total, unitPrice = price, usual = usual, checkedAt = checkedAt, percent = math.floor((1 - total / usualTotal) * 100 + 0.5),
-		saved = usualTotal - total }
+	local total, comparedTotal = buyCost(itemID, count, price), comparedPrice * count
+	if total > comparedTotal * dealRatio or comparedTotal - total < savedFloor then return nil end
+	return { total = total, unitPrice = price, comparedPrice = comparedPrice, comparedName = comparedName, checkedAt = checkedAt,
+		percent = math.floor((1 - total / comparedTotal) * 100 + 0.5), saved = comparedTotal - total }
 end
 
 -- The logged-in character's carry items that can be bought: { itemID, name, have, need, buy, fillState }. Camps are
@@ -151,7 +153,7 @@ local function showIconTooltip(icon)
 	GameTooltip:SetOwner(icon, "ANCHOR_RIGHT")
 	GameTooltip:SetItemByID(row.itemID)
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddLine("AH " .. Style.GoldText(row.deal.unitPrice) .. " each, AH usual " .. Style.GoldText(row.deal.usual), 1, 1, 1)
+	GameTooltip:AddLine("AH " .. Style.GoldText(row.deal.unitPrice) .. " each, " .. row.deal.comparedName .. " " .. Style.GoldText(row.deal.comparedPrice), 1, 1, 1)
 	GameTooltip:Show()
 end
 
@@ -222,7 +224,7 @@ local function placeRow(row, shoppingRow, y, width)
 			totalRight = totalRight, buyWidth = buyWidth })
 		-- The amount line has its cost: the row keeps only the % for that amount.
 		local amount, cost = row.listings.amount, row.listings.totalCost
-		percent = amount and cost and amount > 0 and math.floor((1 - cost / (shoppingRow.deal.usual * amount)) * 100 + 0.5)
+		percent = amount and cost and amount > 0 and math.floor((1 - cost / (shoppingRow.deal.comparedPrice * amount)) * 100 + 0.5)
 	else
 		row.rowBuy:Fill(shoppingRow, buyWidth, true, shoppingRow.have < shoppingRow.need)
 		row.rowBuy:ClearAllPoints()

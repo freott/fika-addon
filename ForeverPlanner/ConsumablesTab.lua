@@ -501,14 +501,18 @@ local function showCarryTooltip(tile, blocker)
 		end
 		local recipe = data.craftRecipe
 		local buyEach = atVendor and vendorPrice or auctionPrice
-		local craftEach = recipe and Planner.CraftCostEach(recipe.reagents, recipe.made)
-		local craftText = recipe and craftOrBuyText(craftEach, buyEach, atVendor and "Vendor" or "AH")
+		-- A poison costs what Cheap at AH compares it with (Reagent Economy, Bartering), so the lines agree.
+		local craftEach = Planner.PoisonCraftCostEach(itemID) or recipe and Planner.CraftCostEach(recipe.reagents, recipe.made)
+		local craftText = craftOrBuyText(craftEach, buyEach, atVendor and "Vendor" or "AH")
+		local isCraftPriceShown = craftText ~= nil
 		-- When buying is cheaper the craft line names the price already.
 		if craftText and math.floor(craftEach + 0.5) >= buyEach then priceText, craftText = craftText, nil end
 		if priceText then addLine(priceText) end
 		local short = data.need - data.have
 		local deal = Planner.isAuctionHouseOpen and not data.isBlocked and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
-		if deal then addLine(deal.percent .. "% under AH usual " .. Style.GoldText(deal.usual), "green") end
+		-- Against crafting, the craft line already names the price.
+		if deal then addLine(deal.percent .. "% under " .. deal.comparedName .. (isCraftPriceShown and deal.comparedName == "crafting" and ""
+			or " " .. Style.GoldText(deal.comparedPrice)), "green") end
 		if Planner.isAuctionHouseOpen and atVendor and vendorPrice and auctionPrice and auctionPrice > vendorPrice and short > 0 then
 			addLine(Style.GoldText((auctionPrice - vendorPrice) * short) .. " more than the vendor for " .. short, "redHi")
 		end

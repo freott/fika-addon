@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.251.0", date = "2026-12-19", entries = {
+		{ title = "Poisons vs craft cost", author = "Fredrik", text = "Cheap at AH compares poisons with what crafting them costs you, Legacy perks included.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.250.0", date = "2026-12-19", entries = {
 		{ title = "Deadly Poison back", author = "Fredrik", text = "Deadly Poison IV shows on the Poisons card again, and Consumables plans IV instead of V.", addons = { "Fika Planner" } },
 		{ title = "Rogue enchants at 60", author = "Fredrik", text = "The Gear tab now works for rogues: pick enchants for the gear you wear at level 60.", addons = { "Fika Planner" } },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.231.0", date = "2026-12-13", entries = {
 		{ title = "Pick other consumables", author = "Fredrik", text = "Fika HUD: hover a buff reminder icon with a gold arrow to pick another item from your bags, and it shows first next time.", addons = { "Fika Planner", "Fika HUD" } },
-	} },
-	{ version = "3.230.2", date = "2026-12-13", entries = {
-		{ title = "Off hand Deadly Poison", author = "Fredrik", text = "Fika HUD now asks for Deadly Poison on the off hand and Instant Poison on the main hand.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
 }

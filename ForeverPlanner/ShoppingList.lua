@@ -309,7 +309,8 @@ function Planner.CreateBuyListings(parent)
 		self.eachHead:SetPoint("TOPRIGHT", self, "TOPLEFT", eachRight, -2)
 		local taken, cost = takenListings(listings, amount)
 		self.totalCost = cost
-		local usual = Planner.WatchUsualPrice(shoppingRow.itemID)
+		-- A Cheap at AH row greens what is under the price its % is against (a poison's craft cost).
+		local usual = shoppingRow.deal and shoppingRow.deal.comparedPrice or Planner.WatchUsualPrice(shoppingRow.itemID)
 		local y = 22
 		for index, part in ipairs(taken) do
 			local line = lineAt(index)
