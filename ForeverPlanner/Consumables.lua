@@ -421,7 +421,11 @@ function Planner.StrongestOfFamily(itemID, level, fromLevel)
 	local key, tier = familyOf(itemID)
 	local best = itemID
 	for _, item in ipairs(key and itemsByFamily()[key] or {}) do
-		if item.tier > tier and item.level <= level and item.level > (fromLevel or level) then best, tier = item.itemID, item.tier end
+		if item.tier > tier and item.level <= level and item.level > (fromLevel or level)
+			-- A poison grows only into one a recipe makes: Deadly Poison V needs a book with no known drop.
+			and (Planner.PoisonRecipe(item.itemID) or not Planner.PoisonRecipe(itemID)) then
+			best, tier = item.itemID, item.tier
+		end
 	end
 	return best
 end
@@ -632,13 +636,6 @@ local function statWorth(weightKeys, weights)
 	end
 	return worth
 end
-
--- Weights for the add list of a class with no gear plan (no Pawn scale), per point, crit per 1%. Rogue: 1 Str is 1 AP,
--- 1 Agi about 1.8 AP (basics/stats.md), so 1% crit is about 0.8 x 29 = 23 AP.
-Planner.consumableWeights = {
-	ROGUE = { ITEM_MOD_AGILITY_SHORT = 1.8, ITEM_MOD_ATTACK_POWER_SHORT = 1.0, ITEM_MOD_STRENGTH_SHORT = 1.0, ITEM_MOD_STAMINA_SHORT = 0.1,
-		ITEM_MOD_CRIT_RATING_SHORT = 23 },
-}
 
 -- The cheaper way to buy one: its price and "vendor" or "ah", or nil.
 local function cheaperPrice(itemID)

@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.250.0", date = "2026-12-19", entries = {
+		{ title = "Deadly Poison back", author = "Fredrik", text = "Deadly Poison IV shows on the Poisons card again, and Consumables plans IV instead of V.", addons = { "Fika Planner" } },
+		{ title = "Rogue enchants at 60", author = "Fredrik", text = "The Gear tab now works for rogues: pick enchants for the gear you wear at level 60.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.249.0", date = "2026-12-19", entries = {
 		{ title = "Badges clear prices", author = "Fredrik", text = "The green % and red vendor badges on Consumables tiles sit above the Buy button and no longer cover its price.", addons = { "Fika Planner" } },
 		{ title = "Shift toggle, Craft saving", author = "Fredrik", text = "Press Shift once to keep reagent lines on a tooltip, and a new Craft saving line shows what crafting saves against buying.", addons = { "Fika Planner" } },
@@ -90,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.230.2", date = "2026-12-13", entries = {
 		{ title = "Off hand Deadly Poison", author = "Fredrik", text = "Fika HUD now asks for Deadly Poison on the off hand and Instant Poison on the main hand.", addons = { "Fika Planner", "Fika HUD" } },
-	} },
-	{ version = "3.230.1", date = "2026-12-13", entries = {
-		{ title = "Rogue elixir order", author = "Fredrik", text = "The Add an item list shows a rogue's Agility, Strength and attack power first and no longer lags on hover.", addons = { "Fika Planner" } },
 	} },
 }

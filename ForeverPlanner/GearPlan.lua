@@ -200,7 +200,7 @@ local slotByEquipLocation = {
 	INVTYPE_HEAD = "Head", INVTYPE_NECK = "Neck", INVTYPE_SHOULDER = "Shoulder", INVTYPE_CLOAK = "Back", INVTYPE_CHEST = "Chest",
 	INVTYPE_ROBE = "Chest", INVTYPE_WRIST = "Wrist", INVTYPE_HAND = "Hands", INVTYPE_WAIST = "Waist", INVTYPE_LEGS = "Legs",
 	INVTYPE_FEET = "Feet", INVTYPE_FINGER = "Finger", INVTYPE_TRINKET = "Trinket", INVTYPE_WEAPON = "MainHand",
-	INVTYPE_2HWEAPON = "MainHand", INVTYPE_WEAPONMAINHAND = "MainHand", INVTYPE_HOLDABLE = "OffHand", INVTYPE_RANGEDRIGHT = "Ranged",
+	INVTYPE_2HWEAPON = "MainHand", INVTYPE_WEAPONMAINHAND = "MainHand", INVTYPE_WEAPONOFFHAND = "OffHand", INVTYPE_HOLDABLE = "OffHand", INVTYPE_RANGEDRIGHT = "Ranged",
 	INVTYPE_RANGED = "Ranged",
 }
 -- Ranged weapons by weapon subclass: bows (2), guns (3) and crossbows (18) are a hunter's Ranged slot, wands (19) everyone else's.
@@ -1080,7 +1080,8 @@ function Planner.GearTimeline(bands, extras)
 	for rowKey, pieces in pairs(extras and extras.rows or {}) do
 		for _, piece in ipairs(pieces) do
 			local key = "item:" .. piece.itemID
-			local row = rowOf(rowKey, slotOf(piece.itemID))
+			-- The row's own slot: a one-hander worn in the off hand is an OffHand piece (a plan with no picks has no row yet).
+			local row = rowOf(rowKey, (rowKey:gsub("2$", "")))
 			local entry = row.byKey[key]
 			if not entry then
 				local name, link, quality, _, requiredLevel, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(piece.link or piece.itemID)

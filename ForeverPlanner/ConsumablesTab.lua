@@ -1207,7 +1207,7 @@ function Planner.BuildConsumablesTab(panel)
 			consumablePlan = consumablePlan, band = band, level = Planner.BandViewLevel(band, plan.level), classFile = plan.classFile,
 			characterGUID = plan.characterGUID,
 			characterLevel = plan.level, shownRows = allRows, removedRows = allRemovedRows, isBandageHidden = isBandageHidden,
-			weights = Planner.GearWeights(plan.classFile) or Planner.consumableWeights[plan.classFile], craftRecipes = ownership.craftRecipes, isFiltered = Planner.IsAuctionatorReady(),
+			weights = Planner.GearWeights(plan.classFile), craftRecipes = ownership.craftRecipes, isFiltered = Planner.IsAuctionatorReady(),
 			professions = professions,
 		}
 		dropdown.context = mainCard.addContext
