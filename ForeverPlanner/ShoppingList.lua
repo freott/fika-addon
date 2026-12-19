@@ -161,8 +161,8 @@ function Planner.HoldBuyTarget(holder, state)
 end
 
 -- A row's Buy at AH: "Buy" buys what is missing, the arrow on its right opens the listings. A gear listing with a
--- suffix has no arrow: the item's search lists the other suffixes too. isCountShown (Cheap at AH): "Buy 8", the count
--- it buys.
+-- suffix has no arrow: the item's search lists the other suffixes too. Cheap at AH: isCountShown labels it "Buy 8",
+-- the count it buys, and isGold makes it gold (a row still short of its carry count).
 function Planner.CreateRowBuy(parent, width)
 	local rowBuy = Style.Button(parent, "Buy", "quiet", function(self) Planner.StartPurchase(self.request) end, nil, buyHeight)
 	rowBuy.more = CreateFrame("Button", nil, rowBuy)
@@ -183,12 +183,13 @@ function Planner.CreateRowBuy(parent, width)
 	Style.SetTooltip(rowBuy, function(self) return self.blocker and "Buy " .. self.request.count or nil, self.blocker end)
 	holdWhileHovered(rowBuy)
 	holdWhileHovered(rowBuy.more)
-	function rowBuy:Fill(shoppingRow, shownWidth, isCountShown)
+	function rowBuy:Fill(shoppingRow, shownWidth, isCountShown, isGold)
 		local hasMore = shoppingRow.itemKey == nil
 		local blocker = Planner.BuyBlocker()
 		local isHeld = self.request and self.request.itemID == shoppingRow.itemID and isBuyHeld()
 		if not isHeld then self.request = Planner.RowPurchase(shoppingRow) end
 		self.blocker = blocker
+		if self.kind ~= (isGold and "buy" or "quiet") then self:SetKind(isGold and "buy" or "quiet") end
 		self:SetLabel(isCountShown and ("Buy " .. self.request.count) or "Buy")
 		self:SetWidth(shownWidth or width)
 		self.label:SetPoint("CENTER", hasMore and -moreWidth / 2 or 0, 0)
@@ -196,7 +197,9 @@ function Planner.CreateRowBuy(parent, width)
 		self.more:SetShown(hasMore)
 		self.more:SetEnabled(blocker == nil)
 		self.more.itemID = shoppingRow.itemID
-		Style.SetGlyph(self.more.glyph, "chevron", blocker and "faint" or "textDim")
+		Style.SetGlyph(self.more.glyph, "chevron", blocker and "faint" or isGold and "ink" or "textDim")
+		local separatorColor = Style.color[isGold and "ink" or "white"]
+		self.separator:SetColorTexture(separatorColor[1], separatorColor[2], separatorColor[3], isGold and 0.3 or 0.14)
 		self.separator:SetShown(hasMore)
 		self:Show()
 	end

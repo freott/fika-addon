@@ -224,7 +224,7 @@ local function placeRow(row, shoppingRow, y, width)
 		local amount, cost = row.listings.amount, row.listings.totalCost
 		percent = amount and cost and amount > 0 and math.floor((1 - cost / (shoppingRow.deal.usual * amount)) * 100 + 0.5)
 	else
-		row.rowBuy:Fill(shoppingRow, buyWidth, true)
+		row.rowBuy:Fill(shoppingRow, buyWidth, true, shoppingRow.have < shoppingRow.need)
 		row.rowBuy:ClearAllPoints()
 		row.rowBuy:SetPoint("RIGHT", row, "TOPLEFT", width, -middle)
 	end

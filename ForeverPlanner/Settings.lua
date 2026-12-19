@@ -57,7 +57,7 @@ local function buildGeneralPage(page)
 	checkRow(tooltips, "showPeopleInTooltips", "Your People tags and notes on players",
 		"Hover a player you saved on the People tab: their tooltip shows the tags and note you gave them.", Planner.HookPeopleTooltip)
 	checkRow(tooltips, "showDisenchantInTooltips", "AH price, craft cost and disenchant value",
-		"Item tooltips compare today's AH price with the usual price and show craft cost. Craft profit and disenchant value account for the 5% cut. Hold Shift for each material.",
+		"Item tooltips compare today's AH price with the usual price and show craft cost. Craft saving compares with buying at AH. Craft profit and disenchant value account for the 5% cut. Press Shift for each material.",
 		Planner.HookDisenchantTooltip)
 
 	local notices = Style.SettingsSection(content, "Notices")

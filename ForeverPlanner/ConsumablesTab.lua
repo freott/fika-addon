@@ -10,6 +10,7 @@ local minColumnWidth = 87
 -- A tile: the icon (room above it for the x on its corner), the count, an optional vendor line and buttons.
 local iconSize, iconTop, countTop, textHeight, buttonHeight = 46, 10, 60, 18, 22
 local afterCount = countTop + textHeight + 2
+local badgeHeight, badgeOverlap = 18, 2
 local groupTitleHeight, linePadding = 22, 12
 -- The add field's dropdown.
 local dropdownWidth, dropdownHeight, groupListWidth = 720, 446, 180
@@ -162,11 +163,12 @@ local function createTile(parent, owner)
 	tile.mainButton = createTileButton(tile, false)
 	tile.outlinedButton = createTileButton(tile, true)
 	-- A badge on the gold button's top-right corner, solid under its tint: red with what the AH costs more than the
-	-- vendor, green with how far under AH usual the buy is (Cheap at AH).
+	-- vendor, green with how far under AH usual the buy is (Cheap at AH). It sits above the button, its bottom 2 px on
+	-- the button's edge, so it never covers the price.
 	tile.extraBadge = CreateFrame("Frame", nil, tile)
-	tile.extraBadge:SetHeight(18)
+	tile.extraBadge:SetHeight(badgeHeight)
 	tile.extraBadge:SetFrameLevel(tile.mainButton:GetFrameLevel() + 2)
-	tile.extraBadge:SetPoint("RIGHT", tile.mainButton, "TOPRIGHT", 0, 0)
+	tile.extraBadge:SetPoint("BOTTOMRIGHT", tile.mainButton, "TOPRIGHT", 0, -badgeOverlap)
 	Style.Pill(tile.extraBadge, 18, "panel2", 1)
 	tile.extraBadge.tint = Style.Pill(tile.extraBadge, 18, "redHi", 0.2, "BORDER")
 	tile.extraBadge.label = Style.Text(tile.extraBadge, Style.size.caption, "redHi", true)
@@ -259,14 +261,17 @@ local function placeTileButtons(tile, vendorText, buttons)
 		button.blocker = spec.blocker
 		button.action = spec.action
 		button.vendorOffer = spec.vendorOffer
-		-- The badge sits on the button's top edge: the button moves down so it clears the count.
+		-- The badge sits above the button: the button moves down by its height, so it clears the count.
 		if spec.extra then
-			y = y + 8
+			y = y + badgeHeight - badgeOverlap
 			tile.extraBadge.label:SetText(spec.extra)
 			Style.SetTextColor(tile.extraBadge.label, spec.extraColor or "redHi")
 			tile.extraBadge.tint:SetColor(spec.extraColor or "redHi", 0.2)
 			tile.extraBadge:SetWidth(tile.extraBadge.label:GetStringWidth() + 12)
+			tile.extraBadge:ClearAllPoints()
+			tile.extraBadge:SetPoint("BOTTOMRIGHT", button, "TOPRIGHT", 0, -badgeOverlap)
 			tile.extraBadge:Show()
+			widest = math.max(widest, tile.extraBadge:GetWidth())
 		end
 		button:ClearAllPoints()
 		button:SetPoint("TOP", 0, -y)
@@ -564,7 +569,8 @@ local function fillCarryTile(tile, data)
 				extra = dealExtra, extraColor = deal and "green" or nil }
 		end
 	elseif short <= 0 and deal then
-		buttons[1] = { text = Style.GoldText(deal.total, "plain"), blocker = blocker, extra = dealExtra, extraColor = "green",
+		-- Gold means you are short: the stock-up buy of a full tile is the quiet one.
+		buttons[1] = { text = Style.GoldText(deal.total, "plain"), isOutlined = true, blocker = blocker, extra = dealExtra, extraColor = "green",
 			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or data.pick.name, count = data.need, shownTotal = deal.total } }
 	end
 	local bottom, widest = placeTileButtons(tile, vendorText, buttons)

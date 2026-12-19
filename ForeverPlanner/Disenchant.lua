@@ -274,6 +274,7 @@ local function addTooltipLine(tooltip, itemID, countString, itemLink)
 	if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
 	if not itemID then return end
 	addUsualLine(tooltip, itemID, itemLink or select(2, tooltip:GetItem()))
+	tooltip.fikaShiftItemID = itemID
 	Planner.AddCraftLines(tooltip, itemID, coinText)
 	if bandByItemID[itemID] == false then return end
 	local worth, band, materials = Planner.DisenchantValue(itemID)
@@ -282,7 +283,7 @@ local function addTooltipLine(tooltip, itemID, countString, itemLink)
 	-- Auctionator's look with the label in the planner's gold, the money white.
 	local gold = Style.color.gold
 	tooltip:AddDoubleLine("Disenchant" .. (countString or ""), texts.worth, gold[1], gold[2], gold[3], 1, 1, 1)
-	if IsShiftKeyDown() then addMaterialLines(tooltip, texts) else tooltip.fikaDisenchantShift = texts end
+	if Planner.IsTooltipShiftOn(tooltip, itemID) then addMaterialLines(tooltip, texts) else tooltip.fikaDisenchantShift = texts end
 end
 
 -- After Auctionator's Auction line (it runs even when that line is off or the item is soulbound).
@@ -296,7 +297,25 @@ end
 -- removed: turned off, it returns at once, and after a /reload it is not added at all.
 local function clearCraftLines(tooltip)
 	tooltip.fikaCraftLines, tooltip.fikaCraftShift, tooltip.fikaCraftMoney, tooltip.fikaDisenchantShift = nil, nil, nil, nil
+	tooltip.fikaShiftItemID = nil
 	Planner.ClearCraftRows(tooltip)
+end
+
+-- A Shift press turns the Shift lines on for the tooltip's owner and item until the tooltip hides. A tooltip the game
+-- rebuilds (bags, AH rows) may hide and show again in one frame, so only a hide in an earlier frame turns it off.
+function Planner.IsTooltipShiftOn(tooltip, itemID)
+	local shiftOn = tooltip.fikaShiftOn
+	if not shiftOn then return false end
+	if shiftOn.owner ~= tooltip:GetOwner() or shiftOn.itemID ~= itemID or (shiftOn.hiddenAt and shiftOn.hiddenAt ~= GetTime()) then
+		tooltip.fikaShiftOn = nil
+		return false
+	end
+	shiftOn.hiddenAt = nil
+	return true
+end
+
+local function noteTooltipHidden(tooltip)
+	if tooltip.fikaShiftOn then tooltip.fikaShiftOn.hiddenAt = GetTime() end
 end
 
 -- A shown tooltip is never built again by the game unless its owner has UpdateTooltip (bags, Blizzard AH rows), so
@@ -326,11 +345,26 @@ local function addShiftLines(tooltip)
 	if tooltip == GameTooltip then Style.ShowTooltip() else tooltip:Show() end
 end
 
-function Planner.AddShiftLines(key, isDown)
+-- Off again: a tooltip the game rebuilds drops the lines on its next rebuild, a chat link is set again (it holds only
+-- item lines). Any other GameTooltip keeps the added lines until it hides. True when the tooltip had an item.
+local function toggleShiftLines(tooltip)
+	if tooltip:IsForbidden() or not tooltip:IsShown() or not tooltip.fikaShiftItemID then return false end
+	if Planner.IsTooltipShiftOn(tooltip, tooltip.fikaShiftItemID) then
+		tooltip.fikaShiftOn = nil
+		local link = tooltip == ItemRefTooltip and select(2, tooltip:GetItem())
+		if link then tooltip:SetHyperlink(link) end
+		return true
+	end
+	tooltip.fikaShiftOn = { owner = tooltip:GetOwner(), itemID = tooltip.fikaShiftItemID }
+	addShiftLines(tooltip)
+	return true
+end
+
+-- A hovered item wins over an open chat link, so one press changes one tooltip.
+function Planner.ToggleShiftLines(key, isDown)
 	if isDown ~= 1 or (key ~= "LSHIFT" and key ~= "RSHIFT") or InCombatLockdown() then return end
 	if not ForeverPlannerDB.settings.showDisenchantInTooltips then return end
-	addShiftLines(GameTooltip)
-	addShiftLines(ItemRefTooltip)
+	if not toggleShiftLines(GameTooltip) then toggleShiftLines(ItemRefTooltip) end
 end
 
 local isTooltipHooked = false
@@ -348,9 +382,11 @@ function Planner.HookDisenchantTooltip()
 	if isTooltipHooked then
 		GameTooltip:HookScript("OnTooltipCleared", clearCraftLines)
 		ItemRefTooltip:HookScript("OnTooltipCleared", clearCraftLines)
+		GameTooltip:HookScript("OnHide", noteTooltipHidden)
+		ItemRefTooltip:HookScript("OnHide", noteTooltipHidden)
 		local shiftFrame = CreateFrame("Frame")
 		shiftFrame:RegisterEvent("MODIFIER_STATE_CHANGED")
 		shiftFrame:SetScript("OnEvent", Planner.Measured("event:MODIFIER_STATE_CHANGED",
-			function(_, _, key, isDown) Planner.AddShiftLines(key, isDown) end))
+			function(_, _, key, isDown) Planner.ToggleShiftLines(key, isDown) end))
 	end
 end

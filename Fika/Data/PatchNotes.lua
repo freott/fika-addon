@@ -2,6 +2,11 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.249.0", date = "2026-12-19", entries = {
+		{ title = "Badges clear prices", author = "Fredrik", text = "The green % and red vendor badges on Consumables tiles sit above the Buy button and no longer cover its price.", addons = { "Fika Planner" } },
+		{ title = "Shift toggle, Craft saving", author = "Fredrik", text = "Press Shift once to keep reagent lines on a tooltip, and a new Craft saving line shows what crafting saves against buying.", addons = { "Fika Planner" } },
+		{ title = "Gold or gray Buy", author = "Fredrik", text = "In the Cheap at AH notice, Buy is gold for items you are short of and gray for items you already have enough of.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.248.0", date = "2026-12-18", entries = {
 		{ title = "RestedXP quest labels", author = "Viktor", text = "Fika Addon Tweaks marks quests in RestedXP's current steps that lead to no other quest (Side quest or Chain end); hover the label for XP and items, or to abandon the quest. Needs the Storylines addon.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
 	} },
@@ -88,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.230.1", date = "2026-12-13", entries = {
 		{ title = "Rogue elixir order", author = "Fredrik", text = "The Add an item list shows a rogue's Agility, Strength and attack power first and no longer lags on hover.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.230.0", date = "2026-12-13", entries = {
-		{ title = "New semla icon", author = "Fredrik", text = "Fika Planner has its own semla icon in the AddOn list, on the minimap button and in its windows.", addons = { "Fika Planner" } },
 	} },
 }

@@ -244,11 +244,15 @@ local function craftTexts(recipe, alternatives, money)
 		chosenRecipe = recipe }
 	local sale = recipe.itemID and Planner.ItemAuctionPrice(recipe.itemID)
 	if sale then
-		texts.profit = "No price"
+		texts.saving, texts.profit = "No price", "No price"
 		if total then
+			local function signed(copper)
+				return Style.Colorize(copper >= 0 and "green" or "redHi", (copper >= 0 and "+" or "-") .. money(math.abs(copper)))
+			end
 			local made = madeCount(recipe)
-			local profit = math.floor(sale * made * (1 - Planner.auctionCut)) - total
-			texts.profit = Style.Colorize(profit >= 0 and "green" or "redHi", (profit >= 0 and "+" or "-") .. money(math.abs(profit)))
+			-- Saving: crafting instead of buying at AH, for your own use. Profit: selling at AH, after the cut.
+			texts.saving = signed(math.floor(sale * made) - total)
+			texts.profit = signed(math.floor(sale * made * (1 - Planner.auctionCut)) - total)
 		end
 	end
 	return texts
@@ -325,6 +329,7 @@ local function paintLoaders(tooltip, isEnding, isAdding)
 		rightFont:SetAlpha(isWaiting and waitingAlpha or 1)
 	end
 	paint(rows.costLine, nil, texts.cost, isCostWaiting)
+	if rows.savingLine then paint(rows.savingLine, nil, texts.saving or "No price", isProfitWaiting) end
 	if rows.profitLine then paint(rows.profitLine, nil, texts.profit or "No price", isProfitWaiting) end
 	for index, lineIndex in pairs(rows.reagentLines) do
 		local parts = reagentParts(texts, index, rows.money)
@@ -393,6 +398,7 @@ function Planner.ClearCraftRows(tooltip)
 		if rightFont then rightFont:SetAlpha(1) end
 	end
 	restore(rows.costLine)
+	restore(rows.savingLine)
 	restore(rows.profitLine)
 	for _, lineIndex in pairs(rows.reagentLines) do restore(lineIndex) end
 end
@@ -421,18 +427,20 @@ function Planner.AddCraftLines(tooltip, itemID, money)
 	tooltip:AddDoubleLine("Craft cost", texts.cost, gold[1], gold[2], gold[3], 1, 1, 1)
 	local rows = { chosenRecipe = texts.chosenRecipe, money = money, costLine = tooltip:NumLines(), reagentLines = {} }
 	if texts.profit then
+		tooltip:AddDoubleLine("Craft saving", texts.saving, gold[1], gold[2], gold[3], 1, 1, 1)
+		rows.savingLine = tooltip:NumLines()
 		tooltip:AddDoubleLine("Craft profit", texts.profit, gold[1], gold[2], gold[3], 1, 1, 1)
 		rows.profitLine = tooltip:NumLines()
 	end
 	tooltip.fikaCraftRows = rows
-	if IsShiftKeyDown() then
+	if Planner.IsTooltipShiftOn(tooltip, itemID) then
 		addReagents(tooltip, texts, money)
 	else
 		tooltip.fikaCraftShift, tooltip.fikaCraftMoney = texts, money
 	end
 end
 
--- A Shift press on a shown tooltip (Planner.AddShiftLines in Disenchant.lua).
+-- A Shift press on a shown tooltip (Planner.ToggleShiftLines in Disenchant.lua).
 function Planner.AddCraftReagentLines(tooltip, texts, money)
 	addReagents(tooltip, texts, money)
 end
