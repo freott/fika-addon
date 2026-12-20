@@ -1,4 +1,4 @@
--- A plain text that shows in combat ("Pet is idle", "Aspect missing"): no secure frame, so it can show and hide in a
+-- A plain text that shows in combat ("Aspect missing"): no secure frame, so it can show and hide in a
 -- fight, and clicks go through it. Each can be moved and sized (ForeverHUDDB[positionKey], ForeverHUDDB[sizeKey]), the
 -- same for every character. Move mode is out of combat only; combat start ends it.
 

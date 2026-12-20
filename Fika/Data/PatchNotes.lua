@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.253.0", date = "2026-12-20", entries = {
+		{ title = "Pet status bar", author = "Fredrik", text = "Fika HUD shows what your pet does in a bar under your pet frame: following, staying, or the mob it attacks and its health.", addons = { "Fika Planner", "Fika HUD" } },
+	} },
 	{ version = "3.252.0", date = "2026-12-19", entries = {
 		{ title = "Rogue leveling plan", author = "Viktor", text = "Rogues now get talents, gear and consumables for every level from 1, and what you removed from the level 60 list is back while you level.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.232.1", date = "2026-12-13", entries = {
 		{ title = "Vendor gear prices", author = "Fredrik", text = "Vendor gear in the slot list now shows its price.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.232.0", date = "2026-12-13", entries = {
-		{ title = "Rogue poisons card", author = "Fredrik", text = "Rogues get a Poisons card on the Professions tab that lists the poisons you are short of, buys their reagents and crafts them.", addons = { "Fika Planner" } },
 	} },
 }

@@ -1,6 +1,6 @@
 -- Consumable bar: secure buttons for the best food and drink, drink, food, healing potion, mana potion, bandage and Healthstone in the
 -- bags, shown in and out of combat. The picks change only out of combat: a secure button cannot change its item in a
--- fight. In combat only the counts and cooldowns update (the player's exception, like Pet is idle): two bag events,
+-- fight. In combat only the counts and cooldowns update (the player's exception, like the pet status): two bag events,
 -- one 0.2 s timer per burst, a count and a cooldown read per button. Position and size: ForeverHUDDB.consumableBar*.
 
 local _, hud = ...

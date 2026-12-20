@@ -12,10 +12,10 @@ for _, slot in ipairs(hud.reminderData.slots) do
     if slot.key == "aspect" then aspectSlot = slot end
 end
 
--- 40 px above the Pet is idle text, which it follows, when it has no place of its own.
+-- 40 px above the reminder bar, which it follows, when it has no place of its own.
 local frame = hud.CreateCombatText({ frameName = "ForeverHUDAspectMissing", label = "Aspect missing",
     positionKey = "aspectMissingPosition", sizeKey = "aspectMissingSize",
-    anchor = function(text) text:SetPoint("BOTTOM", ForeverHUDPetIdle, "TOP", 0, 40) end })
+    anchor = function(text) text:SetPoint("BOTTOM", ForeverHUDReminderBar, "TOP", 0, 40) end })
 hud.ApplyAspectMissingLook, hud.MoveAspectMissingText = frame.ApplyLook, frame.Move
 hud.ResetAspectMissingPosition, hud.SetAspectMissingSize = frame.ResetPosition, frame.SetTextSize
 -- hasAspect: true, false, or nil when not known (no read yet, a secret value, or a read still waiting).

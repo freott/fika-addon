@@ -24,7 +24,7 @@ local kindSettings = { food = "isReminderFoodOn", scroll = "isReminderBuffsOn", 
 
 local defaults = { isReminderShown = true, reminderWhere = "notInCities", isReminderFoodOn = true, isReminderBuffsOn = true,
     isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true, isReminderExpiringOn = true,
-    isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetIdleOn = true,
+    isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetStatusOn = true,
     isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true }
 local movedKeys = { "isReminderShown", "reminderWhere", "isReminderFoodOn", "isReminderBuffsOn", "isReminderStonesOn",
     "isReminderExpiringOn", "reminderPosition", "reminderSnoozes" }

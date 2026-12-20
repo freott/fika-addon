@@ -1,4 +1,4 @@
--- The addon's pages: Buff reminder, Combat texts (Pet is idle, Aspect missing) and Consumable bar. With Fika they are
+-- The addon's pages: Buff reminder, Combat texts (Pet status, Aspect missing) and Consumable bar. With Fika they are
 -- pages in the Fika window, else Options > AddOns > Fika HUD with the other two under it. Built at their first show.
 local _, hud = ...
 local Style = hud.Style
@@ -166,19 +166,17 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
     end
 end)
 
--- Combat texts: Pet is idle and Aspect missing, each with its place and size.
+-- Combat texts: Pet status (on or off; it sits under the pet frame) and Aspect missing with its place and size.
 local combatPage = Style.SettingsPage("Combat texts", function(page)
     local content = page.content
-    local petIdle = Style.SettingsSection(content, "Pet is idle", 1, true)
-    petIdle.page = page
-    local petIdleShow = petIdle:Add(Style.CheckRow(content, "Show", function(isChecked)
-        ForeverHUDDB.isPetIdleOn = isChecked
-        hud.RequestReminderRefresh()
+    local petStatus = Style.SettingsSection(content, "Pet status", 1, true)
+    petStatus.page = page
+    local petStatusShow = petStatus:Add(Style.CheckRow(content, "Show", function(isChecked)
+        ForeverHUDDB.isPetStatusOn = isChecked
+        hud.ApplyPetStatus()
         page:Render()
-    end, "Warlock and hunter, in combat: a text when your pet is on Passive and has no target."))
-    addClassIcons(petIdleShow, { "WARLOCK", "HUNTER" })
-    local renderPetIdle = addPlaceRows(petIdle, content, hud.MovePetIdleText, hud.ResetPetIdlePosition,
-        { hud.petIdleMinSize, hud.petIdleMaxSize }, function() return ForeverHUDDB.petIdleSize or hud.petIdleDefaultSize end, hud.SetPetIdleSize)
+    end, "Warlock and hunter: a bar under your pet frame. What your pet does, the mob it attacks and its health. Amber when it stands idle on Passive in a fight."))
+    addClassIcons(petStatusShow, { "WARLOCK", "HUNTER" })
 
     local aspect = Style.SettingsSection(content, "Aspect missing", 2, true)
     aspect.page = page
@@ -191,11 +189,10 @@ local combatPage = Style.SettingsPage("Combat texts", function(page)
         { hud.combatTextMinSize, hud.combatTextMaxSize }, function() return ForeverHUDDB.aspectMissingSize or hud.combatTextDefaultSize end,
         hud.SetAspectMissingSize)
 
-    local sections = { petIdle, aspect }
+    local sections = { petStatus, aspect }
     page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
     function page:Render()
-        petIdleShow:SetChecked(ForeverHUDDB.isPetIdleOn)
-        renderPetIdle(ForeverHUDDB.isPetIdleOn, ForeverHUDDB.petIdlePosition == nil)
+        petStatusShow:SetChecked(ForeverHUDDB.isPetStatusOn ~= false)
         local isAspectOn = ForeverHUDDB.isAspectMissingOn ~= false
         aspectShow:SetChecked(isAspectOn)
         renderAspect(isAspectOn, ForeverHUDDB.aspectMissingPosition == nil)

@@ -2,8 +2,8 @@
 ## Title: Fika HUD
 ## Group: Fika
 ## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
-## Notes: A buff reminder, a consumable bar, and Pet is idle and Aspect missing texts.
-## Version: 1.33.0
+## Notes: A buff reminder, a consumable bar, a pet status bar and an Aspect missing text.
+## Version: 1.34.0
 ## OptionalDeps: Fika
 ## SavedVariables: ForeverHUDDB, EUITweaksDB
 
@@ -12,7 +12,7 @@ FikaStyle.lua
 Reminder.lua
 ReminderBar.lua
 CombatText.lua
-PetIdle.lua
+PetStatus.lua
 AspectMissing.lua
 ConsumableBar.lua
 Settings.lua

@@ -477,7 +477,7 @@ local function refreshNow()
     local settings = ForeverHUDDB
     if nextCheckTimer then nextCheckTimer:Cancel() end
     nextCheckTimer = nil
-    -- Placed also when off: Pet is idle and the mover anchor to the bar.
+    -- Placed also when off: Aspect missing, the pet status fallback and the mover anchor to the bar.
     placeBar()
     if not settings.isReminderShown then
         if isDriverOn then UnregisterStateDriver(bar, "visibility") end
