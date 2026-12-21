@@ -314,6 +314,7 @@ Planner.consumablePlans = {
 			{ name = "Frenzy potion", carry = 5 },
 			{ name = "Healing potion", carry = 5 },
 			{ name = "Weapon stone", carry = 20 },
+			{ name = "Ammo", carry = 200 },
 			{ name = "Physical damage elixir", carryHours = 5 },
 			{ name = "Attack power elixir", carryHours = 5 },
 			{ name = "Bandage", carry = 10, needs = "First Aid" },
@@ -327,6 +328,7 @@ Planner.consumablePlans = {
 		},
 		bands = {
 			{ minLevel = 1, maxLevel = 9, picks = {
+				{ category = "Ammo", level = 1, itemIDs = { 2516, 2512 }, name = "Light Shot", effect = "+1.5 DPS (bullet or arrow)", source = "vendor" },
 				{ category = "Food", level = 1, itemIDs = { 787 }, name = "Slitherskin Mackerel", effect = "+6 AP", source = "ah" },
 				{ category = "Strength buff", level = 1, itemIDs = { 2454 }, name = "Elixir of Minor Strength", effect = "+4 Str, 1 hour", source = "ah" },
 				{ category = "Physical damage elixir", level = 1, itemIDs = { 247755 }, name = "Elixir of Minor Force", effect = "+1 Physical damage, 30 min", source = "ah" },
@@ -348,6 +350,7 @@ Planner.consumablePlans = {
 				shared[8],
 			} },
 			{ minLevel = 10, maxLevel = 19, picks = {
+				{ category = "Ammo", level = 10, itemIDs = { 2519, 2515 }, name = "Heavy Shot", effect = "+3.5 DPS (bullet or arrow)", source = "vendor" },
 				{ category = "Food", level = 10, itemIDs = { 4592 }, name = "Longjaw Mud Snapper", effect = "+10 AP", source = "ah" },
 				{ category = "Strength buff", level = 10, itemIDs = { 954 }, name = "Scroll of Strength", effect = "+5 Str, 30 min", source = "ah" },
 				{ category = "Agility buff", level = 10, itemIDs = { 3012 }, name = "Scroll of Agility", effect = "+5 Agi, 30 min", source = "ah" },
@@ -372,6 +375,7 @@ Planner.consumablePlans = {
 				{ category = "Agility buff", level = 18, itemIDs = { 3390 }, name = "Elixir of Lesser Agility", effect = "+8 Agi, 1 hour", source = "ah" },
 			} },
 			{ minLevel = 20, maxLevel = 29, picks = {
+				{ category = "Ammo", level = 20, itemIDs = { 2519, 2515 }, name = "Heavy Shot", effect = "+3.5 DPS (bullet or arrow)", source = "vendor" },
 				{ category = "Instant Poison", level = 20, itemIDs = { 6947 }, name = "Instant Poison", effect = "16-20 Nature, 60 charges", source = "ah" },
 				{ category = "Crippling Poison", level = 20, itemIDs = { 3775 }, name = "Crippling Poison", effect = "50% slower for 12 sec", source = "ah" },
 				{ category = "Food", level = 20, itemIDs = { 12209, 1017, 3664, 3727 }, name = "Lean Wolf Steak", effect = "+5 Agi", source = "ah" },
@@ -392,6 +396,7 @@ Planner.consumablePlans = {
 				{ category = "Healing potion", level = 21, itemIDs = { 1710 }, name = "Greater Healing Potion", effect = "569-731 health", source = "ah" },
 				{ category = "Flash Powder", level = 22, itemIDs = { 5140 }, name = "Flash Powder", effect = "Reagent for Vanish", source = "vendor" },
 				shared[13],
+				{ category = "Ammo", level = 25, itemIDs = { 3033, 3030 }, name = "Solid Shot", effect = "+7.5 DPS (bullet or arrow)", source = "vendor" },
 				{ category = "Food", level = 25, itemIDs = { 13851, 20074, 3728 }, name = "Hot Wolf Ribs", effect = "+10 Agi", source = "ah" },
 				{ category = "Strength buff", level = 25, itemIDs = { 2289 }, name = "Scroll of Strength II", effect = "+9 Str, 30 min", source = "ah" },
 				{ category = "Agility buff", level = 25, itemIDs = { 1477 }, name = "Scroll of Agility II", effect = "+9 Agi, 30 min", source = "ah" },
@@ -407,6 +412,7 @@ Planner.consumablePlans = {
 				{ category = "Food", level = 25, itemIDs = { 8364 }, name = "Mithril Head Trout", effect = "+20 AP", source = "ah" },
 			} },
 			{ minLevel = 30, maxLevel = 39, picks = {
+				{ category = "Ammo", level = 30, itemIDs = { 3033, 3030 }, name = "Solid Shot", effect = "+7.5 DPS (bullet or arrow)", source = "vendor" },
 				{ category = "Instant Poison", level = 30, itemIDs = { 6949 }, name = "Instant Poison II", effect = "25-31 Nature, 85 charges", source = "ah" },
 				{ category = "Crippling Poison", level = 30, itemIDs = { 3775 }, name = "Crippling Poison", effect = "50% slower for 12 sec", source = "ah" },
 				{ category = "Flash Powder", level = 30, itemIDs = { 5140 }, name = "Flash Powder", effect = "Reagent for Vanish", source = "vendor" },
@@ -442,6 +448,7 @@ Planner.consumablePlans = {
 				{ category = "Food", level = 35, itemIDs = { 13928 }, name = "Grilled Squid", effect = "+1% crit", source = "ah" },
 			} },
 			{ minLevel = 40, maxLevel = 49, picks = {
+				{ category = "Ammo", level = 40, itemIDs = { 11284, 11285 }, name = "Accurate Slugs", effect = "+13 DPS (bullet or arrow)", source = "vendor" },
 				{ category = "Instant Poison", level = 40, itemIDs = { 6950 }, name = "Instant Poison III", effect = "35-45 Nature, 105 charges", source = "ah" },
 				{ category = "Crippling Poison", level = 40, itemIDs = { 3775 }, name = "Crippling Poison", effect = "50% slower for 12 sec", source = "ah" },
 				{ category = "Flash Powder", level = 40, itemIDs = { 5140 }, name = "Flash Powder", effect = "Reagent for Vanish", source = "vendor" },
@@ -479,6 +486,7 @@ Planner.consumablePlans = {
 				{ category = "Food", level = 45, itemIDs = { 13934 }, name = "Mightfish Steak", effect = "+40 AP", source = "ah" },
 			} },
 			{ minLevel = 50, maxLevel = 59, picks = {
+				{ category = "Ammo", level = 50, itemIDs = { 11284, 11285 }, name = "Accurate Slugs", effect = "+13 DPS (bullet or arrow)", source = "vendor" },
 				{ category = "Instant Poison", level = 50, itemIDs = { 8926 }, name = "Instant Poison IV", effect = "54-68 Nature, 130 charges", source = "ah" },
 				{ category = "Crippling Poison", level = 50, itemIDs = { 3776 }, name = "Crippling Poison II", effect = "70% slower for 12 sec", source = "ah" },
 				{ category = "Flash Powder", level = 50, itemIDs = { 5140 }, name = "Flash Powder", effect = "Reagent for Vanish", source = "vendor" },
@@ -516,6 +524,7 @@ Planner.consumablePlans = {
 				{ category = "Agility buff", level = 55, itemIDs = { 250328 }, name = "Elixir of Cunning", effect = "+25 Agi, +25 Int, 30 min", source = "ah" },
 			} },
 			{ minLevel = 60, maxLevel = 60, picks = {
+				{ category = "Ammo", level = 60, itemIDs = { 11284, 11285 }, name = "Accurate Slugs", effect = "+13 DPS (bullet or arrow)", source = "vendor" },
 				{ category = "Instant Poison", level = 60, itemIDs = { 8928 }, name = "Instant Poison VI", effect = "76-100 Nature, 250 charges", source = "ah" },
 				{ category = "Deadly Poison", level = 60, itemIDs = { 8985 }, name = "Deadly Poison IV", effect = "72 Nature over 12 sec, 240 charges", source = "ah" },
 				{ category = "Crippling Poison", level = 60, itemIDs = { 3776 }, name = "Crippling Poison II", effect = "70% slower for 12 sec", source = "ah" },

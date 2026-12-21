@@ -12,6 +12,8 @@ local iconSize, iconTop, countTop, textHeight, buttonHeight = 46, 10, 60, 18, 22
 local afterCount = countTop + textHeight + 2
 local badgeHeight, badgeOverlap = 18, 2
 local groupTitleHeight, linePadding = 22, 12
+-- Elixirs and scrolls: a stat label over the first tile of each run.
+local runLabelHeight = 22
 -- The add field's dropdown.
 local dropdownWidth, dropdownHeight, groupListWidth = 720, 446, 180
 local sectionHeight, choiceHeight, slimChoiceHeight, moreHeight, shownPerSection = 30, 48, 40, 28, 3
@@ -24,7 +26,7 @@ local isDoneBandsShown = false
 
 local fillColors = { full = "green", short = "amber", low = "redHi" }
 -- An icon per group for the dropdown's group list: an item of that kind.
-local groupIconItemIDs = { food = 4592, elixir = 3390, flask = 13510, scroll = 955, potion = 929, weapon = 2863, ammo = 2512, reagent = 17030, camp = 279981, bandage = 1251 }
+local groupIconItemIDs = { food = 4592, elixir = 3390, flask = 13510, potion = 929, weapon = 2863, ammo = 2512, reagent = 17030, camp = 279981, bandage = 1251 }
 
 local function bandName(band)
 	if band.minLevel == band.maxLevel then return "Level " .. band.minLevel end
@@ -341,17 +343,47 @@ local function createGrid(area, owner)
 				headerWidth = headerWidth + 12 + action:GetWidth()
 			end
 			-- Fill each tile first: its widest part decides whether it takes one column or two.
-			group.tiles, group.tileHeight = {}, 0
+			group.tiles, group.tileHeight, group.hasRuns = {}, 0, false
 			local spanSum = 0
 			for _, data in ipairs(group.items) do
 				tileIndex = tileIndex + 1
 				local tile = grid.tiles[tileIndex] or createTile(content, owner)
 				grid.tiles[tileIndex] = tile
 				local contentWidth, height = owner.FillTile(tile, data)
+				if data.runTitle then
+					if not tile.runLabel then
+						tile.runLabel = Style.Text(tile, Style.size.caption, "textDim")
+						tile.runLabel:SetPoint("BOTTOMLEFT", tile, "TOPLEFT", 10, 4)
+						tile.runLine = Style.Fill(tile, "BORDER", "white", 0.07)
+						tile.runLine:SetWidth(Style.PixelSize())
+						tile.runLine:SetPoint("TOPLEFT", 0, runLabelHeight)
+						tile.runLine:SetPoint("BOTTOMLEFT", 0, 4)
+					end
+					tile.runLabel:SetText(data.runTitle)
+				end
+				if tile.runLabel then tile.runLabel:SetShown(data.runTitle ~= nil) end
+				group.hasRuns = group.hasRuns or data.runTitle ~= nil
 				tile.span = math.min(columns, math.max(1, math.ceil((contentWidth + 4) / columnWidth)))
 				spanSum = spanSum + tile.span
 				group.tileHeight = math.max(group.tileHeight, height)
 				group.tiles[#group.tiles + 1] = tile
+			end
+			-- A run label wider than its run widens the run's last tile, never a tile of a wider run.
+			local runFirst
+			for position, tile in ipairs(group.tiles) do
+				if tile.runLabel and tile.runLabel:IsShown() then runFirst = position end
+				local nextTile = group.tiles[position + 1]
+				local isRunEnd = runFirst and (not nextTile or (nextTile.runLabel and nextTile.runLabel:IsShown()))
+				if isRunEnd then
+					local runSpan = 0
+					for index = runFirst, position do runSpan = runSpan + group.tiles[index].span end
+					local needed = math.ceil((group.tiles[runFirst].runLabel:GetStringWidth() + 20) / columnWidth)
+					if needed > runSpan then
+						tile.span = math.min(columns, tile.span + needed - runSpan)
+						spanSum = spanSum + needed - runSpan
+					end
+					runFirst = nil
+				end
 			end
 			group.span = math.min(columns, math.max(2, spanSum, math.ceil(headerWidth / columnWidth)))
 		end
@@ -374,7 +406,8 @@ local function createGrid(area, owner)
 					tile.gridColumn, tile.gridRow = column, row
 					column = column + tile.span
 				end
-				group.height = groupTitleHeight + (#group.tiles > 0 and (group.tiles[#group.tiles].gridRow + 1) * group.tileHeight or 0)
+				group.rowHeight = group.tileHeight + (group.hasRuns and runLabelHeight or 0)
+				group.height = groupTitleHeight + (#group.tiles > 0 and (group.tiles[#group.tiles].gridRow + 1) * group.rowHeight or 0)
 				lineHeight = math.max(lineHeight, group.height)
 			end
 			lineHeight = lineHeight + 2 * linePadding
@@ -398,9 +431,12 @@ local function createGrid(area, owner)
 				action:SetPoint("TOPRIGHT", content, "TOPLEFT", right - 10, -(y + linePadding - 2))
 				for _, tile in ipairs(group.tiles) do
 					tile:ClearAllPoints()
-					tile:SetPoint("TOPLEFT", left + tile.gridColumn * columnWidth, -(y + linePadding + groupTitleHeight + tile.gridRow * group.tileHeight))
+					local runTop = group.hasRuns and runLabelHeight or 0
+					tile:SetPoint("TOPLEFT", left + tile.gridColumn * columnWidth, -(y + linePadding + groupTitleHeight + runTop + tile.gridRow * group.rowHeight))
 					tile:SetSize(tile.span * columnWidth, group.tileHeight)
 					tile:SetHeight(group.tileHeight)
+					-- A hairline between runs, not before the first tile of a line.
+					if tile.runLine then tile.runLine:SetShown(tile.runLabel:IsShown() and tile.gridColumn > 0) end
 					tile:Show()
 				end
 				if groupIndexInLine > 1 then
@@ -480,6 +516,14 @@ local function showCarryTooltip(tile, blocker)
 		-- The item's own tooltip names its effect.
 		if data.weapon then addLine("For " .. data.weapon .. " weapons") end
 		if data.addedItem and data.addedItem.itemID ~= itemID then addLine("Stronger than your " .. data.addedItem.name) end
+		if data.strongerRow then
+			if data.strongerAmount > data.runAmount then
+				addLine("Only the strongest " .. data.runName .. " counts. " .. data.strongerRow.pick.name .. " gives +" .. data.strongerAmount .. ".")
+			else
+				addLine("Only one " .. data.runName .. " counts. " .. data.strongerRow.pick.name .. " gives the same +" .. data.strongerAmount .. ".")
+			end
+		end
+		if data.critRow then addLine("Only one 2% crit counts: " .. data.critRow.pick.name .. "'s.") end
 		if (data.inMail or 0) > 0 then addLine(data.inMail .. " in your mail") end
 		if data.mailCount and data.mailCount > 0 then addLine(data.mailCount .. " in your bags, to mail") end
 		if #pick.itemIDs > 1 then
@@ -1221,6 +1265,12 @@ function Planner.BuildConsumablesTab(panel)
 			local items = {}
 			for _, row in ipairs(allRows) do
 				if row.group == group.key and not row.isBlocked then items[#items + 1] = row end
+			end
+			if group.key == "elixir" then
+				local weights = mainCard.addContext.weights
+				items = Planner.BuffRuns(items, function(row)
+					return row.pick.effect ~= "" and row.pick.effect or Planner.ConsumableEffect(row.pick.itemIDs[1])
+				end, weights)
 			end
 			if #items > 0 and not (group.key == "bandage" and isBandageHidden) then
 				groups[#groups + 1] = { key = group.key, title = group.name, items = items }

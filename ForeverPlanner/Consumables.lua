@@ -204,12 +204,15 @@ end
 
 -- The tab's groups in fixed order, by the item's type in the game files (Data/ConsumableNames.lua), not by the plan's
 -- category, which can be a scroll in one band and an elixir in another.
+-- Scrolls share the elixirs' group: a scroll and an elixir of one stat do not stack, so they sit side by side.
 Planner.consumableGroups = {
-	{ key = "food", name = "Food and drink" }, { key = "elixir", name = "Elixirs" }, { key = "flask", name = "Flasks" },
-	{ key = "scroll", name = "Scrolls" }, { key = "potion", name = "Potions" }, { key = "weapon", name = "Weapon buffs" },
+	{ key = "food", name = "Food and drink" }, { key = "elixir", name = "Elixirs and scrolls" }, { key = "flask", name = "Flasks" },
+	{ key = "potion", name = "Potions" }, { key = "weapon", name = "Weapon buffs" },
 	{ key = "ammo", name = "Ammo" }, { key = "reagent", name = "Reagents" }, { key = "camp", name = "Camp" }, { key = "bandage", name = "Bandages" },
 }
-local groupBySubclass = { [1] = "potion", [2] = "elixir", [3] = "flask", [4] = "scroll", [5] = "food", [6] = "weapon", [7] = "bandage" }
+local groupBySubclass = { [1] = "potion", [2] = "elixir", [3] = "flask", [4] = "elixir", [5] = "food", [6] = "weapon", [7] = "bandage" }
+-- The game files' "scroll" is shown in the elixirs' group.
+local function tabGroup(fileGroup) return fileGroup == "scroll" and "elixir" or fileGroup end
 
 local consumableByID
 local function consumableEntry(itemID)
@@ -246,7 +249,7 @@ end
 function Planner.ItemGroup(itemID)
 	if isCampItem(itemID) then return "camp" end
 	local entry = consumableEntry(itemID)
-	if entry then return entry[4] end
+	if entry then return tabGroup(entry[4]) end
 	local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(itemID)
 	if classID == Enum.ItemClass.Projectile then return "ammo" end
 	return classID == Enum.ItemClass.Consumable and groupBySubclass[subclassID] or "reagent"
@@ -357,7 +360,7 @@ end
 
 -- How many to carry of an item added to a group: one full stack, or before the client knows the item 5 hours of an
 -- elixir, flask or scroll, else the group's count.
-local groupCarry = { food = { carry = 20 }, elixir = { carryHours = 5 }, flask = { carryHours = 5 }, scroll = { carryHours = 5 },
+local groupCarry = { food = { carry = 20 }, elixir = { carryHours = 5 }, flask = { carryHours = 5 },
 	potion = { carry = 5 }, weapon = { carry = 10 }, ammo = { carry = 200 }, reagent = { carry = 20 }, camp = { carry = 5 }, bandage = { carry = 10 } }
 function Planner.GroupCarryCount(groupKey, itemID)
 	local stackSize = select(8, C_Item.GetItemInfo(itemID))
@@ -638,7 +641,7 @@ local function effectSection(effect)
 	local isPhysical = stats:find("Str") or stats:find("Agi") or stats:find("AP")
 	local critPercent = isPhysical and tonumber(effect:match(", %+(%d+)%% crit") or 0) or 0
 	return { kind = "stat", key = stats:lower(), title = title:sub(1, 1):upper() .. title:sub(2), amount = tonumber(statAmount), weightKeys = weightKeys,
-		critPercent = critPercent }
+		critPercent = critPercent, titles = titles }
 end
 
 -- What one point of a section's stats is worth to the class: each stat's best gear weight, summed.
@@ -650,6 +653,81 @@ local function statWorth(weightKeys, weights)
 		worth = worth + best
 	end
 	return worth
+end
+
+-- The Elixirs and scrolls group in runs by stat: each stat counts only its strongest elixir or scroll, and only one
+-- 2% crit (basics/items.md). rows: carry rows; effectOf(row) their short effect. A two-stat item goes in the stat the
+-- class weights more (the first on a tie); crit elixirs in their stat. Returns the rows in order, each with runTitle on
+-- the first of its run, strongerRow when it is not the first of its run (the stronger or a tie) and critRow when another item's 2% crit
+-- counts instead of its own. No stat: one "Other" run, last.
+function Planner.BuffRuns(rows, effectOf, weights)
+	local runs, runByKey, otherRun = {}, {}, nil
+	for index, row in ipairs(rows) do
+		local text = effectOf(row)
+		local effect = effectSection(text)
+		local run, amount
+		if effect and effect.kind == "stat" then
+			-- Each stat of the item, also the second of the plan's "+18 Str, +18 Agi, 30 min" that effectSection drops.
+			local stats = {}
+			for statAmount, statText in text:gmatch("%+(%d+) ([^,%%]+)") do
+				local part = effectSection("+" .. statAmount .. " " .. statText .. ", ")
+				if part and part.kind == "stat" then
+					for position, title in ipairs(part.titles) do
+						stats[#stats + 1] = { title = title, weightKeys = part.weightKeys[position], amount = part.amount }
+					end
+				end
+			end
+			local best, bestWorth = stats[1], -1
+			for _, stat in ipairs(stats) do
+				local worth = weights and statWorth({ stat.weightKeys }, weights) or 0
+				if worth > bestWorth then best, bestWorth = stat, worth end
+			end
+			amount = best.amount
+			local key = best.title:sub(1, 1):upper() .. best.title:sub(2)
+			run = runByKey[key]
+			if not run then
+				run = { title = key, rows = {}, worth = 0 }
+				runByKey[key] = run
+				runs[#runs + 1] = run
+			end
+			local critWorth = bestWorth > 0 and effect.critPercent * (weights.ITEM_MOD_CRIT_RATING_SHORT or 0) or 0
+			run.worth = math.max(run.worth, math.max(bestWorth, 0) * amount + critWorth)
+		else
+			otherRun = otherRun or { title = "Other", rows = {}, worth = -1 }
+			run = otherRun
+		end
+		-- Any 2% crit, spell crit too (the Owl, the Whale): only one of them counts.
+		local hasCrit = (text or ""):find(", %+%d+%% crit") ~= nil
+		run.rows[#run.rows + 1] = { row = row, index = index, amount = amount or 0, critPercent = effect and effect.critPercent or 0,
+			hasCrit = hasCrit }
+	end
+	table.sort(runs, function(first, second)
+		if first.worth ~= second.worth then return first.worth > second.worth end
+		return first.title < second.title
+	end)
+	if otherRun then runs[#runs + 1] = otherRun end
+	local ordered, critRow = {}, nil
+	for _, run in ipairs(runs) do
+		table.sort(run.rows, function(first, second)
+			if first.amount ~= second.amount then return first.amount > second.amount end
+			if first.critPercent ~= second.critPercent then return first.critPercent > second.critPercent end
+			return first.index < second.index
+		end)
+		for position, entry in ipairs(run.rows) do
+			entry.row.runTitle = position == 1 and run.title or nil
+			entry.row.runName = run.title
+			-- A tie adds nothing either: one item per stat counts.
+			entry.row.strongerRow = run ~= otherRun and position > 1 and run.rows[1].row or nil
+			entry.row.strongerAmount, entry.row.runAmount = entry.row.strongerRow and run.rows[1].amount or nil, entry.amount
+			-- The first crit item of the most worth runs keeps its crit; the others' tooltips name it.
+			entry.row.critRow = nil
+			if entry.hasCrit then
+				if critRow then entry.row.critRow = critRow else critRow = entry.row end
+			end
+			ordered[#ordered + 1] = entry.row
+		end
+	end
+	return ordered
 end
 
 -- The cheaper way to buy one: its price and "vendor" or "ah", or nil.
@@ -724,7 +802,7 @@ function Planner.AddChoices(context, groupKey, text)
 	end
 	local entries = {}
 	for _, entry in ipairs(Planner.consumableNames) do
-		local entryGroup = isCampItem(entry[1]) and "camp" or entry[4]
+		local entryGroup = isCampItem(entry[1]) and "camp" or tabGroup(entry[4])
 		if (groupKey == nil or entryGroup == groupKey) and entry[3] <= context.band.maxLevel and isForClass(entry, context.classFile) and not listedIDs[entry[1]]
 			and not (entryGroup == "bandage" and context.isBandageHidden) then
 			entries[#entries + 1] = entry

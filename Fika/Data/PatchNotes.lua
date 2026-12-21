@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.255.0", date = "2026-12-21", entries = {
+		{ title = "Buffs by stat", author = "Fredrik", text = "Elixirs and scrolls now share one group on the Consumables tab, sorted by the stat they give, and rogues carry ammo.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.254.0", date = "2026-12-21", entries = {
 		{ title = "Engineering path", author = "Fredrik", text = "The Professions tab plans Engineering 1-300, and Alchemy, Leatherworking, Tailoring and Cooking have the newest recipes and costs.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.234.0", date = "2026-12-14", entries = {
 		{ title = "Craft cost in tooltips", author = "Fredrik", text = "Recipe and crafted item tooltips show Craft cost and Craft profit, also for recipes you do not know. Hold Shift to see each reagent.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.233.0", date = "2026-12-14", entries = {
-		{ title = "BoP gear marked", author = "Fredrik", text = "The Gear tab no longer picks quest or dungeon pieces by default, and the slot list grays out dungeon drops and marks every BoP piece.", addons = { "Fika Planner" } },
 	} },
 }
