@@ -104,7 +104,8 @@ end
 
 -- Item ids the logged-in character's plans still need: reagents of route steps not done and what the Professions
 -- plans take (Planner.SellingProfessionNeeds: the cheapest path uses recipes outside the steps), kept consumables
--- (Planner.KeptConsumableIDs), and gear of its current and later bands.
+-- (Planner.KeptConsumableIDs), gear of its current and later bands, and the reagents (or kits) of its Gear enchant
+-- choices and Enchant shop picks.
 local function neededItemIDs()
 	if neededIDs then return neededIDs end
 	neededIDs = {}
@@ -139,6 +140,26 @@ local function neededItemIDs()
 					if slot.isDone and slot.shown.kind ~= "any" then neededIDs[slot.shown.itemID] = true end
 				end
 			end
+		end
+	end
+	-- A Gear enchant choice is a spell id, or "kit:<item id>" (the kit is what you buy).
+	local planSettings = Planner.PlanSettings(plan.characterGUID)
+	local chosenSpellIDs = {}
+	for _, choice in pairs(planSettings.gearEnchants or {}) do
+		local kitID = tonumber(tostring(choice):match("^kit:(%d+)$"))
+		if kitID then neededIDs[kitID] = true else chosenSpellIDs[choice] = true end
+	end
+	if next(chosenSpellIDs) then
+		for _, enchant in pairs(Planner.gearEnchants or {}) do
+			if chosenSpellIDs[enchant.spellID] then
+				for _, reagent in ipairs(enchant.reagents) do neededIDs[reagent.itemID] = true end
+			end
+		end
+	end
+	-- Only a character with picks builds the shop's entries.
+	if planSettings.enchantShopPicks then
+		for _, pick in ipairs(Planner.EnchantShopPicks(planSettings)) do
+			for _, reagent in ipairs(pick.entry.option.reagents) do neededIDs[reagent.itemID] = true end
 		end
 	end
 	return neededIDs

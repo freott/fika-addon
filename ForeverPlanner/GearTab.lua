@@ -480,22 +480,7 @@ local function buildPopover(parent, actions)
 		local enchanters = Planner.Enchanters()
 		for _, candidate in ipairs(context.options) do
 			local enchantCost = Planner.GearEnchantCost(candidate, context.ownership)
-			local lines = {}
-			if not candidate.isKit then
-				for _, reagentRow in ipairs(enchantCost.rows) do
-					local price = Planner.ReagentPrice(reagentRow, true)
-					lines[#lines + 1] = { reagentRow.need .. " " .. (C_Item.GetItemInfo(reagentRow.itemID) or reagentRow.name),
-						price and Style.GoldText(price * reagentRow.need) or "No price yet", price and "text" or "amber" }
-				end
-				-- Who can apply it: every saved character with Enchanting, amber below the enchant's skill.
-				lines[#lines + 1] = { "Enchanting " .. candidate.skill, nil, "textDim" }
-				for _, enchanter in ipairs(enchanters) do
-					lines[#lines + 1] = { enchanter.name, tostring(enchanter.skill), enchanter.skill >= candidate.skill and "green" or "amber" }
-				end
-				if #enchanters == 0 then lines[#lines + 1] = { "No saved character has Enchanting", nil, "amber" } end
-			elseif candidate.minItemLevel > 0 then
-				lines[#lines + 1] = { "Only on pieces of item level " .. candidate.minItemLevel .. " and up", nil, "textDim" }
-			end
+			local lines = Planner.EnchantTooltipLines(candidate, enchantCost, enchanters)
 			looks[#looks + 1] = { enchant = candidate, enchantChoice = candidate.key, name = candidate.name, detail = candidate.effect,
 				icon = candidate.isKit and C_Item.GetItemIconByID(candidate.itemID) or C_Spell.GetSpellTexture(candidate.spellID),
 				isChosen = candidate.key == context.chosenKey, extraLines = lines,
@@ -1443,16 +1428,25 @@ local function searchablePieces(ownership)
 end
 
 function Planner.BuildGearTab(panel)
+	-- "Gear | Enchant shop" on top: the plan's gear, or every enchant to pick and buy (EnchantShopView.lua). The pick is kept.
+	local gearViews = { "gear", "shop" }
+	local viewSwitch = Style.Segment(panel, { "Gear", "Enchant shop" }, function(index)
+		Planner.WindowState().gearView = gearViews[index]
+		Planner.RefreshWindow()
+	end)
+	viewSwitch:SetPoint("TOPLEFT")
+	local viewTop = -(32 + gap)
 	local timelineCard, shoppingCard, enchantCard = Style.Card(panel), Style.Card(panel), Style.Card(panel)
-	timelineCard:SetPoint("TOPLEFT")
-	timelineCard:SetPoint("TOPRIGHT")
+	timelineCard:SetPoint("TOPLEFT", 0, viewTop)
+	timelineCard:SetPoint("TOPRIGHT", 0, viewTop)
 	enchantCard:SetPoint("TOPRIGHT", timelineCard, "BOTTOMRIGHT", 0, -gap)
 	enchantCard:SetPoint("BOTTOMRIGHT")
 	enchantCard:SetWidth(enchantWidth)
 	shoppingCard:SetPoint("TOPLEFT", timelineCard, "BOTTOMLEFT", 0, -gap)
 	shoppingCard:SetPoint("BOTTOMRIGHT", enchantCard, "BOTTOMLEFT", -gap, 0)
 	local emptyCard = Style.Card(panel)
-	emptyCard:SetAllPoints(panel)
+	emptyCard:SetPoint("TOPLEFT", 0, viewTop)
+	emptyCard:SetPoint("BOTTOMRIGHT")
 
 	local actions = {}
 	-- The open slot popover: { rowKey, focusKey, shownKeys, openGroups, runs, left }; the open enchant popover:
@@ -1781,6 +1775,8 @@ function Planner.BuildGearTab(panel)
 	end
 
 	local empty = createEmptyState(emptyCard, function(classFile) Planner.SelectPlan(nil, classFile) end)
+	-- The Enchant shop is built at its first show: most visits never open it.
+	local shopView, drawShop
 
 	local function rowTicksOf(rowKey)
 		local planSettings = Planner.PlanSettings(plannedGUID)
@@ -2069,6 +2065,22 @@ function Planner.BuildGearTab(panel)
 			if isOpening and windowState.gearLevel and windowState.gearLevel < plan.level then windowState.gearLevel = nil end
 			windowState.gearPlanKey = planKey
 		end
+		local isShop = windowState.gearView == "shop"
+		viewSwitch:Select(isShop and 2 or 1)
+		if isShop and not shopView then
+			shopView, drawShop = Planner.BuildEnchantShop(panel)
+			shopView:SetPoint("TOPLEFT", 0, viewTop)
+			shopView:SetPoint("BOTTOMRIGHT")
+		end
+		if shopView then shopView:SetShown(isShop) end
+		if isShop then
+			closeAll()
+			enchantPopover.Close()
+			slotPopover.Close()
+			for _, card in ipairs({ timelineCard, shoppingCard, enchantCard, emptyCard }) do card:Hide() end
+			drawShop(plan, plan.characterGUID)
+			return
+		end
 		local bands = Planner.GearBands(plan.classFile, plan.specName)
 		-- A hunter's Ranged slot holds a bow, gun or crossbow; every other class's a wand.
 		slotNames.Ranged = plan.classFile == "HUNTER" and "Ranged" or "Wand"
@@ -2104,8 +2116,8 @@ function Planner.BuildGearTab(panel)
 
 		-- Check AH: every piece, reagent and kit of the range, with the planner's own searches; the progress on the button.
 		local isChecking = false
-		local answered, total = Planner.GearCheckProgress()
-		if shoppingCard.checkedKey == rangeKey and answered and answered < total then
+		local answered, total = Planner.GearCheckProgress("gear:" .. rangeKey)
+		if answered and answered < total then
 			isChecking = true
 			checkButton:SetLabel("Checking " .. answered .. " / " .. total)
 		else
@@ -2118,10 +2130,7 @@ function Planner.BuildGearTab(panel)
 		shoppingCard.checkTooltip = checkBlocker or string.format("Searches %d %s and %s.", #requests.itemIDs, #requests.itemIDs == 1 and "item" or "items",
 			#requests.browses == 1 and "browses 1 slot" or ("browses " .. #requests.browses .. " slots"))
 		function shoppingCard.onCheck()
-			if Planner.StartGearCheck(requests) then
-				shoppingCard.checkedKey = rangeKey
-				Planner.RefreshWindow()
-			end
+			if Planner.StartGearCheck(requests, "gear:" .. rangeKey) then Planner.RefreshWindow() end
 		end
 
 		-- The enchants: a row per slot with a choice; "Enchant" offers the range's other slots that take one.

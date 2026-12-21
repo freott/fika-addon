@@ -385,7 +385,7 @@ local tabDefinitions = {
 		reasons = { bags = true, prices = true, money = true, cooldowns = true, vendor = true, trainer = true, auctionHouse = true, buy = true, history = true,
 			auctionResults = true } },
 	{ name = "Gear", build = function(panel) return Planner.BuildGearTab(panel) end,
-		reasons = { bags = true, prices = true, listings = true, money = true, mail = true, vendor = true, auctionHouse = true, buy = true } },
+		reasons = { bags = true, prices = true, listings = true, money = true, mail = true, vendor = true, auctionHouse = true, buy = true, layout = true } },
 	{ name = "Consumables", build = function(panel) return Planner.BuildConsumablesTab(panel) end,
 		reasons = { bags = true, prices = true, vendor = true, auctionHouse = true, buy = true } },
 	{ name = "Selling", build = function(panel) return Planner.BuildSellingTab(panel) end,

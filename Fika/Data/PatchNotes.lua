@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.258.0", date = "2026-12-21", entries = {
+		{ title = "Enchant shop", author = "Fredrik", text = "The Gear tab has an Enchant shop: pick any enchants and buy their reagents at AH.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.257.1", date = "2026-12-21", entries = {
 		{ title = "Amber steps say why", author = "Fredrik", text = "An opened amber step now shows a warning with the item, its AH price, the usual price and how much higher it is.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.238.0", date = "2026-12-14", entries = {
 		{ title = "Warrior gear and consumables", author = "Viktor", text = "Warriors get a gear plan for Protection to 20 then Fury dual wield, a consumables plan, and a Protection then Fury talent plan.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.237.0", date = "2026-12-14", entries = {
-		{ title = "Bigger tooltip text", author = "Fredrik", text = "Game tooltips have bigger text, set it with Text size under Tooltips on the General page.", addons = { "Fika Planner" } },
 	} },
 }

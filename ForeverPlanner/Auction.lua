@@ -668,8 +668,8 @@ function Planner.SearchLowestListings(itemIDs, isAgain, isQuiet)
 	sendQueuedSearches()
 end
 
--- Only at the AH, from a click.
-function Planner.StartGearCheck(requests)
+-- Only at the AH, from a click. owner: the view that started it ("gear:<levels>", "shop"); each shows only its own.
+function Planner.StartGearCheck(requests, owner)
 	if not Planner.isAuctionHouseOpen then return false end
 	local browseKeys = {}
 	for _, browse in ipairs(requests.browses) do
@@ -679,15 +679,15 @@ function Planner.StartGearCheck(requests)
 		for _, queued in ipairs(browseQueue) do isQueued = isQueued or queued.key == browse.key end
 		if not isQueued then browseQueue[#browseQueue + 1] = browse end
 	end
-	gearCheck = { itemIDs = requests.itemIDs, browseKeys = browseKeys }
+	gearCheck = { itemIDs = requests.itemIDs, browseKeys = browseKeys, owner = owner }
 	Planner.gearListingsVersion = Planner.gearListingsVersion + 1
 	Planner.SearchLowestListings(requests.itemIDs, true)
 	sendQueuedSearches()
 	return true
 end
 
-function Planner.GearCheckProgress()
-	if not gearCheck then return nil end
+function Planner.GearCheckProgress(owner)
+	if not gearCheck or gearCheck.owner ~= owner then return nil end
 	local answered = Planner.ListingSearchProgress(gearCheck.itemIDs)
 	for _, key in ipairs(gearCheck.browseKeys) do
 		if answeredBrowses[key] then answered = answered + 1 end
