@@ -432,6 +432,11 @@ local function familyOf(itemID)
 	return known[1], known[2]
 end
 
+-- An item's family key ("weapon:Deadly Poison"), or nil for an item the game-file list lacks.
+function Planner.ConsumableFamily(itemID)
+	return (familyOf(itemID))
+end
+
 -- The strongest item of an item's family usable at a level, never weaker than the item, and only one that needs a
 -- level above fromLevel: a Lesser Troll's Blood Elixir added at 12 is a Troll's Blood Elixir from level 26, one added at
 -- 30 stays what it is. fromLevel nil (added before the level was kept): it stays.
@@ -495,6 +500,10 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 		local vendorPrice = Planner.VendorPrice(shownID)
 		local pick = { category = countKey, level = 0, itemIDs = { shownID }, name = added.name, effect = added.effect or "",
 			source = vendorPrice and vendorPrice > 0 and "vendor" or "ah" }
+		-- A poison no recipe makes (an added Deadly Poison V) is crafted as its family's best one (Deadly Poison IV) on the
+		-- Poisons card, so the tile counts that one too.
+		local madeInstead = Planner.FamilyPoisonRecipe(shownID, level)
+		if madeInstead then pick.itemIDs[2] = madeInstead.itemID end
 		if shownID ~= added.itemID then pick.name, pick.effect = consumableEntry(shownID)[2], Planner.ConsumableEffect(shownID) or "" end
 		local row = carryRow(category, pick, ownership, (ownCounts or {})[countKey] or added.count, added.count, countKey)
 		row.addedItem = added

@@ -3638,11 +3638,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 	end
 
 	-- A rogue's poisons (PoisonsList.lua): no switch, chip, goal or blacklist. craftStep: the step the button crafts.
-	function column.ShowPoisons(poisonRows, cardWidth, craftStep)
-		if #poisonRows == 0 then
-			column.ShowMessage("No poisons in your Consumables plan at this level")
-			return
-		end
+	function column.ShowPoisons(poisonRows, lowerRanks, cardWidth, craftStep)
 		-- The other views' parts hide, the list itself never: a hide and show in one redraw drops a click (BUG-CLASSES.md).
 		local list = column.poisonList
 		local isShown = list and list:IsShown()
@@ -3651,7 +3647,8 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 			column.message:Hide()
 		end
 		-- Built on the first Poisons draw: only rogues see it.
-		list = list or Planner.CreatePoisonList(card, { ChangeCount = actions.SetPoisonCount, ShowTooltip = actions.ShowPoisonTooltip })
+		list = list or Planner.CreatePoisonList(card, { ChangeCount = actions.SetPoisonCount, ShowTooltip = actions.ShowPoisonTooltip,
+			ToggleLowerRanks = actions.TogglePoisonLowerRanks })
 		column.poisonList = list
 		if not isShown then
 			list:ClearAllPoints()
@@ -3659,7 +3656,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 			list:SetPoint("BOTTOMRIGHT", -8, 12)
 			list:Show()
 		end
-		list.Fill(poisonRows, cardWidth - 16, craftStep)
+		list.Fill(poisonRows, lowerRanks, cardWidth - 16, craftStep, Planner.WindowState().isPoisonLowerRanksOpen)
 	end
 
 	-- rows: the route's row data in order.
@@ -5785,10 +5782,24 @@ function Planner.BuildProfessionsTab(panel)
 	function actions.SetPoisonCount(data, count)
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 		local plan = Planner.ResolvePlan()
-		Planner.SetCarryCount(plan.classFile, data.carryRow.countKey, math.max(0, count), data.carryRow.defaultNeed, plan.characterGUID)
+		count = math.max(0, count)
+		if data.carryRow then
+			Planner.SetCarryCount(plan.classFile, data.carryRow.countKey, count, data.carryRow.defaultNeed, plan.characterGUID)
+		elseif count > 0 then
+			-- A poison not carried: bring back its removed Consumables row, else add it there.
+			local removedRow = data.removedRow
+			Planner.AddCarryItem(plan.classFile, { itemID = data.recipe.itemID, name = data.recipe.name, count = count, addedLevel = plan.level,
+				removedKey = removedRow and removedRow.countKey, defaultCount = removedRow and removedRow.defaultNeed }, plan.characterGUID)
+		end
 		Planner.RefreshWindow()
 		Planner.RequestRefillCheck()
 		Planner.CheckCheapAtAuction()
+	end
+	function actions.TogglePoisonLowerRanks()
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		local state = Planner.WindowState()
+		state.isPoisonLowerRanksOpen = not state.isPoisonLowerRanksOpen
+		Planner.RefreshWindow()
 	end
 	-- The game's item tooltip, then what one craft takes (the reagents the shopping list buys for).
 	function actions.ShowPoisonTooltip(button, data)
@@ -6216,11 +6227,11 @@ function Planner.BuildProfessionsTab(panel)
 			goldStep and { limit = crafts, total = maxGoldCrafts } or nil, actions.SetGoldCrafts, isOwnPlan, "gold:" .. routeData.name)
 	end
 
-	-- A rogue's poisons: the poisons of the Consumables plan at this level that are short, as steps for the shopping
-	-- list and the button (each from skill 0, no rank, no cap); the Craft button takes the first the bags can make.
+	-- A rogue's poisons: every poison the recipes make at this level; the short ones are steps for the shopping list and
+	-- the button (each from skill 0, no rank, no cap); the Craft button takes the first the bags can make.
 	local function refreshPoisons(plan, profession, widths, isStateOnly)
 		local ownership = Planner.CollectOwnership(plan)
-		local poisonRows = Planner.PoisonRows(plan, ownership)
+		local poisonRows, lowerRanks = Planner.PoisonRows(plan, ownership)
 		local steps = {}
 		for _, row in ipairs(poisonRows) do
 			if row.step then steps[#steps + 1] = row.step end
@@ -6239,7 +6250,7 @@ function Planner.BuildProfessionsTab(panel)
 			isGold = true, rows = shoppingRows, steps = steps, ownership = ownership }
 		if isStateOnly then return end
 		local craftStep = barState and barState.highlight == "step" and currentStep or nil
-		route.ShowPoisons(poisonRows, widths[1], craftStep)
+		route.ShowPoisons(poisonRows, lowerRanks, widths[1], craftStep)
 		refreshShopping(ownership, shoppingRows, barState, widths[2], #steps == 0 and "Nothing to buy" or nil, nil, nil, nil, nil, isOwnPlan,
 			"poisons")
 	end

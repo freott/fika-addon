@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.256.0", date = "2026-12-21", entries = {
+		{ title = "All poisons listed", author = "Fredrik", text = "The Poisons card lists every poison you can make, with lower ranks in a fold at the end.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.255.0", date = "2026-12-21", entries = {
 		{ title = "Buffs by stat", author = "Fredrik", text = "Elixirs and scrolls now share one group on the Consumables tab, sorted by the stat they give, and rogues carry ammo.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.235.0", date = "2026-12-14", entries = {
 		{ title = "AH gear any suffix", author = "Fredrik", text = "The Gear tab's slot popover now lists AH gear with any useful random suffix, like Quartz Ring of the Wolf, and Check AH looks for it.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.234.0", date = "2026-12-14", entries = {
-		{ title = "Craft cost in tooltips", author = "Fredrik", text = "Recipe and crafted item tooltips show Craft cost and Craft profit, also for recipes you do not know. Hold Shift to see each reagent.", addons = { "Fika Planner" } },
 	} },
 }

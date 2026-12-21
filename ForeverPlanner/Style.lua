@@ -905,8 +905,9 @@ function Style.Stepper(parent, height, valueWidth, onStep, onType)
 		box:SetFontObject(fontObject(fontSize, true))
 		local function apply(self)
 			local typed = tonumber(self:GetText())
-			self:ClearFocus()
+			-- Reset the text first: ClearFocus fires OnEditFocusLost at once, which would apply the typed count a second time.
 			self:SetText(stepper.text or "")
+			self:ClearFocus()
 			if typed then onType(typed) end
 		end
 		box:SetScript("OnEnterPressed", apply)

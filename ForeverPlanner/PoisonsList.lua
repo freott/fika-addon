@@ -1,14 +1,15 @@
--- The Poisons card's list (Professions tab, a rogue's poisons): a "TO CARRY" caption, then one row per poison of the
--- Consumables plan (Planner.PoisonRows): icon, name, have/need under it, the crafts left right ("×28"), "Train" in amber
--- for a recipe not learned, or a check when stocked (dim). Hover turns the need into the shared stepper, which sets the Consumables count. The row the button
--- crafts gets a gold frame.
+-- The Poisons card's list (Professions tab, a rogue's poisons): a "TO CARRY" caption, then one row per poison family
+-- (Planner.PoisonRows): icon, name, have/need under it, the crafts left right ("×28"), "Train" in amber for a recipe not
+-- learned, a check when stocked (dim), or "–" for a poison with no count (dim). Hover turns the need into the shared
+-- stepper, which sets the Consumables count. The row the button crafts gets a gold frame. Under them a fold with the lower
+-- ranks, closed by default: dim rows, the count in the bags right.
 local _, Planner = ...
 local Style = Planner.Style
 
-local rowHeight, iconSize, captionHeight = 56, 32, 32
+local rowHeight, lowerRowHeight, foldHeight, iconSize, captionHeight = 56, 44, 40, 32, 32
 local fillColors = { full = "green", short = "amber", low = "redHi" }
 
--- owner: { ChangeCount(row, count), ShowTooltip(button, row) }.
+-- owner: { ChangeCount(row, count), ShowTooltip(button, row), ToggleLowerRanks() }.
 function Planner.CreatePoisonList(parent, owner)
 	local list = CreateFrame("Frame", nil, parent)
 	local caption = Style.Text(list, Style.size.caption, "gold", true)
@@ -77,8 +78,42 @@ function Planner.CreatePoisonList(parent, owner)
 		return button
 	end
 
-	-- poisonRows: Planner.PoisonRows; craftStep: the step the button crafts now, framed in gold; nil for none.
-	function list.Fill(poisonRows, width, craftStep)
+	local fold = CreateFrame("Button", nil, area.content)
+	fold:SetHeight(foldHeight)
+	fold.chevron = Style.Glyph(fold, "chevron", 14, "textDim")
+	fold.chevron:SetPoint("LEFT", 8 + (iconSize - 14) / 2, 0)
+	fold.label = Style.Text(fold, Style.size.body, "textDim")
+	fold.label:SetPoint("LEFT", 8 + iconSize + 12, 0)
+	fold.label:SetText("Lower ranks")
+	fold.count = Style.Text(fold, Style.size.body, "faint")
+	fold.count:SetPoint("LEFT", fold.label, "RIGHT", 8, 0)
+	Style.AddHighlight(fold, 0.06)
+	fold:SetScript("OnClick", function() owner.ToggleLowerRanks() end)
+	local lowerRows = {}
+	local function lowerRow(index)
+		if lowerRows[index] then return lowerRows[index] end
+		local button = CreateFrame("Button", nil, area.content)
+		button:SetHeight(lowerRowHeight)
+		button.icon = Style.Icon(button, iconSize)
+		button.icon:SetPoint("LEFT", 8, 0)
+		button.name = Style.Text(button, Style.size.body, "faint")
+		button.name:SetPoint("LEFT", 8 + iconSize + 12, 0)
+		button.bags = Style.Text(button, Style.size.body, "text")
+		button.bags:SetPoint("RIGHT", -12, 0)
+		Style.AddHighlight(button, 0.06)
+		button:HookScript("OnEnter", function(self) owner.ShowTooltip(self, self.data) end)
+		button:HookScript("OnLeave", function() GameTooltip:Hide() end)
+		button:SetScript("OnClick", function(self)
+			if IsModifiedClick("CHATLINK") then HandleModifiedItemClick(select(2, C_Item.GetItemInfo(self.data.recipe.itemID))) end
+		end)
+		Planner.SearchItemOnRightClick(button, function(self) return self.data.recipe.itemID end)
+		lowerRows[index] = button
+		return button
+	end
+
+	-- poisonRows, lowerRanks: Planner.PoisonRows; craftStep: the step the button crafts now, framed in gold; nil for none;
+	-- isLowerOpen: the fold is open.
+	function list.Fill(poisonRows, lowerRanks, width, craftStep, isLowerOpen)
 		local rowWidth = width - 12
 		local y = 0
 		for index, data in ipairs(poisonRows) do
@@ -87,28 +122,57 @@ function Planner.CreatePoisonList(parent, owner)
 			button:ClearAllPoints()
 			button:SetPoint("TOPLEFT", 0, -y)
 			button:SetSize(rowWidth, rowHeight)
-			local isStocked = data.crafts == 0
+			local isCarried = data.need > 0
+			local isStocked = isCarried and data.crafts == 0
 			local isFramed = craftStep ~= nil and data.step == craftStep
 			button.frame:SetColor("gold", isFramed and 0.6 or 0)
 			button.line:SetShown(not isFramed)
 			local itemID = data.recipe.itemID
 			button.icon:SetIcon(C_Item.GetItemIconByID(itemID))
-			button.icon:SetDone(isStocked)
+			button.icon:SetDone(isStocked or not isCarried)
 			button.name:SetText(C_Item.GetItemInfo(itemID) or data.recipe.name)
 			button.name:SetWidth(rowWidth - (8 + iconSize + 12) - 80)
-			Style.SetTextColor(button.name, isStocked and "faint" or "text")
-			button.have:SetText(Style.Colorize(fillColors[Planner.FillState(data)], tostring(data.have)) .. Style.Colorize("faint", " /"))
-			button.need:SetText(" " .. data.need)
-			Style.SetTextColor(button.need, isStocked and "faint" or "text")
-			button.crafts:SetShown(not isStocked)
+			Style.SetTextColor(button.name, (isStocked or not isCarried) and "faint" or "text")
+			local haveColor = isCarried and fillColors[Planner.FillState(data)] or "faint"
+			button.have:SetText(Style.Colorize(haveColor, tostring(data.have)) .. Style.Colorize("faint", " /"))
+			button.need:SetText(isCarried and (" " .. data.need) or " –")
+			Style.SetTextColor(button.need, (isStocked or not isCarried) and "faint" or "text")
+			button.crafts:SetShown(isCarried and not isStocked)
 			button.crafts:SetText(data.isUntrained and "Train" or ("×" .. data.crafts))
 			Style.SetTextColor(button.crafts, data.isUntrained and "amber" or "title")
 			button.check:SetShown(isStocked)
 			setHover(button, button:IsMouseOver())
+			-- A count change can move another poison under the mouse.
+			if button:IsMouseOver() and GameTooltip:GetOwner() == button then owner.ShowTooltip(button, data) end
 			button:Show()
 			y = y + rowHeight
 		end
 		for index = #poisonRows + 1, #rows do rows[index]:Hide() end
+		fold:SetShown(#lowerRanks > 0)
+		fold:ClearAllPoints()
+		fold:SetPoint("TOPLEFT", 0, -y)
+		fold:SetWidth(rowWidth)
+		fold.count:SetText(#lowerRanks)
+		-- The chevron points down; turned to point right while closed.
+		fold.chevron:SetRotation(isLowerOpen and 0 or math.pi / 2)
+		if #lowerRanks > 0 then y = y + foldHeight end
+		local shownLower = isLowerOpen and #lowerRanks or 0
+		for index = 1, shownLower do
+			local lowerRank = lowerRanks[index]
+			local button = lowerRow(index)
+			button.data = lowerRank
+			button:ClearAllPoints()
+			button:SetPoint("TOPLEFT", 0, -y)
+			button:SetWidth(rowWidth)
+			button.icon:SetIcon(C_Item.GetItemIconByID(lowerRank.recipe.itemID))
+			button.icon:SetDone(true)
+			button.name:SetText(C_Item.GetItemInfo(lowerRank.recipe.itemID) or lowerRank.recipe.name)
+			button.name:SetWidth(rowWidth - (8 + iconSize + 12) - 110)
+			button.bags:SetText(lowerRank.bags > 0 and (lowerRank.bags .. " in bags") or "")
+			button:Show()
+			y = y + lowerRowHeight
+		end
+		for index = shownLower + 1, #lowerRows do lowerRows[index]:Hide() end
 		area:SetContentHeight(y)
 	end
 	return list
