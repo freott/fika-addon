@@ -804,6 +804,50 @@ function Style.PinButton(parent, onClick)
 end
 
 
+-- A warning: the game's alert icon, the item's icon, what is wrong in amber semibold and a short value right, on a
+-- strong amber fill with an amber border. Fill(itemID, text, value, width) returns its height.
+function Style.Warning(parent)
+	local warning = CreateFrame("Frame", nil, parent)
+	Style.RoundedFill(warning, Style.radius.control):SetColor("amber", 0.22)
+	Style.RoundedBorder(warning, Style.radius.control, "amber", 1)
+	warning.alert = warning:CreateTexture(nil, "ARTWORK")
+	warning.alert:SetTexture("Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew")
+	warning.alert:SetSize(24, 24)
+	warning.alert:SetPoint("LEFT", 10, 0)
+	warning.icon = Style.Icon(warning, 28)
+	warning.icon:SetPoint("LEFT", 42, 0)
+	warning.icon:EnableMouse(true)
+	warning.icon:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetItemByID(self.itemID)
+		GameTooltip:Show()
+	end)
+	warning.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	Planner.SearchItemOnRightClick(warning.icon)
+	warning.text = Style.Wrap(Style.Text(warning, Style.size.body, "amber", true))
+	warning.text:SetPoint("LEFT", 80, 0)
+	warning.value = Style.Text(warning, Style.size.body, "amber", true)
+	warning.value:SetPoint("RIGHT", -12, 0)
+	warning.value:SetJustifyH("RIGHT")
+	local measure = Style.Text(warning, Style.size.body, "text", true)
+	measure:Hide()
+	function warning.Fill(itemID, text, value, width)
+		warning:SetWidth(width)
+		warning.icon.itemID = itemID
+		warning.icon:SetIcon(C_Item.GetItemIconByID(itemID))
+		warning.value:SetText(value)
+		measure:SetText(value)
+		local textWidth = width - 80 - math.max(60, measure:GetStringWidth() + 24)
+		warning.text:SetWidth(textWidth)
+		warning.text:SetText(text)
+		local height = math.max(52, Style.LineCount(measure, text, textWidth) * 22 + 20)
+		warning:SetHeight(height)
+		warning:Show()
+		return height
+	end
+	return warning
+end
+
 -- A glyph and a line of text: the info line under a list, or a reason line next to a disabled button.
 -- Set(text, colorName, glyphName) shows it; Set(nil) hides it.
 function Style.StatusLine(parent, size)

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.257.1", date = "2026-12-21", entries = {
+		{ title = "Amber steps say why", author = "Fredrik", text = "An opened amber step now shows a warning with the item, its AH price, the usual price and how much higher it is.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.257.0", date = "2026-12-21", entries = {
 		{ title = "Cheaper swap hint", author = "Fredrik", text = "A consumable tile shows a cheaper item with the same stat; click it to swap.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.237.0", date = "2026-12-14", entries = {
 		{ title = "Bigger tooltip text", author = "Fredrik", text = "Game tooltips have bigger text, set it with Text size under Tooltips on the General page.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.236.1", date = "2026-12-14", entries = {
-		{ title = "Buy at vendor", author = "Fredrik", text = "At a vendor that also sells an AH reagent you need, Buy gets it there when it costs at most 1g more.", addons = { "Fika Planner" } },
 	} },
 }

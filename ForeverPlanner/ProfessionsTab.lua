@@ -3507,6 +3507,9 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 				-- Several trainers: the label on its own line over them.
 				lines[#lines + 1] = { placeLabel .. (where:find("\n") and ":\n" or ": ") .. where, nil, "textDim" }
 			end
+			for _, spike in ipairs(data.priceSpikes or {}) do
+				lines[#lines + 1] = { Planner.PriceSpikeText(spike), Planner.SpikePercentText(spike.price, spike.usual), "amber" }
+			end
 			local warning = data.reagentWarning
 			if warning then
 				lines[#lines + 1] = { Style.GoldText(warning.reagents) .. " in reagents", nil, "amber" }
@@ -4629,6 +4632,13 @@ local function buildOpenPanel(actions, measures, parent)
 	-- chip: a vendor or trainer with its zone and map spot (a click sets the map pin), AH, a drop or a quest, each with
 	-- its price when there are several. Its camp tool at AH with "Requires Leatherworking 300" while your skill is
 	-- below the tool's. Total: what the path counts once for this step. Nil (hidden) for a known recipe without a tool.
+	-- The open step's own spiked items: a price in its cards is amber only when a warning over them says why.
+	local function spikedItemIDs(data)
+		local itemIDs = {}
+		for _, spike in ipairs(data.priceSpikes or {}) do itemIDs[spike.itemID] = true end
+		return itemIDs
+	end
+
 	local function fillNeeds(data, width)
 		local step = data.step
 		local recipe = step.source
@@ -4677,7 +4687,8 @@ local function buildOpenPanel(actions, measures, parent)
 			end
 			local learnCost = step.learnCost or 0
 			add({ label = recipe.learn == "trainer" and "Training" or ("Pattern: " .. recipe.name), itemID = recipe.patternItemID,
-				iconTexture = not recipe.patternItemID and 136243 or nil }, learnCost > 0 and Style.GoldText(learnCost) or nil)
+				iconTexture = not recipe.patternItemID and 136243 or nil },
+				learnCost > 0 and (spikedItemIDs(data)[recipe.patternItemID] and Style.Colorize("amber", Style.GoldText(learnCost)) or Style.GoldText(learnCost)) or nil)
 			if #flags > 0 then add({ chips = flags }) end
 			if #sourceChips > 0 then add({ chips = sourceChips }) end
 		end
@@ -4693,15 +4704,8 @@ local function buildOpenPanel(actions, measures, parent)
 		return fillMoneyCard(panel.needsCard, width, { "" }, rights, rows, { label = "Total", cells = { total } })
 	end
 
-	-- Buy: each reagent with Each craft and N crafts, then Spent (with the Needs total).
-	-- A price far above AH usual in the open step: why its route row is amber. A line under its row, in amber:
-	-- "+85% over AH usual 0.23g", or nil.
-	local function spikeLine(data, itemID, price)
-		local usual = data.spikeItemIDs and data.spikeItemIDs[itemID] and price and Planner.PriceSpikeUsual(itemID, price)
-		if not usual then return nil end
-		return Style.GlyphText("trend", "amber") .. " " .. Style.Colorize("amber", Planner.SpikePercentText(price, usual) .. " over AH usual " .. Style.GoldText(usual))
-	end
-
+	-- Buy: each reagent with Each craft and N crafts, then Spent (with the Needs total). A spiked price is amber; the
+	-- warning over the Needs card says why.
 	local function fillBuy(data, money, width)
 		local crafts = data.crafts
 		local rows, eachCells, totalCells = {}, { "Each craft" }, { crafts .. " crafts" }
@@ -4710,10 +4714,8 @@ local function buildOpenPanel(actions, measures, parent)
 			local forText = reagent.forName and Style.Colorize("textDim", " · " .. reagent.forName) or ""
 			local each = entry.price and Style.GoldText(entry.price) or Style.Colorize("amber", "No price")
 			local total = entry.price and Style.GoldText(entry.price * crafts) or ""
-			local spikeText = spikeLine(data, reagent.itemID, entry.price and entry.price / reagent.count)
-			if spikeText then each = Style.Colorize("amber", each) end
+			if entry.price and spikedItemIDs(data)[reagent.itemID] then each = Style.Colorize("amber", each) end
 			rows[#rows + 1] = { itemID = reagent.itemID, label = reagent.count .. " " .. Planner.ItemName(reagent) .. forText, cells = { each, total } }
-			if spikeText then rows[#rows + 1] = { label = spikeText, cells = { "", "" } } end
 			eachCells[#eachCells + 1], totalCells[#totalCells + 1] = each, total
 		end
 		-- The pattern and tool are in the Needs card; Spent includes them.
@@ -4760,11 +4762,7 @@ local function buildOpenPanel(actions, measures, parent)
 			local isCountEditable = isAuction or (Planner.SellWay(money.auctionNet, money.restValue, nil, money.restWay) == "ah"
 				and not (money.isGuess and money.restWay == "de"))
 			auctionRow = addRow(money.isGuess and Style.Colorize("amber", "AH guess") or "AH", atAuction, money.auctionNet, isCountEditable)
-			local spikeText = not money.isGuess and spikeLine(data, data.step.source.itemID, Planner.ItemAuctionPrice(data.step.source.itemID))
-			if spikeText then
-				auctionRow.cells[1] = Style.Colorize("amber", auctionRow.cells[1])
-				rows[#rows + 1] = { label = spikeText, isInfo = true, cells = { "", "", "" } }
-			end
+			if not money.isGuess and spikedItemIDs(data)[data.step.source.itemID] then auctionRow.cells[1] = Style.Colorize("amber", auctionRow.cells[1]) end
 		end
 		local isDisenchant = money.restWay == "de"
 		local restLabel = isDisenchant and (Style.GlyphText("wand", "sellDisenchant") .. " Disenchant") or "Vendor"
@@ -5138,6 +5136,16 @@ local function buildOpenPanel(actions, measures, parent)
 			panel.makesText:SetWidth(width - nameX)
 			panel.makesText:SetHeight(lines * 18)
 			y = y + lines * 18 + 8
+		end
+		-- Why the row is amber: one warning per spiked price, over the cards.
+		panel.spikeWarnings = panel.spikeWarnings or {}
+		for index = #(data.priceSpikes or {}) + 1, #panel.spikeWarnings do panel.spikeWarnings[index]:Hide() end
+		for index, spike in ipairs(data.priceSpikes or {}) do
+			panel.spikeWarnings[index] = panel.spikeWarnings[index] or Style.Warning(panel)
+			local warning = panel.spikeWarnings[index]
+			warning:ClearAllPoints()
+			warning:SetPoint("TOPLEFT", 0, -y)
+			y = y + warning.Fill(spike.itemID, Planner.PriceSpikeText(spike), Planner.SpikePercentText(spike.price, spike.usual), width) + 10
 		end
 		local needsHeight = fillNeeds(data, width)
 		if needsHeight > 0 then
@@ -7423,7 +7431,7 @@ function Planner.BuildProfessionsTab(panel)
 					local warning = stepCost and reagentWarning(step, skill, buyMoney)
 					local stepCostText = costText(stepCost)
 					rows[#rows + 1] = { kind = "step", key = key, step = step, skill = skill, isCurrent = isCurrent, isOpen = isOpen and not isHistory,
-						costText = stepCostText, spendText = stepSpend and stepSpend > 0 and spendText(stepSpend) or nil, reagentWarning = warning, isPriceSpike = spikes.stepKeys[key] or false,
+						costText = stepCostText, spendText = stepSpend and stepSpend > 0 and spendText(stepSpend) or nil, reagentWarning = warning, isPriceSpike = spikes.byStep[key] ~= nil, priceSpikes = spikes.byStep[key],
 						isNoneOnAuction = Planner.AuctionListingState(step.itemID) ~= nil,
 						isEndEdited = Planner.IsStepEndEdited(routePlan, step),
 						craftsText = isCurrent and step.plannedCrafts == 0 and Style.Colorize("amber", "×0")
@@ -7481,7 +7489,7 @@ function Planner.BuildProfessionsTab(panel)
 				if row.isOpen then openMoneyText, openWarning = row.costText, row.reagentWarning end
 			end
 			openData = { key = openKeyNow, step = openStep, skill = skill, stock = ownership, crafts = openCrafts, routeData = routeData,
-				spikeItemIDs = spikes.itemIDs,
+				priceSpikes = spikes.byStep[openKeyNow],
 				moneyText = openMoneyText, reagentWarning = openWarning,
 				auctionCrafts = countData.auctionCrafts, defaultAuctionCount = countData.defaultAuctionCount, onAuctionCount = countData.onAuctionCount, onAuctionStep = countData.onAuctionStep,
 				options = options, unpricedOptionNames = unpricedOptionNames, blockedOptionRecipes = blockedOptionRecipes, unpaidMakes = unpaidMakes,

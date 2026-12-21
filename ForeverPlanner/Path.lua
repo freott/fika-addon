@@ -1966,11 +1966,18 @@ end
 
 -- The prices of a path far above AH usual (Planner.PriceSpikeUsual): what the shopping list buys at AH and what the
 -- steps sell at AH, each only when it is at least 1g over usual in all, so a cheap pattern never warns. A vendor item
--- never spikes: the vendor caps its price. { stepKeys, itemIDs }, both sets: the steps that buy or sell a spiked item,
--- and the items. Each spiked shopping row gets spikeUsual, for its tile and the Buy button. isBuysOnly (the mini
--- planner's state): only the rows, for the Buy button.
+-- never spikes: the vendor caps its price. { byStep, itemIDs }: each step's spikes by step key, a list of { itemID,
+-- name, price, usual, isSale } that the route row and its open panel name, and the set of spiked items. Each spiked
+-- shopping row gets spikeUsual, for its tile and the Buy button. isBuysOnly (the mini planner's state): only the rows,
+-- for the Buy button.
 function Planner.PathPriceSpikes(steps, skill, shoppingRows, isBuysOnly)
-	local spikes = { stepKeys = {}, itemIDs = {} }
+	local spikes = { byStep = {}, itemIDs = {} }
+	local function addSpike(step, spike)
+		local key = Planner.StepKey(step)
+		spikes.byStep[key] = spikes.byStep[key] or {}
+		table.insert(spikes.byStep[key], spike)
+		spikes.itemIDs[spike.itemID] = true
+	end
 	for _, row in ipairs(shoppingRows) do
 		local usual = row.section == "ah" and row.buy > 0 and not row.vendorPrice and Planner.PriceSpikeUsual(row.itemID, row.unitPrice)
 		if usual and row.buy * (row.unitPrice - usual) < spikeFloor then usual = nil end
@@ -1985,7 +1992,11 @@ function Planner.PathPriceSpikes(steps, skill, shoppingRows, isBuysOnly)
 				for _, reagent in ipairs(step.reagents or {}) do
 					if reagent.itemID == row.itemID then isUsed = true end
 				end
-				if isUsed then spikes.stepKeys[Planner.StepKey(step)] = true end
+				if isUsed then
+					addSpike(step, { itemID = row.itemID, name = row.name, price = row.unitPrice, usual = usual })
+					-- A pattern is paid once, by the first step that uses it.
+					if row.isPattern then break end
+				end
 			end
 		end
 	end
@@ -1997,8 +2008,7 @@ function Planner.PathPriceSpikes(steps, skill, shoppingRows, isBuysOnly)
 		local usual = now and Planner.PriceSpikeUsual(step.itemID, now)
 		local gap = usual and now * keep - math.max(usual * keep, step.money.restValue or 0)
 		if gap and count * gap >= spikeFloor then
-			spikes.itemIDs[step.itemID] = true
-			spikes.stepKeys[Planner.StepKey(step)] = true
+			addSpike(step, { itemID = step.itemID, name = step.recipe, price = now, usual = usual, isSale = true })
 		end
 	end
 	return spikes

@@ -766,6 +766,12 @@ function Planner.SpikePercentText(now, usual)
 	return "+" .. percent .. "%"
 end
 
+-- What a price spike (Planner.PathPriceSpikes) is: "Pattern: Thorium Shells costs 4.98g at AH, usual 2.69g".
+function Planner.PriceSpikeText(spike)
+	return string.format("%s %s %s at AH, usual %s", Planner.ItemName(spike), spike.isSale and "sells for" or "costs",
+		Planner.Style.GoldText(spike.price), Planner.Style.GoldText(spike.usual))
+end
+
 -- A starred item as a craft with no reagents, so PriceTrend and PriceGrids take it like an essence.
 local favoriteCrafts = {}
 function Planner.FavoriteCraft(itemID)
