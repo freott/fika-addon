@@ -11,6 +11,12 @@ local minColumnWidth = 87
 local iconSize, iconTop, countTop, textHeight, buttonHeight = 46, 10, 60, 18, 22
 local afterCount = countTop + textHeight + 2
 local badgeHeight, badgeOverlap = 18, 2
+local swapChipHeight = 22
+-- The chip's parts left to right: pad, glyph, gap, icon, gap, then the label and the right pad. Tight, so "-0.12g" fits
+-- one 87 px column.
+local chipPad, chipGlyph, chipGlyphGap, chipIcon, chipIconGap, chipEndPad = 4, 10, 2, 16, 3, 5
+-- The room a chip takes under the buttons: a 2 px gap above, 4 below.
+local chipRoom = 2 + swapChipHeight + 4
 local groupTitleHeight, linePadding = 22, 12
 -- Elixirs and scrolls: a stat label over the first tile of each run.
 local runLabelHeight = 22
@@ -229,6 +235,7 @@ local function createTile(parent, owner)
 		end)
 		part:HookScript("OnLeave", leave)
 	end
+	tile.owner = owner
 	tile:SetScript("OnClick", function(self, mouseButton)
 		local itemID = self.itemID
 		if IsModifiedClick() then
@@ -240,6 +247,53 @@ local function createTile(parent, owner)
 		end
 	end)
 	return tile
+end
+
+-- The swap chip under a tile's buttons: the cheaper item with the same effect and what it saves on the missing ones. Made
+-- on first use: most tiles never need one, and its pills made every tile's first draw slower.
+local function createSwapChip(tile)
+	local owner = tile.owner
+	local chip = CreateFrame("Button", nil, tile)
+	chip:SetHeight(swapChipHeight)
+	-- A 1 px green ring (full green on hover) around the card's color under a light green tint.
+	chip.ring = Style.Pill(chip, swapChipHeight, "green", 0.5)
+	local inside = CreateFrame("Frame", nil, chip)
+	inside:SetPoint("TOPLEFT", 1, -1)
+	inside:SetPoint("BOTTOMRIGHT", -1, 1)
+	Style.Pill(inside, swapChipHeight - 2, "panel2", 1)
+	chip.fill = Style.Pill(inside, swapChipHeight - 2, "green", 0.12, "BORDER")
+	chip.glyph = Style.Glyph(inside, "swap", chipGlyph, "textDim")
+	chip.glyph:SetPoint("LEFT", chip, "LEFT", chipPad, 0)
+	chip.icon = inside:CreateTexture(nil, "ARTWORK")
+	chip.icon:SetSize(chipIcon, chipIcon)
+	chip.icon:SetPoint("LEFT", chip.glyph, "RIGHT", chipGlyphGap, 0)
+	chip.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	chip.label = Style.Text(inside, Style.size.caption, "green", true)
+	chip.label:SetPoint("LEFT", chip.icon, "RIGHT", chipIconGap, 0)
+	chip:SetScript("OnClick", function()
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		owner.Swap(tile)
+	end)
+	-- The mouse on the chip: the tile's gold edge only, no count stepper or x.
+	chip:SetScript("OnEnter", function()
+		local gold = Style.color.gold
+		tile.edge:SetColorTexture(gold[1], gold[2], gold[3], 1)
+		chip.ring:SetColor("green", 1)
+		chip.fill:SetColor("green", 0.24)
+		owner.ShowSwapTooltip(tile)
+	end)
+	chip:SetScript("OnLeave", function()
+		chip.ring:SetColor("green", 0.5)
+		chip.fill:SetColor("green", 0.12)
+		GameTooltip:Hide()
+		if tile.edgeColor then tile.SetEdge(tile.edgeColor[1], tile.edgeColor[2]) end
+	end)
+	-- With the name: the search works before the client knows the item.
+	Planner.SearchItemOnRightClick(chip, function()
+		local cheaper = tile.data.cheaper
+		if cheaper then return cheaper.item.itemID, cheaper.item.name end
+	end)
+	return chip
 end
 
 -- The tile's buttons, top down: each { text, isOutlined, blocker, action (the purchase request), vendorOffer (a buy at
@@ -566,6 +620,17 @@ local function showCarryTooltip(tile, blocker)
 	GameTooltip:Show()
 end
 
+-- The swap chip's tooltip: the cheaper item's own tooltip, both prices and what a click does.
+local function showSwapTooltip(tile)
+	local data = tile.data
+	local cheaper = data.cheaper
+	setItemTooltip(tile.swapChip, cheaper.item.itemID)
+	local where = cheaper.item.source == "vendor" and "Vendor " or "AH "
+	addLine(where .. Style.GoldText(cheaper.item.each) .. " each, " .. (C_Item.GetItemInfo(data.pick.itemIDs[1]) or data.pick.name) .. " " .. Style.GoldText(cheaper.ownEach))
+	addLine("Click to swap", "green")
+	GameTooltip:Show()
+end
+
 -- Fills a carry or camp tile. Returns its widest part and its height.
 local function fillCarryTile(tile, data)
 	tile.data, tile.isCarry = data, true
@@ -622,6 +687,20 @@ local function fillCarryTile(tile, data)
 			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or data.pick.name, count = data.need, shownTotal = deal.total } }
 	end
 	local bottom, widest = placeTileButtons(tile, vendorText, buttons)
+	if data.cheaper and not tile.swapChip then tile.swapChip = createSwapChip(tile) end
+	local chip = tile.swapChip
+	if chip then chip:SetShown(data.cheaper ~= nil) end
+	if data.cheaper then
+		chip.icon:SetTexture(C_Item.GetItemIconByID(data.cheaper.item.itemID) or 134400)
+		chip.label:SetText("-" .. Style.GoldText(data.cheaper.saving, "plain"))
+		chip:SetWidth(chipPad + chipGlyph + chipGlyphGap + chipIcon + chipIconGap + math.ceil(chip.label:GetStringWidth()) + chipEndPad)
+		-- Under the buttons with a gap, never on them.
+		chip:ClearAllPoints()
+		chip:SetPoint("TOP", 0, -(bottom + 2))
+		widest = math.max(widest, chip:GetWidth())
+	end
+	-- A group that showed a chip this AH visit keeps its room, so the lines do not move with each new price.
+	if data.cheaper or data.isChipRoomKept then bottom = bottom + chipRoom end
 	tile:Show()
 	return math.max(widest, tile.count:GetStringWidth(), 72), bottom + 2
 end
@@ -871,29 +950,10 @@ local function createDropdown(mainCard, field, onToggle)
 		dropdown.emptyText:SetText(field:GetText() == "" and "Nothing here for this level" or "Nothing found")
 	end
 
-	-- Effects come from spell descriptions that load on request: a loaded one redraws the open list.
-	dropdown:SetScript("OnShow", function(self)
-		self:RegisterEvent("GLOBAL_MOUSE_DOWN")
-		self:RegisterEvent("SPELL_DATA_LOAD_RESULT")
-	end)
-	dropdown:SetScript("OnHide", function(self)
-		self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
-		self:UnregisterEvent("SPELL_DATA_LOAD_RESULT")
-	end)
+	dropdown:SetScript("OnShow", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
+	dropdown:SetScript("OnHide", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
 	Style.MakeMovable(dropdown)
-	dropdown:SetScript("OnEvent", function(self, event, spellID, isLoaded)
-		if event == "SPELL_DATA_LOAD_RESULT" then
-			if not Planner.TakeEffectSpellAnswer(spellID) or not isLoaded then return end
-			-- One redraw for a burst: the All list asks for hundreds of spells at once.
-			if not self.isEffectRedrawDue then
-				self.isEffectRedrawDue = true
-				C_Timer.After(0.2, function()
-					self.isEffectRedrawDue = false
-					if self:IsShown() and not InCombatLockdown() then self.Redraw() end
-				end)
-			end
-			return
-		end
+	dropdown:SetScript("OnEvent", function(self)
 		if not self:IsMouseOver() and not field:IsMouseOver() then
 			self:Hide()
 			field:ClearFocus()
@@ -1005,7 +1065,7 @@ function Planner.BuildConsumablesTab(panel)
 		Planner.CheckCheapAtAuction()
 	end
 	local dropdown
-	local carryOwner = { FillTile = fillCarryTile, ShowTooltip = showCarryTooltip }
+	local carryOwner = { FillTile = fillCarryTile, ShowTooltip = showCarryTooltip, ShowSwapTooltip = showSwapTooltip }
 	function carryOwner.ChangeCount(tile, count)
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 		Planner.SetCarryCount(tile.data.classFile, tile.data.countKey, count, tile.data.defaultNeed, tile.data.characterGUID)
@@ -1016,6 +1076,12 @@ function Planner.BuildConsumablesTab(panel)
 		GameTooltip:Hide()
 		tile.SetHover(false)
 		Planner.RemoveCarryRow(tile.data.classFile, tile.data, tile.data.characterGUID)
+		afterEdit()
+	end
+	function carryOwner.Swap(tile)
+		GameTooltip:Hide()
+		tile.SetHover(false)
+		Planner.SwapCarryRow(tile.data.classFile, tile.data, tile.data.cheaper.item, tile.data.addLevel, tile.data.characterGUID)
 		afterEdit()
 	end
 	function carryOwner.ButtonClick(_, button)
@@ -1055,6 +1121,16 @@ function Planner.BuildConsumablesTab(panel)
 		afterEdit()
 	end
 	dropdown = createDropdown(mainCard, addField, toggleChoice)
+	-- Effects come from spell descriptions that load on request (the add list's sections, the swap chips): while the tab
+	-- shows, an answer GameEffect asked for redraws it, one throttled redraw for a burst.
+	local effectAnswers = CreateFrame("Frame", nil, mainCard)
+	mainCard.effectAnswers = effectAnswers
+	mainCard:HookScript("OnShow", function() effectAnswers:RegisterEvent("SPELL_DATA_LOAD_RESULT") end)
+	mainCard:HookScript("OnHide", function() effectAnswers:UnregisterEvent("SPELL_DATA_LOAD_RESULT") end)
+	effectAnswers:SetScript("OnEvent", function(_, _, spellID, isLoaded)
+		-- In combat the redraw when it ends covers it.
+		if Planner.TakeEffectSpellAnswer(spellID) and isLoaded and not InCombatLockdown() then Planner.RequestRefresh("items") end
+	end)
 	addField:HookScript("OnEditFocusGained", function()
 		if not dropdown.isOpenedByTitle and not dropdown:IsShown() then dropdown.groupKey, dropdown.expanded = nil, {} end
 		dropdown.Redraw()
@@ -1198,12 +1274,35 @@ function Planner.BuildConsumablesTab(panel)
 		progress:SetWidth((lowCount > 0 and (lowChip:GetWidth() + 10) or 0) + math.ceil(summary:GetStringWidth()))
 	end
 
+	-- The groups that showed a swap chip this AH visit (group key to true): they keep its room until the AH closes.
+	local chipRoomGroups = {}
 	local function refreshCarry(plan, consumablePlan, band, ownership, professions, weaponKind)
 		local rows, campRows, removedRows, removedCampRows = Planner.BandRows(plan, consumablePlan, band, ownership, professions, weaponKind)
 		local allRows = {}
 		for _, row in ipairs(rows) do allRows[#allRows + 1] = row end
 		for _, row in ipairs(campRows) do allRows[#allRows + 1] = row end
 		for _, row in ipairs(allRows) do row.classFile, row.characterGUID = plan.classFile, plan.characterGUID end
+		-- A short tile whose item has a cheaper twin with the same effect gets the swap chip, when buying the missing ones
+		-- saves at least 0.01g.
+		-- Only items the character can use now, also on a later band. What a swap replaced may come back: only the
+		-- shown items count as on the list.
+		local viewLevel = Planner.BandViewLevel(band, plan.level)
+		local swapLevel, shownIDs = math.min(viewLevel, plan.level), {}
+		for _, row in ipairs(rows) do shownIDs[row.pick.itemIDs[1]] = true end
+		for _, row in ipairs(rows) do
+			local short = row.need - row.have
+			local cheaper, ownEach
+			if short > 0 and not row.isBlocked then cheaper, ownEach = Planner.CheaperSameEffect(row, swapLevel, plan.classFile, shownIDs) end
+			local saving = cheaper and (ownEach - cheaper.each) * short
+			row.cheaper = saving and saving >= 100 and { item = cheaper, ownEach = ownEach, saving = saving } or nil
+			-- An added item swapped keeps the band level, like one added in the add field.
+			row.addLevel = viewLevel
+			if row.cheaper and Planner.isAuctionHouseOpen then chipRoomGroups[row.group] = true end
+		end
+		if not Planner.isAuctionHouseOpen then chipRoomGroups = {} end
+		for _, row in ipairs(rows) do
+			row.isChipRoomKept = Planner.isAuctionHouseOpen and chipRoomGroups[row.group] or nil
+		end
 		-- What the open vendor sells of the missing items.
 		local offerByItemID = {}
 		if Planner.isMerchantOpen then
@@ -1280,7 +1379,11 @@ function Planner.BuildConsumablesTab(panel)
 		-- and the camps' materials for craft or kit.
 		if Planner.isAuctionHouseOpen then
 			local itemIDs = {}
-			for _, row in ipairs(rows) do itemIDs[#itemIDs + 1] = row.pick.itemIDs[1] end
+			for _, row in ipairs(rows) do
+				itemIDs[#itemIDs + 1] = row.pick.itemIDs[1]
+				-- A chip's item too, so its price is today's listing, not an old one.
+				if row.cheaper then itemIDs[#itemIDs + 1] = row.cheaper.item.itemID end
+			end
 			for _, row in ipairs(campRows) do
 				itemIDs[#itemIDs + 1] = row.camp.itemID
 				for _, part in ipairs(row.reagents) do itemIDs[#itemIDs + 1] = part.reagent.itemID end

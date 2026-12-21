@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.257.0", date = "2026-12-21", entries = {
+		{ title = "Cheaper swap hint", author = "Fredrik", text = "A consumable tile shows a cheaper item with the same stat; click it to swap.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.256.1", date = "2026-12-21", entries = {
 		{ title = "Engineering vendor pins", author = "Fredrik", text = "Weak Flux, stocks and Nightcrawlers for Engineering show their closest vendor and a map pin.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.236.1", date = "2026-12-14", entries = {
 		{ title = "Buy at vendor", author = "Fredrik", text = "At a vendor that also sells an AH reagent you need, Buy gets it there when it costs at most 1g more.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.236.0", date = "2026-12-14", entries = {
-		{ title = "CDM potions removed", author = "Fredrik", text = "Fika Addon Tweaks no longer adds Health Potion and Mana Potion to the EllesmereUI Cooldown Manager, since it has its own now.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
 	} },
 }

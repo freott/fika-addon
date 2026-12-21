@@ -140,7 +140,9 @@ function Planner.SetCarryCount(classFile, countKey, count, defaultCount, charact
 end
 
 -- On the planned character (see carrySettings): removed, a set of count keys (category name, "Weapon stone:sharp" or
--- "camp:" and the camp's name), and added, a list of { itemID, name, effect, group, count }.
+-- "camp:" and the camp's name), added, a list of { itemID, name, effect, group, count, addedLevel, alsoCounts }, and swaps
+-- (once a plan row was swapped), a plan pick's item id to { itemID, alsoCounts }: the item shown instead and what earlier
+-- swaps showed (Planner.SwapCarryRow).
 function Planner.CarryChanges(classFile, characterGUID)
 	local carryChanges = carrySettings("carryChanges", classFile, characterGUID, function() return { removed = {}, added = {} } end)
 	-- The rogue plan had only its level 60 band at first: what was removed then was the level 60 list, so it stays out
@@ -169,6 +171,8 @@ function Planner.RemoveCarryRow(classFile, row, characterGUID)
 		end
 	else
 		carryChanges.removed[row.countKey] = true
+		-- Added back, the row shows the plan's item again.
+		if row.swappedFrom and carryChanges.swaps then carryChanges.swaps[row.swappedFrom] = nil end
 		-- An added item the plan row shows too goes with it, so one x clears the tile.
 		for _, tied in ipairs(row.tiedAdded or {}) do
 			for index, added in ipairs(carryChanges.added) do
@@ -199,6 +203,35 @@ function Planner.AddCarryItem(classFile, item, characterGUID)
 		end
 	end
 	carryChanges.added[#carryChanges.added + 1] = { itemID = item.itemID, name = item.name, effect = item.effect, count = item.count, addedLevel = item.addedLevel }
+	Planner.planVersion = Planner.planVersion + 1
+end
+
+-- Swaps a carry row for an item with the same effect (Planner.CheaperSameEffect), keeping the count. Everything the row
+-- counted still counts, so what is in the bags is eaten first. A plan row's pick maps to the cheaper item in swaps, so
+-- every band that shows that pick shows the cheaper item; swapping back to the pick with nothing else counted clears it.
+-- An added item becomes the cheaper one, at level: the band's view level, like an item added in the add field.
+function Planner.SwapCarryRow(classFile, row, cheaper, level, characterGUID)
+	local carryChanges = Planner.CarryChanges(classFile, characterGUID)
+	local alsoCounts = {}
+	local planID = not row.addedItem and (row.swappedFrom or row.pick.itemIDs[1])
+	local pickIDs = {}
+	for _, itemID in ipairs(not row.addedItem and (row.planItemIDs or row.pick.itemIDs) or {}) do pickIDs[itemID] = true end
+	for _, itemID in ipairs(row.pick.itemIDs) do
+		-- A plan row's own pick ids count anyway: alsoCounts keeps only what swaps showed.
+		if itemID ~= cheaper.itemID and not pickIDs[itemID] then alsoCounts[#alsoCounts + 1] = itemID end
+	end
+	if row.addedItem then
+		local counts = Planner.CarryCounts(classFile, characterGUID)
+		local added = row.addedItem
+		local ownCount = counts[row.countKey]
+		counts[row.countKey] = nil
+		counts["item:" .. cheaper.itemID] = ownCount
+		added.itemID, added.name, added.effect, added.addedLevel, added.alsoCounts = cheaper.itemID, cheaper.name, cheaper.effect, level, alsoCounts
+	else
+		carryChanges.swaps = carryChanges.swaps or {}
+		local isBack = cheaper.itemID == planID and #alsoCounts == 0
+		carryChanges.swaps[planID] = not isBack and { itemID = cheaper.itemID, alsoCounts = alsoCounts } or nil
+	end
 	Planner.planVersion = Planner.planVersion + 1
 end
 
@@ -325,12 +358,20 @@ function Planner.GameEffect(itemID)
 		if requestedSpellIDs[spellID] == nil then
 			requestedSpellIDs[spellID] = true
 			C_Spell.RequestLoadSpellData(spellID)
+		elseif requestedSpellIDs[spellID] == false then
+			-- Loaded with no text: no effect, and nothing waits on it any more.
+			gameEffects[itemID] = false
 		end
 		return nil
 	end
 	if requestedSpellIDs[spellID] then requestedSpellIDs[spellID] = false end
 	gameEffects[itemID] = Planner.ShortEffect(description) or false
 	return gameEffects[itemID] or nil
+end
+
+-- Whether GameEffect has its answer for an item, also "no rule fits"; false while item or spell data still loads.
+local function isGameEffectKnown(itemID)
+	return gameEffects[itemID] ~= nil
 end
 
 -- Whether a loaded spell is one GameEffect asked for and still waits on (true once). The add list redraws only for
@@ -486,7 +527,29 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 			local weapon = weaponKind == nil and pick.weapon or nil
 			-- Two stone rows side by side each keep their own count and removal.
 			local countKey = weapon and (category.name .. ":" .. weapon) or category.name
+			-- A swapped pick shows the cheaper item in every band with that pick, while the level allows it; the pick
+			-- and the earlier swapped items still count.
+			local swap = carryChanges and carryChanges.swaps and carryChanges.swaps[pick.itemIDs[1]]
+			local swappedEntry = swap and consumableEntry(swap.itemID)
+			local swappedFrom, planItemIDs
+			if swappedEntry and swappedEntry[3] <= level then
+				local swapped, listed = {}, { [swap.itemID] = true }
+				for key, value in pairs(pick) do swapped[key] = value end
+				swapped.itemIDs = { swap.itemID }
+				for _, ids in ipairs({ pick.itemIDs, swap.alsoCounts or {} }) do
+					for _, itemID in ipairs(ids) do
+						if not listed[itemID] then
+							listed[itemID] = true
+							swapped.itemIDs[#swapped.itemIDs + 1] = itemID
+						end
+					end
+				end
+				local vendorPrice = Planner.VendorPrice(swap.itemID)
+				swapped.name, swapped.source = swappedEntry[2], vendorPrice and vendorPrice > 0 and "vendor" or "ah"
+				pick, swappedFrom, planItemIDs = swapped, pick.itemIDs[1], pick.itemIDs
+			end
 			local row = carryRow(category, pick, ownership, (ownCounts or {})[countKey] or defaultNeed, defaultNeed, countKey)
+			row.swappedFrom, row.planItemIDs = swappedFrom, planItemIDs
 			row.isBlocked = category.needs ~= nil and Planner.KnowsProfession(professions, category.needs) == false
 			row.weapon = weapon
 			local shownRows = isRemovedAt(removed, countKey, band.minLevel) and removedRows or rows
@@ -505,6 +568,10 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 		local madeInstead = Planner.FamilyPoisonRecipe(shownID, level)
 		if madeInstead then pick.itemIDs[2] = madeInstead.itemID end
 		if shownID ~= added.itemID then pick.name, pick.effect = consumableEntry(shownID)[2], Planner.ConsumableEffect(shownID) or "" end
+		-- What a swap replaced still counts (Planner.SwapCarryRow).
+		for _, itemID in ipairs(added.alsoCounts or {}) do
+			if itemID ~= shownID then pick.itemIDs[#pick.itemIDs + 1] = itemID end
+		end
 		local row = carryRow(category, pick, ownership, (ownCounts or {})[countKey] or added.count, added.count, countKey)
 		row.addedItem = added
 		row.isBlocked = row.group == "bandage" and Planner.KnowsProfession(professions, "First Aid") == false
@@ -532,7 +599,11 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 		end
 	end
 	local addedTiers = {}
-	for _, row in ipairs(keptRows) do shownItemIDs[row.pick.itemIDs[1]] = row end
+	for _, row in ipairs(keptRows) do
+		shownItemIDs[row.pick.itemIDs[1]] = row
+		-- An added copy of a swapped pick's own item ties to it: its tile would count the same items twice.
+		if row.swappedFrom then shownItemIDs[row.swappedFrom] = shownItemIDs[row.swappedFrom] or row end
+	end
 	for _, row in ipairs(rows) do
 		local itemID = row.pick.itemIDs[1]
 		local shownRow = shownItemIDs[itemID]
@@ -747,6 +818,107 @@ local function cheaperPrice(itemID)
 	return nil
 end
 
+-- What an item does by the game's data only: a food's Well Fed buff, else its use spell (Planner.GameEffect). Never the
+-- plan's text, which one sharpening stone and one weightstone share. A food whose buff the data lacks but whose spell
+-- names Well Fed has none: its first sentence alone would match plain food. Second: false while game data still loads.
+local function gameOnlyEffect(itemID)
+	local entry = consumableEntry(itemID)
+	if entry and entry[4] == "food" then
+		if entry[5] then return entry[5], true end
+		local _, spellID = C_Item.GetItemSpell(itemID)
+		local description = spellID and C_Spell.GetSpellDescription(spellID)
+		if description and description:lower():find("well fed", 1, true) then return nil, true end
+	end
+	local effect = Planner.GameEffect(itemID)
+	return effect, effect ~= nil or isGameEffectKnown(itemID)
+end
+
+-- The AH price unless the AH answered "none listed" this visit, else the vendor's when not dearer, and its source.
+local function listedPrice(itemID)
+	local auctionPrice, _, _, isNoneListed = Planner.ItemAuctionPrice(itemID)
+	if isNoneListed then auctionPrice = nil end
+	local vendorPrice = Planner.VendorPrice(itemID)
+	if vendorPrice and vendorPrice > 0 and (not auctionPrice or vendorPrice <= auctionPrice) then return vendorPrice, "vendor" end
+	if auctionPrice then return auctionPrice, "ah" end
+	return nil
+end
+
+-- The foods by their Well Fed buff, and the game-file items of each group (no camp objects). Static: built on first use.
+local foodsByEffect, entriesByGroup = nil, {}
+local function groupEntries(group)
+	local entries = entriesByGroup[group]
+	if not entries then
+		entries = {}
+		for _, entry in ipairs(Planner.consumableNames) do
+			if entry[4] == group and not isCampItem(entry[1]) then entries[#entries + 1] = entry end
+		end
+		entriesByGroup[group] = entries
+	end
+	return entries
+end
+local function foodsWithBuff(buff)
+	if not foodsByEffect then
+		foodsByEffect = {}
+		for _, entry in ipairs(Planner.consumableNames) do
+			local entryBuff = entry[4] == "food" and entry[5]
+			if entryBuff then
+				local foods = foodsByEffect[entryBuff]
+				if not foods then
+					foods = {}
+					foodsByEffect[entryBuff] = foods
+				end
+				foods[#foods + 1] = entry
+			end
+		end
+	end
+	return foodsByEffect[buff] or {}
+end
+
+-- "itemID:level:class" to { effect, twins }: the items of its group with the same effect, usable by the class at the
+-- level. Effects do not change with prices, so a list is made once; one that met an effect still loading is not kept.
+local twinsByKey = {}
+local function twinsOf(itemID, effect, level, classFile)
+	local key = itemID .. ":" .. level .. ":" .. classFile
+	local known = twinsByKey[key]
+	if known and known.effect == effect then return known.twins end
+	local ownEntry = consumableEntry(itemID)
+	local isWellFed = ownEntry and ownEntry[4] == "food" and ownEntry[5]
+	local twins, isLoading = {}, false
+	for _, entry in ipairs(isWellFed and foodsWithBuff(effect) or groupEntries(Planner.ItemGroup(itemID))) do
+		if entry[1] ~= itemID and entry[3] <= level and not (ownEntry and entry[2] == ownEntry[2]) and isForClass(entry, classFile) then
+			local twinEffect, isKnown = gameOnlyEffect(entry[1])
+			if twinEffect == effect then twins[#twins + 1] = entry end
+			isLoading = isLoading or not isKnown
+		end
+	end
+	if not isLoading then twinsByKey[key] = { effect = effect, twins = twins } end
+	return twins
+end
+
+-- The cheapest item a carry row could have instead: same group, the same effect by the game's data, usable by the class
+-- at the level, not shown on the list (shownIDs), priced lower: the AH price unless none is listed, else the vendor's.
+-- Returns { itemID, name, effect, each, source ("ah" or "vendor") } and the row item's own price, or nil. Pet food has
+-- none: the pet eats only its own diet.
+function Planner.CheaperSameEffect(row, level, classFile, shownIDs)
+	if row.category and row.category.name == "Pet food" then return nil end
+	local itemID = row.pick.itemIDs[1]
+	-- The price first: reading an effect parses the spell's text once per item.
+	local ownEach = cheaperPrice(itemID)
+	if not ownEach then return nil end
+	local effect = gameOnlyEffect(itemID)
+	if not effect then return nil end
+	local best
+	for _, entry in ipairs(twinsOf(itemID, effect, level, classFile)) do
+		if not (shownIDs or {})[entry[1]] then
+			local each, source = listedPrice(entry[1])
+			if each and each < ownEach and (not best or each < best.each) then
+				best = { itemID = entry[1], name = entry[2], effect = effect, each = each, source = source }
+			end
+		end
+	end
+	return best, best and ownEach
+end
+
 local function byPriceThenName(first, second)
 	if (first.price ~= nil) ~= (second.price ~= nil) then return first.price ~= nil end
 	if first.price and first.price ~= second.price then return first.price < second.price end
@@ -766,7 +938,9 @@ end
 function Planner.AddChoices(context, groupKey, text)
 	local carriedRows = {}
 	for _, row in ipairs(context.shownRows) do
-		for _, itemID in ipairs(row.pick and row.pick.itemIDs or { row.camp and row.camp.itemID }) do carriedRows[itemID] = carriedRows[itemID] or row end
+		-- After a swap only the shown item: unchecking an item it still counts would take the new tile off.
+		local carriedIDs = row.camp and { row.camp.itemID } or (row.addedItem or row.swappedFrom) and { row.pick.itemIDs[1] } or row.pick.itemIDs
+		for _, itemID in ipairs(carriedIDs) do carriedRows[itemID] = carriedRows[itemID] or row end
 		-- An added item that moved up is still checked under its own name: a click takes it off.
 		if row.addedItem then carriedRows[row.addedItem.itemID] = carriedRows[row.addedItem.itemID] or row end
 	end
@@ -1228,11 +1402,18 @@ function Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChang
 				for _, itemID in ipairs(pick.itemIDs) do
 					if not outleveled[itemID] then kept[itemID] = true end
 				end
+				-- A swap is kept while its pick is.
+				local swap = (carryChanges.swaps or {})[pick.itemIDs[1]]
+				if swap and not outleveled[pick.itemIDs[1]] then
+					kept[swap.itemID] = true
+					for _, itemID in ipairs(swap.alsoCounts or {}) do kept[itemID] = true end
+				end
 			end
 		end
 	end
 	for _, added in ipairs(carryChanges.added) do
 		kept[added.itemID], kept[Planner.StrongestOfFamily(added.itemID, level, added.addedLevel)] = true, true
+		for _, itemID in ipairs(added.alsoCounts or {}) do kept[itemID] = true end
 	end
 	for _, camp in ipairs(Planner.camps) do
 		if not removed["camp:" .. camp.name] then kept[camp.itemID] = true end
@@ -1307,7 +1488,8 @@ end
 function Planner.ConsumableName(itemID, pick)
 	local name = C_Item.GetItemInfo(itemID)
 	if name then return name end
-	return pick.itemIDs[1] == itemID and pick.name or ("item " .. itemID)
+	local entry = consumableEntry(itemID)
+	return pick.itemIDs[1] == itemID and pick.name or entry and entry[2] or ("item " .. itemID)
 end
 
 -- The unlocked bag stacks of these item ids: { bag, slot, itemID } each. The reagent bag (NUM_BAG_SLOTS + 1) counts:
