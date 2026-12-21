@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.254.0", date = "2026-12-21", entries = {
+		{ title = "Engineering path", author = "Fredrik", text = "The Professions tab plans Engineering 1-300, and Alchemy, Leatherworking, Tailoring and Cooking have the newest recipes and costs.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.253.0", date = "2026-12-20", entries = {
 		{ title = "Pet status bar", author = "Fredrik", text = "Fika HUD shows what your pet does in a bar under your pet frame: following, staying, or the mob it attacks and its health.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.233.0", date = "2026-12-14", entries = {
 		{ title = "BoP gear marked", author = "Fredrik", text = "The Gear tab no longer picks quest or dungeon pieces by default, and the slot list grays out dungeon drops and marks every BoP piece.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.232.1", date = "2026-12-13", entries = {
-		{ title = "Vendor gear prices", author = "Fredrik", text = "Vendor gear in the slot list now shows its price.", addons = { "Fika Planner" } },
 	} },
 }
