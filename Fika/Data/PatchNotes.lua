@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.256.1", date = "2026-12-21", entries = {
+		{ title = "Engineering vendor pins", author = "Fredrik", text = "Weak Flux, stocks and Nightcrawlers for Engineering show their closest vendor and a map pin.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.256.0", date = "2026-12-21", entries = {
 		{ title = "All poisons listed", author = "Fredrik", text = "The Poisons card lists every poison you can make, with lower ranks in a fold at the end.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.236.0", date = "2026-12-14", entries = {
 		{ title = "CDM potions removed", author = "Fredrik", text = "Fika Addon Tweaks no longer adds Health Potion and Mana Potion to the EllesmereUI Cooldown Manager, since it has its own now.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
-	} },
-	{ version = "3.235.0", date = "2026-12-14", entries = {
-		{ title = "AH gear any suffix", author = "Fredrik", text = "The Gear tab's slot popover now lists AH gear with any useful random suffix, like Quartz Ring of the Wolf, and Check AH looks for it.", addons = { "Fika Planner" } },
 	} },
 }
