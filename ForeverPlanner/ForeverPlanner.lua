@@ -400,10 +400,14 @@ local function professionWindowProfession()
 	end
 	return skillLine and routeProfessionName(function(profession) return profession.skillLine == skillLine end)
 end
+-- A planned profession counts too: the player goes to its trainer to learn it.
 local function trainerProfession()
 	local trainerSkill
 	for index = 1, GetNumTrainerServices() do trainerSkill = trainerSkill or GetTrainerServiceSkillLine(index) end
-	return trainerSkill and routeProfessionName(function(profession) return profession.name == trainerSkill end)
+	if not trainerSkill then return nil end
+	for _, profession in ipairs(Planner.ResolvePlan(true).professions) do
+		if profession.routeKey and profession.name == trainerSkill then return profession.name end
+	end
 end
 
 local isProfessionsFrameHooked = false

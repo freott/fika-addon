@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.261.1", date = "2026-12-23", entries = {
+		{ title = "Trainer button", author = "Fredrik", text = "The planner button and auto open now also work at the trainer of a profession you only planned.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.261.0", date = "2026-12-23", entries = {
 		{ title = "Warcraft Logs link", author = "Fredrik", text = "Right-click a player's name or your own portrait and pick Copy Warcraft Logs link to copy their logs page.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.239.0", date = "2026-12-14", entries = {
 		{ title = "Raid buff warning", author = "Fredrik", text = "Fika HUD: in a raid, buff reminders show 6 minutes before a buff ends.", addons = { "Fika Planner", "Fika HUD" } },
-	} },
-	{ version = "3.238.3", date = "2026-12-14", entries = {
-		{ title = "Warrior Protection to 35", author = "Viktor", text = "The warrior plans now level as Protection with a shield to 35, then Fury with two weapons: the talent order and the gear for levels 20 to 34 changed.", addons = { "Fika Planner" } },
 	} },
 }

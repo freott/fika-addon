@@ -106,8 +106,7 @@ end
 -- plans take (Planner.SellingProfessionNeeds: the cheapest path uses recipes outside the steps), kept consumables
 -- (Planner.KeptConsumableIDs), gear of its current and later bands, and the reagents (or kits) of its Gear enchant
 -- choices and Enchant shop picks.
-local function neededItemIDs()
-	if neededIDs then return neededIDs end
+local buildNeededItemIDs = Planner.Measured("marks:needed-items", function()
 	neededIDs = {}
 	local plan = Planner.ResolvePlan(true)
 	for _, profession in ipairs(plan.professions) do
@@ -162,6 +161,9 @@ local function neededItemIDs()
 			for _, reagent in ipairs(pick.entry.option.reagents) do neededIDs[reagent.itemID] = true end
 		end
 	end
+end)
+local function neededItemIDs()
+	if not neededIDs then buildNeededItemIDs() end
 	return neededIDs
 end
 
@@ -708,6 +710,7 @@ end
 -- After each burst of events (Planner.RequestRefresh). Off, it repaints only when the marks were on or a set changed,
 -- and then only the set marks stay; on, it repaints only when a mark can have changed, and only the buttons that show.
 local lastPaint = {}
+local rebuildSellingView = Planner.Measured("marks:auctionator-rebuild", function(view) view:UpdateFromExisting() end)
 function Planner.RefreshSellMarks()
 	syncSetNames()
 	if not areMarksShown() then
@@ -740,6 +743,6 @@ function Planner.RefreshSellMarks()
 	local view = sellingView()
 	local details = view and view.groupDetails and view.groupDetails[2]
 	if details and details.name == sellGroupName and view:IsVisible() and select(3, sellGroupEntries(view)) ~= lastSellGroupKeys then
-		view:UpdateFromExisting()
+		rebuildSellingView(view)
 	end
 end
