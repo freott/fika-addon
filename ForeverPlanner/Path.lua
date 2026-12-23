@@ -205,12 +205,19 @@ local function reagentRead(reagent, context, reads)
 	end
 	return read
 end
--- How many crafts of a recipe sell at AH: the player's count, else the default for gear or for items that stack.
--- math.huge for All. Also returns the default.
+-- An item that does not stack (gear, bags). Before its data loads: weapons and armor, which never stack.
+function Planner.IsSingleItem(itemID, classID)
+	local maxStack = select(8, C_Item.GetItemInfo(itemID))
+	if maxStack then return maxStack <= 1 end
+	classID = classID or select(6, C_Item.GetItemInfoInstant(itemID))
+	return classID == Enum.ItemClass.Weapon or classID == Enum.ItemClass.Armor
+end
+
+-- How many crafts of a recipe sell at AH: the player's count, else the default for items that do not stack (gear, bags)
+-- or for items that stack. math.huge for All. Also returns the default.
 function Planner.AuctionSalesCount(recipe)
-	local classID = select(6, C_Item.GetItemInfoInstant(recipe.itemID))
 	local settings = ForeverPlannerDB.settings
-	local default = (classID == Enum.ItemClass.Weapon or classID == Enum.ItemClass.Armor) and settings.auctionSalesGear or settings.auctionSalesStackable
+	local default = Planner.IsSingleItem(recipe.itemID) and settings.auctionSalesGear or settings.auctionSalesStackable
 	local count = ForeverPlannerDB.auctionSalesByRecipe[recipe.spellID] or default
 	return count < 0 and math.huge or count, default < 0 and math.huge or default
 end

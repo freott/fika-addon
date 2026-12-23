@@ -511,6 +511,16 @@ end
 -- A listing as an option for its slot: nil when the class cannot use it by the band's first level or its stats are not
 -- known. A weapon gets its DPS from its base item: the suffix does not change a weapon's damage. A wand ranks by it
 -- (dps), a melee weapon scores it with the suffix stats.
+-- A base weapon's DPS never changes: read once per item (the client reads it from the tooltip). Not kept while unread.
+local baseDpsByItemID = {}
+local function baseDpsOf(itemID, baseLink)
+	if not baseDpsByItemID[itemID] then
+		local stats = C_Item.GetItemStats(baseLink)
+		baseDpsByItemID[itemID] = stats and stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
+	end
+	return baseDpsByItemID[itemID]
+end
+
 local function listingOption(itemKey, price, slot, band, weights, classFile)
 	local suffix = Planner.randomSuffixes[itemKey.itemSuffix]
 	if not suffix or slotOf(itemKey.itemID) ~= slot then return nil end
@@ -523,8 +533,7 @@ local function listingOption(itemKey, price, slot, band, weights, classFile)
 	-- A bow, gun or crossbow with a suffix is no wand: its suffix stats and DPS are not scored here.
 	if not stats or requiredLevel > band.maxLevel or not canUseListing(itemKey.itemID, slot, classFile, band.minLevel) then return nil end
 	local isWand = slot == "Ranged"
-	local baseStats = (isWand or slot == "MainHand") and C_Item.GetItemStats(baseLink)
-	local baseDps = baseStats and baseStats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or nil
+	local baseDps = (isWand or slot == "MainHand") and baseDpsOf(itemKey.itemID, baseLink) or nil
 	if slot == "MainHand" then stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = baseDps end
 	return { key = "listing:" .. itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix, kind = "listing", itemID = itemKey.itemID,
 		itemKey = itemKey, suffix = suffix, requiredLevel = requiredLevel, stats = stats, score = weights and Planner.GearScore(stats, weights) or 0,
@@ -570,6 +579,41 @@ local function listingsBySlot()
 	end
 	listingsCache.version, listingsCache.bySlot = Planner.gearListingsVersion, bySlot
 	return bySlot
+end
+
+-- The listing options of a band's slot, cheapest first. Kept per band until the listings, item data, weights or class
+-- change: a bag or plan change builds every band's slots again, and with thousands of listings at AH that took 2 s.
+-- Shared: buildSlot copies an option before it keeps it.
+local listingOptions = { byBand = {} }
+local function slotListingOptions(band, slot, weights, classFile)
+	if listingOptions.listingsVersion ~= Planner.gearListingsVersion or listingOptions.itemDataVersion ~= Planner.itemDataVersion then
+		listingOptions = { listingsVersion = Planner.gearListingsVersion, itemDataVersion = Planner.itemDataVersion, byBand = {} }
+	end
+	local cached = listingOptions.byBand[band]
+	if not (cached and cached.weights == weights and cached.classFile == classFile) then
+		cached = { weights = weights, classFile = classFile, bySlot = {} }
+		listingOptions.byBand[band] = cached
+	end
+	local options = cached.bySlot[slot]
+	if not options then
+		options = {}
+		for _, listing in ipairs(listingsBySlot()[slot] or {}) do
+			local option = listingOption(listing.itemKey, listing.price, slot, band, weights, classFile)
+			if option then options[#options + 1] = option end
+		end
+		table.sort(options, function(left, right)
+			if left.price ~= right.price then return left.price < right.price end
+			return left.key < right.key
+		end)
+		cached.bySlot[slot] = options
+	end
+	return options
+end
+
+local function copyOf(option)
+	local copy = {}
+	for key, value in pairs(option) do copy[key] = value end
+	return copy
 end
 
 -- The options, the chosen one and whether the slot is done, for one slot of the band (one pick).
@@ -624,23 +668,19 @@ local function buildSlot(item, band, ownership, context)
 	-- A listing shows only when it scores (a wand: has DPS) and no cheaper listing has as much score and wand DPS. The chosen
 	-- one always shows.
 	local hasListingOfPick, candidates = false, {}
-	for _, listing in ipairs(listingsBySlot()[item.slot] or {}) do
-		local option = listingOption(listing.itemKey, listing.price, item.slot, band, weights, ownership.classFile)
+	-- On a timeline level only a suffix pick offers listings.
+	local listings = (not isTimelineLevel or isSuffixPick) and slotListingOptions(band, item.slot, weights, ownership.classFile) or {}
+	for _, option in ipairs(listings) do
 		-- On a timeline level a listing is only a piece of the ticked "any" pick's suffix.
-		if option and isTimelineLevel and not (isSuffixPick and option.suffix.name == item.suffix.name) then option = nil end
-		if option then
+		if not (isTimelineLevel and not (isSuffixPick and option.suffix.name == item.suffix.name)) then
 			if isSuffixPick and option.suffix.name == item.suffix.name then hasListingOfPick = true end
 			if option.key == storedKey then
-				others[#others + 1] = option
+				others[#others + 1] = copyOf(option)
 			elseif option.score > 0 or option.dps then
 				candidates[#candidates + 1] = option
 			end
 		end
 	end
-	table.sort(candidates, function(left, right)
-		if left.price ~= right.price then return left.price < right.price end
-		return left.key < right.key
-	end)
 	local kept = {}
 	for _, option in ipairs(candidates) do
 		local score, dps = math.floor(option.score * 100 + 0.5), math.floor((option.dps or 0) * 100 + 0.5)
@@ -649,7 +689,7 @@ local function buildSlot(item, band, ownership, context)
 		for _, cheaper in ipairs(kept) do isBeaten = isBeaten or (cheaper.score >= score and cheaper.dps >= dps and cheaper.isTwoHand == isTwoHand) end
 		if not isBeaten then
 			kept[#kept + 1] = { score = score, dps = dps, isTwoHand = isTwoHand }
-			others[#others + 1] = option
+			others[#others + 1] = copyOf(option)
 		end
 	end
 	-- "None on AH" for a suffix slot: the planner's own browse found none this visit.

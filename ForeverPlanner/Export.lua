@@ -531,7 +531,7 @@ local function collectSkillUpInputs()
 		local have = C_Item.GetItemCount(itemID, true) + (inMail[itemID] or 0)
 		local classID = select(6, C_Item.GetItemInfoInstant(itemID))
 		items[tostring(itemID)] = { a = Planner.ItemAuctionPrice(itemID), v = Planner.VendorPrice(itemID), s = select(11, C_Item.GetItemInfo(itemID)),
-			gear = (classID == Enum.ItemClass.Weapon or classID == Enum.ItemClass.Armor) or nil, have = have > 0 and have or nil }
+			gear = Planner.IsSingleItem(itemID, classID) or nil, have = have > 0 and have or nil }
 	end
 	for _, recipes in pairs(Planner.recipes) do
 		for _, recipe in ipairs(recipes) do

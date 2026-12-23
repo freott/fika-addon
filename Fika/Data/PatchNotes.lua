@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.262.1", date = "2026-12-23", entries = {
+		{ title = "Goal change freeze", author = "Fredrik", text = "Changing the goal or buying at AH no longer freezes the game, and bags count as single items in the AH counts.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.262.0", date = "2026-12-23", entries = {
 		{ title = "Real AH prices", author = "Fredrik", text = "Costs at AH now count what the listings really cost for the number you need, so a few cheap ones no longer make the whole list look cheap.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.242.0", date = "2026-12-15", entries = {
 		{ title = "Flasks in raids only", author = "Fredrik", text = "Fika HUD: the buff reminder asks for a flask only inside a raid.", addons = { "Fika Planner", "Fika HUD" } },
-	} },
-	{ version = "3.241.0", date = "2026-12-15", entries = {
-		{ title = "Raid Manager hidden", author = "Fredrik", text = "Fika Addon Tweaks always hides the Raid Manager panel at the left screen edge; your raid frames stay.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
 	} },
 }
