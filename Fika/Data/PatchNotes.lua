@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.262.0", date = "2026-12-23", entries = {
+		{ title = "Real AH prices", author = "Fredrik", text = "Costs at AH now count what the listings really cost for the number you need, so a few cheap ones no longer make the whole list look cheap.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.261.2", date = "2026-12-23", entries = {
 		{ title = "Double buys, bolts first", author = "Fredrik", text = "Buying at AH no longer buys the same item twice, and the Craft button makes bolts and other needed reagents first while they give skill points.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.241.0", date = "2026-12-15", entries = {
 		{ title = "Raid Manager hidden", author = "Fredrik", text = "Fika Addon Tweaks always hides the Raid Manager panel at the left screen edge; your raid frames stay.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
-	} },
-	{ version = "3.240.0", date = "2026-12-15", entries = {
-		{ title = "Gold making deselect", author = "Fredrik", text = "In Gold making a second click on the open recipe closes it, and none is open until you pick one.", addons = { "Fika Planner" } },
 	} },
 }

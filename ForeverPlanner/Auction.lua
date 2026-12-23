@@ -342,7 +342,7 @@ end
 -- Prices for selling at the AH. Forever has the modern AH (C_AuctionHouse), and consumables are commodities.
 -- One commodity search per item gives the lowest listing for this visit.
 ----------------------------------------------------------------------------------------------------
-local lowestListings, searchedItemIDs, searchQueue = {}, {}, {}
+local lowestListings, searchedItemIDs, searchQueue, quietItemIDs = {}, {}, {}, {}
 -- Gear's lowest listing per name from its last search: itemID to { ["Merciless Greaves of the Bandit"] = copper }. A gear
 -- search answers with every random suffix, so lowestListings holds the cheapest of any suffix. Auctionator keeps one
 -- price per gear item id, so this is the only price of a suffix: kept after the AH closes, until a reload.
@@ -350,6 +350,13 @@ local lowestByLinkName = {}
 -- A shopping row's open Buy (ShoppingList.lua): the listings of its last search this visit, cheapest first, without
 -- your own. { listings = { price (each), count } }. A commodity's are the ones StartCommoditiesPurchase takes in order.
 local buyListings, maxBuyListings = {}, 30
+-- What a buyer pays (Planner.AuctionBuyCost): a commodity's listings (as in buyListings) from its last own search or
+-- quote, kept after the AH closes, until a reload. The count each item's cost was last asked for, and the visit its
+-- listings were last read in.
+local costListings, costCounts, listingsVisit = {}, {}, {}
+-- How often CheckListings asked for an item this visit: some searches never get an answer, so at most twice.
+local listingAsks, maxListingAsks = {}, 2
+local typicalUnits = 100
 -- The Gear tab's Check AH: one browse per random-suffix slot, one at a time, after the item searches.
 local browseQueue, pendingBrowse, answeredBrowses, gearCheck = {}, nil, {}, nil
 -- The Gear tab works out its slots again when this goes up.
@@ -370,7 +377,8 @@ local answeredAt = {}
 
 -- True when the lowest listing changed.
 local function rememberChecked(itemID, lowest)
-	local isChanged = lowest ~= lowestListings[itemID]
+	-- A scan since the last check may have shown another price.
+	local isChanged = lowest ~= lowestListings[itemID] or lowest ~= nil and lowest ~= Planner.ItemAuctionPrice(itemID)
 	if isChanged then notePriceChange(itemID) end
 	Planner.RecordPrice(itemID, lowest)
 	-- A new step of the AH watch's line redraws too, also when the price was read before.
@@ -412,7 +420,8 @@ local function sendQueuedSearches()
 	local index = 1
 	while index <= #searchQueue and auctionHouse.IsThrottledMessageSystemReady() do
 		local keyInfo = auctionHouse.GetItemKeyInfo(auctionHouse.MakeItemKey(searchQueue[index]))
-		if not keyInfo then
+		-- A quiet search's answer would replace the list Blizzard's buy or sell view shows: it waits.
+		if not keyInfo or quietItemIDs[searchQueue[index]] and Planner.IsAuctionBrowsing() then
 			index = index + 1
 		else
 			local itemID = table.remove(searchQueue, index)
@@ -577,6 +586,7 @@ local function answerBulk()
 		local isOwnSearchWaiting = searchedItemIDs[itemID] and not answeredItemIDs[itemID]
 		if (lowest or isFull) and not isOwnSearchWaiting then
 			noteSearchAnswer(itemID)
+			if lowest ~= lowestListings[itemID] then listingsVisit[itemID], listingAsks[itemID] = nil, nil end
 			isChanged = rememberChecked(itemID, lowest) or isChanged
 			if not bulk.isRefetch then Planner.NoteLowestPriceAnswer(itemID) end
 		end
@@ -642,6 +652,40 @@ local function rememberBuyListings(itemID, listings)
 	return not isSame
 end
 
+-- True when a price the planner shows changed: the one to plan with, or the cost of the count last asked for.
+local function rememberCostListings(itemID, listings)
+	local count = costCounts[itemID] or 1
+	local typicalBefore, costBefore = Planner.AuctionTypicalPrice(itemID), Planner.AuctionBuyCost(itemID, count)
+	costListings[itemID] = listings[1] and listings or nil
+	local isTypicalChanged = Planner.AuctionTypicalPrice(itemID) ~= typicalBefore
+	if isTypicalChanged then notePriceChange(itemID) end
+	return isTypicalChanged or Planner.AuctionBuyCost(itemID, count) ~= costBefore
+end
+
+function Planner.HasListingsThisVisit(itemID)
+	return listingsVisit[itemID] == Planner.auctionVisit
+end
+
+-- What a shown list buys: each item's listings once an AH visit, again when a bulk search saw another lowest price. Also
+-- with the AH watch off: one cheap listing would price the whole list.
+function Planner.CheckListings(itemIDs)
+	if not Planner.isAuctionHouseOpen or InCombatLockdown() or not (Planner.IsWindowShown() or Planner.IsMiniShown()) or Planner.IsAuctionBusy() then return end
+	local missing = {}
+	for _, itemID in ipairs(itemIDs) do
+		local asks = listingAsks[itemID] or 0
+		if not Planner.HasListingsThisVisit(itemID) and asks < maxListingAsks and (asks == 0 or answeredItemIDs[itemID]) then
+			missing[#missing + 1], listingAsks[itemID] = itemID, asks + 1
+		end
+	end
+	if missing[1] then
+		Planner.SearchLowestListings(missing, true, true)
+	elseif searchQueue[1] then
+		-- Some waited while Blizzard's view showed.
+		sendQueuedSearches()
+	end
+end
+
+-- Returns whether the listings changed, and whether what a buyer pays did.
 local function readCommodityListings(itemID)
 	local listings = {}
 	local isCounted, count = pcall(C_AuctionHouse.GetNumCommoditySearchResults, itemID)
@@ -651,11 +695,12 @@ local function readCommodityListings(itemID)
 		local count = isRead and result and result.unitPrice and result.quantity - (result.containsOwnerItem and (result.numOwnerItems or result.quantity) or 0)
 		if count and count > 0 then listings[#listings + 1] = { price = result.unitPrice, count = count } end
 	end
-	return rememberBuyListings(itemID, listings)
+	listingsVisit[itemID] = Planner.auctionVisit
+	local isCostChanged = rememberCostListings(itemID, listings)
+	return rememberBuyListings(itemID, listings), isCostChanged
 end
 
 -- isQuiet: the Selling checks (Selling.lua), which search every 10 s; their answers redraw only a changed price.
-local quietItemIDs = {}
 function Planner.SearchLowestListings(itemIDs, isAgain, isQuiet)
 	for _, itemID in ipairs(itemIDs) do
 		quietItemIDs[itemID] = isQuiet or nil
@@ -744,9 +789,11 @@ function Planner.HandleSellEvent(event, ...)
 		elseif searchedItemIDs[itemID] then
 			local isRead, result = pcall(C_AuctionHouse.GetCommoditySearchResultInfo, itemID, 1)
 			-- Only the open row shows the listings, so only its change redraws.
-			local isListingChanged = readCommodityListings(itemID) and Planner.OpenBuyItemID() == itemID
+			local isLowestChanged = rememberChecked(itemID, isRead and result and result.unitPrice or nil)
+			local isListingChanged, isCostChanged = readCommodityListings(itemID)
+			isListingChanged = isListingChanged and Planner.OpenBuyItemID() == itemID
 			Planner.NoteQuickBuyAnswer(itemID)
-			return rememberChecked(itemID, isRead and result and result.unitPrice or nil) or isListingChanged or not quietItemIDs[itemID]
+			return isLowestChanged or isListingChanged or isCostChanged or not quietItemIDs[itemID]
 		end
 		return isPriceRead(itemID)
 	elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
@@ -765,6 +812,7 @@ function Planner.HandleSellEvent(event, ...)
 				if name and buyout < (lowestOfName[name] or math.huge) then lowestOfName[name] = buyout end
 				if buyout and buyout > 0 and not result.containsOwnerItem then listings[#listings + 1] = { price = buyout, count = result.quantity or 1 } end
 			end
+			listingsVisit[itemKey.itemID] = Planner.auctionVisit
 			-- Another search may answer in its own order: sorted before the cut.
 			table.sort(listings, function(a, b) return a.price < b.price end)
 			for index = #listings, maxBuyListings + 1, -1 do listings[index] = nil end
@@ -772,7 +820,12 @@ function Planner.HandleSellEvent(event, ...)
 			local isNameChanged = not isSamePrices(lowestByLinkName[itemKey.itemID] or {}, lowestOfName)
 			lowestByLinkName[itemKey.itemID] = lowestOfName
 			if isNameChanged then notePriceChange(itemKey.itemID) end
-			return rememberChecked(itemKey.itemID, lowest) or isListingChanged or isNameChanged or not quietItemIDs[itemKey.itemID]
+			local isLowestChanged = rememberChecked(itemKey.itemID, lowest)
+			-- Crates are bought several at a time; gear is one, and its listings mix the suffixes.
+			local classID = select(6, C_Item.GetItemInfoInstant(itemKey.itemID))
+			local isGear = classID == Enum.ItemClass.Weapon or classID == Enum.ItemClass.Armor
+			local isCostChanged = not isGear and rememberCostListings(itemKey.itemID, listings)
+			return isLowestChanged or isCostChanged or isListingChanged or isNameChanged or not quietItemIDs[itemKey.itemID]
 		end
 		return itemKey ~= nil and isPriceRead(itemKey.itemID)
 	elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
@@ -781,6 +834,7 @@ function Planner.HandleSellEvent(event, ...)
 		sendQueuedSearches()
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		lowestListings, searchedItemIDs, searchQueue, answeredItemIDs, quietItemIDs, buyListings, refetchedAt, answeredAt = {}, {}, {}, {}, {}, {}, {}, {}
+		listingAsks = {}
 		Planner.CloseBuyListings()
 		Planner.QuickBuyAuctionChanged()
 		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk = {}, nil, {}, nil, nil
@@ -924,6 +978,50 @@ function Planner.ItemAuctionPrice(itemID, isAgeRead)
 	return price, price and isAgeRead and Planner.AuctionPriceAge(itemID) or nil, nil, checkedPrices[itemID] == false and isNewer
 end
 
+-- What a vendor pays for the item: 0 when none does or it is not loaded.
+function Planner.VendorSellPrice(itemID)
+	return select(11, C_Item.GetItemInfo(itemID)) or 0
+end
+
+-- What count items cost at AH now: the known listings, cheapest first, none under today's lowest price. More than is
+-- listed costs the last price, and at least what a vendor pays: a listing under that is gone at once. Nil without a price.
+function Planner.AuctionBuyCost(itemID, count)
+	local lowest = Planner.ItemAuctionPrice(itemID)
+	if not lowest then return nil end
+	if count > 0 then costCounts[itemID] = count end
+	local left, cost, lastPrice = count, 0, lowest
+	for _, listing in ipairs(costListings[itemID] or {}) do
+		if left <= 0 then break end
+		local taken = math.min(left, listing.count)
+		lastPrice = math.max(listing.price, lowest)
+		cost, left = cost + taken * lastPrice, left - taken
+	end
+	if left > 0 then cost = cost + left * math.max(lastPrice, Planner.VendorSellPrice(itemID)) end
+	return cost
+end
+
+-- The price each to plan with, before a count is known: the average of the 100 cheapest units, at most half of what is
+-- listed, so neither a few cheap ones nor a few far too dear ones set it.
+function Planner.AuctionTypicalPrice(itemID)
+	local lowest = Planner.ItemAuctionPrice(itemID)
+	if not lowest then return nil end
+	local listings = costListings[itemID]
+	local each = lowest
+	if listings then
+		local listed, cost = 0, 0
+		for _, listing in ipairs(listings) do listed = listed + listing.count end
+		local units = math.min(typicalUnits, math.ceil(listed / 2))
+		local left = units
+		for _, listing in ipairs(listings) do
+			if left <= 0 then break end
+			local taken = math.min(left, listing.count)
+			cost, left = cost + taken * math.max(listing.price, lowest), left - taken
+		end
+		each = math.ceil(cost / units)
+	end
+	return math.max(each, Planner.VendorSellPrice(itemID))
+end
+
 -- The name in an item link, with its random suffix: "Merciless Greaves of the Bandit".
 function Planner.LinkName(itemLink)
 	local name = itemLink and itemLink:match("%[(.-)%]")
@@ -983,7 +1081,8 @@ end
 -- The age (nil for a vendor price) only with isAgeRead. The AH price counts when the AH is cheaper, or no vendor
 -- price is saved yet.
 function Planner.ReagentPrice(reagent, isAgeRead)
-	local auctionPrice, age = Planner.ItemAuctionPrice(reagent.itemID, isAgeRead)
+	local auctionPrice, age = Planner.AuctionTypicalPrice(reagent.itemID), nil
+	if isAgeRead then age = select(2, Planner.ItemAuctionPrice(reagent.itemID, true)) end
 	local vendorPrice = reagent.vendor and Planner.VendorPrice(reagent.itemID)
 	if vendorPrice and not (reagent.isAuctionCheaper and auctionPrice and auctionPrice < vendorPrice) then return vendorPrice, nil end
 	return auctionPrice, auctionPrice and age
@@ -1086,7 +1185,7 @@ end
 
 -- A vendor (Auctionator's saved price, else the data's) unless the AH sells it for less. Returns the price and the place.
 function Planner.BuyPrice(itemID, isVendorItem, dataVendorPrice)
-	local auctionPrice = Planner.ItemAuctionPrice(itemID)
+	local auctionPrice = Planner.AuctionTypicalPrice(itemID)
 	local vendorPrice = isVendorItem and (Planner.VendorPrice(itemID) or dataVendorPrice) or nil
 	if vendorPrice and not (auctionPrice and auctionPrice < vendorPrice) then return vendorPrice, "vendor" end
 	if auctionPrice then return auctionPrice, "ah" end
@@ -1105,8 +1204,9 @@ function Planner.ReagentBuyText(row)
 	end
 	local price, age = Planner.ReagentPrice(row, true)
 	local isAtAuction = Planner.IsBoughtAtAuction(row) and not (row.vendor and price and age == nil)
-	local priceText = price and (Planner.Style.GoldText(price) .. " each") or "no price yet"
-	return row.buy .. (isAtAuction and " at AH · " or " from a vendor · ") .. priceText, price and price * row.buy, isAtAuction
+	local total = price and (isAtAuction and Planner.AuctionBuyCost(row.itemID, row.buy) or price * row.buy)
+	local priceText = total and (Planner.Style.GoldText(math.ceil(total / row.buy)) .. " each") or "no price yet"
+	return row.buy .. (isAtAuction and " at AH · " or " from a vendor · ") .. priceText, total, isAtAuction
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -1269,8 +1369,47 @@ local function recordBought(itemID, count)
 	boughtAtVersion[itemID] = Planner.bagsVersion
 end
 
+-- The listings without their count cheapest units.
+local function withoutCheapest(listings, count)
+	local rest = {}
+	for _, listing in ipairs(listings) do
+		local taken = math.min(count, listing.count)
+		count = count - taken
+		if listing.count > taken then rest[#rest + 1] = { price = listing.price, count = listing.count - taken } end
+	end
+	return rest
+end
+
+-- The bought units leave the known listings, so the rest is priced without them. All bought: the next cost at least the
+-- last price.
+local function takeBoughtListings(itemID, count)
+	local listings = costListings[itemID]
+	if not listings then return end
+	local rest = withoutCheapest(listings, count)
+	costListings[itemID] = rest[1] and rest or { { price = listings[#listings].price, count = 1 } }
+	notePriceChange(itemID)
+end
+
+-- The server's total is what they really cost, so the list shows it too, also after Cancel: as two prices a copper apart
+-- that add up to it, before the known listings past that count.
+local function noteQuote(itemID, count, total)
+	if Planner.AuctionBuyCost(itemID, count) == total then return end
+	local each, dearer = math.floor(total / count), total % count
+	local listings = { { price = each, count = count - dearer } }
+	if dearer > 0 then listings[2] = { price = each + 1, count = dearer } end
+	for _, listing in ipairs(withoutCheapest(costListings[itemID] or {}, count)) do
+		-- One cheaper than the quote is sold: the quote would have taken it.
+		if listing.price >= each then listings[#listings + 1] = listing end
+	end
+	costListings[itemID] = listings
+	-- A lowest price above the quote is an old one.
+	if each < (Planner.ItemAuctionPrice(itemID) or math.huge) then rememberChecked(itemID, each) end
+	notePriceChange(itemID)
+end
+
 local function succeed()
 	recordBought(purchase.itemID, purchase.count)
+	if purchase.isCommodity then takeBoughtListings(purchase.itemID, purchase.count) end
 	-- The bought listings are gone: an open row searches its item again.
 	buyListings[purchase.itemID] = nil
 	if Planner.OpenBuyItemID() == purchase.itemID then Planner.SearchLowestListings({ purchase.itemID }, true) end
@@ -1399,6 +1538,7 @@ function Planner.HandleBuyEvent(event, ...)
 		sendItemSearch()
 	elseif event == "COMMODITY_PRICE_UPDATED" and purchase.isCommodity and (state == "quoting" or state == "confirm" or state == "buying") then
 		purchase.unitPrice, purchase.totalPrice = ...
+		noteQuote(purchase.itemID, purchase.count, purchase.totalPrice)
 		-- Quick Buy never pays more than its search showed, and a price that changed after its confirm bought nothing.
 		if purchase.isQuick and (state == "buying" or purchase.totalPrice > purchase.maxTotal) then
 			C_AuctionHouse.CancelCommoditiesPurchase()

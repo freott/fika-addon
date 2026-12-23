@@ -54,7 +54,7 @@ function Planner.PoisonCraftCostEach(itemID)
 	local discount = 1 - 0.05 * math.min(2, legacyPerkRank("Bartering"))
 	local cost = 0
 	for _, reagent in ipairs(recipe.reagents) do
-		local price = reagent.vendorPrice and reagent.vendorPrice * discount or Planner.ItemAuctionPrice(reagent.itemID)
+		local price = reagent.vendorPrice and reagent.vendorPrice * discount or Planner.AuctionTypicalPrice(reagent.itemID)
 		if not price then return nil end
 		cost = cost + price * reagent.count
 	end

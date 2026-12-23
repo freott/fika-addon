@@ -812,7 +812,7 @@ end
 
 -- The cheaper way to buy one: its price and "vendor" or "ah", or nil.
 local function cheaperPrice(itemID)
-	local auctionPrice, vendorPrice = Planner.ItemAuctionPrice(itemID), Planner.VendorPrice(itemID)
+	local auctionPrice, vendorPrice = Planner.AuctionTypicalPrice(itemID), Planner.VendorPrice(itemID)
 	if vendorPrice and vendorPrice > 0 and (not auctionPrice or vendorPrice <= auctionPrice) then return vendorPrice, "vendor" end
 	if auctionPrice then return auctionPrice, "ah" end
 	return nil
@@ -835,8 +835,9 @@ end
 
 -- The AH price unless the AH answered "none listed" this visit, else the vendor's when not dearer, and its source.
 local function listedPrice(itemID)
-	local auctionPrice, _, _, isNoneListed = Planner.ItemAuctionPrice(itemID)
-	if isNoneListed then auctionPrice = nil end
+	local auctionPrice
+	local _, _, _, isNoneListed = Planner.ItemAuctionPrice(itemID)
+	auctionPrice = not isNoneListed and Planner.AuctionTypicalPrice(itemID) or nil
 	local vendorPrice = Planner.VendorPrice(itemID)
 	if vendorPrice and vendorPrice > 0 and (not auctionPrice or vendorPrice <= auctionPrice) then return vendorPrice, "vendor" end
 	if auctionPrice then return auctionPrice, "ah" end

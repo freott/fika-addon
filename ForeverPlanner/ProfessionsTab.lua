@@ -5677,6 +5677,27 @@ local function rankMeta(rank, trainer, gate)
 	return "needs skill " .. gate.skill, "amber", "lock"
 end
 
+-- The AH items of a shopping list, and the reagents of the path Switch to cheaper path offers: their real listings
+-- (Planner.CheckListings). A vendor item only when AH looks close to its price or cheaper.
+local function checkListings(shoppingRows, bestSteps)
+	if not Planner.isAuctionHouseOpen then return end
+	local itemIDs, isAdded = {}, {}
+	local function add(itemID, vendorPrice)
+		local lowest = vendorPrice and Planner.ItemAuctionPrice(itemID)
+		if isAdded[itemID] or vendorPrice and not (lowest and lowest < 2 * vendorPrice) then return end
+		itemIDs[#itemIDs + 1], isAdded[itemID] = itemID, true
+	end
+	for _, row in ipairs(shoppingRows) do
+		if row.itemID and not row.itemKey and row.buy > 0 then add(row.itemID, row.vendorPrice) end
+	end
+	for _, step in ipairs(bestSteps or {}) do
+		for _, reagent in ipairs(step.reagents or {}) do
+			add(reagent.itemID, reagent.vendor and (Planner.VendorPrice(reagent.itemID) or reagent.vendorPrice) or nil)
+		end
+	end
+	Planner.CheckListings(itemIDs)
+end
+
 function Planner.BuildProfessionsTab(panel)
 	local measures = {}
 	for name, spec in pairs({ body = { Style.size.body }, bodySemibold = { Style.size.body, true }, caption = { Style.size.caption },
@@ -6180,6 +6201,7 @@ function Planner.BuildProfessionsTab(panel)
 		local goldStep = recipe and { recipe = recipe.name, spellID = recipe.spellID, itemID = recipe.itemID, source = recipe, reagents = recipe.reagents,
 			isKnown = picked.isKnown, colors = recipe.colors, from = skill + 1, to = skill + 2, crafts = crafts }
 		local shoppingRows = goldStep and Planner.ShoppingRows({ goldStep }, skill, ownership, crafts) or {}
+		checkListings(shoppingRows)
 		local barState = recipe and (sellState(recipe, isOwnPlan) or Planner.ActionBarState({ route = routeData,
 			-- No rank to train first: any recipe you have can be crafted at any skill.
 			profession = setmetatable({ max = math.huge }, { __index = profession }), level = plan.level, steps = { goldStep },
@@ -6248,6 +6270,7 @@ function Planner.BuildProfessionsTab(panel)
 		local isOwnPlan = plan.character == nil and not plan.isClassPlan
 		local currentStep = Planner.PoisonCurrentStep(poisonRows, isOwnPlan)
 		local shoppingRows = Planner.ShoppingRows(steps, 0, ownership)
+		checkListings(shoppingRows)
 		if not plan.isClassPlan then Planner.SaveProfessionNeeds(plan.characterGUID, profession.name, shoppingRows) end
 		-- A route with no ranks or trainers: the button, the mini planner and its trainer view read these.
 		local poisonRoute = { name = Planner.poisons.name, skillLine = Planner.poisons.skillLine, ranks = {}, trainers = {}, steps = {} }
@@ -6714,6 +6737,7 @@ function Planner.BuildProfessionsTab(panel)
 			buyCost = buyCost + (Planner.BuyPrice(item.itemID, item.vendor, item.vendorPrice) or 0) * item.count
 		end
 		local shoppingRows = Planner.ShoppingRows({}, skill, ownership, 0, items)
+		checkListings(shoppingRows)
 		local barState = Planner.ActionBarState({ route = routeData, profession = profession, level = plan.level, steps = {}, rows = shoppingRows,
 			skill = skill, isOwnPlan = isOwnPlan })
 		current = { route = routeData, profession = profession, skill = skill, routePlan = routePlan, isOwnPlan = isOwnPlan, barState = barState,
@@ -6845,6 +6869,7 @@ function Planner.BuildProfessionsTab(panel)
 		end
 		addBonusItems(rankItems, buffCounts, routeData.bonuses, picks, neededKinds, buyAnyway, minutes, ownership)
 		local shoppingRows = Planner.ShoppingRows({}, skill, ownership, 0, rankItems)
+		checkListings(shoppingRows)
 		local barState = Planner.ActionBarState({ route = routeData, profession = profession, level = plan.level, steps = {}, rows = shoppingRows,
 			skill = skill, isOwnPlan = isOwnPlan })
 		current = { route = routeData, profession = profession, skill = skill, routePlan = routePlan, isOwnPlan = isOwnPlan, barState = barState,
@@ -7279,6 +7304,7 @@ function Planner.BuildProfessionsTab(panel)
 		end
 		local spareChance = ForeverPlannerDB.settings.buysSpareReagents and Planner.spareReagentChance or 0
 		local shoppingRows = Planner.ShoppingRows(steps, skill, ownership, nil, rankItems, spareChance)
+		checkListings(shoppingRows, bestSteps)
 		if not routePlanKey:match("^class:") then Planner.SaveProfessionNeeds(plan.characterGUID, routeData.name, shoppingRows) end
 		local isOwnPlan = plan.character == nil
 		local spikes = Planner.PathPriceSpikes(steps, skill, shoppingRows, isStateOnly)

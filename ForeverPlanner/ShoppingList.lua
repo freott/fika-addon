@@ -102,7 +102,7 @@ local tooltipChartHeight = 44
 -- A green gap: 5% or more under AH usual (the AH watch's dip), as shown.
 local gapDealPercent = 5
 local groupTitles = { ah = "AH", vendor = "Vendor", favor = "Favor", craft = "Craft", bags = "In your bags" }
-local groupHeads = { ah = { "Lowest", "Total" }, vendor = { "Each", "Total" } }
+local groupHeads = { ah = { "Each", "Total" }, vendor = { "Each", "Total" } }
 
 -- The open Buy of a shopping row: one at a time, shared by the window and the mini planner. amount: the stepper's
 -- count, nil for what is missing.
@@ -607,8 +607,8 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 	if auctionPrice then
 		local count = shoppingRow.buy
 		local vendorTotal = (shoppingRow.vendorPrice or 0) * count
-		tile.ahButton:SetLabel("AH", "+" .. Style.GoldText(auctionPrice * count - vendorTotal))
-		tile.ahButton.request = { itemID = shoppingRow.itemID, name = itemName or shoppingRow.name, count = count, shownTotal = auctionPrice * count,
+		tile.ahButton:SetLabel("AH", "+" .. Style.GoldText(shoppingRow.auctionTotal - vendorTotal))
+		tile.ahButton.request = { itemID = shoppingRow.itemID, name = itemName or shoppingRow.name, count = count, shownTotal = shoppingRow.auctionTotal,
 			bagsVersion = Planner.bagsVersion }
 		tile.ahButton.vendorTotal = vendorTotal
 		local blocker = Planner.BuyBlocker()
@@ -1071,7 +1071,6 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 			return
 		end
 		GameTooltip:SetItemByID(shoppingRow.itemID)
-		local count = shoppingRow.buy > 0 and shoppingRow.buy or shoppingRow.need
 		-- The tile shows have and need, so the need gets lines only where it splits: Gear enchants ("Minor Speed 1"),
 		-- then the rest.
 		local lines, enchantNeed = {}, 0
@@ -1092,7 +1091,8 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		local isCraft = shoppingRow.section == "craft"
 		local vendorPrice, auctionPrice = not isCraft and shoppingRow.vendorPrice, not isCraft and shoppingRow.auctionPrice
 		local each = (shoppingRow.isPattern or shoppingRow.isPiece) and "" or Style.Colorize("textDim", " each")
-		if shoppingRow.isPattern then count = 1 end
+		-- At AH the average of what the row takes.
+		if auctionPrice and shoppingRow.auctionTotal and shoppingRow.buy > 0 then auctionPrice = math.ceil(shoppingRow.auctionTotal / shoppingRow.buy) end
 		-- With the AH watch on: the price each now, at watch start, the low since then and AH usual, then the chart.
 		local watch = shoppingRow.section == "ah" and shoppingRow.itemID and Planner.AuctionWatchItem(shoppingRow.itemID)
 		if vendorPrice then lines[#lines + 1] = { "Vendor", Style.GoldText(vendorPrice) .. each } end
@@ -1100,8 +1100,8 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		if watch then
 			for _, line in ipairs(Planner.AuctionWatchLines(shoppingRow.itemID)) do lines[#lines + 1] = line end
 		end
-		if vendorPrice and auctionPrice and auctionPrice > vendorPrice then
-			lines[#lines + 1] = { "Vendor saves", Style.GoldText((auctionPrice - vendorPrice) * count), "green" }
+		if vendorPrice and shoppingRow.auctionTotal and shoppingRow.auctionTotal > vendorPrice * shoppingRow.buy then
+			lines[#lines + 1] = { "Vendor saves", Style.GoldText(shoppingRow.auctionTotal - vendorPrice * shoppingRow.buy), "green" }
 		end
 		if shoppingRow.isPattern and shoppingRow.patternRecipe.where then lines[#lines + 1] = { shoppingRow.patternRecipe.where, nil, "textDim" } end
 		Style.AddTooltipBlock(lines)

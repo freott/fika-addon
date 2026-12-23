@@ -387,7 +387,7 @@ local listingFrameNames = { "CommoditiesBuyFrame", "ItemBuyFrame", "CommoditiesS
 local function isShownFrame(frame)
 	return type(frame) == "table" and frame.IsVisible ~= nil and frame:IsVisible()
 end
-local function isBrowsing()
+function Planner.IsAuctionBrowsing()
 	local auctionFrame = AuctionHouseFrame
 	for _, name in ipairs(listingFrameNames) do
 		if auctionFrame and isShownFrame(auctionFrame[name]) then return true end
@@ -502,7 +502,7 @@ end
 
 -- AH busy: Blizzard's buy or sell listings, Auctionator's Selling tab or its Shopping search, a scan, a purchase or Quick Buy.
 local function isAuctionBusy()
-	return isBrowsing() or Planner.isAuctionatorSearching or Planner.IsAuctionatorScanning() or Planner.BuyBlocker() ~= nil
+	return Planner.IsAuctionBrowsing() or Planner.isAuctionatorSearching or Planner.IsAuctionatorScanning() or Planner.BuyBlocker() ~= nil
 		or Planner.IsQuickBuyActive()
 end
 
@@ -559,7 +559,8 @@ local function checkNext()
 		watchChanged()
 	end
 	-- The shopping items need only their lowest price: one bulk search asks for all of them (Auction.lua). The Selling
-	-- items, the open Buy's item (its listings) and gear (its item level) get their own search.
+	-- items, the open Buy's item (its listings), gear (its item level) and an item whose listings were not read this visit
+	-- (what a buyer pays) get their own search.
 	-- Picked once a pass, when AH takes it; an item whose key info is not loaded waits for it in its own search.
 	if not pass.isBulkPicked and Planner.CanSearchLowestPrices() then
 		pass.isBulkPicked = true
@@ -567,7 +568,7 @@ local function checkNext()
 		for _, itemID in ipairs(view.searchedItemIDs) do isSellingItem[itemID] = true end
 		for _, itemID in ipairs(pass.order) do
 			local classID = select(6, C_Item.GetItemInfoInstant(itemID))
-			local isOwnSearch = isSellingItem[itemID] or itemID == openItemID or classID == 2 or classID == 4
+			local isOwnSearch = isSellingItem[itemID] or itemID == openItemID or classID == 2 or classID == 4 or not Planner.HasListingsThisVisit(itemID)
 			if not (pass.sentAt[itemID] or pass.answered[itemID] or isOwnSearch) and Planner.IsItemKeyLoaded(itemID) then
 				bulkItemIDs[#bulkItemIDs + 1] = itemID
 			end

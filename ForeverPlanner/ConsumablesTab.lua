@@ -49,10 +49,10 @@ local function itemNameOrRequest(itemID)
 	return name
 end
 
--- Whether to buy an item at a vendor: a vendor item, unless the AH sells it for less.
+-- Whether to buy an item at a vendor: a vendor item, unless the AH sells it for less (not just one of it).
 local function isVendorItemBuy(itemID, isVendorItem)
 	if not isVendorItem then return false end
-	local vendorPrice, auctionPrice = Planner.VendorPrice(itemID), Planner.ItemAuctionPrice(itemID)
+	local vendorPrice, auctionPrice = Planner.VendorPrice(itemID), Planner.AuctionTypicalPrice(itemID)
 	return not (vendorPrice and auctionPrice and auctionPrice < vendorPrice)
 end
 
@@ -560,7 +560,7 @@ local function showCarryTooltip(tile, blocker)
 		else
 			addLine(data.kits .. " made, nothing to craft")
 		end
-		local craftEach, buyEach = Planner.CraftCostEach(camp.reagents, 1), Planner.ItemAuctionPrice(camp.itemID)
+		local craftEach, buyEach = Planner.CraftCostEach(camp.reagents, 1), Planner.AuctionTypicalPrice(camp.itemID)
 		local priceText = craftOrBuyText(craftEach, buyEach, "AH")
 		-- Green only when crafting saves; "AH 0.40g each, crafting 0.55g" stays dim like on item tiles.
 		if priceText then addLine(priceText, math.floor(craftEach + 0.5) < buyEach and "green" or nil) end
@@ -586,7 +586,7 @@ local function showCarryTooltip(tile, blocker)
 			addLine("Also counts: " .. table.concat(others, ", "))
 		end
 		if data.need ~= data.defaultNeed then addLine("Plan: " .. data.defaultNeed .. ". Right-click resets.") end
-		local vendorPrice, auctionPrice = Planner.VendorPrice(itemID), Planner.ItemAuctionPrice(itemID)
+		local vendorPrice, auctionPrice = Planner.VendorPrice(itemID), Planner.AuctionTypicalPrice(itemID)
 		local atVendor = isVendorBuy(pick)
 		local priceText
 		if pick.source == "vendor" and vendorPrice and auctionPrice then
@@ -611,8 +611,8 @@ local function showCarryTooltip(tile, blocker)
 		-- Against crafting, the craft line already names the price.
 		if deal then addLine(deal.percent .. "% under " .. deal.comparedName .. (isCraftPriceShown and deal.comparedName == "crafting" and ""
 			or " " .. Style.GoldText(deal.comparedPrice)), "green") end
-		if Planner.isAuctionHouseOpen and atVendor and vendorPrice and auctionPrice and auctionPrice > vendorPrice and short > 0 then
-			addLine(Style.GoldText((auctionPrice - vendorPrice) * short) .. " more than the vendor for " .. short, "redHi")
+		if Planner.isAuctionHouseOpen and atVendor and vendorPrice and auctionPrice and short > 0 and Planner.AuctionBuyCost(itemID, short) > vendorPrice * short then
+			addLine(Style.GoldText(Planner.AuctionBuyCost(itemID, short) - vendorPrice * short) .. " more than the vendor for " .. short, "redHi")
 		end
 		if craftText then addLine(craftText, "green") end
 	end
@@ -653,9 +653,9 @@ local function fillCarryTile(tile, data)
 	local deal = Planner.isAuctionHouseOpen and not data.camp and not data.isBlocked and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
 	local dealExtra = deal and ("-" .. deal.percent .. "%")
 	if short > 0 and data.camp then
-		local kitEach = Planner.ItemAuctionPrice(itemID)
-		buttons[1] = { text = short .. (short == 1 and " kit" or " kits") .. (kitEach and (" " .. Style.GoldText(kitEach * short, "plain")) or ""), blocker = blocker,
-			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or (data.camp.name .. " Kit"), count = short, shownTotal = kitEach and kitEach * short,
+		local kitTotal = Planner.AuctionBuyCost(itemID, short)
+		buttons[1] = { text = short .. (short == 1 and " kit" or " kits") .. (kitTotal and (" " .. Style.GoldText(kitTotal, "plain")) or ""), blocker = blocker,
+			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or (data.camp.name .. " Kit"), count = short, shownTotal = kitTotal,
 				bagsVersion = Planner.bagsVersion } }
 	elseif short > 0 and data.vendorOffer then
 		-- The open vendor sells it: buy there, also when the AH is cheaper.
@@ -664,8 +664,8 @@ local function fillCarryTile(tile, data)
 	elseif short > 0 then
 		local pick = data.pick
 		local name = C_Item.GetItemInfo(itemID) or pick.name
-		local auctionPrice = Planner.ItemAuctionPrice(itemID)
-		local request = { itemID = itemID, name = name, count = short, shownTotal = auctionPrice and auctionPrice * short,
+		local auctionTotal = Planner.AuctionBuyCost(itemID, short)
+		local request = { itemID = itemID, name = name, count = short, shownTotal = auctionTotal,
 			bagsVersion = Planner.bagsVersion }
 		if isVendorBuy(pick) then
 			local vendorPrice = Planner.VendorPrice(itemID)
@@ -673,14 +673,14 @@ local function fillCarryTile(tile, data)
 			-- One line, like the other tiles: at the AH the gold AH buy with what it costs more than the vendor, else the
 			-- vendor price. Both prices are in the tooltip.
 			if Planner.isAuctionHouseOpen then
-				local extra = auctionPrice and vendorPrice and auctionPrice > vendorPrice and (auctionPrice - vendorPrice) * short
-				buttons[1] = { text = auctionPrice and Style.GoldText(auctionPrice * short, "plain") or ("Buy " .. short), blocker = blocker, action = request,
+				local extra = auctionTotal and vendorPrice and auctionTotal > vendorPrice * short and auctionTotal - vendorPrice * short
+				buttons[1] = { text = auctionTotal and Style.GoldText(auctionTotal, "plain") or ("Buy " .. short), blocker = blocker, action = request,
 					extra = extra and ("+" .. Style.GoldText(extra)) or dealExtra, extraColor = not extra and deal and "green" or nil }
 			else
 				vendorText = vendorPrice and Style.GoldText(vendorPrice * short) or ""
 			end
 		else
-			buttons[1] = { text = auctionPrice and Style.GoldText(auctionPrice * short, "plain") or ("Buy " .. short), blocker = blocker, action = request,
+			buttons[1] = { text = auctionTotal and Style.GoldText(auctionTotal, "plain") or ("Buy " .. short), blocker = blocker, action = request,
 				extra = dealExtra, extraColor = deal and "green" or nil }
 		end
 	elseif short <= 0 and deal then
@@ -1330,7 +1330,7 @@ function Planner.BuildConsumablesTab(panel)
 				local unitPrice = isVendor and Planner.VendorPrice(itemID) or not isVendor and Planner.ItemAuctionPrice(itemID) or nil
 				buyRows[#buyRows + 1] = { itemID = itemID, name = row.camp and (row.camp.name .. " Kit") or row.pick.name, need = row.need,
 					have = row.have, buy = short, inMail = row.inMail or 0, section = isVendor and "vendor" or "ah", unitPrice = unitPrice,
-					total = unitPrice and unitPrice * short or nil }
+					total = isVendor and unitPrice and unitPrice * short or not isVendor and Planner.AuctionBuyCost(itemID, short) or nil }
 				rowByItemID[itemID] = row
 			end
 			row.isActionTarget = false

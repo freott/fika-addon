@@ -49,20 +49,6 @@ local function usualFor(itemID, price)
 	return cached.usual or nil
 end
 
--- What count items cost now: walking this visit's listings when the planner searched the item (so one cheap listing
--- is not a deal for 20), else the lowest price times count. More than is listed costs the last price.
-local function buyCost(itemID, count, price)
-	local entry = Planner.BuyListings(itemID)
-	if not (entry and entry.listings[1]) then return price * count end
-	local left, cost, lastPrice = count, 0, price
-	for _, listing in ipairs(entry.listings) do
-		if left <= 0 then break end
-		local taken = math.min(left, listing.count)
-		cost, left, lastPrice = cost + taken * listing.price, left - taken, listing.price
-	end
-	return cost + math.max(0, left) * lastPrice
-end
-
 -- An AH buy of count items now against AH usual (Planner.WatchUsualPrice, the shopping list's), or for a poison the
 -- logged-in character crafts against its craft cost (Planner.PoisonCraftCostEach): { total, unitPrice, comparedPrice,
 -- comparedName ("AH usual" or "crafting"), percent, saved, checkedAt (the planner's own check, else nil) }. Nil unless
@@ -75,10 +61,10 @@ function Planner.AuctionDeal(itemID, count)
 	if not comparedPrice then comparedPrice, comparedName = usualFor(itemID, price), "AH usual" end
 	if not comparedPrice or comparedPrice <= 0 or price > comparedPrice * dealRatio then return nil end
 	local vendorPrice = Planner.VendorPrice(itemID)
-	if vendorPrice and vendorPrice > 0 and vendorPrice <= price then return nil end
-	local total, comparedTotal = buyCost(itemID, count, price), comparedPrice * count
+	local total, comparedTotal = Planner.AuctionBuyCost(itemID, count), comparedPrice * count
+	if vendorPrice and vendorPrice > 0 and vendorPrice * count <= total then return nil end
 	if total > comparedTotal * dealRatio or comparedTotal - total < savedFloor then return nil end
-	return { total = total, unitPrice = price, comparedPrice = comparedPrice, comparedName = comparedName, checkedAt = checkedAt,
+	return { total = total, unitPrice = math.ceil(total / count), comparedPrice = comparedPrice, comparedName = comparedName, checkedAt = checkedAt,
 		percent = math.floor((1 - total / comparedTotal) * 100 + 0.5), saved = comparedTotal - total }
 end
 

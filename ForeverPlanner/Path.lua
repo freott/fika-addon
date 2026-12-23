@@ -1962,9 +1962,10 @@ function Planner.PriceShoppingRows(rows, stock)
 		local auctionPrice
 		if row.isPiece then auctionPrice = row.piecePrice else auctionPrice = Planner.ItemAuctionPrice(row.itemID) end
 		row.vendorPrice, row.auctionPrice = vendorPrice, auctionPrice
+		row.auctionTotal = auctionPrice and (row.isPiece and auctionPrice * row.buy or Planner.AuctionBuyCost(row.itemID, row.buy))
 		-- The whole line, not one item: when AH costs under 5s more in all, the trip to the vendor is not worth it.
 		local tripMargin = soldHere[row.itemID] and 1 or vendorTripMargin
-		local isAuctionCloseEnough = auctionPrice and (not vendorPrice or (auctionPrice - vendorPrice) * row.buy < tripMargin)
+		local isAuctionCloseEnough = auctionPrice and (not vendorPrice or row.auctionTotal - vendorPrice * row.buy < tripMargin)
 		local where = (isAuctionCloseEnough or not isVendorItem) and "ah" or "vendor"
 		row.unitPrice = where == "ah" and auctionPrice or vendorPrice
 		-- A reagent the path makes (row.toMake, not in row.need) is never bought: with nothing to buy it is crafted. A step
@@ -1977,7 +1978,9 @@ function Planner.PriceShoppingRows(rows, stock)
 			row.section = "bags"
 			row.unitPrice = Planner.SaleValue(row.itemID)
 		end
-		row.total = row.unitPrice and row.unitPrice * row.buy or nil
+		-- At AH the price each is the average of what the line takes, not the cheapest listing.
+		if row.section == "ah" and row.buy > 0 and row.auctionTotal then row.unitPrice = math.ceil(row.auctionTotal / row.buy) end
+		row.total = row.section == "ah" and row.auctionTotal or row.unitPrice and row.unitPrice * row.buy or nil
 		if row.need > 0 or (row.toMake or 0) > 0 then neededRows[#neededRows + 1] = row end
 	end
 	return neededRows

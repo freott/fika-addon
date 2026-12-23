@@ -436,6 +436,9 @@ local function dayLows(itemID)
 		local day = dayOf(samples[index])
 		if not lows[day] or samples[index + 1] < lows[day] then lows[day] = samples[index + 1] end
 	end
+	-- A listing under what a vendor pays is gone at once: it never makes a day's price.
+	local vendorSellPrice = Planner.VendorSellPrice(itemID)
+	for day, low in pairs(lows) do lows[day] = math.max(low, vendorSellPrice) end
 	return lows, highs
 end
 
