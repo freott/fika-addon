@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.261.0", date = "2026-12-23", entries = {
+		{ title = "Warcraft Logs link", author = "Fredrik", text = "Right-click a player's name or your own portrait and pick Copy Warcraft Logs link to copy their logs page.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.260.0", date = "2026-12-23", entries = {
 		{ title = "Upgrades per slot", author = "Fredrik", text = "Upgrades lists your gear slots too, a new sim result is added to the saved ones, and pasting is faster.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.238.3", date = "2026-12-14", entries = {
 		{ title = "Warrior Protection to 35", author = "Viktor", text = "The warrior plans now level as Protection with a shield to 35, then Fury with two weapons: the talent order and the gear for levels 20 to 34 changed.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.238.2", date = "2026-12-14", entries = {
-		{ title = "Warrior plan for Protection", author = "Viktor", text = "A Protection warrior now gets the warrior gear plan on the Gear tab instead of an empty page.", addons = { "Fika Planner" } },
 	} },
 }

@@ -467,8 +467,8 @@ local function createTextFrame(frameName, titleText, height)
 	return textFrame
 end
 
--- Shows data as one line of JSON to copy: the export, and /fp perf.
-function Planner.ShowCopyText(data)
+-- Shows one line to copy: data as JSON (the export, /fp perf), or a text as it is (a Warcraft Logs link).
+function Planner.ShowCopyText(data, titleText)
 	if not exportFrame then
 		exportFrame = createTextFrame("ForeverPlannerExportFrame", "Copy for AI chat", 144)
 		-- One line, not a multi-line box: a multi-line box wraps the export into thousands of lines, which is slow to lay
@@ -489,9 +489,10 @@ function Planner.ShowCopyText(data)
 		end)
 		exportFrame.editBox = editBox
 	end
+	exportFrame.title:SetText(titleText or "Copy for AI chat")
 	exportFrame:Show()
 	exportFrame:Raise()
-	exportFrame.editBox:SetText(encodeJson(data))
+	exportFrame.editBox:SetText(type(data) == "string" and data or encodeJson(data))
 	exportFrame.editBox:SetCursorPosition(0)
 	exportFrame.editBox:SetFocus()
 	exportFrame.editBox:HighlightText()

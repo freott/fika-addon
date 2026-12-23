@@ -505,7 +505,16 @@ local function addTooltipLine(tooltip)
 	tooltip:AddLine(Planner.PersonTooltipLine(entry), gold[1], gold[2], gold[3], true)
 end
 
--- Unit menus (chat names, target, party, raid, guild): "Save to People", or "Edit in People" for a saved player.
+-- Warcraft Logs keys a Forever character by region, ruleset and name: /character/eu/pvp/kara%20dunn. Players group only
+-- inside their own ruleset, so ours is also theirs.
+function Planner.WarcraftLogsLink(name)
+	local ruleset = GetRealmName():lower():gsub("[^%w]+", "-")
+	local encodedName = name:lower():gsub("[^%w%-]", function(character) return ("%%%02X"):format(character:byte()) end)
+	return ("https://forever.warcraftlogs.com/character/%s/%s/%s"):format(GetCurrentRegionName():lower(), ruleset, encodedName)
+end
+
+-- Unit menus (chat names, target, party, raid, guild): "Save to People", or "Edit in People" for a saved player, and
+-- "Copy Warcraft Logs link", also on yourself.
 local menuTags = { "MENU_UNIT_FRIEND", "MENU_UNIT_PLAYER", "MENU_UNIT_TARGET", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER",
 	"MENU_UNIT_COMMUNITIES_GUILD_MEMBER", "MENU_UNIT_GUILD" }
 local function addMenuEntry(_, rootDescription, contextData)
@@ -513,11 +522,16 @@ local function addMenuEntry(_, rootDescription, contextData)
 	-- A unit that is no player (an NPC target) gets no entry; a chat name "Kara-Dunn" is "Kara Dunn".
 	local person = contextData.unit and Planner.PersonFromUnit(contextData.unit)
 		or not contextData.unit and { name = Planner.PersonName((tostring(contextData.name or ""):gsub("%-", " "))) }
-	if not (person and person.name) or person.name == Planner.PersonName(Planner.PlayerFullName()) then return end
-	local saved = Planner.PersonByName(person.name)
+	if not (person and person.name) then return end
 	rootDescription:CreateDivider()
-	rootDescription:CreateButton(saved and "Edit in People" or "Save to People", function()
-		Planner.ShowPeopleEditor(saved and saved.id, person)
+	if person.name ~= Planner.PersonName(Planner.PlayerFullName()) then
+		local saved = Planner.PersonByName(person.name)
+		rootDescription:CreateButton(saved and "Edit in People" or "Save to People", function()
+			Planner.ShowPeopleEditor(saved and saved.id, person)
+		end)
+	end
+	rootDescription:CreateButton("Copy Warcraft Logs link", function()
+		Planner.ShowCopyText(Planner.WarcraftLogsLink(person.name), "Warcraft Logs link")
 	end)
 end
 
