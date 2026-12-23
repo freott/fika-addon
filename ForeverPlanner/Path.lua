@@ -1718,13 +1718,32 @@ local function savedStepAt(routePlan, spellID, skill)
 	end
 end
 
-function Planner.PlanStepCrafts(routePlan, step, skill)
+-- Made reagents count for skill points (step.extras) only while they are still to make: not once your copies cover the
+-- step and nothing is left to make more from.
+local function extrasToMake(step, stock)
+	local extras
+	for _, make in ipairs(step.makes or {}) do
+		local canMake = Planner.HaveCount(stock, make.itemID) < step.crafts * make.count
+		if not canMake then
+			canMake = true
+			for _, inner in ipairs(make.recipe.reagents) do canMake = canMake and Planner.HaveCount(stock, inner.itemID) >= inner.count end
+		end
+		if make.isSame and canMake then
+			extras = extras or {}
+			extras[#extras + 1] = { colors = make.recipe.colors, count = make.count }
+		end
+	end
+	return extras
+end
+
+function Planner.PlanStepCrafts(routePlan, step, skill, stock)
+	if step.makes then step.extras = extrasToMake(step, stock) end
 	local saved = savedStepAt(routePlan, step.spellID, skill)
 	step.plannedCrafts = nil
 	if not saved then return end
 	-- Planned for another step end (your end, the path filled after it, a goal): plan again. The step starts at your skill.
 	if saved.craftsTo ~= step.to then saved.craftsLeft, saved.craftsTo = nil, step.to end
-	saved.craftsLeft = saved.craftsLeft or Planner.CraftsLeft(step, skill)
+	saved.craftsLeft = saved.craftsLeft or step.makes and Planner.CraftsFor(step.colors, skill, step.to, step.extras) or Planner.CraftsLeft(step, skill)
 	step.plannedCrafts = saved.craftsLeft
 end
 
@@ -2491,6 +2510,34 @@ local function vendorPlace(rows)
 	end
 end
 
+-- A reagent the list still makes in this profession that gives points now: made before the recipe that uses it, for all
+-- the steps ahead at once, since the same crafts give fewer points later. The craft stops at the step's end, where the
+-- path is worked out again. The current step's own recipe is no such reagent: the step crafts it. Nil when none gives
+-- points or the bags hold nothing for one.
+local function makeFirstState(context)
+	local step, route, skill = context.currentStep, context.route, context.skill
+	local bagCounts = Planner.CountBagItems()
+	for _, row in ipairs(context.rows) do
+		local make, count = row.make, row.toMake or 0
+		if make and count > 0 and make.isSame and make.isKnown and make.recipe.spellID ~= step.spellID and skill < context.profession.max and Planner.PointsPerCraft(make.recipe.colors, skill) then
+			for _, inner in ipairs(make.recipe.reagents) do count = math.min(count, math.floor((bagCounts[inner.itemID] or 0) / inner.count)) end
+			if count > 0 then
+				if Planner.OpenProfessionSkillLine() == route.skillLine then
+					local recipe = make.recipe
+					return { mode = "craft", label = "Craft " .. count .. " " .. recipe.name, shortLabel = "Craft " .. count,
+						isEnabled = not InCombatLockdown(), highlight = "step", glyph = "hammer", craftCount = count, craftSpellID = recipe.spellID,
+						craftItemID = make.itemID, craftName = recipe.name,
+						-- The card over the button shows what it crafts.
+						step = { recipe = recipe.name, spellID = recipe.spellID, itemID = make.itemID, source = recipe, colors = recipe.colors,
+							reagents = recipe.reagents, from = skill, to = math.min(step.to, recipe.colors.gray), plannedCrafts = count } }
+				elseif C_TradeSkillUI.OpenTradeSkill then
+					return { mode = "open", label = "Open " .. route.name, isEnabled = not InCombatLockdown(), glyph = "hammer", skillLine = route.skillLine }
+				end
+			end
+		end
+	end
+end
+
 -- A step that makes reagents: the recipe while the bags hold its reagents, else the first made reagent still short
 -- ("Craft 14 Heavy Armor Kit"), or a button that opens its profession. Nil when none can be crafted now.
 local function makesCraftState(context, craftsLeft)
@@ -2532,7 +2579,9 @@ end
 -- that opens it. Nil otherwise. With your planned crafts done, the crafts for the points left, and the click adds them.
 local function bagCraftState(context)
 	local route, profession, step = context.route, context.profession, context.currentStep
-	if not (context.isOwnPlan and step and step.isKnown) or Planner.RankNeededForStep(route, step, profession) then return nil end
+	if not (context.isOwnPlan and step) or Planner.RankNeededForStep(route, step, profession) then return nil end
+	local makeFirst = makeFirstState(context)
+	if makeFirst or not step.isKnown then return makeFirst end
 	local addCount = step.plannedCrafts == 0 and craftsToStepEnd(step, context.skill, profession.max) or nil
 	local craftsLeft = addCount or Planner.CraftCount(step, context.skill, nil, profession.max)
 	local state
@@ -2589,7 +2638,7 @@ local function buyState(rows, auctionSection, vendorSection, away)
 			leftTotal = not auctionSection.unpriced and auctionSection.total or nil,
 			label = "Buy " .. row.buy .. " " .. Planner.ItemName(row), price = row.total, shortLabel = "Buy " .. row.buy,
 			isEnabled = Planner.BuyBlocker() == nil, blocker = Planner.BuyBlocker(), highlight = "ah", glyph = "auction", spikeUsual = row.spikeUsual, unitPrice = row.unitPrice,
-			purchase = { itemID = row.itemID, itemKey = row.itemKey, name = Planner.ItemName(row), count = row.isPattern and 1 or row.buy, shownTotal = row.total } }
+			purchase = Planner.RowPurchase(row) }
 		if not isPatternFirst then return auctionState end
 	end
 	if isPatternFirst then

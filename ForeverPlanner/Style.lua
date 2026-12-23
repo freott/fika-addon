@@ -1133,7 +1133,8 @@ function Style.ReagentRow(parent, width, onClick, onEnter)
 		if isBuyShown then
 			local button = self.buyButton
 			button:SetLabel("Buy", total and Style.GoldText(total, "plain"))
-			button.request = { itemID = reagent.itemID, name = itemName or reagent.name, count = reagent.buy, shownTotal = total }
+			button.request = { itemID = reagent.itemID, name = itemName or reagent.name, count = reagent.buy, shownTotal = total,
+				bagsVersion = Planner.bagsVersion }
 			local blocker = Planner.BuyBlocker()
 			button:SetEnabled(blocker == nil)
 			button.tooltip = blocker

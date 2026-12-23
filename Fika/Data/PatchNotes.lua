@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.261.2", date = "2026-12-23", entries = {
+		{ title = "Double buys, bolts first", author = "Fredrik", text = "Buying at AH no longer buys the same item twice, and the Craft button makes bolts and other needed reagents first while they give skill points.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.261.1", date = "2026-12-23", entries = {
 		{ title = "Trainer button", author = "Fredrik", text = "The planner button and auto open now also work at the trainer of a profession you only planned.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.240.0", date = "2026-12-15", entries = {
 		{ title = "Gold making deselect", author = "Fredrik", text = "In Gold making a second click on the open recipe closes it, and none is open until you pick one.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.239.0", date = "2026-12-14", entries = {
-		{ title = "Raid buff warning", author = "Fredrik", text = "Fika HUD: in a raid, buff reminders show 6 minutes before a buff ends.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
 }

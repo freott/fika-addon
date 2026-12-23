@@ -429,15 +429,17 @@ function Planner.CreateStepCard(parent, isBare)
 		if isBare then cardWidth = width end
 		self:SetWidth(cardWidth)
 		innerWidth = cardWidth - 2 * cardPadding
-		local step, skill = state.currentStep, state.skill
+		-- A reagent made before the step (Planner.ActionBarState) shows in its place.
+		local step, skill = state.barState and state.barState.step or state.currentStep, state.skill
 		local isPathStep = not state.isGold
 		self.icon:SetIcon(Planner.StepIcon(step))
 		local crafts = isPathStep and Planner.CraftsLeft(step, skill) or step.crafts
 		self.crafts:SetText("×" .. crafts)
-		local cost = isPathStep and Planner.StepCost(step, skill)
-		self.profit:SetShown(isPathStep)
+		local cost = isPathStep and step.money and Planner.StepCost(step, skill)
+		-- A reagent made first has no money of its own: its steps have it.
+		self.profit:SetShown(isPathStep and step.money ~= nil)
 		self.profit:SetText(cost and Style.GoldText(-cost, "profit") or Style.Colorize("amber", "No price"))
-		local rightWidth = math.max(textWidth("titleSemibold", self.crafts:GetText()), isPathStep and textWidth("body", plainText(self.profit:GetText())) or 0)
+		local rightWidth = math.max(textWidth("titleSemibold", self.crafts:GetText()), self.profit:IsShown() and textWidth("body", plainText(self.profit:GetText())) or 0)
 		local nameWidth = innerWidth - stepIconSize - 12 - math.ceil(rightWidth) - 12
 		local title = Planner.StepTitle(step)
 		local nameLines = Style.LineCount(measures.titleSemibold, title, nameWidth)

@@ -113,7 +113,7 @@ function Planner.CheapAtAuctionRows(isSeenOnly)
 		if deal and isSeenOnly and math.max(seenAt[item.itemID] or 0, deal.checkedAt or 0) < visitStartedAt then deal = nil end
 		if deal then
 			rows[#rows + 1] = { itemID = item.itemID, name = item.name, have = item.have, need = item.need, buy = item.buy, total = deal.total,
-				deal = deal, fillState = item.fillState }
+				deal = deal, fillState = item.fillState, bagsVersion = Planner.bagsVersion }
 		end
 	end
 	return rows

@@ -105,7 +105,9 @@ local function fillNotice(done)
 	elseif isAtMaxSkill then
 		nextText = "Max skill reached"
 	else
-		nextText = "Next: " .. Planner.StepTitle(step) .. " ×" .. Planner.CraftsLeft(step, skill)
+		-- A reagent made before the step is what the button crafts.
+		local nextStep = state and state.step or step
+		nextText = "Next: " .. Planner.StepTitle(nextStep) .. " ×" .. Planner.CraftsLeft(nextStep, skill)
 	end
 	local isClick = not isFinished and state and state.isEnabled and (state.mode == "craft" or state.mode == "open" or state.mode == "train"
 		or state.mode == "vendor" or state.mode == "ah" or state.mode == "add" or state.mode == "learn")

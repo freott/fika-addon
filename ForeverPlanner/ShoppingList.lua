@@ -127,14 +127,15 @@ function Planner.ToggleBuyListings(itemID)
 	Planner.RefreshWindow()
 end
 
--- What Buy buys: what is missing, a pattern or a gear listing once. The footer's AH Buy (Planner.ActionBarState) buys the same.
+-- What Buy buys: what is missing, a pattern or a gear listing once. bagsVersion: a kept row (Cheap at AH) has its own. The footer's AH Buy (Planner.ActionBarState) buys the same.
 function Planner.RowPurchase(shoppingRow)
 	return { itemID = shoppingRow.itemID, itemKey = shoppingRow.itemKey, name = Planner.ItemName(shoppingRow),
-		count = shoppingRow.isPattern and 1 or shoppingRow.buy, shownTotal = shoppingRow.total }
+		count = shoppingRow.isPattern and 1 or shoppingRow.buy, shownTotal = shoppingRow.total,
+		bagsVersion = shoppingRow.bagsVersion or Planner.bagsVersion }
 end
 
 -- The Buy target holds still while a Buy button is hovered or a Buy runs, so the AH watch's new prices never move it
--- under the mouse: they show once the mouse leaves or the Buy ends.
+-- under the mouse: they show once the mouse leaves or the Buy ends. A bought item is never held.
 local hoveredBuy
 local function holdWhileHovered(button)
 	button:HookScript("OnEnter", function(self) hoveredBuy = self end)
@@ -142,7 +143,8 @@ local function holdWhileHovered(button)
 end
 Planner.HoldWhileHovered = holdWhileHovered
 
-local function isBuyHeld()
+local function isBuyHeld(request)
+	if Planner.IsBoughtSince(request) then return false end
 	local purchase = Planner.Purchase()
 	return hoveredBuy ~= nil and hoveredBuy:IsVisible() or purchase ~= nil and purchase.state ~= "failed"
 end
@@ -150,7 +152,7 @@ end
 -- The footer's AH target: the last one while held, with today's enabled state. holder keeps the shown one.
 function Planner.HoldBuyTarget(holder, state)
 	local held = holder.heldBuyState
-	if held and state and held.mode == "ah" and state.mode == "ah" and isBuyHeld() then
+	if held and state and held.mode == "ah" and state.mode == "ah" and isBuyHeld(held.purchase) then
 		local copy = {}
 		for key, value in pairs(held) do copy[key] = value end
 		copy.isEnabled, copy.blocker, copy.isHeld = state.isEnabled, state.blocker, true
@@ -186,7 +188,7 @@ function Planner.CreateRowBuy(parent, width)
 	function rowBuy:Fill(shoppingRow, shownWidth, isCountShown, isGold)
 		local hasMore = shoppingRow.itemKey == nil
 		local blocker = Planner.BuyBlocker()
-		local isHeld = self.request and self.request.itemID == shoppingRow.itemID and isBuyHeld()
+		local isHeld = self.request and self.request.itemID == shoppingRow.itemID and isBuyHeld(self.request)
 		if not isHeld then self.request = Planner.RowPurchase(shoppingRow) end
 		self.blocker = blocker
 		if self.kind ~= (isGold and "buy" or "quiet") then self:SetKind(isGold and "buy" or "quiet") end
@@ -348,8 +350,9 @@ function Planner.CreateBuyListings(parent)
 		self.average:SetPoint("RIGHT", self, "TOPLEFT", eachRight, -middle)
 		local blocker = Planner.BuyBlocker()
 		local held = self.buy.request
-		if not (held and held.itemID == shoppingRow.itemID and held.count == amount and isBuyHeld()) then
-			self.buy.request = { itemID = shoppingRow.itemID, name = Planner.ItemName(shoppingRow), count = amount, shownTotal = cost }
+		if not (held and held.itemID == shoppingRow.itemID and held.count == amount and isBuyHeld(held)) then
+			self.buy.request = { itemID = shoppingRow.itemID, name = Planner.ItemName(shoppingRow), count = amount, shownTotal = cost,
+				bagsVersion = shoppingRow.bagsVersion or Planner.bagsVersion }
 		end
 		self.buy.blocker = blocker
 		self.buy:SetLabel("Buy " .. amount)
@@ -605,7 +608,8 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 		local count = shoppingRow.buy
 		local vendorTotal = (shoppingRow.vendorPrice or 0) * count
 		tile.ahButton:SetLabel("AH", "+" .. Style.GoldText(auctionPrice * count - vendorTotal))
-		tile.ahButton.request = { itemID = shoppingRow.itemID, name = itemName or shoppingRow.name, count = count, shownTotal = auctionPrice * count }
+		tile.ahButton.request = { itemID = shoppingRow.itemID, name = itemName or shoppingRow.name, count = count, shownTotal = auctionPrice * count,
+			bagsVersion = Planner.bagsVersion }
 		tile.ahButton.vendorTotal = vendorTotal
 		local blocker = Planner.BuyBlocker()
 		tile.ahButton:SetEnabled(blocker == nil)

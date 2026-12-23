@@ -655,7 +655,8 @@ local function fillCarryTile(tile, data)
 	if short > 0 and data.camp then
 		local kitEach = Planner.ItemAuctionPrice(itemID)
 		buttons[1] = { text = short .. (short == 1 and " kit" or " kits") .. (kitEach and (" " .. Style.GoldText(kitEach * short, "plain")) or ""), blocker = blocker,
-			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or (data.camp.name .. " Kit"), count = short, shownTotal = kitEach and kitEach * short } }
+			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or (data.camp.name .. " Kit"), count = short, shownTotal = kitEach and kitEach * short,
+				bagsVersion = Planner.bagsVersion } }
 	elseif short > 0 and data.vendorOffer then
 		-- The open vendor sells it: buy there, also when the AH is cheaper.
 		buttons[1] = { text = Style.GoldText(data.vendorOffer.total, "plain"), blocker = InCombatLockdown() and "Not in combat" or nil,
@@ -664,7 +665,8 @@ local function fillCarryTile(tile, data)
 		local pick = data.pick
 		local name = C_Item.GetItemInfo(itemID) or pick.name
 		local auctionPrice = Planner.ItemAuctionPrice(itemID)
-		local request = { itemID = itemID, name = name, count = short, shownTotal = auctionPrice and auctionPrice * short }
+		local request = { itemID = itemID, name = name, count = short, shownTotal = auctionPrice and auctionPrice * short,
+			bagsVersion = Planner.bagsVersion }
 		if isVendorBuy(pick) then
 			local vendorPrice = Planner.VendorPrice(itemID)
 			request.vendorTotal = vendorPrice and vendorPrice * short
@@ -684,7 +686,8 @@ local function fillCarryTile(tile, data)
 	elseif short <= 0 and deal then
 		-- Gold means you are short: the stock-up buy of a full tile is the quiet one.
 		buttons[1] = { text = Style.GoldText(deal.total, "plain"), isOutlined = true, blocker = blocker, extra = dealExtra, extraColor = "green",
-			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or data.pick.name, count = data.need, shownTotal = deal.total } }
+			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or data.pick.name, count = data.need, shownTotal = deal.total,
+				bagsVersion = Planner.bagsVersion } }
 	end
 	local bottom, widest = placeTileButtons(tile, vendorText, buttons)
 	if data.cheaper and not tile.swapChip then tile.swapChip = createSwapChip(tile) end

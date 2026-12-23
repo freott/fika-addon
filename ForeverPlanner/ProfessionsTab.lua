@@ -7247,7 +7247,7 @@ function Planner.BuildProfessionsTab(panel)
 		Planner.FillPath(routePlan, steps)
 		local currentStep = steps[1]
 		if currentStep and routePlanKey == "self" then
-			Planner.PlanStepCrafts(routePlan, currentStep, skill)
+			Planner.PlanStepCrafts(routePlan, currentStep, skill, ownership)
 			-- What the path plans for this step is saved once, so its done row can show the plan beside the result. Tried
 			-- once per step and planned crafts, not on every redraw.
 			local planKey = currentStep.spellID .. ":" .. currentStep.to .. ":" .. tostring(currentStep.plannedCrafts)
@@ -7287,7 +7287,7 @@ function Planner.BuildProfessionsTab(panel)
 		-- The skill the crafts stop at by themselves (Planner.CraftStep), for the line over the button.
 		if barState and barState.mode == "craft" and currentStep then
 			barState.stopSkill, barState.skillNow, barState.skillMax, barState.step = math.min(currentStep.to, profession.max), skill,
-				profession.max, currentStep
+				profession.max, barState.step or currentStep
 		end
 		current = { route = routeData, profession = profession, skill = skill, routePlan = routePlan, currentStep = currentStep,
 			isOwnPlan = isOwnPlan, bestSteps = bestSteps, goalSkill = goal or routeEnd, barState = barState,

@@ -203,7 +203,7 @@ local function reagentAction(guide)
 		local step = toBuy[1]
 		return { mode = "buy", label = "Buy", price = step.price, stepItemID = step.itemID, line = countedName(step, step.buyCount), isHere = true,
 			blocker = Planner.BuyBlocker(),
-			purchase = { itemID = step.itemID, name = step.name, count = step.buyCount, shownTotal = step.price } }
+			purchase = { itemID = step.itemID, name = step.name, count = step.buyCount, shownTotal = step.price, bagsVersion = Planner.bagsVersion } }
 	end
 	-- Away: where to go, with the reagent's icon when the line names one.
 	local function awayAction(verb, steps, countOf, placeText)

@@ -1171,6 +1171,8 @@ local function failUnlessAnswered(state, message)
 	C_Timer.After(answerSeconds, function()
 		if purchase == waiting and waiting.state == state and waiting.requestNumber == requestNumber then
 			if state == "buying" and waiting.isQuick then isQuickConfirmByPress = true end
+			-- AH may still sell it after this: a late answer counts it as bought (HandleBuyEvent).
+			waiting.isAnswerLate = state == "buying"
 			fail(waiting.errorMessage or message)
 		end
 	end)
@@ -1247,6 +1249,15 @@ function Planner.HandleMailEvent(event)
 	Planner.RequestRefresh("mail")
 end
 
+-- itemID to the bagsVersion of its last buy. A Buy's request has the bagsVersion its count was worked out at.
+local boughtAtVersion = {}
+
+-- True when the item was bought after the button worked out what to buy: it is stale until the next redraw, and a click
+-- on it would buy the same again.
+function Planner.IsBoughtSince(request)
+	return request.bagsVersion ~= nil and (boughtAtVersion[request.itemID] or 0) > request.bagsVersion
+end
+
 local function recordBought(itemID, count)
 	Planner.ItemsInMail()
 	local planSettings = Planner.PlanSettings()
@@ -1255,6 +1266,7 @@ local function recordBought(itemID, count)
 	entry.count = entry.count + count
 	planSettings.boughtInMail[itemID] = entry
 	Planner.bagsVersion = Planner.bagsVersion + 1
+	boughtAtVersion[itemID] = Planner.bagsVersion
 end
 
 local function succeed()
@@ -1300,10 +1312,10 @@ function Planner.SendWaitingBuySearch()
 	if purchase and purchase.state == "searching" and purchase.isSearchWaiting then sendItemSearch() end
 end
 
--- shownTotal: the total the row showed, or nil. itemKey: buy that listing's item and suffix only. isQuick: Quick Buy,
+-- shownTotal: the total the row showed, or nil. bagsVersion: see Planner.IsBoughtSince. itemKey: buy that listing's item and suffix only. isQuick: Quick Buy,
 -- no dialog, bought at once when the server's total is at most maxTotal.
 function Planner.StartPurchase(request)
-	if Planner.BuyBlocker() then return false end
+	if Planner.BuyBlocker() or Planner.IsBoughtSince(request) then return false end
 	-- A dialog still showing a failed purchase closes first: closing it later would cancel this one.
 	if request.isQuick then Planner.CancelPurchase() end
 	purchase = { itemID = request.itemID, itemKey = request.itemKey, name = request.name, count = request.count, shownTotal = request.shownTotal,
@@ -1450,11 +1462,11 @@ function Planner.HandleBuyEvent(event, ...)
 		purchase.auctionID, purchase.totalPrice, purchase.unitPrice = cheapest.auctionID, cheapest.buyoutAmount, cheapest.buyoutAmount
 		purchase.state = "confirm"
 		Planner.ShowBuyDialog()
-	elseif event == "COMMODITY_PURCHASE_SUCCEEDED" and state == "buying" and purchase.isCommodity then
+	elseif event == "COMMODITY_PURCHASE_SUCCEEDED" and (state == "buying" or purchase.isAnswerLate) and purchase.isCommodity then
 		succeed()
 	elseif event == "COMMODITY_PURCHASE_FAILED" and (state == "buying" or state == "confirm") and purchase.isCommodity then
 		fail("The purchase failed. Nothing was bought.")
-	elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and state == "buying" and ... == purchase.auctionID then
+	elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" and (state == "buying" or purchase.isAnswerLate) and ... == purchase.auctionID then
 		succeed()
 	elseif event == "AUCTION_HOUSE_SHOW_ERROR" and state == "buying" and not purchase.isCommodity then
 		-- The AH can show its error and still sell, so keep waiting for the purchase.
