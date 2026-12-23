@@ -33,6 +33,7 @@ local function encodeJson(value)
 	end
 	return "null"
 end
+Planner.EncodeJson = encodeJson
 
 local function collectQuestLog()
 	local questsInLog = {}
@@ -190,7 +191,7 @@ local function readTraitNode(configID, nodeID)
 	local name = definition.overrideName
 	if not name or name == "" then name = C_Spell.GetSpellName(definition.spellID) end
 	return {
-		name = name, spellId = definition.spellID, rank = node.activeRank, maxRank = node.maxRanks,
+		name = name, spellId = definition.spellID, definitionId = entry.definitionID, rank = node.activeRank, maxRank = node.maxRanks,
 		posX = node.posX, posY = node.posY, groupIDs = node.groupIDs,
 	}
 end
@@ -401,6 +402,7 @@ function Planner.CollectState()
 	state.bags = Planner.BagItems()
 	state.macros = collectMacros()
 	isStateCollected = true
+	Planner.SaveSimCharacter(Planner.CharacterRecord(), state.talents)
 	-- The spec can come from the talents just read.
 	Planner.planVersion = Planner.planVersion + 1
 	Planner.SaveCharacterSnapshot()

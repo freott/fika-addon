@@ -465,6 +465,7 @@ readStateWhenDue = Planner.Measured("timer:state", function()
 	end
 	stateReadDue, stateReadScheduledFor = nil, nil
 	Planner.CollectState()
+	Planner.CheckUpgradeSims()
 	Planner.RequestRefresh("plan")
 end)
 local function requestStateRead(delay)
@@ -476,6 +477,7 @@ local function requestStateRead(delay)
 	stateReadDue, stateReadScheduledFor = due, due
 	C_Timer.After(delay, readStateWhenDue)
 end
+Planner.RequestStateRead = requestStateRead
 
 -- The bank, mailbox, Auction House and vendor can only be used while they are open.
 local isBankOpen = false
@@ -655,7 +657,9 @@ local function onEvent(_, event, ...)
 		Planner.PruneProfitLog(time())
 		-- The quest log and skills are not filled in yet at login.
 		C_Timer.After(5, function()
+			if InCombatLockdown() then isStateReadAfterCombat = true end
 			Planner.CollectState()
+			Planner.CheckUpgradeSims()
 			Planner.StartReadyNotices()
 		end)
 	elseif event == "QUEST_TURNED_IN" then

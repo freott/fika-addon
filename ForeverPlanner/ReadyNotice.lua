@@ -265,7 +265,7 @@ end
 
 -- A new window scale: the shown notices take it at once.
 function Planner.RescaleNotices()
-	for _, name in ipairs({ "ForeverPlannerReadyToast", "ForeverPlannerCraftNotice", "ForeverPlannerSellingNotice" }) do
+	for _, name in ipairs({ "ForeverPlannerReadyToast", "ForeverPlannerCraftNotice", "ForeverPlannerSellingNotice", "ForeverPlannerUpgradeNotice" }) do
 		local frame = _G[name]
 		if frame and frame:IsShown() then placeAtNoticeSpot(frame) end
 	end

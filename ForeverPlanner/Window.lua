@@ -51,7 +51,7 @@ function Planner.SelectPlan(characterGUID, classFile)
 	-- The picked steps and bands were for the other plan.
 	local windowState = Planner.WindowState()
 	windowState.stepByRoute = {}
-	windowState.gearLevel, windowState.gearTimelineFrom, windowState.consumablesBandMinLevel = nil, nil, nil
+	windowState.gearLevel, windowState.gearTimelineFrom, windowState.consumablesBandMinLevel, windowState.upgradePlace = nil, nil, nil, nil
 	local character = characterGUID and ForeverPlannerDB.characters[characterGUID]
 	-- Gear for the planned character goes in the mail to them, unless the player typed another name: only an empty
 	-- box or the name a plan put there changes. An old record has no last name.
@@ -399,7 +399,7 @@ local tabDefinitions = {
 		reasons = { bags = true, macros = true, mail = true, mailbox = true } },
 }
 local sharedReasons = { all = true, plan = true, items = true }
-local professionsTabIndex, consumablesTabIndex, sellingTabIndex, charactersTabIndex, peopleTabIndex, toolsTabIndex = 1, 3, 4, 6, 7, 9
+local professionsTabIndex, gearTabIndex, consumablesTabIndex, sellingTabIndex, charactersTabIndex, peopleTabIndex, toolsTabIndex = 1, 2, 3, 4, 6, 7, 9
 -- The tab bar: the plan tabs after the plan picker, the account tabs on the right, Tools behind the title bar's wrench.
 local planTabOrder, accountTabOrder = { 1, 3, 2, 5 }, { 4, 6, 8, 7 }
 local function positionIn(order, tabIndex)
@@ -719,6 +719,7 @@ local function createMainFrame()
 	accountTabSegment = createTabSegment(accountTabOrder)
 	accountTabSegment:SetPoint("RIGHT", -2, 0)
 	setTabBadge(charactersTabIndex, readyCount)
+	Planner.RefreshGearDot()
 
 	local body = CreateFrame("Frame", nil, mainFrame)
 	body:SetPoint("TOPLEFT", 16, -94)
@@ -808,6 +809,31 @@ function Planner.ShowConsumables()
 	local windowState = Planner.WindowState()
 	windowState.consumablesBandMinLevel = nil
 	Planner.SelectTab(consumablesTabIndex)
+end
+
+-- The window on Gear, Upgrades, with the steps to run the sims open: from the upgrade notice.
+function Planner.ShowUpgradeSteps()
+	if not mainFrame then createMainFrame() end
+	if not mainFrame:IsShown() then showByPlayer() end
+	local planSettings = Planner.PlanSettings()
+	if planSettings.characterGUID or planSettings.classFile then Planner.SelectPlan(nil, nil) end
+	Planner.WindowState().gearView = "upgrades"
+	Planner.isUpgradeStepsAsked = true
+	Planner.SelectTab(gearTabIndex)
+end
+
+-- The amber dot on the Gear tab: this character's upgrade sims are out of date.
+function Planner.SetGearDot(isShown)
+	if not planTabSegment then return end
+	local button = planTabSegment.buttons[positionIn(planTabOrder, gearTabIndex)]
+	if not button.dot then
+		if not isShown then return end
+		button.dot = CreateFrame("Frame", nil, button)
+		button.dot:SetSize(8, 8)
+		button.dot:SetPoint("LEFT", button.label, "RIGHT", 2, 0)
+		Style.Pill(button.dot, 8, "amber", 1, "OVERLAY")
+	end
+	button.dot:SetShown(isShown)
 end
 
 -- The minimap button while something is ready: Characters, or closed when it shows Characters already.

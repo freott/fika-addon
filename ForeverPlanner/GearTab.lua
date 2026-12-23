@@ -1428,9 +1428,10 @@ local function searchablePieces(ownership)
 end
 
 function Planner.BuildGearTab(panel)
-	-- "Gear | Enchant shop" on top: the plan's gear, or every enchant to pick and buy (EnchantShopView.lua). The pick is kept.
-	local gearViews = { "gear", "shop" }
-	local viewSwitch = Style.Segment(panel, { "Gear", "Enchant shop" }, function(index)
+	-- On top: the plan's gear, the upgrades from wowsims (UpgradesView.lua), or every enchant to pick and buy
+	-- (EnchantShopView.lua). The pick is kept.
+	local gearViews = { "gear", "upgrades", "shop" }
+	local viewSwitch = Style.Segment(panel, { "Gear", "Upgrades", "Enchant shop" }, function(index)
 		Planner.WindowState().gearView = gearViews[index]
 		Planner.RefreshWindow()
 	end)
@@ -1776,7 +1777,7 @@ function Planner.BuildGearTab(panel)
 
 	local empty = createEmptyState(emptyCard, function(classFile) Planner.SelectPlan(nil, classFile) end)
 	-- The Enchant shop is built at its first show: most visits never open it.
-	local shopView, drawShop
+	local shopView, drawShop, upgradesView, drawUpgrades
 
 	local function rowTicksOf(rowKey)
 		local planSettings = Planner.PlanSettings(plannedGUID)
@@ -2065,20 +2066,26 @@ function Planner.BuildGearTab(panel)
 			if isOpening and windowState.gearLevel and windowState.gearLevel < plan.level then windowState.gearLevel = nil end
 			windowState.gearPlanKey = planKey
 		end
-		local isShop = windowState.gearView == "shop"
-		viewSwitch:Select(isShop and 2 or 1)
+		local isShop, isUpgrades = windowState.gearView == "shop", windowState.gearView == "upgrades"
+		viewSwitch:Select(isShop and 3 or isUpgrades and 2 or 1)
 		if isShop and not shopView then
 			shopView, drawShop = Planner.BuildEnchantShop(panel)
 			shopView:SetPoint("TOPLEFT", 0, viewTop)
 			shopView:SetPoint("BOTTOMRIGHT")
 		end
 		if shopView then shopView:SetShown(isShop) end
-		if isShop then
+		if isUpgrades and not upgradesView then
+			upgradesView, drawUpgrades = Planner.BuildUpgradesView(panel, viewSwitch)
+			upgradesView:SetPoint("TOPLEFT", 0, viewTop)
+			upgradesView:SetPoint("BOTTOMRIGHT")
+		end
+		if upgradesView then upgradesView:SetShown(isUpgrades) end
+		if isShop or isUpgrades then
 			closeAll()
 			enchantPopover.Close()
 			slotPopover.Close()
 			for _, card in ipairs({ timelineCard, shoppingCard, enchantCard, emptyCard }) do card:Hide() end
-			drawShop(plan, plan.characterGUID)
+			if isShop then drawShop(plan, plan.characterGUID) else drawUpgrades(plan) end
 			return
 		end
 		local bands = Planner.GearBands(plan.classFile, plan.specName)

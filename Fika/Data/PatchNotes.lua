@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.259.0", date = "2026-12-23", entries = {
+		{ title = "Gear upgrades from wowsims", author = "Fredrik", text = "The Gear tab has an Upgrades view: sim your gear on wowsims, paste the result, and see which raids and dungeons give you upgrades and what to soft reserve.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.258.0", date = "2026-12-21", entries = {
 		{ title = "Enchant shop", author = "Fredrik", text = "The Gear tab has an Enchant shop: pick any enchants and buy their reagents at AH.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.238.1", date = "2026-12-14", entries = {
 		{ title = "Shift works everywhere", author = "Fredrik", text = "Holding Shift over any item tooltip now shows the craft reagents and disenchant materials, also on AH rows, chat links and planner rows.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.238.0", date = "2026-12-14", entries = {
-		{ title = "Warrior gear and consumables", author = "Viktor", text = "Warriors get a gear plan for Protection to 20 then Fury dual wield, a consumables plan, and a Protection then Fury talent plan.", addons = { "Fika Planner" } },
 	} },
 }

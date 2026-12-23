@@ -357,4 +357,6 @@ noticeFrame:SetScript("OnEvent", function(self, event)
 	end
 	if event == "PLAYER_REGEN_ENABLED" then self:UnregisterEvent(event) end
 	noticeAfter(event == "PLAYER_ENTERING_WORLD" and 6 or 1)
+	-- The saved talents (the export, the upgrade sims) follow a respec.
+	if event == "TRAIT_CONFIG_UPDATED" then Planner.RequestStateRead(1) end
 end)
