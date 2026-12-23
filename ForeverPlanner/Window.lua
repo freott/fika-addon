@@ -51,7 +51,8 @@ function Planner.SelectPlan(characterGUID, classFile)
 	-- The picked steps and bands were for the other plan.
 	local windowState = Planner.WindowState()
 	windowState.stepByRoute = {}
-	windowState.gearLevel, windowState.gearTimelineFrom, windowState.consumablesBandMinLevel, windowState.upgradePlace = nil, nil, nil, nil
+	windowState.gearLevel, windowState.gearTimelineFrom, windowState.consumablesBandMinLevel = nil, nil, nil
+	windowState.upgradePlace, windowState.upgradeSlot = nil, nil
 	local character = characterGUID and ForeverPlannerDB.characters[characterGUID]
 	-- Gear for the planned character goes in the mail to them, unless the player typed another name: only an empty
 	-- box or the name a plan put there changes. An old record has no last name.

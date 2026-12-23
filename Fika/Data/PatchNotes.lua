@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.260.0", date = "2026-12-23", entries = {
+		{ title = "Upgrades per slot", author = "Fredrik", text = "Upgrades lists your gear slots too, a new sim result is added to the saved ones, and pasting is faster.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.259.0", date = "2026-12-23", entries = {
 		{ title = "Gear upgrades from wowsims", author = "Fredrik", text = "The Gear tab has an Upgrades view: sim your gear on wowsims, paste the result, and see which raids and dungeons give you upgrades and what to soft reserve.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.238.2", date = "2026-12-14", entries = {
 		{ title = "Warrior plan for Protection", author = "Viktor", text = "A Protection warrior now gets the warrior gear plan on the Gear tab instead of an empty page.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.238.1", date = "2026-12-14", entries = {
-		{ title = "Shift works everywhere", author = "Fredrik", text = "Holding Shift over any item tooltip now shows the craft reagents and disenchant materials, also on AH rows, chat links and planner rows.", addons = { "Fika Planner" } },
 	} },
 }

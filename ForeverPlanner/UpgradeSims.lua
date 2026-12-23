@@ -125,6 +125,12 @@ local function hasMoreOf(itemID, gear, otherGear)
 	return extra > 0
 end
 
+-- A Drops result lists the biggest gain first and the worn gear, the only row without a rank, where the losses start: after
+-- that row no upgrade comes.
+function Planner.HasAllUpgrades(text)
+	return text:find("[,\t][,\t]yes[,\t]") ~= nil
+end
+
 -- The item a row adds to the worn gear, and its slot.
 local function addedItem(gear, wornGear)
 	for slotIndex, itemID in ipairs(gear) do
@@ -132,7 +138,12 @@ local function addedItem(gear, wornGear)
 	end
 end
 
--- The results of a Drops run: { metric, value, gear (item id per slot, 0 for none), talents, upgrades = { { itemID, slotIndex,
+local function byGain(left, right)
+	if left.gain ~= right.gain then return left.gain > right.gain end
+	return left.itemID < right.itemID
+end
+
+-- The results of a Drops run: { metric, value, gear (item id per slot, 0 for none), enchants (per slot, "" for none), talents, upgrades = { { itemID, slotIndex,
 -- gain, percent, name, isSuffix (one of the item's random suffixes) }, ... } best first, others = ",id,..." (simmed, no upgrade) }, or nil
 -- when the text is something else. The line breaks do not count: a paste can lose them, so rows are read by their number
 -- of columns, and a row's last field runs into the next row's first one. Neither is used.
@@ -180,7 +191,9 @@ function Planner.ParseSimResults(text)
 		if fields[wornColumn] == "yes" and not result then
 			-- Only a Drops result gives the worn gear no rank; the site's other modes rank it with the rest.
 			if fields[rankColumn] ~= "" then return nil end
-			result = { metric = metric, value = tonumber(fields[valueColumn]) or 0, gear = row.gear, talents = fields[talentsColumn] }
+			row.enchants[#simSlots] = "" -- the field that runs into the next row
+			result = { metric = metric, value = tonumber(fields[valueColumn]) or 0, gear = row.gear, enchants = row.enchants,
+				talents = fields[talentsColumn] }
 		else
 			rows[#rows + 1] = row
 		end
@@ -207,10 +220,7 @@ function Planner.ParseSimResults(text)
 		local best = bestByItem[itemID]
 		if best.percent >= minPercent then result.upgrades[#result.upgrades + 1] = best else others[#others + 1] = itemID end
 	end
-	table.sort(result.upgrades, function(left, right)
-		if left.gain ~= right.gain then return left.gain > right.gain end
-		return left.itemID < right.itemID
-	end)
+	table.sort(result.upgrades, byGain)
 	result.others = "," .. table.concat(others, ",") .. ","
 	return result
 end
@@ -228,8 +238,9 @@ local function wornGear(plan)
 	return gear
 end
 
--- A worn item the sims did not have makes them out of date when it is one of their upgrades, or when they never saw it and
--- it is not of a lower item level than the piece it took the place of. So a fishing pole or a riding trinket changes nothing.
+-- A worn item the sims did not have makes them out of date when it is one of their upgrades, or when they do not rate it
+-- and it is of a higher item level than the piece it took the place of. So a fishing pole or a riding trinket changes
+-- nothing. The losses at the end of a long paste are not read (Planner.HasAllUpgrades), so "not rated" can be a loss.
 local function isNewGear(sims, itemID, slotIndex)
 	for _, upgrade in ipairs(sims.upgrades) do
 		if upgrade.itemID == itemID then return true end
@@ -237,7 +248,7 @@ local function isNewGear(sims, itemID, slotIndex)
 	if sims.others:find("," .. itemID .. ",", 1, true) then return false end
 	local itemLevel = select(4, C_Item.GetItemInfo(itemID))
 	if not itemLevel then Planner.RequestItemData(itemID) end
-	return itemLevel ~= nil and itemLevel >= sims.itemLevels[slotIndex]
+	return itemLevel ~= nil and itemLevel > sims.itemLevels[slotIndex]
 end
 
 -- What changed since the sims: { items = { item id, ... }, slots = { [slot name] = true }, isTalents }, nil when nothing did.
@@ -262,7 +273,45 @@ function Planner.SimChanges(sims, plan)
 	return changes
 end
 
--- Saves pasted results for the planned character. Returns nil, or what is wrong with them.
+-- The gear as text, with or without its enchants. Two rings or trinkets that changed places are the same gear.
+local function gearText(gear, enchants)
+	local pieces = {}
+	for slotIndex, itemID in ipairs(gear) do
+		pieces[slotIndex] = simSlots[slotIndex][1] .. itemID .. ":" .. (enchants and enchants[slotIndex] or "")
+	end
+	table.sort(pieces)
+	return table.concat(pieces, ",")
+end
+
+-- Two runs count as one when the character is the same in both: nil then, else what differs. A DPS more than 2% apart
+-- means other settings on the site. Results saved before the enchants were kept have none to compare.
+local function simDifference(sims, result)
+	if gearText(sims.gear) ~= gearText(result.gear) then return "gear" end
+	if sims.enchants and gearText(sims.gear, sims.enchants) ~= gearText(result.gear, result.enchants) then return "enchants" end
+	if sims.talents ~= result.talents then return "talents" end
+	if sims.metric ~= result.metric or math.abs(sims.value - result.value) > 0.02 * sims.value then return "sim settings" end
+end
+
+-- Adds the earlier results of the same character to the new ones. An item in both keeps its new result; an earlier upgrade
+-- that is now a loss stays when a long paste did not get to it (Planner.HasAllUpgrades).
+local function addEarlier(result, sims)
+	local isNew, others = {}, { result.others:sub(2, -2) }
+	for _, upgrade in ipairs(result.upgrades) do isNew[upgrade.itemID] = true end
+	for itemID in result.others:gmatch("%d+") do isNew[tonumber(itemID)] = true end
+	for _, upgrade in ipairs(sims.upgrades) do
+		if not isNew[upgrade.itemID] then result.upgrades[#result.upgrades + 1] = upgrade end
+	end
+	if others[1] == "" then others[1] = nil end
+	for itemID in sims.others:gmatch("%d+") do
+		if not isNew[tonumber(itemID)] then others[#others + 1] = itemID end
+	end
+	result.others = "," .. table.concat(others, ",") .. ","
+	table.sort(result.upgrades, byGain)
+	result.toldItems = sims.toldItems
+end
+
+-- Saves pasted results for the planned character: added to the saved ones when they are of the same character, else in
+-- their place. Returns what is wrong with them or nil, then what was done, for the status line.
 function Planner.SaveSimResults(plan, text)
 	local result = Planner.ParseSimResults(text)
 	if not result then return "This is not a Drops result. Open the file in Notepad, copy all and paste it here." end
@@ -276,7 +325,24 @@ function Planner.SaveSimResults(plan, text)
 	result.itemLevels = {}
 	for slotIndex, itemID in ipairs(result.gear) do result.itemLevels[slotIndex] = itemID ~= 0 and select(4, C_Item.GetItemInfo(itemID)) or 0 end
 	result.savedAt = time()
-	planCharacter(plan).upgradeSims = result
+	local character = planCharacter(plan)
+	local sims, done = character.upgradeSims, nil
+	local difference = sims and simDifference(sims, result)
+	if difference then
+		done = "Replaced: other " .. difference .. " than last time"
+	elseif sims then
+		local wasSaved, newCount = {}, 0
+		for _, upgrade in ipairs(sims.upgrades) do wasSaved[upgrade.itemID] = true end
+		for _, upgrade in ipairs(result.upgrades) do if not wasSaved[upgrade.itemID] then newCount = newCount + 1 end end
+		addEarlier(result, sims)
+		done = string.format("Added: %d new, %d in all", newCount, #result.upgrades)
+	end
+	character.upgradeSims = result
+	return nil, done
+end
+
+function Planner.ClearSimResults(plan)
+	planCharacter(plan).upgradeSims = nil
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -307,6 +373,7 @@ local sourcesCache = {}
 -- isOwned, isOld (simmed against a piece you no longer wear), sources }, ... }, groups = { [1 raids, 2 dungeons and world,
 -- 3 reputation, 4 other] = { place, ... } } }. A place: { name, kind, entries = { { upgrade, who, chance }, ... }, chance
 -- (percent that one of the upgrades still to get drops in a run), gainPerRun, reserve (the entry to soft reserve), standing }.
+-- slots: { { name, worn = { { itemID, link }, ... }, entries, best (the biggest one you do not have) }, ... }, every slot in the game's order.
 -- nil without results.
 function Planner.UpgradeSims(plan, ownership)
 	local sims = planCharacter(plan).upgradeSims
@@ -372,5 +439,36 @@ function Planner.UpgradeSims(plan, ownership)
 			return left.name < right.name
 		end)
 	end
-	return { sims = sims, changes = changes, upgrades = upgrades, groups = groups, placeByName = placeByName }
+	local slots, slotByName = {}, {}
+	-- The piece the gains are against: the simmed one, or the new one in a changed slot. Its link has its enchant and suffix.
+	local linkByItem, wornBySlot = {}, {}
+	for _, worn in ipairs(planCharacter(plan).equipment or {}) do linkByItem[worn.id], wornBySlot[worn.slot] = worn.link, worn end
+	local wornNow = wornGear(plan)
+	for slotIndex, simmedID in ipairs(sims.gear) do
+		local name = simSlots[slotIndex][1]
+		local itemID = changes and changes.slots[name] and wornNow[slotIndex] or simmedID
+		local slot = slotByName[name]
+		if not slot then
+			slot = { name = name, worn = {}, entries = {} }
+			slots[#slots + 1], slotByName[name] = slot, slot
+		end
+		if itemID ~= 0 then 
+			local worn = wornBySlot[simSlots[slotIndex][2]]
+			slot.worn[#slot.worn + 1] = { itemID = itemID, link = worn and worn.id == itemID and worn.link or linkByItem[itemID] }
+		end
+	end
+	for _, upgrade in ipairs(upgrades) do
+		-- The place with the best chance stands for the upgrade.
+		local best
+		for _, source in ipairs(upgrade.sources) do
+			if not best or (source.chance or 0) > (best.chance or 0) then best = source end
+		end
+		local slot = slotByName[upgrade.slot]
+		local entry = { upgrade = upgrade, who = best and (best.kind == "reputation" and standings[tonumber(best.who)] or best.who) or "", place = best and best.place or "Other",
+			kind = best and best.kind, chance = best and not upgrade.isSuffix and best.chance or nil }
+		upgrade.entry = entry
+		slot.entries[#slot.entries + 1] = entry
+		if not slot.best and not upgrade.isOwned then slot.best = entry end
+	end
+	return { sims = sims, changes = changes, upgrades = upgrades, groups = groups, placeByName = placeByName, slots = slots, slotByName = slotByName }
 end
