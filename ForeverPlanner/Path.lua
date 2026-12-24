@@ -295,7 +295,7 @@ local function hasPriceSpike(candidate, context, reads, points)
 	for _, reagent in ipairs(candidate.reagents) do
 		local price, where = Planner.BuyPrice(reagent.itemID, reagent.vendor, reagent.vendorPrice)
 		local usual = where == "ah" and not reagent.vendor and reagentRead(reagent, context, reads).have == 0
-			and Planner.PriceSpikeUsual(reagent.itemID, price)
+			and Planner.PriceSpikeUsual(reagent.itemID, Planner.ItemAuctionPrice(reagent.itemID))
 		if usual and (price - usual) * reagent.count * points >= spikeFloor then return true end
 	end
 	local read = recipeRead(candidate.recipe, context, reads)
@@ -1969,7 +1969,10 @@ function Planner.PriceShoppingRows(rows, stock)
 		local auctionPrice
 		if row.isPiece then auctionPrice = row.piecePrice else auctionPrice = Planner.ItemAuctionPrice(row.itemID) end
 		row.vendorPrice, row.auctionPrice = vendorPrice, auctionPrice
-		row.auctionTotal = auctionPrice and (row.isPiece and auctionPrice * row.buy or Planner.AuctionBuyCost(row.itemID, row.buy))
+		-- At AH what the line costs now, else what it costs when you get there.
+		if row.isPiece or row.isPattern then row.auctionTotal = auctionPrice and auctionPrice * row.buy
+		else row.auctionTotal = Planner.AuctionCost(row.itemID, row.buy) end
+		if auctionPrice and not vendorPrice and not row.isPiece then Planner.NotePlanCount(row.itemID, row.need) end
 		-- The whole line, not one item: when AH costs under 5s more in all, the trip to the vendor is not worth it.
 		local tripMargin = soldHere[row.itemID] and 1 or vendorTripMargin
 		local isAuctionCloseEnough = auctionPrice and (not vendorPrice or row.auctionTotal - vendorPrice * row.buy < tripMargin)
@@ -1995,7 +1998,7 @@ end
 
 -- The prices of a path far above AH usual (Planner.PriceSpikeUsual): what the shopping list buys at AH and what the
 -- steps sell at AH, each only when it is at least 1g over usual in all, so a cheap pattern never warns. A vendor item
--- never spikes: the vendor caps its price. { byStep, itemIDs }: each step's spikes by step key, a list of { itemID,
+-- never spikes: the vendor caps its price. Usual is made of each day's lowest price, so the lowest now is compared. { byStep, itemIDs }: each step's spikes by step key, a list of { itemID,
 -- name, price, usual, isSale } that the route row and its open panel name, and the set of spiked items. Each spiked
 -- shopping row gets spikeUsual, for its tile and the Buy button. isBuysOnly (the mini planner's state): only the rows,
 -- for the Buy button.
@@ -2008,7 +2011,7 @@ function Planner.PathPriceSpikes(steps, skill, shoppingRows, isBuysOnly)
 		spikes.itemIDs[spike.itemID] = true
 	end
 	for _, row in ipairs(shoppingRows) do
-		local usual = row.section == "ah" and row.buy > 0 and not row.vendorPrice and Planner.PriceSpikeUsual(row.itemID, row.unitPrice)
+		local usual = row.section == "ah" and row.buy > 0 and not row.vendorPrice and Planner.PriceSpikeUsual(row.itemID, row.auctionPrice)
 		if usual and row.buy * (row.unitPrice - usual) < spikeFloor then usual = nil end
 		row.spikeUsual = usual or nil
 		if usual and not isBuysOnly then

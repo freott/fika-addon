@@ -39,7 +39,7 @@ function Planner.RankCrates(priceOf)
 	-- With the planner's prices the ranking is kept until a price moves: the Gear tab asks per craft on each redraw.
 	local isCached = priceOf == nil
 	if isCached and rankedCache.priceVersion == Planner.priceVersion and rankedCache.searchCount == Planner.priceSearchCount then return rankedCache.ranked end
-	priceOf = priceOf or Planner.AuctionTypicalPrice
+	priceOf = priceOf or Planner.AuctionPlanPrice
 	local ranked = {}
 	for _, crate in ipairs(Planner.crates.list) do
 		local liveCratePrice, liveFillPrice = priceOf(crate.itemID), priceOf(crate.fillItemID)

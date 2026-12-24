@@ -1097,6 +1097,10 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		local watch = shoppingRow.section == "ah" and shoppingRow.itemID and Planner.AuctionWatchItem(shoppingRow.itemID)
 		if vendorPrice then lines[#lines + 1] = { "Vendor", Style.GoldText(vendorPrice) .. each } end
 		if auctionPrice and not watch then lines[#lines + 1] = { "AH", Style.GoldText(auctionPrice) .. each } end
+		-- The path counts on this price, not on the cheap ones up now.
+		local planPrice = auctionPrice and not shoppingRow.isPattern and not shoppingRow.isPiece and shoppingRow.buy > 0
+			and Planner.IsBuyCostKnown(shoppingRow.itemID) and Planner.AuctionPlanPrice(shoppingRow.itemID)
+		if planPrice and planPrice > auctionPrice then lines[#lines + 1] = { "The path plans with", Style.GoldText(planPrice) .. each, "textDim" } end
 		if watch then
 			for _, line in ipairs(Planner.AuctionWatchLines(shoppingRow.itemID)) do lines[#lines + 1] = line end
 		end

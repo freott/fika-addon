@@ -525,7 +525,7 @@ local function guideItemStep(places, itemID, name, need, isBoundTool)
 			step.where = "none"
 		else
 			step.where, step.buyCount = "ah", missing - inBank - inMail
-			step.price = Planner.AuctionBuyCost(itemID, step.buyCount)
+			step.price = Planner.AuctionCost(itemID, step.buyCount)
 		end
 	end
 	return step
