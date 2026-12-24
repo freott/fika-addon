@@ -2,6 +2,11 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.266.0", date = "2026-12-24", entries = {
+		{ title = "Priest gear plan", author = "Fredrik", text = "The Gear tab now has a plan for priests, Discipline then Shadow, from level 1 to 60.", addons = { "Fika Planner" } },
+		{ title = "Priest gear plan", author = "Fredrik", text = "The mage and warlock gear plans no longer list pieces from raids that are not in the game.", addons = { "Fika Planner" } },
+		{ title = "Druid gear and consumables", author = "Fredrik", text = "The Gear tab now has a plan for feral druids from level 1 to 60, and the Consumables tab has their lists for every level.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.265.0", date = "2026-12-24", entries = {
 		{ title = "Gear upgrades at AH", author = "Fredrik", text = "The Gear tab picks nothing for you anymore, and shows the best buy at AH for each slot with a plus to pick it.", addons = { "Fika Planner" } },
 	} },
@@ -92,8 +97,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.244.0", date = "2026-12-16", entries = {
 		{ title = "Trends Scan AH", author = "Fredrik", text = "Trends has a Scan AH button that checks only its own items, and old prices show their age in amber.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
-	} },
-	{ version = "3.243.1", date = "2026-12-16", entries = {
-		{ title = "AH weapons in gear", author = "Fredrik", text = "The Gear tab now lists AH weapons with a random suffix, like \"of the Wolf\", for your main hand.", addons = { "Fika Planner" } },
 	} },
 }

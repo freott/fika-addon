@@ -374,10 +374,11 @@ function Planner.IsGearOwned(item, ownership)
 	return not Planner.IsSuffixPick(item) and ownedPlace(ownership, item.itemID) ~= nil
 end
 
--- The armor types the plans wear at a level: cloth and leather, mail from 40 (class trainer).
+-- The armor types the plans wear at a level: cloth and leather, mail from 40 (class trainer). A druid never wears mail.
 local clothOnly, clothAndLeather, upToMail = { 1 }, { 1, 2 }, { 1, 2, 3 }
 local function wearableArmorSubClasses(classFile, level)
-	if classFile == "MAGE" or classFile == "WARLOCK" then return clothOnly end
+	if classFile == "MAGE" or classFile == "WARLOCK" or classFile == "PRIEST" then return clothOnly end
+	if classFile == "DRUID" then return clothAndLeather end
 	return level >= 40 and upToMail or clothAndLeather
 end
 
