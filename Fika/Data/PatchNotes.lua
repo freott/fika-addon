@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.265.0", date = "2026-12-24", entries = {
+		{ title = "Gear upgrades at AH", author = "Fredrik", text = "The Gear tab picks nothing for you anymore, and shows the best buy at AH for each slot with a plus to pick it.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.264.1", date = "2026-12-24", entries = {
 		{ title = "Craft notice skill", author = "Fredrik", text = "The notice after crafting shows your own skill and next step, also when the planner shows another character.", addons = { "Fika Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.243.1", date = "2026-12-16", entries = {
 		{ title = "AH weapons in gear", author = "Fredrik", text = "The Gear tab now lists AH weapons with a random suffix, like \"of the Wolf\", for your main hand.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.243.0", date = "2026-12-16", entries = {
-		{ title = "Clearer cooldown notice", author = "Fredrik", text = "The Cooldown ready notice shows the craft first, and Buy sits next to the reagent it buys.", addons = { "Fika Planner" } },
 	} },
 }

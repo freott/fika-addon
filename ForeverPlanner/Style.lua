@@ -1173,3 +1173,27 @@ function Style.AddTooltipBlock(rows, hints)
 	end
 	Style.ShowTooltip()
 end
+
+-- A plus to pick a row's thing, a gold check once it is picked: a Frame, or a Button when the mark itself is the click.
+function Style.PickMark(parent, size, isButton)
+	local mark = CreateFrame(isButton and "Button" or "Frame", nil, parent)
+	mark:SetSize(size, size)
+	mark.fill = Style.RoundedFill(mark, Style.radius.control)
+	mark.plus = Style.Glyph(mark, "plus", 14, "text")
+	mark.plus:SetPoint("CENTER")
+	mark.check = Style.Glyph(mark, "check", 16, "gold")
+	mark.check:SetPoint("CENTER")
+	function mark:SetPicked(isPicked)
+		self.fill:SetColor(isPicked and "gold" or "white", isPicked and 0.16 or 0.07)
+		self.plus:SetShown(not isPicked)
+		self.check:SetShown(isPicked)
+	end
+	return mark
+end
+
+-- An item name in its quality color, the text color without one.
+function Style.SetQualityColor(fontString, quality)
+	local qualityColor = quality and ITEM_QUALITY_COLORS[quality]
+	if qualityColor then fontString:SetTextColor(qualityColor.r, qualityColor.g, qualityColor.b)
+	else Style.SetTextColor(fontString, "text") end
+end

@@ -7,14 +7,12 @@ local Style = Planner.Style
 local gap = Style.gap
 -- The enchants card on the right of the shopping list, the shopping list's button column, an enchant row and its pieces.
 local enchantWidth, shoppingFooterWidth, enchantRowHeight, enchantPieceSize, enchantCostWidth = 560, 340, 54, 30, 110
--- The ticks of a plan with none saved: one table, so the kept blocks stay valid.
-local noTicks = {}
-
 -- The picked level and the timeline's first level are in Planner.WindowState().
 local lastOpenCount = 0
 
 local slotNames = { MainHand = "Main Hand", OffHand = "Off Hand", Ranged = "Wand" }
--- Planning for another character: their name, and plannedGUID keeps their choices (nil: this character).
+-- Planning for another character: their name, and plannedGUID keeps their choices, or a class plan's (Planner.GearPlanKey;
+-- nil: this character).
 local ownerName, plannedGUID
 -- Where a piece you have is: the option row's chip, in green.
 local placeTexts = { equipped = "Equipped", bags = "In bags", bank = "In bank", bought = "Bought", mail = "In the mail" }
@@ -525,9 +523,9 @@ local function buildPopover(parent, actions)
 	return popover
 end
 ----------------------------------------------------------------------------------------------------
--- Top: the timeline, a row per slot over 20 levels from a level before yours
+-- Top: the timeline, a row per slot over 12 levels from a level before yours
 ----------------------------------------------------------------------------------------------------
-local timelineLevels, timelineRowHeight, timelineAxisHeight, timelineLabelWidth, arrowSize = 20, 30, 28, 104, 28
+local timelineLevels, timelineRowHeight, timelineAxisHeight, timelineLabelWidth, arrowSize = 12, 30, 28, 104, 28
 local rowLabels = { Finger = "Ring", Finger2 = "Ring", Trinket2 = "Trinket", MainHand = "Main Hand", OffHand = "Off Hand", Ranged = "Wand" }
 local function rowLabel(rowKey)
 	return rowLabels[rowKey] or rowKey
@@ -555,11 +553,7 @@ local function keepRowLit(part, row)
 	part:HookScript("OnLeave", function() row:UnlockHighlight() end)
 end
 
-local function setQualityColor(fontString, quality)
-	local qualityColor = quality and ITEM_QUALITY_COLORS[quality]
-	if qualityColor then fontString:SetTextColor(qualityColor.r, qualityColor.g, qualityColor.b)
-	else Style.SetTextColor(fontString, "text") end
-end
+local setQualityColor = Style.SetQualityColor
 
 -- A level's pill: gold when picked; the hover lights the pill, not the whole column.
 local function paintLevelButton(button)
@@ -780,7 +774,8 @@ local function buildTimeline(parent, handlers)
 			button:Show()
 			button:ClearAllPoints()
 			button:SetPoint("TOPLEFT", 0, -y)
-			button:SetWidth(timelineLabelWidth - 4)
+			-- The whole row opens its slot, so an empty one has a place to click; the blocks lie over it.
+			button:SetWidth(plotRight)
 			button.label:SetText(rowLabel(row.key))
 			button.selection:SetShown(row.key == info.openRowKey)
 			for _, piece in ipairs(row.blocks) do
@@ -826,6 +821,8 @@ end
 -- The slot popover: every piece of a row from level 1 to 60, to tick
 ----------------------------------------------------------------------------------------------------
 local slotPopoverWidth, rowPadding, rowIconSize, levelColumn, upgradeBarWidth, upgradeTextWidth, costColumn = 720, 10, 36, 30, 150, 58, 84
+-- The plus or check at a row's right end.
+local markSize, markColumn = 26, 36
 local foldHeight, segmentHeight = 40, 24
 -- An unpicked row worse than the piece above it fades back, so the eye skips it; the mouse brings it back.
 local dimmedRowAlpha, slideSeconds = 0.4, 0.16
@@ -895,7 +892,7 @@ local function createFoldIcon(parent, isInward)
 end
 
 -- A fold button raised like a timeline block: a lighter fill, a thin gold line on its top edge and a soft shadow.
--- Its chevrons, its count, and the best hidden upgrade.
+-- Its chevrons and what it holds.
 local foldButtonHeight = 30
 local function createFoldButton(parent, isInward)
 	local button = CreateFrame("Button", nil, parent)
@@ -914,15 +911,17 @@ local function createFoldButton(parent, isInward)
 	button.icon:SetPoint("LEFT", 10, 0)
 	button.label = Style.Text(button, Style.size.caption, "text")
 	button.label:SetPoint("LEFT", 30, 0)
-	button.hint = Style.Text(button, Style.size.caption, "upgradeSmall", true)
 	return button
 end
 
 -- handlers: Close(), Toggle(choice), Choose(choice, optionKey), Unfold(groupKey), Fold(groupKey), Add(itemID).
-local function buildSlotPopover(parent, handlers)
+local function buildSlotPopover(parent, card, handlers)
 	local popover = CreateFrame("Frame", nil, parent)
 	popover:SetFrameLevel(parent:GetFrameLevel() + 60)
+	-- Over the upgrades and the last levels, so the levels you shop for and the shopping list stay in view.
 	popover:SetWidth(slotPopoverWidth)
+	popover:SetPoint("TOPRIGHT", card)
+	popover:SetPoint("BOTTOMRIGHT", card)
 	popover:EnableMouse(true)
 	Style.Popover(popover)
 	Style.Border(popover, "white", 0.09)
@@ -950,7 +949,7 @@ local function buildSlotPopover(parent, handlers)
 	end
 	captions[1]:SetPoint("TOPLEFT", 16, -104)
 	captions[2]:SetPoint("TOPLEFT", 16 + levelColumn + 12, -104)
-	captions[4]:SetPoint("TOPRIGHT", -26, -104)
+	captions[4]:SetPoint("TOPRIGHT", -26 - markColumn, -104)
 	local captionLine = Style.Hairline(popover)
 	captionLine:SetPoint("TOPLEFT", 0, -126)
 	captionLine:SetPoint("TOPRIGHT", 0, -126)
@@ -1023,6 +1022,8 @@ local function buildSlotPopover(parent, handlers)
 		row.upgrade = Style.Text(row, Style.size.body, "upgradeSmall", true)
 		row.cost = Style.Wrap(Style.Text(row, Style.size.body, "text", true))
 		row.cost:SetJustifyH("RIGHT")
+		-- A plus to pick the piece, a gold check on a picked one; the click is the whole row's.
+		row.mark = Style.PickMark(row, markSize)
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 		row:SetScript("OnClick", function(self, button)
 			if button == "RightButton" then searchOptionAtAuction(self.option, self.band) return end
@@ -1043,7 +1044,7 @@ local function buildSlotPopover(parent, handlers)
 		rows[index] = row
 		return row
 	end
-	-- A folded gap: a thin line with a centered pill, "7 pieces" and the best hidden upgrade.
+	-- A fold: a thin line with a centered pill that says what it holds.
 	local function foldAt(index)
 		local fold = folds[index]
 		if fold then return fold end
@@ -1093,7 +1094,7 @@ local function buildSlotPopover(parent, handlers)
 	-- Lays out one piece row at y; returns its height.
 	local function layoutRow(row, look, width, y, parentFrame)
 		local textLeft = levelColumn + 12 + rowIconSize + 12
-		local upgradeLeft = width - costColumn - 16 - upgradeBarWidth - 8 - upgradeTextWidth
+		local upgradeLeft = width - markColumn - costColumn - 16 - upgradeBarWidth - 8 - upgradeTextWidth
 		local textWidth = upgradeLeft - 16 - textLeft
 		row.choice, row.option, row.band, row.extraLines = look.choice, look.option, look.band, look.extraLines
 		if row:GetParent() ~= parentFrame then row:SetParent(parentFrame) end
@@ -1191,7 +1192,11 @@ local function buildSlotPopover(parent, handlers)
 		row.cost:SetText(look.cost)
 		row.cost:SetWidth(costColumn)
 		row.cost:ClearAllPoints()
-		row.cost:SetPoint("RIGHT", row, "TOPRIGHT", -8, -middle)
+		row.cost:SetPoint("RIGHT", row, "TOPRIGHT", -8 - markColumn, -middle)
+		row.mark:ClearAllPoints()
+		row.mark:SetPoint("RIGHT", row, "TOPRIGHT", -6, -middle)
+		row.mark:SetShown(not (look.choice.isTicked and look.choice.entry.isWorn))
+		row.mark:SetPicked(look.choice.isTicked)
 		return height
 	end
 
@@ -1240,17 +1245,14 @@ local function buildSlotPopover(parent, handlers)
 		suggestionBox:SetHeight(8 + 36 * #(matches or {}))
 	end
 
-	-- info: rowKey, title, icon, quality, items ({ kind = "row", look } or { kind = "fold", groupKey, count, hint } or
-	-- { kind = "group", groupKey, looks }), scrollToKey; left: the popover's left edge in the parent.
+	-- info: rowKey, title, icon, quality, items ({ kind = "row", look } or { kind = "fold", groupKey, label } or
+	-- { kind = "group", groupKey, label, looks }), scrollToKey.
 	local drawnRowKey
-	function popover.Open(info, left)
+	function popover.Open(info)
 		popover.title:SetText(info.title:upper())
 		popover.icon:SetIcon(info.icon, info.quality)
-		popover:ClearAllPoints()
-		popover:SetPoint("TOPLEFT", parent, "TOPLEFT", left, 0)
-		popover:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", left, 0)
 		local width = slotPopoverWidth - 20
-		local upgradeLeft = width - costColumn - 16 - upgradeBarWidth - 8 - upgradeTextWidth
+		local upgradeLeft = width - markColumn - costColumn - 16 - upgradeBarWidth - 8 - upgradeTextWidth
 		captions[3]:ClearAllPoints()
 		captions[3]:SetPoint("TOPLEFT", 6 + upgradeLeft + upgradeBarWidth / 2 - 26, -104)
 		local y, rowCount, foldCount, groupCount, scrollY = 0, 0, 0, 0, nil
@@ -1274,17 +1276,8 @@ local function buildSlotPopover(parent, handlers)
 				fold:SetWidth(width)
 				local button = fold.button
 				button.groupKey = item.groupKey
-				button.label:SetText(item.count == 1 and "1 piece" or (item.count .. " pieces"))
-				button.hint:SetShown(item.hint ~= nil)
-				local buttonWidth = 30 + textWidthOf(measure, button.label:GetText()) + 14
-				if item.hint then
-					button.hint:SetText(percentText(item.hint, item.hintUpgrade))
-					Style.SetTextColor(button.hint, upgradeColor(item.hint))
-					button.hint:ClearAllPoints()
-					button.hint:SetPoint("LEFT", 30 + textWidthOf(measure, button.label:GetText()) + 8, 0)
-					buttonWidth = buttonWidth + textWidthOf(measure, button.hint:GetText()) + 8
-				end
-				button:SetWidth(buttonWidth)
+				button.label:SetText(item.label)
+				button:SetWidth(30 + textWidthOf(measure, item.label) + 14)
 				y = y + foldHeight
 			else
 				groupCount = groupCount + 1
@@ -1307,8 +1300,7 @@ local function buildSlotPopover(parent, handlers)
 				placed[#placed + 1] = { frame = group, y = groupTop, isGroup = true }
 				local button = group.button
 				button.groupKey = item.groupKey
-				button.label:SetText(#item.looks == 1 and "1 piece" or (#item.looks .. " pieces"))
-				button.hint:Hide()
+				button.label:SetText(item.label)
 				button:SetWidth(30 + textWidthOf(measure, button.label:GetText()) + 14)
 				button:Show()
 				button:SetFrameLevel(list:GetFrameLevel() + 10)
@@ -1427,6 +1419,153 @@ local function searchablePieces(ownership)
 	return pieces
 end
 
+-- How an upgrade at AH reads, here and in the mini planner: name, quality, slotLabel, gainText, gainColor and priceText.
+-- "New": nothing on in that slot. A picked piece AH no longer has: "None".
+function Planner.AuctionUpgradeLook(offer, classFile)
+	local nameText, quality = entryName(offer.entry)
+	return { name = nameText or "", quality = quality, slotLabel = offer.slot == "Ranged" and (classFile == "HUNTER" and "Ranged" or "Wand") or rowLabel(offer.rowKey),
+		gainText = offer.isNew and "New" or percentText(offer.percent, offer.upgrade), gainColor = upgradeColor(offer.percent),
+		priceText = offer.price and Style.GoldText(offer.price) or Style.Colorize("amber", "None") }
+end
+-- The game's tooltip of a listing's suffix, and the search by its full name, for the mini planner too.
+Planner.ShowGearOptionTooltip, Planner.SearchGearOption = showOptionTooltip, searchOptionAtAuction
+
+-- The upgrades at AH beside the timeline, a row per slot on the timeline's lines (Planner.AuctionUpgrades): the piece, the
+-- slot's other upgrades, how much better it is, its price, and a plus to pick it. handlers: Toggle(offer), OpenSlot(rowKey, entryKey).
+local upgradesWidth, upgradePriceWidth, upgradeMarkSize = 604, 74, 26
+local function buildAuctionUpgrades(parent, handlers)
+	local column = CreateFrame("Frame", nil, parent)
+	column:SetWidth(upgradesWidth)
+	local divider = Style.Fill(column, "BACKGROUND", "white", 0.1)
+	divider:SetWidth(1)
+	divider:SetPoint("TOPLEFT", 0, 12)
+	divider:SetPoint("BOTTOMLEFT", 0, -12)
+	column.caption = Style.Caption(column, "Upgrades at AH")
+	column.caption:SetPoint("LEFT", column, "TOPLEFT", 16, -timelineAxisHeight / 2)
+	local captionArea = CreateFrame("Frame", nil, column)
+	captionArea:SetAllPoints(column.caption)
+	captionArea:EnableMouse(true)
+	Style.SetTooltip(captionArea, function()
+		return "Upgrades at AH", "The best buy per slot for the levels you shop for, against what you wear: the cheapest piece with at least two thirds of the best upgrade your gold can buy. Never a quest or a drop."
+	end)
+	column.empty = Style.Wrap(Style.Text(column, Style.size.body, "textDim"))
+	column.empty:SetPoint("TOPLEFT", 16, -timelineAxisHeight - 16)
+	column.empty:SetWidth(upgradesWidth - 32)
+	local measure = Style.Text(column, Style.size.body)
+	measure:Hide()
+	local measureCaption = Style.Text(column, Style.size.caption)
+	measureCaption:Hide()
+	local longestNameRoom
+	local rows = {}
+	local function rowAt(index)
+		local row = rows[index]
+		if row then return row end
+		row = CreateFrame("Button", nil, column)
+		row.isAuctionUpgradeRow = true
+		row:SetSize(upgradesWidth - 8, timelineRowHeight)
+		Style.AddHighlight(row, 0.05)
+		row.icon = Style.Icon(row, 22)
+		row.icon:SetPoint("LEFT", 8, 0)
+		row.level = Style.Text(row, Style.size.body, "textDim")
+		row.level:SetPoint("LEFT", 38, 0)
+		row.name = Style.Text(row, Style.size.body)
+		row.name:SetPoint("LEFT", 64, 0)
+		row.mark = Style.PickMark(row, upgradeMarkSize, true)
+		row.mark:SetPoint("RIGHT", -2, 0)
+		Style.AddHighlight(row.mark, 0.12)
+		row.mark:SetScript("OnClick", function()
+			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+			handlers.Toggle(row.offer)
+		end)
+		keepRowLit(row.mark, row)
+		row.price = Style.Text(row, Style.size.body, "text")
+		row.price:SetJustifyH("RIGHT")
+		row.price:SetWidth(upgradePriceWidth)
+		row.price:SetPoint("RIGHT", -upgradeMarkSize - 12, 0)
+		row.gain = Style.Text(row, Style.size.body, "upgradeSmall", true)
+		row.gain:SetJustifyH("RIGHT")
+		row.gain:SetWidth(upgradeTextWidth)
+		row.gain:SetPoint("RIGHT", row.price, "LEFT", -6, 0)
+		row.trackFrame = CreateFrame("Frame", nil, row)
+		row.trackFrame:SetHeight(8)
+		row.trackFrame:SetPoint("RIGHT", row.gain, "LEFT", -6, 0)
+		row.track = Style.RoundedFill(row.trackFrame, 4)
+		row.track:SetColor("white", 0.07)
+		row.bar = Style.Fill(row.trackFrame, "BORDER", "upgradeSmall", 1)
+		row.bar:SetHeight(8)
+		row.bar:SetPoint("LEFT")
+		row.more = Style.Text(row, Style.size.caption, "textDim")
+		row.more:SetPoint("RIGHT", row.trackFrame, "LEFT", -10, 0)
+		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		row:SetScript("OnClick", function(self, button)
+			if button == "RightButton" then searchOptionAtAuction(self.offer.option) return end
+			if IsModifiedClick() then HandleModifiedItemClick(itemLink(self.offer.entry.item.itemID)) return end
+			handlers.OpenSlot(self.offer.rowKey, self.offer.entry.key)
+		end)
+		row:HookScript("OnEnter", function(self)
+			showOptionTooltip(self, self.offer.option, self.offer.entry.item, "ANCHOR_LEFT")
+			Style.AddTooltipBlock({ { string.format("%+.1f %s", self.offer.upgrade, self.offer.isByDps and "DPS" or self.unit), nil, upgradeColor(self.offer.percent) } })
+		end)
+		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		row.line = Style.Hairline(row)
+		row.line:SetPoint("BOTTOMLEFT")
+		row.line:SetPoint("BOTTOMRIGHT")
+		rows[index] = row
+		return row
+	end
+	-- The widest name and "+N more" seen: the bars only get narrower while prices come in, so nothing moves back and forth.
+	local longestName, longestMore = 0, 0
+	-- byRow: Planner.AuctionUpgrades; unit: what the score counts in; emptyText: shown when no slot has one.
+	function column.Draw(byRow, unit, emptyText, money)
+		local rowCount = 0
+		for _, offer in pairs(byRow) do
+			local nameText = entryName(offer.entry)
+			longestName = math.max(longestName, nameText and textWidthOf(measure, nameText) or 0)
+			if offer.moreCount > 0 then longestMore = math.max(longestMore, textWidthOf(measureCaption, "+" .. offer.moreCount .. " more") + 10) end
+		end
+		-- The bar takes what the longest name leaves.
+		local barWidth = math.floor(upgradesWidth - 8 - 64 - longestName - longestMore - 16 - upgradeTextWidth - upgradePriceWidth - upgradeMarkSize - 24)
+		barWidth = math.min(110, barWidth)
+		function longestNameRoom(width)
+			return upgradesWidth - 8 - 64 - longestMore - 16 - upgradeTextWidth - upgradePriceWidth - upgradeMarkSize - 24 - math.max(1, width)
+		end
+		for rowIndex, rowKey in ipairs(allRowKeys) do
+			local offer = byRow[rowKey]
+			if offer then
+				rowCount = rowCount + 1
+				local row = rowAt(rowCount)
+				row.offer, row.unit = offer, unit
+				row:Show()
+				row:ClearAllPoints()
+				row:SetPoint("TOPLEFT", 8, -timelineAxisHeight - (rowIndex - 1) * timelineRowHeight)
+				local look = Planner.AuctionUpgradeLook(offer)
+				row.icon:SetIcon(C_Item.GetItemIconByID(offer.entry.item.itemID), look.quality)
+				row.level:SetText(tostring(offer.start))
+				row.name:SetText(look.name)
+				setQualityColor(row.name, look.quality)
+				-- Names are never cut: a very long one takes the place of its "+N more".
+				local isMoreShown = offer.moreCount > 0 and longestNameRoom(barWidth) >= textWidthOf(measure, look.name)
+				row.more:SetText(isMoreShown and ("+" .. offer.moreCount .. " more") or "")
+				row.gain:SetText(look.gainText)
+				Style.SetTextColor(row.gain, look.gainColor)
+				-- No room for a bar beside a very long name: the number says it.
+				row.trackFrame:SetWidth(math.max(1, barWidth))
+				row.trackFrame:SetAlpha(barWidth >= 24 and 1 or 0)
+				row.bar:SetWidth(math.max(2, barWidth * math.min(1, offer.percent)))
+				local rgb = Style.color[look.gainColor]
+				row.bar:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
+				row.price:SetText(look.priceText)
+				Style.SetTextColor(row.price, offer.price and money and offer.price > money and "redHi" or "text")
+				row.mark:SetPicked(offer.isPicked)
+			end
+		end
+		for index = rowCount + 1, #rows do rows[index]:Hide() end
+		column.empty:SetShown(rowCount == 0)
+		column.empty:SetText(emptyText)
+	end
+	return column
+end
+
 function Planner.BuildGearTab(panel)
 	-- On top: the plan's gear, the upgrades from wowsims (UpgradesView.lua), or every enchant to pick and buy
 	-- (EnchantShopView.lua). The pick is kept.
@@ -1450,26 +1589,17 @@ function Planner.BuildGearTab(panel)
 	emptyCard:SetPoint("BOTTOMRIGHT")
 
 	local actions = {}
-	-- The open slot popover: { rowKey, focusKey, shownKeys, openGroups, runs, left }; the open enchant popover:
-	-- { slotName, anchor }. Neither is saved. shownKeys: the ticked pieces; an untick folds a piece away with the other
-	-- unticked ones. openGroups: the pieces of the opened gaps, so a gap stays open when a tick splits it or an untick joins it.
+	-- The open slot popover: { rowKey, focusKey, shownKeys, openGroups }; the open enchant popover: { slotName, anchor }.
+	-- Neither is saved. shownKeys: the rows outside the folds, fixed while it is open, so a pick never moves a row.
+	-- openGroups: the opened folds.
 	local slotState, enchantState
 	local slotPopover, enchantPopover
 	local function closeAll()
 		slotState, enchantState = nil, nil
 	end
-	-- The popover stands beside the click: right of it when it fits, else left of it.
-	local function popoverLeft()
-		local scale = panel:GetEffectiveScale()
-		local cursorX = GetCursorPosition() / scale - (panel:GetLeft() or 0)
-		local panelWidth = panel:GetWidth()
-		local left = cursorX + 16
-		if left + slotPopoverWidth > panelWidth then left = cursorX - 16 - slotPopoverWidth end
-		return math.max(0, math.min(panelWidth - slotPopoverWidth, left))
-	end
 	local function openSlot(rowKey, focusKey)
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-		slotState = { rowKey = rowKey, focusKey = focusKey, openGroups = {}, left = popoverLeft(), isScrollPending = true }
+		slotState = { rowKey = rowKey, focusKey = focusKey, openGroups = {}, isScrollPending = true }
 		enchantState = nil
 		Planner.RefreshWindow()
 	end
@@ -1495,8 +1625,17 @@ function Planner.BuildGearTab(panel)
 	end
 	local shopping = Planner.BuildShoppingColumn(shoppingCard, actions, measures)
 	shopping.SetFooterBeside(shoppingFooterWidth)
-	local checkButton = Style.Button(shoppingCard, "Check AH", "secondary", function() shoppingCard.onCheck() end, "auction")
-	checkButton:SetPoint("TOPRIGHT", -16, -12)
+	local upgradeHandlers = { OpenSlot = openSlot }
+	function upgradeHandlers.Toggle(offer)
+		Planner.ToggleAuctionUpgrade(plannedGUID, offer)
+		Planner.RefreshWindow()
+	end
+	local auctionUpgrades = buildAuctionUpgrades(timelineCard, upgradeHandlers)
+	auctionUpgrades:SetPoint("TOPRIGHT", -12, -12)
+	auctionUpgrades:SetPoint("BOTTOMRIGHT", -12, 12)
+	-- One Check AH for both: it searches the upgrades and what you picked.
+	local checkButton = Style.Button(auctionUpgrades, "Check AH", "secondary", function() shoppingCard.onCheck() end, "auction", 28)
+	checkButton:SetPoint("TOPRIGHT")
 	Style.SetTooltip(checkButton, function() return "Check AH", shoppingCard.checkTooltip end)
 	local barState
 
@@ -1779,12 +1918,6 @@ function Planner.BuildGearTab(panel)
 	-- The Enchant shop is built at its first show: most visits never open it.
 	local shopView, drawShop, upgradesView, drawUpgrades
 
-	local function rowTicksOf(rowKey)
-		local planSettings = Planner.PlanSettings(plannedGUID)
-		planSettings.gearTicks = planSettings.gearTicks or {}
-		planSettings.gearTicks[rowKey] = planSettings.gearTicks[rowKey] or {}
-		return planSettings.gearTicks[rowKey]
-	end
 	local timelineHandlers = {}
 	function timelineHandlers.PickLevel(level)
 		closeAll()
@@ -1806,14 +1939,9 @@ function Planner.BuildGearTab(panel)
 		slotState = nil
 		Planner.RefreshWindow()
 	end
-	-- A tick that matches the default again is no longer saved.
 	function popoverHandlers.Toggle(choice)
 		if not slotState then return end
-		local rowTicks = rowTicksOf(slotState.rowKey)
-		local isTicked = not choice.isTicked
-		if isTicked == (choice.entry.isDefault == true) then rowTicks[choice.entry.key] = nil else rowTicks[choice.entry.key] = isTicked end
-		if slotState.shownKeys then slotState.shownKeys[choice.entry.key] = isTicked or nil end
-		Planner.planVersion = Planner.planVersion + 1
+		Planner.ToggleGearTick(plannedGUID, slotState.rowKey, choice.entry, not choice.isTicked)
 		Planner.RefreshWindow()
 	end
 	-- The AH or Craft choice of a piece, saved per planned character and the piece's first level (Planner.GearPickKey).
@@ -1822,11 +1950,13 @@ function Planner.BuildGearTab(panel)
 		planSettings.keptGear = planSettings.keptGear or {}
 		planSettings.keptGear[Planner.GearPickKey(choice.start, choice.entry.item)] = optionKey
 		Planner.planVersion = Planner.planVersion + 1
+		-- How to get it is a pick of the piece too.
+		if not choice.isTicked then Planner.ToggleGearTick(plannedGUID, slotState.rowKey, choice.entry, true) end
 		Planner.RefreshWindow()
 	end
 	local function setGroupOpen(groupKey, isOpen)
 		if not slotState then return end
-		for _, key in ipairs(slotState.runs and slotState.runs[groupKey] or {}) do slotState.openGroups[key] = isOpen or nil end
+		slotState.openGroups[groupKey] = isOpen or nil
 		Planner.RefreshWindow()
 	end
 	function popoverHandlers.Unfold(groupKey) setGroupOpen(groupKey, true) end
@@ -1851,7 +1981,7 @@ function Planner.BuildGearTab(panel)
 		Planner.RefreshWindow()
 		return true
 	end
-	slotPopover = buildSlotPopover(panel, popoverHandlers)
+	slotPopover = buildSlotPopover(panel, timelineCard, popoverHandlers)
 	local addField = slotPopover.addField
 	local addOwnership
 	-- A link or "item:123" in the field adds that piece; a typed name lists the matching pieces of the slot.
@@ -1964,7 +2094,7 @@ function Planner.BuildGearTab(panel)
 		local extraLines = {}
 		if choice.upgrade and choice.above then
 			local weights = context.timeline.bands[choice.bandIndex].weights or ownership.weights
-			extraLines[1] = { string.format("%+.1f %s", choice.upgrade, scoreUnit(weights)) .. " than " .. (entryName(choice.above.entry) or ""),
+			extraLines[1] = { string.format("%+.1f %s", choice.upgrade, choice.isByDps and "DPS" or scoreUnit(weights)) .. " than " .. (entryName(choice.above.entry) or ""),
 				nil, choice.percent and upgradeColor(choice.percent) or "textDim" }
 		end
 		if craft then
@@ -1978,66 +2108,61 @@ function Planner.BuildGearTab(panel)
 		return { choice = choice, option = option, band = context.band, nameText = nameText, quality = quality, chips = chips, tier = tier,
 			segments = segments, subText = isOtherSource and source.text or nil, cost = cost, extraLines = extraLines, price = price }
 	end
-	-- The popover's items: the shown rows, and each gap between them folded behind its pill or open in its group.
+	-- A piece of the shopping range to show without a pick: one to buy, or to craft with the profession, that a band of the
+	-- range lists and that beats what you wear (with nothing on: any that scores).
+	local function isRangeUpgrade(look, context)
+		local choice, option = look.choice, look.option
+		if option.place or look.tier or choice.start > context.rangeTo then return false end
+		if not option.isSold and (option.source or {}).kind == "crafted" and not context.ownership.professionRanks[option.source.profession] then return false end
+		local isListed = Planner.IsGearListedInRange(choice.entry, context.timeline.bands, context.rangeFrom, context.rangeTo)
+		if choice.percent then return isListed and choice.percent >= 0.005 end
+		return isListed and (choice.score > 0 or choice.entry.item.dps ~= nil)
+	end
+	-- The popover's items: the shown rows, then the folds, each behind its pill or open in its group.
 	local function slotPopoverInfo(context)
 		local timeline = context.timeline
 		local row = timeline.byKey[slotState.rowKey]
-		local choices = row and Planner.GearRowChoices(timeline, row, context.ticks[slotState.rowKey]) or {}
+		local choices = row and Planner.GearRowChoices(timeline, row, context.ticks[slotState.rowKey], context.plan.level) or {}
+		local looks = {}
+		for index, choice in ipairs(choices) do looks[index] = rowLook(choice, context) end
 		if not slotState.shownKeys then
+			-- What you wear, what you picked, and the upgrades of the shopping range you can buy or craft. The rest folds.
 			slotState.shownKeys = {}
-			for _, choice in ipairs(choices) do
-				if choice.isTicked then slotState.shownKeys[choice.entry.key] = true end
+			for _, look in ipairs(looks) do
+				if look.choice.isTicked or isRangeUpgrade(look, context) then slotState.shownKeys[look.choice.entry.key] = true end
 			end
 			if not slotState.focusKey then
 				local block = Planner.GearBlockAt(context.blocksByRow[slotState.rowKey] or {}, context.level)
 				slotState.focusKey = block and block.entry.key
 			end
 		end
-		local looks = {}
-		for index, choice in ipairs(choices) do looks[index] = rowLook(choice, context) end
 		-- Best value: the most upgrade per gold of the pieces to get.
 		local best, bestValue
 		for _, look in ipairs(looks) do
 			local upgrade = look.choice.upgrade
-			if look.price and look.price > 0 and upgrade and upgrade > 0.05 and (not bestValue or upgrade / look.price > bestValue) then
+			if look.choice.start <= context.rangeTo and look.price and look.price > 0 and upgrade and upgrade > 0.05 and (not bestValue or upgrade / look.price > bestValue) then
 				best, bestValue = look, upgrade / look.price
 			end
 		end
 		if best then table.insert(best.chips, 1, { "gold", "Best value" }) end
-		local items, run = {}, nil
-		slotState.runs = {}
-		local function closeRun()
-			if not run then return end
-			local keys, isOpen = {}, false
-			for _, look in ipairs(run.looks) do
-				keys[#keys + 1] = look.choice.entry.key
-				isOpen = isOpen or slotState.openGroups[look.choice.entry.key] ~= nil
-			end
-			slotState.runs[run.key] = keys
-			if isOpen then
-				items[#items + 1] = { kind = "group", groupKey = run.key, looks = run.looks }
-			else
-				local hint, hintUpgrade
-				for _, look in ipairs(run.looks) do
-					local percent, upgrade = look.choice.percent, look.choice.upgrade
-					-- Only a piece you can buy or craft: a quest or drop upgrade would promise what the defaults skip.
-					if not look.tier and percent and percent >= 0.005
-						and (not hint or percent > hint or (percent == hint and upgrade > hintUpgrade)) then hint, hintUpgrade = percent, upgrade end
-				end
-				items[#items + 1] = { kind = "fold", groupKey = run.key, count = #run.looks, hint = hint, hintUpgrade = hintUpgrade }
-			end
-			run = nil
-		end
+		-- The shown rows by level, then the folds: weaker pieces of these levels, quests and drops, later levels.
+		local items = {}
+		local folds = { weaker = {}, hard = {}, later = {} }
 		for _, look in ipairs(looks) do
 			if slotState.shownKeys[look.choice.entry.key] then
-				closeRun()
 				items[#items + 1] = { kind = "row", look = look }
 			else
-				run = run or { key = look.choice.entry.key, looks = {} }
-				table.insert(run.looks, look)
+				table.insert(look.choice.start > context.rangeTo and folds.later or look.tier and folds.hard or folds.weaker, look)
 			end
 		end
-		closeRun()
+		local function addFold(groupKey, label)
+			if #folds[groupKey] == 0 then return end
+			items[#items + 1] = { kind = slotState.openGroups[groupKey] and "group" or "fold", groupKey = groupKey, looks = folds[groupKey],
+				label = #folds[groupKey] .. " " .. label }
+		end
+		addFold("weaker", "weaker")
+		addFold("hard", #folds.hard == 1 and "quest or drop" or "quests and drops")
+		addFold("later", "from level " .. context.rangeTo + 1)
 		local block = Planner.GearBlockAt(context.blocksByRow[slotState.rowKey] or {}, context.level)
 		local iconItemID = block and block.entry.item.itemID
 		local scrollToKey = slotState.isScrollPending and slotState.focusKey or nil
@@ -2105,40 +2230,21 @@ function Planner.BuildGearTab(panel)
 		local ownership = Planner.CollectOwnership(plan)
 		addOwnership = ownership
 		ownerName = plan.character and Planner.CharacterName(plan.character)
-		plannedGUID = plan.characterGUID
-		local firstLevel, lastLevel = bands[1].minLevel, bands[#bands].maxLevel
-		local nowLevel = math.max(firstLevel, math.min(lastLevel, plan.level))
-		local level = math.max(firstLevel, math.min(lastLevel, windowState.gearLevel or nowLevel))
-		local planSettings = Planner.PlanSettings(plannedGUID)
-		local ticks = planSettings.gearTicks or noTicks
-		local extras = Planner.GearExtras(ownership, planSettings.gearAdded, planSettings.gearTicks)
+		plannedGUID = Planner.GearPlanKey(plan)
+		local shop = Planner.GearShopping(plan)
+		local firstLevel, lastLevel, nowLevel, level = shop.firstLevel, shop.lastLevel, shop.level, shop.pickedLevel
+		local planSettings, ticks, extras = Planner.PlanSettings(plannedGUID), shop.ticks, shop.extras
 		local band = Planner.LevelBand(bands, level, ticks, extras)
-		-- The shopping list, the enchants and Check AH cover your level up to the picked one; a level at or below yours alone.
-		local shopFrom, shopTo = level > nowLevel and nowLevel or level, level
-		local range = Planner.GearRange(bands, shopFrom, shopTo, ticks, extras, ownership)
-		local rangeKey = shopFrom .. ":" .. shopTo
-		local enchantChoices = Planner.GearEnchantChoices(planSettings)
-		local enchantRows = Planner.GearEnchantRows(range, ownership, enchantChoices, planSettings.enchantSkips or {})
-		local favor = Planner.PlanFavor(plan)
+		local shopFrom, shopTo, range, enchantRows = shop.from, shop.to, shop.range, shop.enchantRows
+		local enchantChoices, favor = Planner.GearEnchantChoices(planSettings), Planner.PlanFavor(plan)
+		local timeline, blocksByRow = shop.timeline, shop.blocksByRow
 
-		-- Check AH: every piece, reagent and kit of the range, with the planner's own searches; the progress on the button.
-		local isChecking = false
-		local answered, total = Planner.GearCheckProgress("gear:" .. rangeKey)
-		if answered and answered < total then
-			isChecking = true
-			checkButton:SetLabel("Checking " .. answered .. " / " .. total)
-		else
-			checkButton:SetLabel("Check AH")
-		end
-		local requests = Planner.GearCheckRequests(range, ownership, enchantRows)
-		local checkBlocker = not Planner.isAuctionHouseOpen and "Open the Auction House"
-			or #requests.itemIDs + #requests.browses == 0 and "Nothing to check for these levels" or nil
-		checkButton:SetEnabled(checkBlocker == nil and not isChecking)
-		shoppingCard.checkTooltip = checkBlocker or string.format("Searches %d %s and %s.", #requests.itemIDs, #requests.itemIDs == 1 and "item" or "items",
-			#requests.browses == 1 and "browses 1 slot" or ("browses " .. #requests.browses .. " slots"))
-		function shoppingCard.onCheck()
-			if Planner.StartGearCheck(requests, "gear:" .. rangeKey) then Planner.RefreshWindow() end
-		end
+		-- Check AH: every piece, reagent and kit of the range and its upgrades, with the planner's own searches; the progress
+		-- on the button.
+		local check = Planner.GearCheckState(shop)
+		checkButton:SetLabel(check.label)
+		checkButton:SetEnabled(check.isEnabled)
+		shoppingCard.checkTooltip, shoppingCard.onCheck = check.tooltip, check.Start
 
 		-- The enchants: a row per slot with a choice; "Enchant" offers the range's other slots that take one.
 		showEnchantRows(enchantRows)
@@ -2183,25 +2289,25 @@ function Planner.BuildGearTab(panel)
 		end
 		local openRowKey = slotState and slotState.rowKey
 
-		-- The timeline: every slot over 20 levels from a level before yours.
-		local timeline = Planner.GearTimeline(bands, extras)
+		-- The timeline: every slot over 12 levels from a level before yours.
 		local from = math.max(firstLevel, math.min(lastLevel - timelineLevels + 1, windowState.gearTimelineFrom or (nowLevel - 1)))
 		windowState.gearTimelineFrom = from
-		local blocksByRow = Planner.GearAllBlocks(timeline, ticks)
 		local timelineRows = {}
 		for _, rowKey in ipairs(allRowKeys) do timelineRows[#timelineRows + 1] = { key = rowKey, blocks = blocksByRow[rowKey] or {} } end
-		local timelineWidth = panel:GetWidth() - 24
+		local timelineWidth = panel:GetWidth() - 24 - upgradesWidth - 8
 		local timelineHeight = timelineView.Draw({ rows = timelineRows, from = from, firstLevel = firstLevel, lastLevel = lastLevel, nowLevel = nowLevel,
 			pickedLevel = level, rangeFrom = shopFrom, rangeTo = shopTo, openRowKey = openRowKey, blocksVersion = tostring(blocksByRow) .. tostring(ownership),
 			isOwned = function(entry) return entry.link ~= nil or Planner.IsGearOwned(entry.item, ownership) end }, timelineWidth)
 		timelineView:SetSize(timelineWidth, timelineHeight)
 		timelineCard:SetHeight(timelineHeight + 24)
+		auctionUpgrades.Draw((Planner.AuctionUpgrades(shop)), scoreUnit(band.weights or ownership.weights),
+			Planner.isAuctionHouseOpen and "Nothing better at AH for these levels, or no prices yet." or "Nothing better in the last AH prices for these levels.", shop.money)
 
 		-- The open slot popover.
 		if slotState then
 			local context = { timeline = timeline, ticks = ticks, blocksByRow = blocksByRow, level = level, ownership = ownership, favor = favor,
-				plan = plan, band = band }
-			slotPopover.Open(slotPopoverInfo(context), slotState.left)
+				plan = plan, band = band, rangeFrom = shopFrom, rangeTo = shopTo }
+			slotPopover.Open(slotPopoverInfo(context))
 		else
 			slotPopover.Close()
 		end
@@ -2211,7 +2317,7 @@ function Planner.BuildGearTab(panel)
 		barState = Planner.BuyActionBarState(rows)
 		local bankNote = not ownership.bankSavedAt and (ownerName and (ownerName .. "'s bank is not saved yet.") or "Bank not seen yet: open your bank once.")
 		shopping.ShowRows(rows, barState, { stock = ownership, cardWidth = shoppingCard:GetWidth(), isOwnPlan = plan.character == nil,
-			titleTooltipTitle = shopFrom == shopTo and ("The ticked pieces of level " .. shopTo) or ("The ticked pieces of levels " .. shopFrom .. " to " .. shopTo),
+			titleTooltipTitle = shopFrom == shopTo and ("Your picks of level " .. shopTo) or ("Your picks of levels " .. shopFrom .. " to " .. shopTo),
 			titleTooltip = "Less what your bags, bank and mail hold." .. (bankNote and ("\n" .. bankNote) or "") })
 	end
 end

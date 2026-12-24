@@ -33,6 +33,12 @@ function Planner.PlanSettings(guid)
 	return plans[guid]
 end
 
+-- Whose gear picks a plan has: the planned character's, or a class plan's own ("class:ROGUE"), so what you look at for a
+-- class never lands on your character's list. Nil for this character.
+function Planner.GearPlanKey(plan)
+	return plan.characterGUID or (plan.isClassPlan and "class:" .. plan.classFile) or nil
+end
+
 -- Per logged-in character: what the window showed when it closed, so it opens the same way after a close or
 -- a reload. A step or band is kept by what it is, not by its place in the list, so new data cannot shift it.
 function Planner.WindowState()
@@ -817,6 +823,12 @@ function Planner.ShowConsumables()
 	Planner.SelectTab(consumablesTabIndex)
 end
 
+-- The window on Gear, its timeline: from the mini planner's Gear view.
+function Planner.ShowGear()
+	Planner.WindowState().gearView = "gear"
+	Planner.SelectTab(gearTabIndex)
+end
+
 -- The window on Gear, Upgrades, with the steps to run the sims open: from the upgrade notice.
 function Planner.ShowUpgradeSteps()
 	if not mainFrame then createMainFrame() end
@@ -925,7 +937,8 @@ function Planner.ShownTabReads(reasons)
 	local tabReasons, miniReasons = tabDefinitions[selectedTabIndex].reasons, tabDefinitions[professionsTabIndex].reasons
 	for reason in pairs(reasons) do
 		-- The mini planner's AH view lists the Selling rows too.
-		if sharedReasons[reason] or (isWindowShown and tabReasons[reason]) or (isMiniShown and (miniReasons[reason] or reason == "selling" or reason == "sellingAction")) then return true end
+		if sharedReasons[reason] or (isWindowShown and tabReasons[reason]) or (isMiniShown and (miniReasons[reason] or reason == "selling" or reason == "sellingAction"))
+			or (Planner.IsMiniGearShown() and tabDefinitions[gearTabIndex].reasons[reason]) then return true end
 	end
 	return false
 end

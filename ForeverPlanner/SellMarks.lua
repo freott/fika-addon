@@ -140,6 +140,17 @@ local buildNeededItemIDs = Planner.Measured("marks:needed-items", function()
 				end
 			end
 		end
+		-- The gear you picked or added, also bought ahead for a later level: its item, whatever its suffix.
+		local settings = Planner.PlanSettings(plan.characterGUID)
+		for _, rowTicks in pairs(settings.gearTicks or {}) do
+			for entryKey, isTicked in pairs(rowTicks) do
+				local itemID = isTicked and tonumber(entryKey:match("^item:(%d+)$") or entryKey:match("^listing:(%d+):"))
+				if itemID then neededIDs[itemID] = true end
+			end
+		end
+		for _, added in pairs(settings.gearAdded or {}) do
+			for itemID in pairs(added) do neededIDs[itemID] = true end
+		end
 	end
 	-- A Gear enchant choice is a spell id, or "kit:<item id>" (the kit is what you buy).
 	local planSettings = Planner.PlanSettings(plan.characterGUID)
