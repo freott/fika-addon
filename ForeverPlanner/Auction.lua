@@ -375,8 +375,9 @@ local checkedPrices, checkedAt, answeredItemIDs = {}, {}, {}
 -- GetTime() of each item's last answer this AH visit, for the tooltip refetch.
 local answeredAt = {}
 
--- True when the lowest listing changed.
+-- True when the lowest listing changed, or none is listed for the first time.
 local function rememberChecked(itemID, lowest)
+	local isNoneNew = lowest == nil and not select(4, Planner.ItemAuctionPrice(itemID))
 	-- A scan since the last check may have shown another price.
 	local isChanged = lowest ~= lowestListings[itemID] or lowest ~= nil and lowest ~= Planner.ItemAuctionPrice(itemID)
 	if isChanged then notePriceChange(itemID) end
@@ -386,7 +387,7 @@ local function rememberChecked(itemID, lowest)
 	lowestListings[itemID] = lowest
 	checkedPrices[itemID], checkedAt[itemID], answeredItemIDs[itemID], answeredAt[itemID] = lowest or false, time(), true, GetTime()
 	Planner.NoteTrendScanAnswer(itemID)
-	return isChanged or isWatchChanged
+	return isChanged or isWatchChanged or isNoneNew
 end
 
 -- The AH sometimes answers with no results while there are listings; Auctionator then searches again too.
@@ -419,9 +420,11 @@ local function sendQueuedSearches()
 	local priceSort = { { sortOrder = Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } }
 	local index = 1
 	while index <= #searchQueue and auctionHouse.IsThrottledMessageSystemReady() do
-		local keyInfo = auctionHouse.GetItemKeyInfo(auctionHouse.MakeItemKey(searchQueue[index]))
-		-- A quiet search's answer would replace the list Blizzard's buy or sell view shows: it waits.
-		if not keyInfo or quietItemIDs[searchQueue[index]] and Planner.IsAuctionBrowsing() then
+		-- A quiet search waits while a buy or sell view shows: its answer would replace the list there, and AH busy turns
+		-- Create Auction off. GetItemKeyInfo asks AH too for an item not loaded, so it waits as well.
+		local isWaiting = quietItemIDs[searchQueue[index]] and Planner.IsAuctionBrowsing()
+		local keyInfo = not isWaiting and auctionHouse.GetItemKeyInfo(auctionHouse.MakeItemKey(searchQueue[index]))
+		if not keyInfo then
 			index = index + 1
 		else
 			local itemID = table.remove(searchQueue, index)
@@ -456,6 +459,8 @@ local function sendQueuedSearches()
 		end)
 	end
 end
+
+Planner.SendQueuedSearches = sendQueuedSearches
 
 -- A browse with more pages (pages: how many more it may read) asks for the next one while the AH has more; its
 -- answer is then the page's BROWSE_RESULTS_ADDED, or 10 s.
@@ -726,11 +731,12 @@ local function readCommodityListings(itemID)
 	return rememberBuyListings(itemID, listings), isCostChanged
 end
 
--- isQuiet: the Selling checks (Selling.lua), which search every 10 s; their answers redraw only a changed price.
+-- isQuiet: the Selling checks and the prices of a shown list or tab. It waits while a buy or sell view shows, and its
+-- answer redraws only a changed price. It never makes a clicked search that still waits quiet.
 function Planner.SearchLowestListings(itemIDs, isAgain, isQuiet)
 	for _, itemID in ipairs(itemIDs) do
-		quietItemIDs[itemID] = isQuiet or nil
 		if isAgain and answeredItemIDs[itemID] then searchedItemIDs[itemID], answeredItemIDs[itemID] = nil, nil end
+		if not isQuiet then quietItemIDs[itemID] = nil elseif not searchedItemIDs[itemID] then quietItemIDs[itemID] = true end
 		if not searchedItemIDs[itemID] then
 			searchedItemIDs[itemID] = true
 			searchQueue[#searchQueue + 1] = itemID
@@ -945,6 +951,7 @@ local function endOpeningSearch()
 		isQueryItemHooked = true
 		hooksecurefunc(AuctionHouseFrame, "QueryItem", Planner.Measured("hook:AH frame search", noteBlizzardSearch))
 	end
+	Planner.WatchAuctionViews()
 	sendQueuedSearches()
 	Planner.StartSellingChecks()
 end

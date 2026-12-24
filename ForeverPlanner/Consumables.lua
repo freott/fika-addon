@@ -130,7 +130,12 @@ end
 -- The player's own counts for a class (on the planned character, see carrySettings): category name (or "camp:" and the
 -- camp's name) to how many to carry. A count equal to the default is not kept.
 function Planner.CarryCounts(classFile, characterGUID)
-	return carrySettings("carryCounts", classFile, characterGUID, function() return {} end)
+	local counts = carrySettings("carryCounts", classFile, characterGUID, function() return {} end)
+	-- The druid's Food was named Cat food while the plan had only its level 60 band.
+	if classFile == "DRUID" and counts["Cat food"] then
+		counts.Food, counts["Cat food"] = counts.Food or counts["Cat food"], nil
+	end
+	return counts
 end
 
 function Planner.SetCarryCount(classFile, countKey, count, defaultCount, characterGUID)
@@ -145,10 +150,12 @@ end
 -- swaps showed (Planner.SwapCarryRow).
 function Planner.CarryChanges(classFile, characterGUID)
 	local carryChanges = carrySettings("carryChanges", classFile, characterGUID, function() return { removed = {}, added = {} } end)
-	-- The rogue plan had only its level 60 band at first: what was removed then was the level 60 list, so it stays out
-	-- there and the leveling bands start whole. Once per saved plan.
-	if classFile == "ROGUE" and not carryChanges.hasLevelingBands then
+	-- The rogue and druid plans had only their level 60 band at first: what was removed then was the level 60 list, so it
+	-- stays out there and the leveling bands start whole. Once per saved plan.
+	if (classFile == "ROGUE" or classFile == "DRUID") and not carryChanges.hasLevelingBands then
 		carryChanges.hasLevelingBands = true
+		-- The druid's Food was named Cat food then.
+		if carryChanges.removed["Cat food"] then carryChanges.removed["Cat food"], carryChanges.removed.Food = nil, 60 end
 		for countKey in pairs(carryChanges.removed) do
 			if countKey:sub(1, 5) ~= "camp:" then carryChanges.removed[countKey] = 60 end
 		end
@@ -1451,7 +1458,7 @@ function Planner.SellRows(consumablePlan, level, ownership, priceOf, vendorPrice
 	local rows = {}
 	for itemID, count in pairs(ownership.bags) do
 		local entry = consumableEntry(itemID)
-		-- A reagent no plan names is not for sale: the game files mark no class on Maple Seed, Holy Candle or Soul Shard.
+		-- A reagent this plan does not name is not for sale: the game files mark no class on Maple Seed, Holy Candle or Soul Shard.
 		if count > 0 and not kept[itemID] and (outleveled[itemID] or planPicks[itemID] or entry and entry[4] ~= "reagent") then
 			local row = { itemID = itemID, count = count }
 			if outleveled[itemID] then

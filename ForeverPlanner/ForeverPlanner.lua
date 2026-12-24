@@ -749,7 +749,10 @@ local function onEvent(_, event, ...)
 			Planner.RequestCooldownRead()
 			Planner.RequestRefillCheck()
 			-- The AH watch's seconds stood still in the fight.
-			if Planner.isAuctionHouseOpen then Planner.ResumeAuctionWatchSeconds() end
+			if Planner.isAuctionHouseOpen then
+				Planner.ResumeAuctionWatchSeconds()
+				if Planner.isBrowsingEndHeld then Planner.ResumeAfterBrowsing() end
+			end
 			if isStateReadAfterCombat then
 				isStateReadAfterCombat = false
 				requestStateRead(0)

@@ -366,11 +366,12 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The checks while the AH is open
 ----------------------------------------------------------------------------------------------------
--- Sent when the AH takes a message and no search of its own frame waits (Auction.lua), else at the next ready.
+-- Sent when the AH takes a message and no search of its own frame waits (Auction.lua), else at the next ready. While a
+-- buy or sell view shows only for the planner's own post or cancel: AH busy turns Create Auction off.
 local isOwnedQueryDue = false
 local function queryOwned()
 	if not (Planner.isAuctionHouseOpen and C_AuctionHouse.QueryOwnedAuctions) then return end
-	isOwnedQueryDue = Planner.IsBlizzardSearchPending() or not isAuctionReady()
+	isOwnedQueryDue = Planner.IsBlizzardSearchPending() or not isAuctionReady() or Planner.IsAuctionBrowsing() and next(pendingByItem) == nil
 	if not isOwnedQueryDue then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
 end
 
@@ -398,6 +399,26 @@ function Planner.IsAuctionBrowsing()
 		if auctionFrame and isShownFrame(auctionFrame[name]) then return true end
 	end
 	return isShownFrame(AuctionatorSellingFrame)
+end
+
+-- What waited for a buy or sell view goes when it hides: no AH event says so. One frame later, as the next view may show.
+local resumeAfterBrowsing = Planner.Measured("timer:AH view hidden", function()
+	Planner.isBrowsingEndHeld = Planner.isAuctionHouseOpen and InCombatLockdown() or nil
+	if InCombatLockdown() or not Planner.isAuctionHouseOpen or Planner.IsAuctionBrowsing() then return end
+	Planner.SendQueuedSearches()
+	Planner.SellingAuctionReady()
+end)
+Planner.ResumeAfterBrowsing = resumeAfterBrowsing
+local isHideHooked = {}
+function Planner.WatchAuctionViews()
+	local views = { AuctionatorSellingFrame }
+	for _, name in ipairs(listingFrameNames) do views[#views + 1] = AuctionHouseFrame and AuctionHouseFrame[name] end
+	for _, view in pairs(views) do
+		if type(view) == "table" and view.HookScript and not isHideHooked[view] then
+			isHideHooked[view] = true
+			view:HookScript("OnHide", function() C_Timer.After(0, resumeAfterBrowsing) end)
+		end
+	end
 end
 
 -- The AH watch control redraws on its own, at most once per burst of answers; the table waits for its own redraw.

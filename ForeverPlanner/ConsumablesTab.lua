@@ -1391,7 +1391,7 @@ function Planner.BuildConsumablesTab(panel)
 				itemIDs[#itemIDs + 1] = row.camp.itemID
 				for _, part in ipairs(row.reagents) do itemIDs[#itemIDs + 1] = part.reagent.itemID end
 			end
-			Planner.SearchLowestListings(itemIDs)
+			Planner.SearchLowestListings(itemIDs, false, true)
 		end
 		carryGrid:Layout(groups, gridWidth())
 		if band.minLevel ~= carryGrid.bandMinLevel then carryGrid.scroll:ScrollToTop() end

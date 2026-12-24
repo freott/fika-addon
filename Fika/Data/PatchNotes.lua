@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.266.1", date = "2026-12-24", entries = {
+		{ title = "Create Auction works again", author = "Fredrik", text = "The planner's own price searches on Consumables now wait while you sell at AH, so Create Auction no longer says you are doing that too fast.", addons = { "Fika Planner" } },
+		{ title = "Druid gear fixes", author = "Fredrik", text = "Feral druids get better level 60 picks and trinkets, and consumables they removed at 60 show again in the leveling bands.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.266.0", date = "2026-12-24", entries = {
 		{ title = "Priest gear plan", author = "Fredrik", text = "The Gear tab now has a plan for priests, Discipline then Shadow, from level 1 to 60.", addons = { "Fika Planner" } },
 		{ title = "Priest gear plan", author = "Fredrik", text = "The mage and warlock gear plans no longer list pieces from raids that are not in the game.", addons = { "Fika Planner" } },
@@ -94,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.245.0", date = "2026-12-16", entries = {
 		{ title = "Craft cost refetch", author = "Fredrik", text = "Holding Shift on an item at AH fetches fresh reagent prices, with a loader on each reagent until its price comes.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.244.0", date = "2026-12-16", entries = {
-		{ title = "Trends Scan AH", author = "Fredrik", text = "Trends has a Scan AH button that checks only its own items, and old prices show their age in amber.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
 }

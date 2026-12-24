@@ -1866,17 +1866,20 @@ function Planner.EnchantShopSlotLabel(slot) return shopSlotLabels[slot] or slot 
 local shopTargets = { Neck = "Neck", Cloak = "Back", Chest = "Chest", Bracer = "Wrist", Gloves = "Hands", Boots = "Feet", Weapon = "MainHand",
 	["2H Weapon"] = "MainHand", Shield = "OffHand" }
 -- The gear weights of a stat word in an effect ("+7 Agility", "+11 healing, +4 spell damage"); a school's damage
--- ("+7 Fire damage") is its school's weight. Weapon damage counts as DPS at an assumed 2.6 s weapon.
+-- ("+7 Fire damage") is its school's weight. Weapon damage counts as DPS: an amount on
+-- each swing (shopSwingSeconds).
 local shopStatKeys = {
 	Strength = { "ITEM_MOD_STRENGTH_SHORT" }, Agility = { "ITEM_MOD_AGILITY_SHORT" }, Stamina = { "ITEM_MOD_STAMINA_SHORT" },
 	Intellect = { "ITEM_MOD_INTELLECT_SHORT" }, Spirit = { "ITEM_MOD_SPIRIT_SHORT" },
 	["spell power"] = { "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" },
 	["spell damage"] = { "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT", "ITEM_MOD_SPELL_POWER_SHORT" }, healing = { "ITEM_MOD_SPELL_HEALING_DONE_SHORT" },
 	["attack power"] = { "ITEM_MOD_ATTACK_POWER_SHORT" }, ["mana per 5 s"] = { "ITEM_MOD_POWER_REGEN0_SHORT" },
-	Defense = { "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT" }, ["weapon damage"] = { "ITEM_MOD_DAMAGE_PER_SECOND_SHORT", perPoint = 1 / 2.6 },
+	Defense = { "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT" }, ["weapon damage"] = { "ITEM_MOD_DAMAGE_PER_SECOND_SHORT", isPerSwing = true },
 	["all stats"] = { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_AGILITY_SHORT", "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_INTELLECT_SHORT",
 		"ITEM_MOD_SPIRIT_SHORT", isSum = true },
 }
+-- Seconds between two swings: a druid's paw in Cat Form (characters/druid/gear.md), else an assumed weapon.
+local shopSwingSeconds = { DRUID = 1 }
 local function shopStatKeysOf(words)
 	local school = words:match("^(%u%l+) damage$")
 	return school and { "ITEM_MOD_" .. school:upper() .. "_DAMAGE_DONE_SHORT" } or shopStatKeys[words]
@@ -1944,7 +1947,7 @@ end
 
 -- An entry's worth to the class: each part's amount times its stat's best weight. known: a part has a stat the
 -- weights can value.
-local function shopWorth(entry, weights)
+local function shopWorth(entry, weights, classFile)
 	local worth, isKnown = 0, false
 	for _, part in ipairs(entry.parts or {}) do
 		local keys = shopStatKeysOf(part.words)
@@ -1956,7 +1959,7 @@ local function shopWorth(entry, weights)
 				local weight = weights and weights[key] or 0
 				pointWorth = keys.isSum and pointWorth + weight or math.max(pointWorth, weight)
 			end
-			worth = worth + pointWorth * part.amount * (keys.perPoint or 1)
+			worth = worth + pointWorth * part.amount / (keys.isPerSwing and (shopSwingSeconds[classFile] or 2.6) or 1)
 		end
 	end
 	return worth, isKnown
@@ -1974,8 +1977,8 @@ end
 -- (Strength for a mage) folded at the end unless one holds a pick (pickCounts by entry key). Run speed comes first,
 -- like the Gear view's boots; sections of stats the weights do not know (armor, resistances) after the valued ones,
 -- then Other. In a section the highest amount first. Typed text: the entries whose search text (the game's full name,
--- the slot, the effect, "two-hand") holds it, one section per slot.
-function Planner.EnchantShopSections(slot, weights, text, pickCounts)
+-- the slot, the effect, "two-hand") holds it, one section per slot. classFile: whose weights they are.
+function Planner.EnchantShopSections(slot, weights, text, pickCounts, classFile)
 	buildShopEntries()
 	local slots = slot and { slot } or Planner.EnchantShopSlots()
 	local sections, sectionByKey = {}, {}
@@ -2009,7 +2012,7 @@ function Planner.EnchantShopSections(slot, weights, text, pickCounts)
 			local title = entry.parts and shopTitle(entry.parts) or "Other"
 			local section = sectionFor(slotName .. ":" .. title, { kind = entry.parts and "stat" or "other", slot = slotName, order = slotIndex,
 				title = title, worth = 0, isKnown = false })
-			local worth, isKnown = shopWorth(entry, weights)
+			local worth, isKnown = shopWorth(entry, weights, classFile)
 			section.worth, section.isKnown = math.max(section.worth, worth), section.isKnown or isKnown
 			section.hasPick = section.hasPick or (pickCounts[entry.key] or 0) > 0
 			section.entries[#section.entries + 1] = entry

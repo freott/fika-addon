@@ -335,7 +335,7 @@ function Planner.BuildEnchantShop(parent)
 	-- The list is laid out again only when what it shows can change: the slot, the search, the picks, the opened
 	-- sections, the prices or the width. A redraw for anything else (the bags at AH) leaves it.
 	local lastListKey
-	local function drawList(pickCounts, weights)
+	local function drawList(pickCounts, weights, classFile)
 		local selected = Planner.WindowState().enchantShopSlot
 		if not state.visit then
 			local visitPicks = {}
@@ -382,7 +382,7 @@ function Planner.BuildEnchantShop(parent)
 		end
 		for index = #slotEntries + 1, #slotRows do slotRows[index]:Hide() end
 
-		local sections = Planner.EnchantShopSections(slotOfList, weights, search:GetText(), visit.picks)
+		local sections = Planner.EnchantShopSections(slotOfList, weights, search:GetText(), visit.picks, classFile)
 		local width = list:GetWidth()
 		-- Widen the price column for any price shown, before the rows lay out their names.
 		for _, section in ipairs(sections) do
@@ -609,7 +609,7 @@ function Planner.BuildEnchantShop(parent)
 		local picks = Planner.EnchantShopPicks(planSettings)
 		local pickCounts = {}
 		for _, pick in ipairs(picks) do pickCounts[pick.entry.key] = pick.count end
-		drawList(pickCounts, ownership.weights)
+		drawList(pickCounts, ownership.weights, ownership.classFile)
 		shopHost:SetPoint("TOPLEFT", 0, -drawPicks(picks))
 
 		local enchantRows = Planner.EnchantShopRows(picks)
