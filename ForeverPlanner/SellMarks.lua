@@ -119,7 +119,7 @@ local buildNeededItemIDs = Planner.Measured("marks:needed-items", function()
 		end
 	end
 	for itemID in pairs(Planner.SellingProfessionNeeds()) do neededIDs[itemID] = true end
-	local consumablePlan = Planner.ConsumablePlan(plan.classFile)
+	local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
 	if consumablePlan then
 		for itemID in pairs(Planner.KeptConsumableIDs(consumablePlan, plan.level, Planner.MainHandWeaponKind(plan), Planner.CarryChanges(plan.classFile),
 			plan.character and plan.character.professions or Planner.ReadProfessions())) do

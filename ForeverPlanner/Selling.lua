@@ -202,7 +202,7 @@ local function consumableState()
 	if consumableCache.key == key then return consumableCache.sells, consumableCache.carry, consumableCache.planned end
 	local sells, carry, planned = {}, {}, {}
 	local plan = Planner.ResolvePlan(true)
-	local consumablePlan = Planner.ConsumablePlan(plan.classFile)
+	local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
 	if consumablePlan then
 		local ownership = Planner.CollectOwnership(plan)
 		local weaponKind, carryChanges, professions = Planner.MainHandWeaponKind(plan), Planner.CarryChanges(plan.classFile), Planner.ReadProfessions()

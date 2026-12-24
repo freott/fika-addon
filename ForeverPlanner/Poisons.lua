@@ -117,7 +117,7 @@ end
 -- when nothing to craft or untrained. Each craft makes what the game's recipe says (record.craftRecipes, saved when
 -- the Poisons window opens), else one.
 function Planner.PoisonRows(plan, ownership)
-	local consumablePlan = Planner.ConsumablePlan(plan.classFile)
+	local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
 	local carryRows, removedRows = {}, {}
 	if consumablePlan then
 		local band = bandAt(consumablePlan, plan.level)

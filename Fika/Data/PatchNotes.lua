@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.272.0", date = "2026-12-24", entries = {
+		{ title = "Balance consumables", author = "Fredrik", text = "A Balance druid now gets caster consumables: spell damage elixirs, wizard oil, Intellect and Spirit scrolls.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.271.0", date = "2026-12-24", entries = {
 		{ title = "Balance gear plan", author = "Fredrik", text = "The Gear tab now has a Balance druid plan with cloth and leather caster gear from level 1 to 60.", addons = { "Fika Planner" } },
 	} },
@@ -97,10 +100,5 @@ fika.patchNotes = {
 	{ version = "3.250.0", date = "2026-12-19", entries = {
 		{ title = "Deadly Poison back", author = "Fredrik", text = "Deadly Poison IV shows on the Poisons card again, and Consumables plans IV instead of V.", addons = { "Fika Planner" } },
 		{ title = "Rogue enchants at 60", author = "Fredrik", text = "The Gear tab now works for rogues: pick enchants for the gear you wear at level 60.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.249.0", date = "2026-12-19", entries = {
-		{ title = "Badges clear prices", author = "Fredrik", text = "The green % and red vendor badges on Consumables tiles sit above the Buy button and no longer cover its price.", addons = { "Fika Planner" } },
-		{ title = "Shift toggle, Craft saving", author = "Fredrik", text = "Press Shift once to keep reagent lines on a tooltip, and a new Craft saving line shows what crafting saves against buying.", addons = { "Fika Planner" } },
-		{ title = "Gold or gray Buy", author = "Fredrik", text = "In the Cheap at AH notice, Buy is gold for items you are short of and gray for items you already have enough of.", addons = { "Fika Planner" } },
 	} },
 }

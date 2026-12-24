@@ -7,8 +7,26 @@ local _, Planner = ...
 local skillLineByProfession = { ["First Aid"] = 129 }
 local secondarySkillLines = { [129] = true, [185] = true, [356] = true } -- First Aid, Cooking, Fishing
 
-function Planner.ConsumablePlan(classFile)
-	return Planner.consumablePlans[classFile]
+-- The plan for a class and spec: the spec's own plan (Planner.consumableSpecPlans, the Balance druid), else the class plan.
+function Planner.ConsumablePlan(classFile, specName)
+	local specPlans = specName and Planner.consumableSpecPlans[classFile]
+	return specPlans and specPlans[specName] or Planner.consumablePlans[classFile]
+end
+
+-- The gear weights the stat runs and the add list rank by: the spec's, else the class plan's (a Frost mage or an
+-- Arms warrior has no gear plan of their own).
+function Planner.ConsumableWeights(plan)
+	return Planner.GearWeights(plan.classFile, plan.specName) or Planner.GearWeights(plan.classFile)
+end
+
+-- Every plan, class and spec plans, once each: for the lookups that read all picks.
+local function allConsumablePlans()
+	local plans = {}
+	for _, consumablePlan in pairs(Planner.consumablePlans) do plans[#plans + 1] = consumablePlan end
+	for _, specPlans in pairs(Planner.consumableSpecPlans) do
+		for _, consumablePlan in pairs(specPlans) do plans[#plans + 1] = consumablePlan end
+	end
+	return plans
 end
 
 -- The level the tab shows a band at: your level inside it, else its first level (or its last for a band you
@@ -394,7 +412,7 @@ end
 function Planner.ConsumableEffect(itemID)
 	if not effectByID then
 		effectByID = {}
-		for _, consumablePlan in pairs(Planner.consumablePlans) do
+		for _, consumablePlan in ipairs(allConsumablePlans()) do
 			for _, band in ipairs(consumablePlan.bands) do
 				for _, pick in ipairs(band.picks) do effectByID[pick.itemIDs[1]] = effectByID[pick.itemIDs[1]] or pick.effect end
 				for _, alt in ipairs(band.alts or {}) do effectByID[alt.itemIDs[1]] = effectByID[alt.itemIDs[1]] or alt.effect end
@@ -434,7 +452,7 @@ end
 -- Every class plan's pick ids: of two game-file items with one name, the one a plan uses is the real one.
 local function planPickIDs()
 	local ids = {}
-	for _, consumablePlan in pairs(Planner.consumablePlans) do
+	for _, consumablePlan in ipairs(allConsumablePlans()) do
 		for _, band in ipairs(consumablePlan.bands) do
 			for _, pick in ipairs(band.picks) do ids[pick.itemIDs[1]] = true end
 		end
@@ -463,7 +481,7 @@ local searchedLists
 local function addFieldLists()
 	if searchedLists then return searchedLists end
 	local planOnly, listed = {}, {}
-	for _, consumablePlan in pairs(Planner.consumablePlans) do
+	for _, consumablePlan in ipairs(allConsumablePlans()) do
 		for _, band in ipairs(consumablePlan.bands) do
 			for _, pick in ipairs(band.picks) do
 				local itemID = pick.itemIDs[1]
@@ -1294,7 +1312,7 @@ end
 -- and Cheap at AH notices.
 function Planner.CarryRowsNow()
 	local plan = Planner.ResolvePlan(true)
-	local consumablePlan = Planner.ConsumablePlan(plan.classFile)
+	local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
 	if not consumablePlan then return {} end
 	local band = consumablePlan.bands[1]
 	for _, candidate in ipairs(consumablePlan.bands) do
@@ -1320,7 +1338,7 @@ function Planner.PlannedConsumableIDs()
 	if plannedIDsCache.planVersion == Planner.planVersion and plannedIDsCache.level == level then return plannedIDsCache.itemIDs end
 	local itemIDs = {}
 	local plan = Planner.ResolvePlan(true)
-	local consumablePlan = Planner.ConsumablePlan(plan.classFile)
+	local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
 	if consumablePlan then
 		local band = consumablePlan.bands[1]
 		for _, candidate in ipairs(consumablePlan.bands) do

@@ -1365,7 +1365,7 @@ function Planner.BuildConsumablesTab(panel)
 			consumablePlan = consumablePlan, band = band, level = Planner.BandViewLevel(band, plan.level), classFile = plan.classFile,
 			characterGUID = plan.characterGUID,
 			characterLevel = plan.level, shownRows = allRows, removedRows = allRemovedRows, isBandageHidden = isBandageHidden,
-			weights = Planner.GearWeights(plan.classFile), craftRecipes = ownership.craftRecipes, isFiltered = Planner.IsAuctionatorReady(),
+			weights = Planner.ConsumableWeights(plan), craftRecipes = ownership.craftRecipes, isFiltered = Planner.IsAuctionatorReady(),
 			professions = professions,
 		}
 		dropdown.context = mainCard.addContext
@@ -1410,7 +1410,7 @@ function Planner.BuildConsumablesTab(panel)
 		local isOpening = lastOpenCount ~= Planner.windowOpenCount
 		lastOpenCount = Planner.windowOpenCount
 		local windowState = Planner.WindowState()
-		local consumablePlan = Planner.ConsumablePlan(plan.classFile)
+		local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
 		if not consumablePlan then
 			showEmptyState(plan)
 			return
