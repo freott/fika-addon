@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.264.1", date = "2026-12-24", entries = {
+		{ title = "Craft notice skill", author = "Fredrik", text = "The notice after crafting shows your own skill and next step, also when the planner shows another character.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.264.0", date = "2026-12-24", entries = {
 		{ title = "Prices that last", author = "Fredrik", text = "The planner now plans with the AH price that will still be there when you buy, not with the few cheap ones up right now.", addons = { "Fika Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.243.0", date = "2026-12-16", entries = {
 		{ title = "Clearer cooldown notice", author = "Fredrik", text = "The Cooldown ready notice shows the craft first, and Buy sits next to the reagent it buys.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.242.2", date = "2026-12-16", entries = {
-		{ title = "Upgrade bar fix", author = "Fredrik", text = "Gear pieces now show their upgrade bar when the worn piece has no stats.", addons = { "Fika Planner" } },
 	} },
 }

@@ -223,12 +223,17 @@ local function levelClassText(level, specName, classFile)
 	return string.format("Level %d %s%s", level, specName and (specName .. " ") or "", Planner.ClassName(classFile))
 end
 
+-- "Plan for" is on the logged-in character, not on another one or a class.
+function Planner.IsPlanForThisCharacter()
+	local planSettings = Planner.PlanSettings()
+	return not planSettings.characterGUID and not planSettings.classFile
+end
+
 -- The "Plan for" menu: this character, the other saved characters, then the class plans without a character.
 function Planner.FillPlanForMenu(menu)
 	local planSettings = Planner.PlanSettings()
 	local _, detectedClass = UnitClass("player")
-	local isThisCharacter = not planSettings.characterGUID and not planSettings.classFile
-	menu:AddRadio("This character", isThisCharacter, function() Planner.SelectPlan(nil, nil) end,
+	menu:AddRadio("This character", Planner.IsPlanForThisCharacter(), function() Planner.SelectPlan(nil, nil) end,
 		{ detail = levelClassText(UnitLevel("player"), nil, detectedClass), atlas = Planner.ClassAtlas(detectedClass) })
 	local others = Planner.OtherCharacters()
 	if #others > 0 then menu:AddCaption("Your other characters") end
@@ -816,8 +821,7 @@ end
 function Planner.ShowUpgradeSteps()
 	if not mainFrame then createMainFrame() end
 	if not mainFrame:IsShown() then showByPlayer() end
-	local planSettings = Planner.PlanSettings()
-	if planSettings.characterGUID or planSettings.classFile then Planner.SelectPlan(nil, nil) end
+	if not Planner.IsPlanForThisCharacter() then Planner.SelectPlan(nil, nil) end
 	Planner.WindowState().gearView = "upgrades"
 	Planner.isUpgradeStepsAsked = true
 	Planner.SelectTab(gearTabIndex)

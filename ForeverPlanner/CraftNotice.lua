@@ -54,6 +54,9 @@ local function createNotice()
 	notice.button = Style.Button(notice, "", "buy", function()
 		notice:Hide()
 		if notice.action == "open" then
+			if not Planner.IsPlanForThisCharacter() then Planner.SelectPlan(nil, nil) end
+			local windowState = Planner.WindowState()
+			windowState.professionName = notice.professionName or windowState.professionName
 			Planner.ShowProfessions()
 		else
 			Planner.ForProfession(notice.professionName, function() Planner.ProfessionsActionClick() end)
@@ -221,7 +224,8 @@ function Planner.CancelCraftWatch()
 	lastCraft = nil
 end
 
--- That profession's action button shows in the planner or the mini planner.
+-- The logged-in character's action button for that profession shows in the planner or the mini planner.
 function Planner.IsProfessionButtonInView(professionName)
+	if Planner.PlanSettings().characterGUID then return false end
 	return (Planner.IsProfessionsButtonShown and Planner.IsProfessionsButtonShown(professionName)) or Planner.IsMiniButtonShown(professionName)
 end

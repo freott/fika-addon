@@ -5765,28 +5765,30 @@ function Planner.BuildProfessionsTab(panel)
 		Planner.RequestRefresh()
 	end
 	-- The craft notice's view of the tab: the current step, the skill and the button's state, on Skill up only, or that
-	-- the profession is at 300. A hidden tab is drawn once first, so the notice has the next step with the planner closed.
+	-- the profession is at 300. The notice calls it inside Planner.ForProfession, which reads the state first.
 	-- isWholeState: the mini planner's view: the tab's whole state for the same "Plan for", or nil without a path.
 	function Planner.ProfessionsNextAction(isWholeState)
-		if not panel:IsVisible() then pcall(refreshTab, Planner.ResolvePlan(), true) end
-		if isWholeState then return current end
+		if isWholeState then
+			if not panel:IsVisible() then pcall(refreshTab, Planner.ResolvePlan(), true) end
+			return current
+		end
 		-- Fishing has no crafts for the notice.
 		if current and current.isGathering then return nil end
 		if current and current.isMaxed then return { skill = current.skill, isMaxed = true } end
 		if not (current and current.routePlan) then return nil end
 		return { step = current.currentStep, skill = current.skill, maxSkill = current.profession.max, barState = current.barState }
 	end
-	-- The craft notice reads and clicks for the crafting profession, also while the tab shows another one, which it shows
-	-- again after. A click reads the state without a refresh, so it is read for that profession also when hidden.
+	-- The craft notice reads and clicks for the crafting profession of the logged-in character, also while the tab shows
+	-- another profession or "Plan for" has another character. The tab's own state is read again after.
 	function Planner.ForProfession(professionName, action)
 		local windowState = Planner.WindowState()
 		local shownName = windowState.professionName
-		if not professionName or professionName == shownName then
+		if Planner.IsPlanForThisCharacter() and (not professionName or professionName == shownName) then
 			if not panel:IsVisible() then pcall(refreshTab, Planner.ResolvePlan(), true) end
 			return action()
 		end
-		windowState.professionName = professionName
-		pcall(refreshTab, Planner.ResolvePlan(), true)
+		windowState.professionName = professionName or shownName
+		pcall(refreshTab, Planner.ResolvePlan(true), true)
 		local result = action()
 		windowState.professionName = shownName
 		pcall(refreshTab, Planner.ResolvePlan(), true)
