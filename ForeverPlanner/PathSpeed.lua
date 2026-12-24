@@ -55,9 +55,12 @@ function Planner.CreateSpeedButtons(card, onPick)
 		for index, data in ipairs(speeds) do
 			local button = self.buttons[index]
 			-- Not planned yet: empty for a frame, the buttons keep their place.
-			button.time:SetText(data.seconds and Planner.CraftTimeText(data.seconds) or "")
-			button.cost:SetText(data.cost and Style.GlyphText("coin", "textDim") .. " " .. Style.GoldText(data.cost, "plain") or "")
-			if 2 * padding + Style.StringWidth(measures.bodySemibold, button.time:GetText()) + 12 + Style.StringWidth(measures.body, button.cost:GetText()) > buttonWidth then
+			-- Measure the texts set here: the client reads an empty font string back as nil.
+			local timeText = data.seconds and Planner.CraftTimeText(data.seconds) or ""
+			local costText = data.cost and Style.GlyphText("coin", "textDim") .. " " .. Style.GoldText(data.cost, "plain") or ""
+			button.time:SetText(timeText)
+			button.cost:SetText(costText)
+			if 2 * padding + Style.StringWidth(measures.bodySemibold, timeText) + 12 + Style.StringWidth(measures.body, costText) > buttonWidth then
 				isStacked = true
 			end
 		end

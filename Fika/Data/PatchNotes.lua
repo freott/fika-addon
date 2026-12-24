@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.272.1", date = "2026-12-24", entries = {
+		{ title = "Professions error fixed", author = "Fredrik", text = "Opening the planner no longer shows a Lua error from the Skill up speed buttons.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.272.0", date = "2026-12-24", entries = {
 		{ title = "Balance consumables", author = "Fredrik", text = "A Balance druid now gets caster consumables: spell damage elixirs, wizard oil, Intellect and Spirit scrolls.", addons = { "Fika Planner" } },
 	} },
@@ -96,9 +99,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.251.0", date = "2026-12-19", entries = {
 		{ title = "Poisons vs craft cost", author = "Fredrik", text = "Cheap at AH compares poisons with what crafting them costs you, Legacy perks included.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.250.0", date = "2026-12-19", entries = {
-		{ title = "Deadly Poison back", author = "Fredrik", text = "Deadly Poison IV shows on the Poisons card again, and Consumables plans IV instead of V.", addons = { "Fika Planner" } },
-		{ title = "Rogue enchants at 60", author = "Fredrik", text = "The Gear tab now works for rogues: pick enchants for the gear you wear at level 60.", addons = { "Fika Planner" } },
 	} },
 }
