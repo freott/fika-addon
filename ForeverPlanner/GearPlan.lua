@@ -31,27 +31,19 @@ local function planSpecName(classFile, specName)
 	return otherSpecs and otherSpecs[specName] or specName
 end
 
--- The bands of the plan for a class and spec. Planning as another class has no spec: its first plan.
--- Returns nil when the class or the spec has no plan.
+-- The bands of the plan for a class and spec. Planning as another class has no spec: its first plan
+-- (Planner.gearPlanDefaults, the Feral plan for a druid). Returns nil when the class or the spec has no plan.
 function Planner.GearBands(classFile, specName)
 	local classPlans = Planner.gearPlans[classFile]
 	if not classPlans then return nil end
-	if specName then return classPlans[planSpecName(classFile, specName)] end
-	local specNames = {}
-	for name in pairs(classPlans) do specNames[#specNames + 1] = name end
-	table.sort(specNames)
-	return classPlans[specNames[1]]
+	return classPlans[specName and planSpecName(classFile, specName) or Planner.gearPlanDefaults[classFile]]
 end
 
 -- The stat weights of the plan, picked like GearBands. Nil when the class has no plan.
 function Planner.GearWeights(classFile, specName)
 	local classWeights = Planner.gearWeights[classFile]
 	if not classWeights then return nil end
-	if specName then return classWeights[planSpecName(classFile, specName)] end
-	local specNames = {}
-	for name in pairs(classWeights) do specNames[#specNames + 1] = name end
-	table.sort(specNames)
-	return classWeights[specNames[1]]
+	return classWeights[specName and planSpecName(classFile, specName) or Planner.gearPlanDefaults[classFile]]
 end
 
 -- The weights a band's pieces are scored with: the band's own leveling weights (characters/shaman/builds.md,

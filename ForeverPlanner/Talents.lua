@@ -72,9 +72,11 @@ function Planner.TalentPlan(classFile)
 		source = recommended.source, page = recommended.page, isEdited = edited ~= nil }
 end
 
--- Picks a recommended plan; the edits of each plan stay with it.
+-- Picks a recommended plan; the edits of each plan stay with it. Before the first point the plan picks the gear plan
+-- (Planner.TalentPlanSpecName), so the gear caches and sell marks start over.
 function Planner.ChooseTalentPlan(classFile, key)
 	savedClass(classFile).chosenKey = key
+	Planner.planVersion = Planner.planVersion + 1
 end
 
 -- The builds to change: the saved copy, made from the picked plan on the first edit.
