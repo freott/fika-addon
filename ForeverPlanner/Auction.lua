@@ -167,8 +167,9 @@ function Planner.AuctionPriceAge(itemID)
 	return days or nil
 end
 
--- After a full AH scan: "never" when Auctionator never saw the item listed, "gone" when it was listed before but not
--- in the last full scan or this visit's search. Nil when it is listed, no full scan can say, or the AH cannot sell it.
+-- "never" after a full AH scan when Auctionator never saw the item listed. "gone" (listed before) or "never" when the
+-- planner's own search answered none after the last full scan. An old Auctionator price alone says nothing: its full
+-- scan drops the listings whose item data does not load in time, often gear. Else nil, also when the AH cannot sell it.
 function Planner.AuctionListingState(itemID)
 	-- Bind type 1 binds on pickup, 4 is a quest item.
 	local bindType = select(14, C_Item.GetItemInfo(itemID))
@@ -176,12 +177,7 @@ function Planner.AuctionListingState(itemID)
 	local _, _, _, isNoneNow = Planner.ItemAuctionPrice(itemID)
 	local price = Planner.AuctionPrice(itemID)
 	if isNoneNow then return price and "gone" or "never" end
-	local scanTime = Planner.AuctionatorScanTime()
-	if not scanTime then return nil end
-	if not price then return "never" end
-	local age = Planner.AuctionPriceAge(itemID)
-	local scanAge = math.floor((time() - scanDayZero) / 86400) - math.floor((scanTime - scanDayZero) / 86400)
-	if age and age > scanAge then return "gone" end
+	if not price and Planner.AuctionatorScanTime() then return "never" end
 	return nil
 end
 

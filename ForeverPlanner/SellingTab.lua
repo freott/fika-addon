@@ -23,7 +23,7 @@ local overrideFooterHeight = 104
 -- The "To sell | Stats" switch at the top of the list.
 local switchHeight = 32
 -- The share bar: listed, to post, to vendor, to disenchant, and what stays in the bags.
-local shareColors = { listed = "gold", toPost = "textDim", toVendor = "sellVendor", toDisenchant = "sellDisenchant", kept = "faint" }
+local shareColors = { listed = "gold", toPost = "text", toVendor = "sellVendor", toDisenchant = "sellDisenchant", keptCarry = "faint", keptProfession = "faint", kept = "faint" }
 local vendorRowHeight = 72
 -- The right card's RESULTS tiles and auction blocks, and its PRICE chart.
 local resultTileHeight, maxStripBlocks = 58, 30
@@ -98,7 +98,8 @@ local function buttonStateOf(row)
 	if row.pending then
 		return row.pending.kind == "post" and ("Posting " .. row.pending.count) or "Cancelling", "spinner", "textDim"
 	end
-	if row.posted and (row.rowAction ~= "post" or GetTime() - row.posted.at < postedSeconds) then
+	if row.isChecking and row.rowAction ~= "post" then return "Checking", "spinner", "textDim" end
+	if row.posted and (row.rowAction == nil or row.rowAction == "cancel" or GetTime() - row.posted.at < postedSeconds) then
 		return "Posted " .. row.posted.count, "check", "green"
 	end
 end
@@ -122,6 +123,13 @@ local function showItemTooltip(frame, itemID)
 	GameTooltip_SetDefaultAnchor(GameTooltip, frame)
 	Planner.SetItemTooltip(itemID)
 	GameTooltip:Show()
+end
+
+-- A price as you type it, exact to the copper: "1.46", "0.0067".
+local function goldEntryText(copper)
+	local text = string.format("%.4f", copper / 10000):gsub("0+$", "")
+	local decimals = #text:match("%.(%d*)$")
+	return text .. string.rep("0", 2 - decimals)
 end
 
 -- "12 h", "45 min": the time left of an auction from its end time.
@@ -190,17 +198,19 @@ local function showBestDayTooltip(frame, name, bestDay)
 	Style.ShowTooltip()
 end
 
--- The row's action button: what a click on it does, its glyph in the action's color.
+-- The row's action button: what a click on it does, its glyph in the action's color (kind, label, glyph, glyph color).
 -- Nothing for None, a hidden row or no action. A disenchant is no button: casting needs the footer's secure button.
 local actionButtonPadding = 36
 local function actionChipOf(row)
 	if not row then return nil end
 	if not row.isHidden and row.rowAction == "post" and row.postCount > 0 then
 		-- Override post count: the item's own count, an arrow and the new count.
-		if row.ownPostCount and row.ownPostCount ~= row.postCount then return "gold", overrideNextText(row) end
-		return "gold", "Post " .. row.postCount
+		if row.ownPostCount and row.ownPostCount ~= row.postCount then return "gold", overrideNextText(row), "auction", "gold" end
+		return "gold", "Post " .. row.postCount, "auction", "gold"
 	end
-	if not row.isHidden and row.rowAction == "cancel" then return row.isAheadCancel and "neutral" or "amber", "Cancel " .. row.cancelAuction.count end
+	if not row.isHidden and row.rowAction == "check" then return "neutral", "Check", "search", "textDim" end
+	if not row.isHidden and row.rowAction == "price" then return "neutral", "Set price", "coin", "gold" end
+	if not row.isHidden and row.rowAction == "cancel" then return row.isAheadCancel and "neutral" or "amber", "Cancel " .. row.cancelAuction.count, "close", row.isAheadCancel and "textDim" or "redHi" end
 end
 
 -- AH loses money on a row that goes to AH: its rest way pays more than AH less the deposits lost per sale.
@@ -227,6 +237,8 @@ local function showRowTooltip(frame, row)
 		local lost = Planner.CancelDepositLost(row.itemID, row.cancelAuction.count)
 		add("Cancel " .. row.cancelAuction.count .. ". Its deposit" .. (lost and (", " .. Style.GoldText(lost, "plain") .. ",") or "") .. " is lost.", "text")
 	end
+	if not row.isHidden and not blocker and row.rowAction == "check" then add("Not checked this visit: a click gets its price now", "text") end
+	if not row.isHidden and not blocker and row.rowAction == "price" then add("None listed and no known price: set your own", "text") end
 	if row.consumable then add(Planner.SellWhyText(row.consumable)) end
 	if row.carryKeep > 0 then add(row.carryKeep .. " stay in your bags for your consumables plan") end
 	if row.professionKeep > 0 then add(row.professionKeep .. " stay in your bags for your Professions plan") end
@@ -414,10 +426,11 @@ local function buildBagTray(list, actions, measures)
 				if not item.isPlanned then Planner.SetSellingHidden(item.itemID, not item.isHidden) end
 				return
 			end
-			Planner.SellingPick(item.itemID)
 			if item.isHidden then Planner.SetSellingHidden(item.itemID, false) end
 			if not item.isRow then Planner.SellingTrack(item.itemID, true) end
-			if item.isRow and not item.isHidden then actions.Refresh() end
+			-- With its row, so a pick can search it.
+			Planner.SellingPick(item.itemID)
+			actions.Refresh()
 		end)
 		cell:SetScript("OnEnter", showTooltip)
 		cell:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -629,7 +642,9 @@ local function buildList(card, actions, measures)
 		-- while its Next says Posting or Posted.
 		function row.doNext(self)
 			local item = self.data.row
-			if item and item.rowAction and not item.isPending and not buttonStateOf(item) then
+			if item and item.rowAction == "price" then
+				actions.SetPrice(item)
+			elseif item and item.rowAction and not item.isPending and not buttonStateOf(item) then
 				Planner.DoSellingNext(item.itemID, { item.rowAction, item.postPrice, item.postCount, item.cancelAuction and item.cancelAuction.auctionID })
 			end
 		end
@@ -737,7 +752,7 @@ local function buildList(card, actions, measures)
 		local listedText = item and countText(item.ahCount)
 		if item and item.ahCount > 0 and item.endsAt and not layout.isListedShort then listedText = listedText .. Style.Colorize("faint", " · " .. timeLeftText(item.endsAt)) end
 		local nextText = faintDash
-		local actionKind, actionText = actionChipOf(item)
+		local actionKind, actionText, actionGlyph, actionColor = actionChipOf(item)
 		if item and not item.isHidden and item.rowAction == "post" and item.postCount == 0 then
 			nextText = Style.Colorize("faint", "None")
 		elseif item and not actionKind and item.nextKind == "disenchant" then
@@ -757,7 +772,7 @@ local function buildList(card, actions, measures)
 		if row.actionButton then row.actionButton:SetShown(isChip) end
 		if isChip then
 			row.actionButton:SetLabel(actionText)
-			row.actionButton:SetGlyph(actionKind == "gold" and "auction" or "close", actionKind == "gold" and "gold" or actionKind == "amber" and "redHi" or "textDim")
+			row.actionButton:SetGlyph(actionGlyph, actionColor)
 			row.actionButton:SetWidth(columns.next.width)
 			row.actionButton:ClearAllPoints()
 			row.actionButton:SetPoint("RIGHT", row, "TOPRIGHT", columns.next.right, centerY)
@@ -869,6 +884,7 @@ local function buildList(card, actions, measures)
 		local statusGlyphRoom = 16 + 16
 		local widths = { bags = columnWidth(cellHeads.bags, "999"), listed = columnWidth(cellHeads.listed, "999 · 48 h"), listedShort = columnWidth(cellHeads.listed, "999"),
 			next = math.max(textWidth(measures.caption, cellHeads.next) + 14 + 5, textWidth(measures.body, "Cancel 9") + actionButtonPadding,
+				textWidth(measures.body, "Set price") + actionButtonPadding,
 				textWidth(measures.body, "Posting 99") + 20),
 			price = columnWidth(cellHeads.price, "99.99g"),
 			status = math.max(textWidth(measures.caption, "UNDERCUT 0.0000g") + statusGlyphRoom, textWidth(measures.caption, "UNDERCUT 99.99g") + statusGlyphRoom,
@@ -1207,6 +1223,7 @@ local wheelScrollHold = 0.6
 -- ON AH in the right card: the listings shown before your own, the lowest first.
 local maxLadderListings = 5
 
+local priceBoxWidth = 136
 local function buildDetail(card, measures)
 	local Chart = Planner.Chart
 	local panel = CreateFrame("Frame", nil, card)
@@ -1252,14 +1269,36 @@ local function buildDetail(card, measures)
 	Style.SetTooltip(panel.wayReset, function() return "Reset to " .. wayNames[panel.row.defaultWay] end)
 	-- Under AH OR VENDOR: one click to the way that brings the most, when it is not the way now.
 	panel.bestWay = Style.Button(content, "", "secondary", function() Planner.SetSellingWay(panel.row.itemID, panel.row.worth.best) end, "wand")
-	-- POST AT: how many one post takes (Planner.SetSellingPerPost): - and + or typed, and the picks 1, Half and All.
+	-- POST AT: the price, AH's until you type your own (Planner.SetSellingPrice), then how many one post takes
+	-- (Planner.SetSellingPostCount): - and + or typed, and the picks 1, Half and All.
 	panel.postCaption = caption("POST AT")
 	panel.postNote = Style.Text(content, Style.size.caption, "textDim")
-	local function setPerPost(value)
-		local row = panel.row
-		-- The count as given: only the All pick saves All, which posts every copy, also ones that come later.
-		Planner.SetSellingPerPost(row.itemID, math.max(0, math.min(row.ahShare, math.floor(value))))
-	end
+	-- Every key counts at once, so the bill and the Post button always show what is typed. Not a price: AH's holds.
+	local priceBox = Style.EditBox(content, "Set a price")
+	priceBox:SetWidth(priceBoxWidth)
+	priceBox:SetTextInsets(10, 26, 0, 0)
+	priceBox.unit = Style.Text(priceBox, Style.size.body, "gold")
+	priceBox.unit:SetPoint("RIGHT", -10, 0)
+	priceBox.unit:SetText("g")
+	priceBox:HookScript("OnTextChanged", function(self, isTyped)
+		if isTyped and self.itemID == panel.row.itemID then Planner.SetSellingPrice(panel.row, Planner.ReadGold(self:GetText())) end
+	end)
+	priceBox:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)
+	priceBox:HookScript("OnEditFocusLost", function(self) self:SetText(panel.row.priceNow and goldEntryText(panel.row.priceNow) or "") end)
+	priceBox:SetScript("OnEscapePressed", function(self)
+		self:ClearFocus()
+		Planner.SetSellingPrice(panel.row, nil)
+	end)
+	panel.priceBox = priceBox
+	panel.priceReset = Style.GlyphButton(content, "reset", function()
+		priceBox:ClearFocus()
+		Planner.SetSellingPrice(panel.row, nil)
+	end)
+	Style.SetTooltip(panel.priceReset, function() return "Reset to AH's price" end)
+	panel.priceNote = Style.Text(content, Style.size.caption, "textDim")
+	-- A count above the free copies takes ones your plans keep: said under the count.
+	panel.takenNote = Style.Wrap(Style.Text(content, Style.size.caption, "amber"))
+	local function setPerPost(value) Planner.SetSellingPostCount(panel.row, value) end
 	panel.postStepper = Style.NumberStepper(content, setPerPost)
 	-- The mouse wheel over the count box steps the count; anywhere else it scrolls the card. A wheel that was
 	-- scrolling the card in the last moment keeps scrolling it, so the box sliding under the mouse changes nothing.
@@ -1270,11 +1309,13 @@ local function buildDetail(card, measures)
 			return
 		end
 		local row = panel.row
-		-- At the end of its range a step changes nothing, and a saved count above To post stays.
-		if not row or math.max(0, math.min(row.ahShare, row.postCount + delta)) == row.postCount then return end
+		-- At the end of its range a step changes nothing, and a saved count above To post stays. The wheel stops at the
+		-- free copies: only a click or a typed count takes ones your plans keep.
+		local count = row and row.postCount
+		if not row or math.max(0, math.min(math.max(row.freeShare, count), count + delta)) == count then return end
 		-- A typed number not yet entered would come back when the box loses focus.
 		self:ClearFocus()
-		setPerPost(row.postCount + delta)
+		setPerPost(count + delta)
 	end)
 	-- The bill of the next post: count x price, the AH cut, what you get, the deposit and when it comes back.
 	panel.bill = CreateFrame("Frame", nil, content)
@@ -1296,7 +1337,7 @@ local function buildDetail(card, measures)
 	panel.bill.note:SetPoint("TOPLEFT", 0, -(billLineTops[4] + 24))
 	panel.bill.note:SetText("Back when it sells, lost if it expires")
 	panel.postPicks = {}
-	for index, pick in ipairs({ function() return 1 end, function(row) return math.max(1, math.floor(row.ahShare / 2)) end, function(row) return row.ahShare end }) do
+	for index, pick in ipairs({ function() return 1 end, function(row) return math.max(1, math.floor(row.freeShare / 2)) end, function(row) return row.freeShare end }) do
 		local button = Style.Button(content, "1", "quiet", function()
 			if index == 3 then Planner.SetSellingPerPost(panel.row.itemID, -1) else setPerPost(pick(panel.row)) end
 		end, nil, 28)
@@ -1307,11 +1348,11 @@ local function buildDetail(card, measures)
 	panel.shareBar = CreateFrame("Frame", nil, content)
 	panel.shareBar:SetHeight(10)
 	panel.shareParts = {}
-	for _, key in ipairs({ "listed", "toPost", "toVendor", "toDisenchant", "kept" }) do
+	for _, key in ipairs({ "listed", "toPost", "toVendor", "toDisenchant", "keptCarry", "keptProfession", "kept" }) do
 		panel.shareParts[key] = Style.Fill(panel.shareBar, "ARTWORK", shareColors[key], 1)
 	end
 	panel.legend = {}
-	for index = 1, 5 do
+	for index = 1, 7 do
 		local entry = { square = Style.Fill(content, "ARTWORK", "white"), count = Style.Text(content, Style.size.title, "text", true),
 			label = Style.Text(content, Style.size.caption, "textDim") }
 		entry.square:SetSize(10, 10)
@@ -1530,7 +1571,7 @@ local function buildDetail(card, measures)
 		-- time left and a cancel glyph. Without a check, only yours. The check's age is under the name.
 		local check = row.check
 		local auctions = row.auctions or {}
-		if row.isSearched or check or #auctions > 0 then
+		if row.isSearched or check or #auctions > 0 or row.isChecking then
 			addCaption("ON AH")
 			local isMatched = {}
 			local function ownAuctionAt(price)
@@ -1547,7 +1588,7 @@ local function buildDetail(card, measures)
 					right = auction and auction.endsAt and Style.Colorize("textDim", timeLeftText(auction.endsAt)) or nil, rightWidth = timeWidth })
 			end
 			if not check and #auctions == 0 then
-				addLine({ left = Style.Colorize("faint", "Checking") })
+				addLine({ left = Style.Colorize("faint", row.isChecking and "Checking" or "Not checked yet") })
 			elseif check and #check.listings == 0 and #auctions == 0 then
 				addLine({ left = Style.Colorize("faint", "None listed") })
 			end
@@ -1564,35 +1605,118 @@ local function buildDetail(card, measures)
 				if not isMatched[auction] then addOwn(auction.price, auction.count, auction) end
 			end
 		end
-		-- POST AT, with the count the next post takes.
-		local canPost = row.rowAction == "post" and not row.isHidden
+		-- The bar under the count of the next post, so a step shows whose copies it takes; with no post under SELL AT.
+		local function hideShareBar()
+			panel.shareBar:Hide()
+			for _, entry in ipairs(panel.legend) do
+				for _, region in pairs(entry) do region:Hide() end
+			end
+		end
+		local function placeShareBar()
+			y = y + 14
+			hideShareBar()
+			local parts = { { "listed", row.ahCount, "listed" }, { "toPost", row.ahShare, "to post" }, { "toVendor", row.vendorCount, "to vendor" },
+				{ "toDisenchant", row.disenchantCount, "to disenchant" }, { "keptCarry", row.carryKeep, "kept for consumables plan" },
+				{ "keptProfession", row.professionKeep, "kept for Professions plan" }, { "kept", row.keepCount - row.carryKeep - row.professionKeep, "stay in bags" } }
+			local total = row.ahCount + row.ahShare + row.vendorCount + row.disenchantCount + row.keepCount
+			panel.shareBar:SetShown(total > 0)
+			panel.shareBar:ClearAllPoints()
+			panel.shareBar:SetPoint("TOPLEFT", 0, -y)
+			panel.shareBar:SetWidth(width)
+			local x, legendIndex = 0, 0
+			local legendWidth = math.floor(width / 3)
+			-- A label wraps in its third; a legend line is as high as its most wrapped label.
+			local labelRoom, legendLineTop, legendLineLines = legendWidth - 18 - 8, 0, 1
+			for _, part in ipairs(parts) do
+				local key, count, label = part[1], part[2], part[3]
+				local texture = panel.shareParts[key]
+				texture:SetShown(count > 0 and total > 0)
+				if count > 0 and total > 0 then
+					local partWidth = math.max(4, (width - 8) * count / total)
+					texture:ClearAllPoints()
+					texture:SetPoint("TOPLEFT", x, 0)
+					texture:SetSize(partWidth, 10)
+					x = x + partWidth + 2
+					legendIndex = legendIndex + 1
+					local entry = panel.legend[legendIndex]
+					if entry then
+						-- Three a line: a fourth part starts a second line.
+						local legendX = ((legendIndex - 1) % 3) * legendWidth
+						if legendIndex > 1 and (legendIndex - 1) % 3 == 0 then
+							legendLineTop, legendLineLines = legendLineTop + 48 + (legendLineLines - 1) * 18, 1
+						end
+						local legendY = y + 18 + legendLineTop
+						entry.square:SetColorTexture(unpack(Style.color[shareColors[key]]))
+						entry.square:ClearAllPoints()
+						entry.square:SetPoint("TOPLEFT", legendX, -(legendY + 6))
+						entry.count:SetText((key == "toVendor" or key == "toDisenchant") and Style.Colorize(shareColors[key], tostring(count)) or tostring(count))
+						entry.count:ClearAllPoints()
+						entry.count:SetPoint("TOPLEFT", legendX + 18, -legendY)
+						-- What that share brings: the vendor's gold, or about what its materials sell for.
+						if key == "toVendor" then
+							label = label .. ", " .. Style.GoldText(count * (select(11, C_Item.GetItemInfo(row.itemID)) or 0), "plain")
+						elseif key == "toDisenchant" and row.disenchantWorth then
+							label = label .. ", about " .. Style.GoldText(count * row.disenchantWorth, "plain")
+						end
+						entry.label:SetText(label)
+						entry.label:SetWidth(labelRoom)
+						legendLineLines = math.max(legendLineLines, lineCount(measures.caption, label, labelRoom))
+						entry.label:ClearAllPoints()
+						entry.label:SetPoint("TOPLEFT", entry.count, "BOTTOMLEFT", 0, -2)
+						for _, region in pairs(entry) do region:Show() end
+					end
+				end
+			end
+			if total > 0 then y = y + 18 + legendLineTop + 48 + (legendLineLines - 1) * 18 + 4 end
+		end
+		-- POST AT, with the price and the count of the next post: every row with a copy AH takes, also one with no price yet
+		-- and one your plans keep.
+		local canPost = not row.isHidden and not row.isPending and (row.rowAction == "post" or (Planner.isAuctionHouseOpen and (row.isOverridden and row.ahShare or row.postable) > 0))
 		-- Override post count sets the count: no count to pick.
 		local canPick = canPost and not row.isOverridden
-		for _, region in ipairs({ panel.postCaption, panel.postNote }) do region:SetShown(canPost) end
+		local priceBox = panel.priceBox
+		for _, region in ipairs({ panel.postCaption, panel.postNote, priceBox, panel.priceNote }) do region:SetShown(canPost) end
+		panel.priceReset:SetShown(canPost and row.isOwnPrice)
 		panel.postStepper:SetShown(canPick)
+		panel.takenNote:Hide()
 		for _, button in ipairs(panel.postPicks) do button:Hide() end
-		if canPost and not canPick then
+		-- Another item, or no post any more: what was typed belongs to the old one.
+		if priceBox:HasFocus() and (priceBox.itemID ~= row.itemID or not canPost) then priceBox:ClearFocus() end
+		priceBox.itemID = row.itemID
+		if canPost then
 			placeCaption(panel.postCaption)
-			panel.postCaption:SetText("POST AT " .. Style.GoldText(row.postPrice, "plain"))
-			panel.postNote:SetText(row.ahShare .. " to post")
+			panel.postNote:SetText(row.ahShare > 0 and (row.ahShare .. " to post") or "")
 			panel.postNote:ClearAllPoints()
 			panel.postNote:SetPoint("BOTTOMRIGHT", content, "TOPLEFT", width, -(y - 8))
-		elseif canPost then
-			placeCaption(panel.postCaption)
-			panel.postCaption:SetText("POST AT " .. Style.GoldText(row.postPrice, "plain"))
-			panel.postNote:SetText(row.ahShare .. " to post")
-			panel.postNote:ClearAllPoints()
-			panel.postNote:SetPoint("BOTTOMRIGHT", content, "TOPLEFT", width, -(y - 8))
-			panel.postStepper:SetValue(row.postCount, 0, row.ahShare)
+			-- Not while you type in it.
+			if not priceBox:HasFocus() then priceBox:SetText(row.priceNow and goldEntryText(row.priceNow) or "") end
+			-- Your own price lasts one AH visit.
+			priceBox:SetEnabled(Planner.isAuctionHouseOpen)
+			priceBox:ClearAllPoints()
+			priceBox:SetPoint("TOPLEFT", 0, -y)
+			panel.priceReset:ClearAllPoints()
+			panel.priceReset:SetPoint("LEFT", priceBox, "RIGHT", 6, 0)
+			local note, noteColor = "", "textDim"
+			if row.isOwnPrice or not row.priceNow then note = ""
+			elseif row.isGuessPrice then note, noteColor = "Its cost plus half", "amber"
+			elseif not row.lowest then note = "Last price" end
+			panel.priceNote:SetText(note)
+			Style.SetTextColor(panel.priceNote, noteColor)
+			panel.priceNote:ClearAllPoints()
+			panel.priceNote:SetPoint("LEFT", priceBox, "RIGHT", 10, 0)
+			y = y + 32 + 8
+		end
+		if canPick then
+			panel.postStepper:SetValue(row.postCount, 0, Planner.isAuctionHouseOpen and row.postable or row.freeShare)
 			panel.postStepper:ClearAllPoints()
 			panel.postStepper:SetPoint("TOPLEFT", 0, -y)
 			local x, shownCounts = panel.postStepper:GetWidth() + 10, {}
 			for index, button in ipairs(panel.postPicks) do
 				local count = button.countOf(row)
-				local label = index == 3 and ("All " .. count) or index == 2 and ("Half " .. count) or tostring(count)
+				local label = index == 3 and ((row.postable > row.freeShare and "Free " or "All ") .. count) or index == 2 and ("Half " .. count) or tostring(count)
 				local buttonWidth = textWidth(measures.body, label) + 22
 				-- A pick that does not fit the card stays out: - and + and typing still reach every count.
-				if not shownCounts[count] and row.ahShare > 1 and x + buttonWidth <= width then
+				if not shownCounts[count] and row.freeShare > 1 and x + buttonWidth <= width then
 					shownCounts[count] = true
 					button:SetLabel(label)
 					button:SetKind(count == row.postCount and "secondary" or "quiet")
@@ -1604,10 +1728,23 @@ local function buildDetail(card, measures)
 				end
 			end
 			y = y + 32 + 10
+			local taken = {}
+			if row.takenProfession > 0 then taken[#taken + 1] = "Takes " .. row.takenProfession .. " from your Professions plan" end
+			if row.takenCarry > 0 then taken[#taken + 1] = "Takes " .. row.takenCarry .. " from your consumables plan" end
+			if taken[1] then
+				panel.takenNote:SetText(table.concat(taken, "\n"))
+				panel.takenNote:SetWidth(width)
+				panel.takenNote:ClearAllPoints()
+				panel.takenNote:SetPoint("TOPLEFT", 0, -y)
+				panel.takenNote:Show()
+				y = y + #taken * 20 + 6
+			end
 		end
+		-- Every copy to post: the caption's count says it.
+		if canPost and row.ahShare < row.bags + row.ahCount then placeShareBar() else hideShareBar() end
 		-- The bill of the next post, the same numbers as the row's Price, Deposit and You get.
 		local net, deposit
-		if canPost then net, deposit = Planner.SellingPostMoney(row) end
+		if canPost and row.rowAction == "post" then net, deposit = Planner.SellingPostMoney(row) end
 		panel.bill:SetShown(net ~= nil)
 		if net then
 			local gross = row.postPrice * row.postCount
@@ -1695,63 +1832,7 @@ local function buildDetail(card, measures)
 			end
 			y = y + 10
 		end
-		y = y + 14
-		-- The bar: listed, to post, to vendor, to disenchant, what stays in the bags.
-		for _, entry in ipairs(panel.legend) do
-			for _, region in pairs(entry) do region:Hide() end
-		end
-		local parts = { { "listed", row.ahCount, "listed" }, { "toPost", row.ahShare, "to post" }, { "toVendor", row.vendorCount, "to vendor" },
-			{ "toDisenchant", row.disenchantCount, "to disenchant" }, { "kept", row.keepCount, "stay in bags" } }
-		local total = row.ahCount + row.ahShare + row.vendorCount + row.disenchantCount + row.keepCount
-		panel.shareBar:SetShown(total > 0)
-		panel.shareBar:ClearAllPoints()
-		panel.shareBar:SetPoint("TOPLEFT", 0, -y)
-		panel.shareBar:SetWidth(width)
-		local x, legendIndex = 0, 0
-		local legendWidth = math.floor(width / 3)
-		-- A label wraps in its third; a legend line is as high as its most wrapped label.
-		local labelRoom, legendLineTop, legendLineLines = legendWidth - 18 - 8, 0, 1
-		for _, part in ipairs(parts) do
-			local key, count, label = part[1], part[2], part[3]
-			local texture = panel.shareParts[key]
-			texture:SetShown(count > 0 and total > 0)
-			if count > 0 and total > 0 then
-				local partWidth = math.max(4, (width - 8) * count / total)
-				texture:ClearAllPoints()
-				texture:SetPoint("TOPLEFT", x, 0)
-				texture:SetSize(partWidth, 10)
-				x = x + partWidth + 2
-				legendIndex = legendIndex + 1
-				local entry = panel.legend[legendIndex]
-				if entry then
-					-- Three a line: a fourth part starts a second line.
-					local legendX = ((legendIndex - 1) % 3) * legendWidth
-					if legendIndex > 1 and (legendIndex - 1) % 3 == 0 then
-						legendLineTop, legendLineLines = legendLineTop + 48 + (legendLineLines - 1) * 18, 1
-					end
-					local legendY = y + 18 + legendLineTop
-					entry.square:SetColorTexture(unpack(Style.color[shareColors[key]]))
-					entry.square:ClearAllPoints()
-					entry.square:SetPoint("TOPLEFT", legendX, -(legendY + 6))
-					entry.count:SetText((key == "toVendor" or key == "toDisenchant") and Style.Colorize(shareColors[key], tostring(count)) or tostring(count))
-					entry.count:ClearAllPoints()
-					entry.count:SetPoint("TOPLEFT", legendX + 18, -legendY)
-					-- What that share brings: the vendor's gold, or about what its materials sell for.
-					if key == "toVendor" then
-						label = label .. ", " .. Style.GoldText(count * (select(11, C_Item.GetItemInfo(row.itemID)) or 0), "plain")
-					elseif key == "toDisenchant" and row.disenchantWorth then
-						label = label .. ", about " .. Style.GoldText(count * row.disenchantWorth, "plain")
-					end
-					entry.label:SetText(label)
-					entry.label:SetWidth(labelRoom)
-					legendLineLines = math.max(legendLineLines, lineCount(measures.caption, label, labelRoom))
-					entry.label:ClearAllPoints()
-					entry.label:SetPoint("TOPLEFT", entry.count, "BOTTOMLEFT", 0, -2)
-					for _, region in pairs(entry) do region:Show() end
-				end
-			end
-		end
-		if total > 0 then y = y + 18 + legendLineTop + 48 + (legendLineLines - 1) * 18 + 4 end
+		if not canPost then placeShareBar() end
 		-- RESULTS: your own of all time in four tiles, then a block per auction (the last 30, oldest left). The hover lists
 		-- them by day.
 		local stats = Planner.AuctionStats(row.itemID)
@@ -2263,10 +2344,10 @@ local function buildDropZone(panel)
 		local isOn = kind == "item" and itemID ~= nil and not InCombatLockdown() and panel:IsVisible()
 		zone:SetShown(isOn)
 		if not isOn then return end
-		local isTracked, isBound = Planner.SellingIsTracked(itemID), Planner.SellingIsBound(itemID)
-		zone.text:SetText(isTracked and "Already in Selling" or isBound and "Soulbound" or ("Drop to add " .. (Planner.LinkName(itemLink) or Planner.ItemName({ itemID = itemID, name = "" }))))
-		Style.SetTextColor(zone.text, (isTracked or isBound) and "textDim" or "gold")
-		zone.plus:SetShown(not (isTracked or isBound))
+		local hasRow, isBound = Planner.SellingHasRow(itemID), Planner.SellingIsBound(itemID)
+		zone.text:SetText(hasRow and "Already in Selling" or isBound and "Soulbound" or ("Drop to add " .. (Planner.LinkName(itemLink) or Planner.ItemName({ itemID = itemID, name = "" }))))
+		Style.SetTextColor(zone.text, (hasRow or isBound) and "textDim" or "gold")
+		zone.plus:SetShown(not (hasRow or isBound))
 	end
 	-- The cursor is watched only while the tab is on screen.
 	panel:HookScript("OnShow", function() zone:RegisterEvent("CURSOR_CHANGED") end)
@@ -2280,9 +2361,11 @@ local function buildDropZone(panel)
 		local kind, itemID = GetCursorInfo()
 		ClearCursor()
 		zone:Hide()
-		if kind ~= "item" or not itemID or Planner.SellingIsTracked(itemID) or Planner.SellingIsBound(itemID) then return end
-		Planner.SellingPick(itemID)
+		if kind ~= "item" or not itemID or Planner.SellingHasRow(itemID) or Planner.SellingIsBound(itemID) then return end
 		Planner.SellingTrack(itemID, true)
+		-- With its row, so a pick can search it.
+		Planner.SellingPick(itemID)
+		Planner.RefreshWindow()
 	end
 	zone:SetScript("OnReceiveDrag", drop)
 	zone:SetScript("OnMouseUp", drop)
@@ -2506,6 +2589,11 @@ function Planner.BuildSellingTab(panel)
 	function actions.PickRow(row)
 		Planner.SellingPick(row.itemID)
 		refresh()
+	end
+	-- Set price on a row AH has no price for: its price field, ready to type.
+	function actions.SetPrice(row)
+		actions.PickRow(row)
+		detail.priceBox:SetFocus()
 	end
 	-- A folded group opens or closes for this visit of the tab.
 	function actions.ToggleGroup(group)

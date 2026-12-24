@@ -42,6 +42,11 @@ local pendingByItem = {}
 local failedByItem = {}
 -- itemID to { at = GetTime(), count } of this visit's last post the AH took: its button says "Posted 8".
 local postedByItem = {}
+-- This AH visit's own picks, gone once posted: itemID to { price, copyName } you typed, and itemID to a count above the
+-- free copies (it takes copies your plans keep).
+local ownPrices, ownCounts = {}, {}
+-- itemID to the GetTime() of the search your click asked for, until its answer.
+local checkingAt = {}
 -- How long "Posted 8" shows on a row that has more to post.
 local postedSeconds = 3
 -- The rows keep the order of the first view at AH until it closes, so nothing moves under the mouse: itemID to its
@@ -855,7 +860,14 @@ local function rowState(itemID, bags, boundCount, source)
 	local professionKeep = way == "keep" and 0 or math.min(bags - carryKeep, source.professionNeed or 0)
 	local free = bags - carryKeep - professionKeep
 	local freeBound = math.max(0, boundCount - carryKeep - professionKeep)
-	local ahShare = way == "ah" and free - freeBound or 0
+	local freeShare = way == "ah" and free - freeBound or 0
+	-- Every copy AH takes, also the ones the plans keep: a count above the free ones takes those, the Professions plan's first.
+	local postable = way == "ah" and math.max(0, bags - boundCount) or 0
+	local takenCount = not isOverridden and math.max(0, math.min(postable, ownCounts[itemID] or 0) - freeShare) or 0
+	local takenProfession = math.min(takenCount, professionKeep)
+	local takenCarry = takenCount - takenProfession
+	carryKeep, professionKeep, free = carryKeep - takenCarry, professionKeep - takenProfession, free + takenCount
+	local ahShare = freeShare + takenCount
 	-- The rest is disenchanted when that is the way (or AH's rest way); a soulbound copy only on a character that can
 	-- disenchant it (Planner.CanDisenchant), else it goes to a vendor.
 	local restCount = way == "keep" and 0 or (free - ahShare)
@@ -871,6 +883,7 @@ local function rowState(itemID, bags, boundCount, source)
 	local isCommodity = isCommodityItem(itemID)
 	local row = { itemID = itemID, copyName = copyName, bags = bags, boundCount = boundCount, ahCount = ahCount, ownLowest = ownLowest, isCommodity = isCommodity, check = check,
 		isOverridden = isOverridden, canVendor = canVendor, vendorCount = vendorCount, keepCount = keepCount, ahShare = ahShare,
+		freeShare = freeShare, postable = postable, takenCarry = takenCarry, takenProfession = takenProfession,
 		disenchantCount = disenchantCount, disenchantWorth = disenchantWorth, isDisenchantable = disenchantBand ~= nil, restWay = restWay,
 		carryKeep = way == "keep" and 0 or carryKeep, professionKeep = professionKeep, isAdded = data.added[itemID] ~= nil, source = source.kind, consumable = source.consumable,
 		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil, isAllBound = isAllBound, perPost = perPostOf(itemID), endsAt = endsAt, auctions = auctions,
@@ -882,7 +895,9 @@ local function rowState(itemID, bags, boundCount, source)
 	if way == "keep" and ahCount == 0 then
 		row.kind = "kept"
 	elseif not row.isSearched then
-		if disenchantCount > 0 then row.kind = "disenchant" elseif vendorCount > 0 then row.kind = "vendor" end
+		if disenchantCount > 0 then row.kind = "disenchant"
+		elseif vendorCount > 0 then row.kind = "vendor"
+		elseif carryKeep + professionKeep > 0 then row.kind = "kept" end
 	elseif check then
 		local firstOwn
 		for index, listing in ipairs(check.listings) do
@@ -906,23 +921,32 @@ local function rowState(itemID, bags, boundCount, source)
 		row.kind = "notListed"
 	end
 	-- Any row with an AH share in the bags can post (also a first one: more at the same price); the rows that are not
-	-- first need it (nextKind). With none listed: Auctionator's price, else a craft's never-listed guess. While the checks
-	-- run, a post or cancel waits for this visit's check: your list alone would post at an old price.
+	-- first need it (nextKind). The price you typed, else the lowest, else Auctionator's price, else a craft's
+	-- never-listed guess. While the checks run, a price of the addon's own waits for this visit's check: your list alone
+	-- would post at an old price. A row with no check gets a Check, one AH has no price for a Set price.
 	local isCheckDue = not ForeverPlannerDB.settings.isAuctionChecksOff
-	local postPrice = ahShare > 0 and (check or (row.kind == "notListed" and not isCheckDue)) and (lowest or auctionatorPrice() or guessPrice)
+	local own = ownPrices[itemID]
+	local ownPrice = own and own.copyName == copyName and own.price or nil
+	local isPriceKnown = check or (ownedByItem and ahCount == 0 and not isCheckDue)
+	local priceNow = postable > 0 and (ownPrice or (isPriceKnown and (lowest or auctionatorPrice() or guessPrice))) or nil
+	local postPrice = ahShare > 0 and priceNow or nil
+	row.priceNow, row.isOwnPrice, row.isChecking = priceNow, ownPrice ~= nil, checkingAt[itemID] ~= nil
+	local ownPostCount = takenCount > 0 and ahShare or math.min(ahShare, row.perPost or ahShare)
+	-- The override's count, whatever the item's Per post (also None). A first row only tops up to it: a buffer while
+	-- you are away.
+	local overrideCount = isOverridden and overridePostOf(itemID)
+	if overrideCount and row.kind == "first" then overrideCount = math.max(0, overrideCount - ahCount) end
+	row.postCount = overrideCount and math.min(ahShare, overrideCount) or ownPostCount
 	if postPrice then
-		local ownPostCount = math.min(ahShare, row.perPost or ahShare)
-		-- The override's count, whatever the item's Per post (also None). A first row only tops up to it: a buffer while
-		-- you are away.
-		local overrideCount = isOverridden and overridePostOf(itemID)
-		if overrideCount and row.kind == "first" then overrideCount = math.max(0, overrideCount - ahCount) end
-		row.postPrice, row.postCount = postPrice, overrideCount and math.min(ahShare, overrideCount) or ownPostCount
+		row.postPrice = postPrice
 		-- With the override: what the item's own Per post would post, for the row's "Post 1 -> 2".
 		if isOverridden then row.ownPostCount = ownPostCount end
-		row.isGuessPrice = not lowest and not auctionatorPrice()
+		row.isGuessPrice = not ownPrice and not lowest and not auctionatorPrice()
 		local vendorPrice = vendorSellPrice(itemID)
 		row.isUnderVendor = vendorPrice ~= nil and postPrice * (1 - Planner.auctionCut) < vendorPrice
 		row.rowAction = "post"
+	elseif ahShare > 0 and Planner.isAuctionHouseOpen then
+		row.rowAction = check and "price" or "check"
 	elseif ownedByItem and highest and row.kind ~= "first" and (check or not isCheckDue) then
 		row.cancelAuction, row.rowAction = highest, "cancel"
 	end
@@ -941,9 +965,12 @@ local function rowState(itemID, bags, boundCount, source)
 	local isNoneToPost = row.perPost == 0 and not isOverridden
 	-- Ahead with only a cancel: it buys a place in the line for a deposit, so it needs nothing; its Action button still does it.
 	row.isAheadCancel = row.kind == "ahead" and row.rowAction == "cancel"
-	if row.kind and row.kind ~= "first" and row.kind ~= "vendor" and row.kind ~= "disenchant" and row.kind ~= "kept" and not isNoneToPost and not row.isAheadCancel then
+	if row.kind and row.kind ~= "first" and row.kind ~= "vendor" and row.kind ~= "disenchant" and row.kind ~= "kept" and not isNoneToPost and not row.isAheadCancel
+		and (row.rowAction == "post" or row.rowAction == "cancel") then
 		row.nextKind = row.rowAction
 	end
+	-- Your own price or count is a post you want, also on a first row or one not checked yet.
+	if (ownPrice or takenCount > 0) and row.rowAction == "post" and row.postCount > 0 then row.nextKind = "post" end
 	-- Override post count: a first row with fewer listed than its count needs its top-up post too.
 	if row.kind == "first" and isOverridden and row.rowAction == "post" and row.postCount > 0 then row.nextKind = "post" end
 	-- Disenchanting comes after a post or cancel, and only where this character knows the spell.
@@ -1158,7 +1185,9 @@ function Planner.SellingRows()
 		local isBound = Planner.SellingIsBound(itemID)
 		-- Copies the Professions plan keeps are not for sale: with only those, no row.
 		local saleBags = row.bags - row.professionKeep
-		if row.ahCount > 0 or (saleBags > 0 and (not isBound or row.disenchantCount > 0)) then
+		-- One you added keeps its row, so you can still post those copies.
+		local isKeptShown = row.isAdded and row.bags > row.boundCount
+		if row.ahCount > 0 or isKeptShown or (saleBags > 0 and (not isBound or row.disenchantCount > 0)) then
 			if isBound and row.ahCount == 0 then
 				if row.disenchantCount > 0 then row.kind = "disenchant" elseif row.vendorCount > 0 then row.kind = "vendor" end
 			end
@@ -1370,7 +1399,7 @@ end
 -- Hides an item from Selling (isHidden true) or shows it again: a hidden item is never checked or posted.
 -- The player's own change to a row (its way, hidden or shown): it takes its group again, last in it.
 local function regroup(itemID)
-	frozenGroup[itemID] = nil
+	frozenGroup[itemID], ownPrices[itemID], ownCounts[itemID] = nil, nil, nil
 	if frozenOrder then frozenOrder[itemID] = nil end
 end
 
@@ -1394,7 +1423,42 @@ end
 
 -- count: how many one post takes, -1 for all of To post, 0 for none, nil for the default. Drawn now: it is a click or a wheel step.
 function Planner.SetSellingPerPost(itemID, count)
-	saved().perPost[itemID] = count
+	saved().perPost[itemID], ownCounts[itemID] = count, nil
+	changedNow()
+end
+
+-- How many the next post takes, set by hand: up to the free copies it is the item's Per post; above them it takes copies
+-- your plans keep, for this post only.
+function Planner.SetSellingPostCount(row, count)
+	local itemID, isTaking = row.itemID, ownCounts[row.itemID] ~= nil
+	count = math.max(0, math.min(Planner.isAuctionHouseOpen and row.postable or row.freeShare, math.floor(count)))
+	if count > row.freeShare then
+		ownCounts[itemID] = count
+		changedNow()
+	elseif row.freeShare == 0 or (isTaking and count == math.min(row.freeShare, row.perPost or row.freeShare)) then
+		-- Stepped back from the plan's copies: the saved Per post (All too) stays as it was.
+		ownCounts[itemID] = nil
+		changedNow()
+	else
+		Planner.SetSellingPerPost(itemID, count)
+	end
+end
+
+-- "1.46", "1,46g" or "1g 46s" to copper; nil for anything else. A number alone is gold, as every price on the tab.
+function Planner.ReadGold(text)
+	local number = (text or ""):lower():gsub("%s+", ""):gsub(",", "."):gsub("g$", "")
+	local gold = number:match("^%d*%.?%d*$") and tonumber(number)
+	if not gold then return Planner.ReadCoins(text) end
+	local copper = math.floor(gold * 10000 + 0.5)
+	return copper > 0 and gold < 1000000 and copper or nil
+end
+
+-- Your own price for the item's next post; nil for AH's.
+function Planner.SetSellingPrice(row, copper)
+	local supportsCopper = C_AuctionHouse.SupportsCopperValues
+	-- Whole silver where this AH takes no copper.
+	if copper and supportsCopper and not supportsCopper() then copper = math.max(100, math.floor(copper / 100) * 100) end
+	ownPrices[row.itemID] = copper and { price = copper, copyName = row.copyName } or nil
 	changedNow()
 end
 
@@ -1431,6 +1495,7 @@ local function finishPending(itemID)
 	pendingByItem[itemID] = nil
 	-- A gear post of 5 makes 5 auctions: one that stopped after 2 says Posted 2.
 	if pending.kind == "post" and pending.created > 0 then
+		ownPrices[itemID], ownCounts[itemID] = nil, nil
 		local posted = { at = GetTime(), count = pending.created >= pending.auctions and pending.count or pending.created }
 		postedByItem[itemID] = posted
 		C_Timer.After(postedSeconds, function() if postedByItem[itemID] == posted then changedAction(itemID) end end)
@@ -1479,6 +1544,22 @@ local function markDone(itemID, pending)
 	Planner.SearchLowestListings({ itemID }, true, true)
 end
 
+-- Searches the item now, before the rest of the pass: a click on Check, or a pick of a row not checked yet.
+function Planner.CheckSellingItem(itemID)
+	if checkingAt[itemID] then return end
+	local startedAt = GetTime()
+	checkingAt[itemID] = startedAt
+	if pass and pass.items[itemID] then pass.sentAt[itemID] = startedAt end
+	Planner.SearchLowestListings({ itemID }, true, true)
+	-- No answer: the row offers Check again.
+	C_Timer.After(answerLimitSeconds, function()
+		if checkingAt[itemID] ~= startedAt then return end
+		checkingAt[itemID] = nil
+		changedAction(itemID)
+	end)
+	dirtyItems[itemID] = true
+end
+
 -- The next row after this one that needs a post or cancel, from the top again; nil when it is the only one.
 local function nextActionRow(view, row)
 	local actionRows = view.actionRows
@@ -1500,8 +1581,14 @@ function Planner.DoSellingNext(itemID, shown)
 			if candidate.itemID == itemID and candidate.rowAction then row = candidate end
 		end
 	end
-	-- A disenchant is the secure button's own click (Planner.CreateDisenchantButton), never this one.
-	if not row or (not itemID and row.nextKind == "disenchant") or (row.rowAction == "post" and row.postCount == 0) then return end
+	if row and row.rowAction == "check" then
+		Planner.CheckSellingItem(row.itemID)
+		changedNow()
+		return
+	end
+	-- A disenchant is the secure button's own click (Planner.CreateDisenchantButton), never this one. Set price is the
+	-- tab's: it opens the price field.
+	if not row or row.rowAction == "price" or (not itemID and row.nextKind == "disenchant") or (row.rowAction == "post" and row.postCount == 0) then return end
 	if shown and (shown[1] ~= row.rowAction or (row.rowAction == "post" and (shown[2] ~= row.postPrice or shown[3] ~= row.postCount))
 		or (row.rowAction == "cancel" and shown[4] ~= row.cancelAuction.auctionID)) then
 		changedNow()
@@ -1633,9 +1720,24 @@ function Planner.SetDisenchantTarget(secure, row)
 	secure:SetShown(bag ~= nil)
 end
 
--- A row click picks it: the button acts on it next. The caller redraws the view at once.
+-- A row click picks it: the button acts on it next. One not checked this visit is searched now, so it never waits for
+-- the pass. The caller redraws the view at once.
 function Planner.SellingPick(itemID)
 	pickRow(itemID)
+	if not Planner.isAuctionHouseOpen or InCombatLockdown() or Planner.IsAuctionBusy() then return end
+	for _, row in ipairs(Planner.SellingRows().rows) do
+		if row.itemID == itemID and not row.isHidden and not row.isPending and not row.check and (row.postable > 0 or row.ahCount > 0) then
+			Planner.CheckSellingItem(itemID)
+		end
+	end
+end
+
+-- Whether the item has a row now: a craft your Professions plan keeps whole is tracked but has none.
+function Planner.SellingHasRow(itemID)
+	for _, row in ipairs(Planner.SellingRows().rows) do
+		if row.itemID == itemID then return true end
+	end
+	return false
 end
 
 -- Why AH loses money on an item (row.worth with isLoss): "Disenchant pays 0.17g more each than posting again" (red),
@@ -1686,7 +1788,7 @@ function Planner.SellingPostReceipt(row)
 		lines[#lines + 1] = Style.Colorize("redHi", "A vendor pays more: " .. Style.GoldText(vendorSellPrice(row.itemID) * row.postCount, "plain"))
 	end
 	if row.isGuessPrice then lines[#lines + 1] = Style.Colorize("amber", "No AH price yet: its cost plus half") end
-	if row.kind == "first" then lines[#lines + 1] = "Yours stays first." end
+	if row.kind == "first" and row.postPrice <= (row.lowest or row.postPrice) then lines[#lines + 1] = "Yours stays first." end
 	return table.concat(lines, "\n")
 end
 
@@ -1718,7 +1820,7 @@ local function noticeRows()
 	local rows, kept = {}, {}
 	for _, itemID in ipairs(noticeItemIDs) do
 		local row = byItem[itemID]
-		if row and row.kind ~= "first" and row.rowAction and not row.isAheadCancel then
+		if row and row.kind ~= "first" and (row.nextKind == "post" or row.nextKind == "cancel") then
 			rows[#rows + 1] = row
 			kept[#kept + 1] = itemID
 		end
@@ -1883,6 +1985,11 @@ local function readListings(itemID, itemKey)
 	for index = 2, #listings do
 		if listings[index].price < listings[index - 1].price then return end
 	end
+	-- A click asked for it: drawn now, without the 2 s price wait.
+	if checkingAt[itemID] then
+		checkingAt[itemID] = nil
+		changedAction(itemID)
+	end
 	-- The same line as last time in this visit: only its age changes, and nothing is redrawn for it.
 	local signatureParts = {}
 	for _, listing in ipairs(listings) do signatureParts[#signatureParts + 1] = listing.price .. "x" .. listing.count .. (listing.isOwn and "y" or "") end
@@ -2014,12 +2121,13 @@ function Planner.HandleSellingEvent(event, ...)
 		-- After the main frame set Planner.isAuctionHouseOpen.
 		if ... == Enum.PlayerInteractionType.Auctioneer then
 			frozenOrder, frozenGroup, visit, isPostOverride = nil, {}, visit + 1, false
+			ownPrices, ownCounts, checkingAt = {}, {}, {}
 		end
 	elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
 		if ... == Enum.PlayerInteractionType.Auctioneer then isPostOverride = false end
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		ownedByItem, pendingByItem, failedByItem, postedByItem, frozenOrder, isOwnedQueryDue = nil, {}, {}, {}, nil, false
-		cancelledIDs = {}
+		cancelledIDs, ownPrices, ownCounts, checkingAt = {}, {}, {}, {}
 		isPostOverride, isListHeld, isHeldBehind = false, false, false
 		frozenGroup = {}
 		isLoopRunning, loopGeneration = false, loopGeneration + 1

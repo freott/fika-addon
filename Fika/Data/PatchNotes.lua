@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.263.0", date = "2026-12-24", entries = {
+		{ title = "Post any item", author = "Fredrik", text = "In Selling you can post any item at once: check it with a click, type your own price, and see which plan keeps copies.", addons = { "Fika Planner" } },
+		{ title = "None on AH fix", author = "Fredrik", text = "Listed gear crafts no longer show \"None on AH\" after an AH scan.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.262.1", date = "2026-12-23", entries = {
 		{ title = "Goal change freeze", author = "Fredrik", text = "Changing the goal or buying at AH no longer freezes the game, and bags count as single items in the AH counts.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.242.1", date = "2026-12-15", entries = {
 		{ title = "Listings report", author = "Fredrik", text = "Type /fp listings at the AH to copy a report of the gear listings for the AI chat.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.242.0", date = "2026-12-15", entries = {
-		{ title = "Flasks in raids only", author = "Fredrik", text = "Fika HUD: the buff reminder asks for a flask only inside a raid.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
 }
