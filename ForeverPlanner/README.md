@@ -1,10 +1,10 @@
-Last checked: 2026-12-09
+Last checked: 2026-12-24
 
 # Fika Planner
 
 An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the buff reminder and the consumable bar; Fika Addon Tweaks holds small changes to other addons; Fika holds What's new and turns each of them on or off.
 
-Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Cooking and First Aid (1 to 300), and Fishing. Gear plans: Enhancement Shaman, Affliction Warlock, Arcane Mage, Beast Mastery Hunter, Fury Warrior, Subtlety Rogue, Shadow Priest, Feral Druid. Consumables: Shaman, Rogue, Druid, Priest, Warlock, Mage. Talents: every class but Rogue. Other professions show "No path yet", other classes an empty plan.
+Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Cooking and First Aid (1 to 300), and Fishing. Gear plans: Enhancement Shaman, Affliction Warlock, Arcane Mage, Beast Mastery Hunter, Fury Warrior, Subtlety Rogue, Shadow Priest, Feral Druid, Retribution Paladin. Consumables: Shaman, Rogue, Druid, Priest, Warlock, Mage, Hunter, Warrior, Paladin. Talents: every class but Rogue. Other professions show "No path yet", other classes an empty plan.
 
 ## What you need
 

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.270.0", date = "2026-12-24", entries = {
+		{ title = "Paladin gear and consumables", author = "Fredrik", text = "Paladins get a gear plan and a consumables plan for levels 1 to 60, and the Gear tab now finds plate for paladins and warriors from level 40.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.269.0", date = "2026-12-24", entries = {
 		{ title = "Cheapest, Balanced, Fastest paths", author = "Fredrik", text = "Skill up has three buttons, Cheapest, Balanced and Fastest, each with its craft time and cost, and your path now makes the bolts later steps need while they give skill points.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
@@ -99,8 +102,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.248.0", date = "2026-12-18", entries = {
 		{ title = "RestedXP quest labels", author = "Viktor", text = "Fika Addon Tweaks marks quests in RestedXP's current steps that lead to no other quest (Side quest or Chain end); hover the label for XP and items, or to abandon the quest. Needs the Storylines addon.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
-	} },
-	{ version = "3.247.0", date = "2026-12-18", entries = {
-		{ title = "Quick Buy", author = "Viktor", text = "Type /fp buy, pick an item, a price and how many you want: each press of the button or its key searches AH or buys what is under your price.", addons = { "Fika Planner" } },
 	} },
 }

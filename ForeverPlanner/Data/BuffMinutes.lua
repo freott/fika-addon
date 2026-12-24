@@ -1,5 +1,6 @@
--- How long the buff of each scroll and elixir lasts, in minutes, for how many to carry (Consumables.lua). From the
+-- How long the buff of each scroll, elixir and wizard oil lasts, in minutes, for how many to carry (Consumables.lua). From the
 -- game files as wowsims/forever 36331627be has them (client 1.60.1), like the buff reminder's data in Fika HUD.
+-- Where a Wowhead Forever tooltip gives another length (read 2026-12-24), the tooltip wins.
 local _, Planner = ...
 Planner.buffMinutes = {
 	[954] = 30, -- Scroll of Strength
@@ -31,7 +32,7 @@ Planner.buffMinutes = {
 	[5997] = 60, -- Elixir of Minor Defense
 	[8949] = 60, -- Elixir of Agility
 	[8951] = 60, -- Elixir of Defense
-	[9155] = 30, -- Arcane Elixir
+	[9155] = 60, -- Arcane Elixir
 	[9179] = 60, -- Elixir of Greater Intellect
 	[9187] = 60, -- Elixir of Greater Agility
 	[9206] = 60, -- Elixir of Greater Strength
@@ -41,15 +42,20 @@ Planner.buffMinutes = {
 	[10308] = 30, -- Scroll of Intellect IV
 	[10309] = 30, -- Scroll of Agility IV
 	[10310] = 30, -- Scroll of Strength IV
-	[12820] = 20, -- Winterfall Firewater
+	[12820] = 30, -- Winterfall Firewater
 	[13445] = 60, -- Elixir of Greater Defense
 	[13447] = 60, -- Elixir of the Sages
-	[13452] = 30, -- Elixir of the Mongoose
+	[13452] = 60, -- Elixir of the Mongoose
 	[13453] = 60, -- Elixir of Brute Force
 	[13454] = 60, -- Greater Arcane Elixir
 	[20007] = 60, -- Mageblood Elixir
-	[246948] = 20, -- Distilled Firewater
-	[247754] = 30, -- Minor Arcane Elixir
+	[20744] = 150, -- Minor Wizard Oil: 5 charges of 30 min
+	[20746] = 150, -- Lesser Wizard Oil: 5 charges of 30 min
+	[20749] = 150, -- Brilliant Wizard Oil: 5 charges of 30 min
+	[20750] = 150, -- Wizard Oil: 5 charges of 30 min
+	[21546] = 60, -- Elixir of Holy Power
+	[246948] = 30, -- Distilled Firewater
+	[247754] = 60, -- Minor Arcane Elixir
 	[247755] = 30, -- Elixir of Minor Force
 	[250328] = 30, -- Elixir of Cunning
 	[250329] = 30, -- Elixir of the Phalanx
@@ -57,10 +63,10 @@ Planner.buffMinutes = {
 	[250335] = 30, -- Elixir of Greater Fortitude
 	[250337] = 30, -- Elixir of the Owl
 	[250338] = 30, -- Elixir of Sages
-	[250339] = 30, -- Minor Mageblood Elixir
-	[250340] = 30, -- Lesser Mageblood Elixir
-	[250341] = 30, -- Greater Mageblood Elixir
-	[250342] = 30, -- Lesser Arcane Elixir
+	[250339] = 60, -- Minor Mageblood Elixir
+	[250340] = 60, -- Lesser Mageblood Elixir
+	[250341] = 60, -- Greater Mageblood Elixir
+	[250342] = 60, -- Lesser Arcane Elixir
 	[250344] = 30, -- Elixir of Minor Spirit
 	[250345] = 30, -- Elixir of Lesser Spirit
 	[250346] = 30, -- Elixir of Spirit
@@ -68,7 +74,7 @@ Planner.buffMinutes = {
 	[250348] = 30, -- Elixir of the Whale
 	[250349] = 30, -- Elixir of Strength
 	[250350] = 30, -- Elixir of Ferocity
-	[250351] = 30, -- Elixir of the Grizzly
+	[250351] = 60, -- Elixir of the Grizzly
 	[250353] = 30, -- Elixir of Lesser Intellect
 	[250354] = 30, -- Elixir of Intellect
 }

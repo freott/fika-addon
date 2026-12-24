@@ -375,10 +375,12 @@ function Planner.IsGearOwned(item, ownership)
 end
 
 -- The armor types the plans wear at a level: cloth and leather, mail from 40 (class trainer). A druid never wears mail.
-local clothOnly, clothAndLeather, upToMail = { 1 }, { 1, 2 }, { 1, 2, 3 }
+-- A paladin and a warrior wear mail from the start and plate from 40.
+local clothOnly, clothAndLeather, upToMail, upToPlate = { 1 }, { 1, 2 }, { 1, 2, 3 }, { 1, 2, 3, 4 }
 local function wearableArmorSubClasses(classFile, level)
 	if classFile == "MAGE" or classFile == "WARLOCK" or classFile == "PRIEST" then return clothOnly end
 	if classFile == "DRUID" then return clothAndLeather end
+	if classFile == "PALADIN" or classFile == "WARRIOR" then return level >= 40 and upToPlate or upToMail end
 	return level >= 40 and upToMail or clothAndLeather
 end
 
