@@ -117,20 +117,20 @@ function Planner.PriceChangedItems(priceVersion, searchCount)
 	return items
 end
 
-local priceCache = { byItemID = {}, byLink = {}, linksByItemID = {}, ageByItemID = {} }
+local priceCache = { byItemID = {}, byLink = {}, linksByItemID = {}, ageByItemID = {}, bindUnknownVersion = {} }
 local function currentPriceCache()
 	if priceCache.priceVersion ~= Planner.priceVersion or priceCache.searchCount ~= Planner.priceSearchCount then
 		local changedItems = Planner.PriceChangedItems(priceCache.priceVersion, priceCache.searchCount)
 		if changedItems then
 			for itemID in pairs(changedItems) do
-				priceCache.byItemID[itemID], priceCache.ageByItemID[itemID] = nil, nil
+				priceCache.byItemID[itemID], priceCache.ageByItemID[itemID], priceCache.bindUnknownVersion[itemID] = nil, nil, nil
 				for link in pairs(priceCache.linksByItemID[itemID] or {}) do priceCache.byLink[link] = nil end
 				priceCache.linksByItemID[itemID] = nil
 			end
 			priceCache.priceVersion, priceCache.searchCount = Planner.priceVersion, Planner.priceSearchCount
 		else
 			priceCache = { priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount, byItemID = {}, byLink = {}, linksByItemID = {},
-				ageByItemID = {} }
+				ageByItemID = {}, bindUnknownVersion = {} }
 		end
 	end
 	return priceCache
@@ -138,7 +138,13 @@ end
 -- Auctionator counts ages in its own days (SCAN_DAY_0), so a new day reads them again.
 local scanDayZero = time({ year = 2020, month = 1, day = 1, hour = 0 })
 
--- In copper, or nil when Auctionator has none or is not there.
+-- Bind type 1 binds on pickup: AH never sells it. Unknown (false) until the client has loaded the item.
+function Planner.IsBindOnPickup(itemID)
+	return select(14, C_Item.GetItemInfo(itemID)) == 1
+end
+
+-- In copper, or nil when Auctionator has none, is not there, or the item binds on pickup (Auctionator keeps a price from
+-- before an item turned bind on pickup, like the poisons).
 function Planner.AuctionPrice(itemID)
 	local cache = currentPriceCache()
 	local price = cache.byItemID[itemID]
@@ -147,7 +153,20 @@ function Planner.AuctionPrice(itemID)
 		if not (api and api.GetAuctionPriceByItemID) then return nil end
 		local isRead, readPrice = pcall(api.GetAuctionPriceByItemID, Planner.addonName, itemID)
 		price = isRead and readPrice or false
+		if price then
+			local bindType = select(14, C_Item.GetItemInfo(itemID))
+			if bindType == 1 then price = false end
+			-- Not loaded yet: read again after new item data.
+			if bindType == nil then cache.bindUnknownVersion[itemID] = Planner.itemDataVersion end
+		end
 		cache.byItemID[itemID] = price
+	elseif price then
+		local unknownSince = cache.bindUnknownVersion[itemID]
+		if unknownSince and unknownSince ~= Planner.itemDataVersion then
+			local bindType = select(14, C_Item.GetItemInfo(itemID))
+			if bindType == 1 then price, cache.byItemID[itemID] = false, false end
+			cache.bindUnknownVersion[itemID] = bindType == nil and Planner.itemDataVersion or nil
+		end
 	end
 	return price or nil
 end

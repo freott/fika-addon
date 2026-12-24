@@ -2,6 +2,13 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.268.0", date = "2026-12-24", entries = {
+		{ title = "Best full set", author = "Fredrik", text = "Upgrades can find the full gear set that beats your set bonus, and says if you should swap with what you have now.", addons = { "Fika Planner" } },
+		{ title = "Crafts you can't make", author = "Fredrik", text = "In the Gear tab an empty slot no longer calls pieces weaker, and crafts you cannot make are dimmed in their own group.", addons = { "Fika Planner" } },
+		{ title = "No AH buy for BoP", author = "Fredrik", text = "Poisons and other bind on pickup items no longer show an AH price or Buy button; the tile says Craft instead.", addons = { "Fika Planner" } },
+		{ title = "Current potion and food numbers", author = "Fredrik", text = "Food, drinks, bandages, healing potions and elixirs show their current amounts and lengths for every class.", addons = { "Fika Planner" } },
+		{ title = "Gear follows talents", author = "Fredrik", text = "The Gear tab plans for the talent plan you picked until you spend points, so Balance druids no longer get Feral gear.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.267.0", date = "2026-12-24", entries = {
 		{ title = "Cleaner Consumables tab", author = "Fredrik", text = "Consumables line up in one grid, armor kits are gone, and you can add camp kits of any profession and Blinding Powder.", addons = { "Fika Planner" } },
 	} },
@@ -95,8 +102,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.246.1", date = "2026-12-17", entries = {
 		{ title = "Suffix gear prices", author = "Fredrik", text = "Gear with a random suffix like \"of the Bandit\" is now named and priced as itself in Selling, never at another suffix's price.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.246.0", date = "2026-12-16", entries = {
-		{ title = "Cheap at AH", author = "Fredrik", text = "At AH a notice lists your consumables that cost 20% or more under their usual price, with Buy, also when you already have enough.", addons = { "Fika Planner" } },
 	} },
 }

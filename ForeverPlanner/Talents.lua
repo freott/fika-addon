@@ -89,6 +89,29 @@ function Planner.ResetTalentPlan(classFile)
 	savedClass(classFile).edits[chosenRecommended(classFile).key] = nil
 end
 
+-- The tree with the most points in the first build of the picked plan, like a spec name. Planner.ResolvePlan uses
+-- it before any point is spent, so the Gear tab plans for the picked talents. nil without a plan.
+local treePointCounts = {}
+function Planner.TalentPlanSpecName(classFile)
+	local recommended = chosenRecommended(classFile)
+	local index = recommended and Planner.TalentIndex(classFile)
+	if not index then return nil end
+	local edited = savedClass(classFile).edits[recommended.key]
+	local build = (edited and edited.builds or recommended.builds)[1]
+	if not build then return nil end
+	for treeIndex in pairs(treePointCounts) do treePointCounts[treeIndex] = 0 end
+	local bestTree, bestPoints = nil, 0
+	for _, spellID in ipairs(build.points) do
+		local talent = index[spellID]
+		if talent then
+			local points = (treePointCounts[talent.tree] or 0) + 1
+			treePointCounts[talent.tree] = points
+			if points > bestPoints then bestTree, bestPoints = talent.tree, points end
+		end
+	end
+	return bestTree and Planner.talentTrees[classFile][bestTree].name
+end
+
 -- The build to follow with this many points: the one with the highest start at or below them.
 function Planner.ActiveTalentBuild(builds, availablePoints)
 	local activeIndex = 1

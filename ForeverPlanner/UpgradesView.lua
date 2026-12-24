@@ -6,14 +6,13 @@
 local _, Planner = ...
 local Style = Planner.Style
 local gap = Style.gap
-local placesWidth, placeHeight, captionHeight, upgradeHeight = 600, 44, 34, 52
+local placesWidth, placeHeight, slotHeight, captionHeight, upgradeHeight = 600, 44, 40, 34, 52
 -- The columns of the places, from the right: the DPS of a run, the chance, the item to soft reserve, the item count.
 local gainWidth, chanceWidth, reserveWidth, countWidth = 84, 76, 56, 52
 local groupTitles = { "Raids", "Dungeons and world", "Reputation", "Other" }
 local reserveIconSize = 28
 -- A slot row: up to two worn icons, the slot's name, its best upgrade with its name, the count and the gain.
 local slotNameLeft, slotBestLeft = 80, 176
-local stepsWidth, stepsPadding, stepIndent = 720, 20, 40
 
 local function gainText(gain) return string.format("%+.1f", gain) end
 local function chanceText(chance) return string.format("%.1f%%", chance) end
@@ -55,118 +54,12 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The steps
 ----------------------------------------------------------------------------------------------------
--- A box whose text is only there to copy: a click selects all of it, and typing puts it back.
-local function copyBox(parent)
-	local box = Style.EditBox(parent, "")
-	box:SetMaxLetters(0)
-	box:SetMaxBytes(0)
-	box:SetTextInsets(10, 72, 0, 0)
-	local key = Style.Text(box, Style.size.caption, "faint")
-	key:SetPoint("RIGHT", -10, 0)
-	key:SetText("Ctrl+C")
-	function box:SetCopyText(text)
-		self.copyText = text
-		self:SetText(text)
-		self:SetCursorPosition(0)
-	end
-	box:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)
-	box:HookScript("OnEditFocusLost", function(self) self:HighlightText(0, 0) end)
-	box:SetScript("OnMouseUp", function(self) self:HighlightText() end)
-	box:HookScript("OnTextChanged", function(self, isUserInput)
-		if not isUserInput then return end
-		self:SetCopyText(self.copyText or "")
-		self:HighlightText()
-	end)
-	return box
-end
-
--- A box that takes a paste of megabytes: the game hands each pasted character to OnChar in one frame, so the text is
--- collected there, and the box itself keeps only its first bytes. The call per character is what freezes the game, so
--- it stops once the text has all that counts (Planner.HasAllUpgrades): the game drops the rest by itself.
-local function pasteBox(parent, onPaste)
-	local box = Style.EditBox(parent, "Paste the CSV here")
-	box:SetMultiLine(true)
-	box:SetMaxLetters(0)
-	box:SetMaxBytes(64)
-	box:SetScript("OnEnterPressed", nil)
-	box:SetTextInsets(10, 10, 8, 8)
-	box.hint:ClearAllPoints()
-	box.hint:SetPoint("TOPLEFT", 10, -8)
-	local characters, count, parts, isCollecting, isLastPart = {}, 0, {}, false, false
-	local collect
-	local function finish()
-		local text = table.concat(parts) .. table.concat(characters, "", 1, count)
-		characters, count, parts, isCollecting, isLastPart = {}, 0, {}, false, false
-		box:SetScript("OnChar", collect)
-		box:SetText("")
-		-- A key typed into the box is no paste.
-		if #text > 20 and parent:IsShown() then onPaste(text) end
-	end
-	function collect(_, character)
-		if not isCollecting then
-			isCollecting = true
-			C_Timer.After(0, finish)
-		end
-		count = count + 1
-		characters[count] = character
-		if count == 8192 then
-			parts[#parts + 1] = table.concat(characters, "", 1, count)
-			count = 0
-			-- One part more than the one that ends the upgrades: a row can run into it.
-			if isLastPart then
-				box:SetScript("OnChar", nil)
-			else
-				isLastPart = Planner.HasAllUpgrades((parts[#parts - 1] or ""):sub(-10) .. parts[#parts])
-			end
-		end
-	end
-	box:SetScript("OnChar", collect)
-	return box
-end
-
--- "Import > Addon > Paste": the site's buttons to click, in order.
-local function clickPath(parent, labels)
-	local row = CreateFrame("Frame", nil, parent)
-	row:SetHeight(24)
-	local left = 0
-	for index, label in ipairs(labels) do
-		if index > 1 then
-			local arrow = Style.Glyph(row, "chevron", 12, "faint")
-			arrow:SetRotation(math.pi / 2)
-			arrow:SetPoint("LEFT", left + 6, 0)
-			left = left + 24
-		end
-		local chip = Style.Chip(row, "neutral")
-		chip:Set("neutral", label)
-		Style.SetTextColor(chip.label, "text")
-		chip:SetPoint("LEFT", left, 0)
-		left = left + chip:GetWidth()
-	end
-	row:SetWidth(left)
-	return row
-end
-
--- The steps card over the view. steps.Open(plan, isFirst) shows it (isFirst: no results yet, so it has no close), and
--- onResults(text) takes the paste: it returns what is wrong, or nil. onClear drops the saved results.
+-- steps.Open(plan, isFirst) shows the steps (isFirst: no results yet, so they have no close). onResults(text) takes the
+-- paste: it returns what is wrong, or nil. onClear drops the saved results.
 local function buildSteps(parent, onResults, onClear)
-	local catcher = CreateFrame("Button", nil, parent)
-	catcher:SetAllPoints(parent)
-	catcher:SetFrameLevel(parent:GetFrameLevel() + 55)
-	catcher:Hide()
-	local steps = CreateFrame("Frame", nil, parent)
-	steps:SetFrameLevel(parent:GetFrameLevel() + 60)
-	steps:SetWidth(stepsWidth)
-	steps:SetPoint("TOP", 0, -24)
-	steps:EnableMouse(true)
-	Style.Popover(steps)
-	steps:Hide()
-	local caption = Style.Caption(steps, "Run sims")
-	caption:SetPoint("TOPLEFT", stepsPadding, -16)
-	local close = Style.GlyphButton(steps, "close", function() steps.Close() end)
-	close:SetPoint("TOPRIGHT", -8, -8)
-	catcher:SetScript("OnClick", function() steps.Close() end)
+	local steps = Planner.CreateSimSteps(parent, "Run sims")
 	-- The second click clears.
-	local setMessage, clear
+	local clear
 	local isClearAsked = false
 	local function askClear(isAsked)
 		isClearAsked = isAsked
@@ -177,98 +70,44 @@ local function buildSteps(parent, onResults, onClear)
 		local isConfirmed = isClearAsked
 		askClear(not isConfirmed)
 		if isConfirmed then
-			setMessage("")
+			steps.SetMessage("")
 			onClear()
 		end
 	end)
 	clear:SetPoint("TOPRIGHT", -44, -14)
 	Style.SetTooltip(clear, function() return "Clear results", "Results for the same gear are added to the saved ones. Clear them to start over." end)
 
-	local y = 44
-	local function addStep(number, title, parts)
-		local line = Style.Hairline(steps)
-		line:SetPoint("TOPLEFT", stepsPadding, -y)
-		line:SetPoint("TOPRIGHT", -stepsPadding, -y)
-		y = y + 14
-		local badge = CreateFrame("Frame", nil, steps)
-		badge:SetSize(26, 26)
-		badge:SetPoint("TOPLEFT", stepsPadding, -y)
-		Style.Pill(badge, 26, "gold", 1)
-		local digit = Style.Text(badge, Style.size.caption, "ink", true)
-		digit:SetPoint("CENTER")
-		digit:SetText(number)
-		local heading = Style.Text(steps, Style.size.body, "text", true)
-		heading:SetPoint("TOPLEFT", stepsPadding + stepIndent, -(y + 3))
-		heading:SetText(title)
-		y = y + 34
-		for _, part in ipairs(parts) do
-			part:SetPoint("TOPLEFT", stepsPadding + stepIndent, -y)
-			if not part.isPath then part:SetPoint("TOPRIGHT", -stepsPadding, -y) end
-			y = y + part:GetHeight() + 10
-		end
-		y = y + 4
-	end
-	local function path(labels)
-		local row = clickPath(steps, labels)
-		row.isPath = true
-		return row
-	end
-	local characterBox, addressBox = copyBox(steps), copyBox(steps)
-	local message = Style.Wrap(Style.Text(steps, Style.size.body, "amber"), 2)
-	-- The line under the paste box takes room only while it says something.
-	local bareHeight
-	function setMessage(text)
-		message:SetText(text)
-		message:SetShown(text ~= "")
-		steps:SetHeight(bareHeight + (text ~= "" and 48 or 0))
-	end
-	local results = pasteBox(steps, function(text)
+	local shownPlan
+	local characterBox, addressBox = steps.CopyBox(), steps.CopyBox()
+	local results = steps.PasteBox(function(text)
 		local problem = onResults(text)
-		setMessage(problem or "")
+		steps.SetMessage(problem or "")
 		if not problem then steps.Close() end
-	end)
-	results:SetHeight(84)
-	addStep(1, "Copy your character", { characterBox })
-	addStep(2, "Paste it on wowsims", { addressBox, path({ "Import", "Addon", "Paste" }) })
+	end, function() return Planner.SimPasteCheck(shownPlan) end)
+	steps.AddStep("Copy your character", { characterBox })
+	steps.AddStep("Paste it on wowsims", { addressBox, steps.Path({ "Import", "Addon", "Paste" }) })
 	-- World drops are many items; Vendors has the Tier 0.5 set, which no quick pick of the site covers.
 	local selection = Style.Text(steps, Style.size.body, "textDim")
 	selection:SetHeight(20)
 	selection:SetText("Select all in every tab except " .. Style.Colorize("amber", "World drops") .. ". The site remembers it.")
-	addStep(3, "Sim the drops", { path({ "Upgrades", "Drops", "Browse all" }), selection, path({ "Find next upgrade" }) })
-	addStep(4, "Paste the results here", { path({ "Results", "Export CSV", "Open in Notepad", "Copy all" }), results })
-	message:SetPoint("TOPLEFT", stepsPadding + stepIndent, -y)
-	message:SetWidth(stepsWidth - 2 * stepsPadding - stepIndent)
-	message:SetHeight(44)
-	bareHeight = y + 4
+	steps.AddStep("Sim the drops", { steps.Path({ "Upgrades", "Drops", "Browse all" }), selection, steps.Path({ "Find next upgrade" }) })
+	steps.AddStep("Paste the results here", { steps.Path({ "Results", "Export CSV", "Open in Notepad", "Copy all" }), results })
+	steps.Finish()
 
 	-- isFocused: the Run sims click also selects the character's text, ready for Ctrl+C.
 	function steps.Open(plan, isFirst, isFocused)
-		close:SetShown(not isFirst)
+		shownPlan = plan
 		clear:SetShown(not isFirst)
-		catcher:SetShown(not isFirst)
 		if not steps:IsShown() or isFocused then
 			-- The worn gear and the talents as they are now, not as last saved.
 			if not plan.character then Planner.CollectState() end
-			setMessage("")
+			steps.SetMessage("")
 			askClear(false)
 		end
-		-- Other gear or talents while the steps are open: the text follows, still selected.
-		local text = Planner.SimImportText(plan)
-		if text ~= characterBox.copyText then
-			characterBox:SetCopyText(text)
-			if characterBox:HasFocus() then characterBox:HighlightText() end
-		end
-		addressBox:SetCopyText(Planner.SimPageAddress(plan))
-		steps:Show()
+		characterBox:UpdateCopyText(Planner.SimImportText(plan))
+		addressBox:UpdateCopyText(Planner.SimPageAddress(plan))
+		steps.ShowCard(not isFirst)
 		if isFocused then characterBox:SetFocus() end
-	end
-	-- isQuiet: closed by a draw or a hide, which needs no redraw.
-	function steps.Close(isQuiet)
-		catcher:Hide()
-		if not steps:IsShown() then return end
-		for _, box in ipairs({ characterBox, addressBox, results }) do box:ClearFocus() end
-		steps:Hide()
-		if not isQuiet and steps.onClose then steps.onClose() end
 	end
 	return steps
 end
@@ -288,7 +127,8 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 	local emptyText = Style.Text(view, Style.size.body, "textDim")
 	emptyText:SetPoint("TOP", 0, -64)
 	local state = {}
-	local steps
+	-- The steps of Run sims and of Find best set: opening one closes the other.
+	local steps, setSteps
 
 	-- The line beside the switch: the DPS and day of the sims, and in amber what changed since.
 	local status = CreateFrame("Frame", nil, view)
@@ -313,7 +153,10 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 	-- What the last paste did, until the view hides.
 	status.done = Style.Text(status, Style.size.body, "textDim")
 	status.done:SetPoint("LEFT", status.day, "RIGHT", 6, 0)
-	local runButton = Style.Button(view, "Run sims", "secondary", function() steps.Open(state.plan, false, true) end, "reset")
+	local runButton = Style.Button(view, "Run sims", "secondary", function()
+		setSteps.Close(true)
+		steps.Open(state.plan, false, true)
+	end, "reset")
 	runButton:SetPoint("BOTTOMRIGHT", view, "TOPRIGHT", 0, gap)
 
 	-- "Places | Slots": the pick is kept, and each list keeps its own picked row.
@@ -410,9 +253,7 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		if slotRows[index] then return slotRows[index] end
 		local row = CreateFrame("Button", nil, placesArea.content)
 		row.isSlotRow = true
-		row:SetHeight(placeHeight)
-		row:SetPoint("TOPLEFT", 0, -(index - 1) * placeHeight)
-		row:SetPoint("TOPRIGHT", 0, -(index - 1) * placeHeight)
+		row:SetHeight(slotHeight)
 		row.selection = Style.Selection(row, "white", 0.06)
 		Style.AddHighlight(row, 0.05)
 		row:HookScript("OnEnter", function(self) self.highlight:SetShown(self.canPick) end)
@@ -420,7 +261,20 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		row.worn = { slotIcon(row, 8 + reserveIconSize + 4, showWornTooltip), slotIcon(row, 8, showWornTooltip) }
 		row.name = Style.Text(row, Style.size.body)
 		row.name:SetPoint("LEFT", slotNameLeft, 0)
-		row.best = slotIcon(row, slotBestLeft, function(icon) showUpgradeTooltip(icon, icon.entry.upgrade, state.metric) end)
+		row.best = slotIcon(row, slotBestLeft, function(icon)
+			if icon.entry then
+				showUpgradeTooltip(icon, icon.entry.upgrade, state.metric)
+			else
+				GameTooltip:SetOwner(icon, "ANCHOR_RIGHT")
+				GameTooltip:SetItemByID(icon.itemID)
+				GameTooltip:Show()
+			end
+		end)
+		-- A slot no single piece improves: its piece of the best full set.
+		row.setChip = Style.Chip(row, "neutral")
+		row.setChip:Set("neutral", "Best set")
+		Style.SetTextColor(row.setChip.label, "text")
+		row.setChip:SetPoint("RIGHT", -4, 0)
 		row.check = Style.Glyph(row, "check", 16, "green")
 		row.check:SetPoint("LEFT", slotBestLeft + 6, 0)
 		row.bestName = Style.Wrap(Style.Text(row, Style.size.caption, "textDim"), 2, 2)
@@ -436,7 +290,8 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 			if not self.canPick then return end
 			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 			local windowState = Planner.WindowState()
-			windowState.upgradeSlot = windowState.upgradeSlot ~= self.slot.name and self.slot.name or nil
+			local pick = self.isSetPiece and "set:all" or self.slot.name
+			windowState.upgradeSlot = windowState.upgradeSlot ~= pick and pick or nil
 			state.isScrollToTop = true
 			Planner.RefreshWindow()
 		end)
@@ -444,10 +299,24 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		return row
 	end
 
+	-- The best full set: two rows over the slots, and its pieces on the right.
+	local drawSetRows = Planner.BuildBestSetRows(placesArea.content, function(rowKey)
+		local windowState = Planner.WindowState()
+		windowState.upgradeSlot = windowState.upgradeSlot ~= "set:" .. rowKey and "set:" .. rowKey or nil
+		state.isScrollToTop = true
+		Planner.RefreshWindow()
+	end, function(rowKey)
+		steps.Close(true)
+		setSteps.Open(state.plan, state.ownership, rowKey)
+	end)
+	local drawSetPanel = Planner.BuildBestSetPanel(upgradesCard)
+
 	-- The upgrades.
-	local upgradesCaption = Style.Caption(upgradesCard, "Upgrades")
+	local upgradesList = CreateFrame("Frame", nil, upgradesCard)
+	upgradesList:SetAllPoints(upgradesCard)
+	local upgradesCaption = Style.Caption(upgradesList, "Upgrades")
 	upgradesCaption:SetPoint("TOPLEFT", 16, -18)
-	local pickChip = CreateFrame("Button", nil, upgradesCard)
+	local pickChip = CreateFrame("Button", nil, upgradesList)
 	pickChip:SetHeight(24)
 	pickChip:SetPoint("LEFT", upgradesCaption, "RIGHT", 12, 0)
 	Style.Pill(pickChip, 24, "gold", 0.18)
@@ -462,9 +331,9 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		Planner.RefreshWindow()
 	end)
 	Style.SetTooltip(pickChip, function() return "Show every upgrade" end)
-	columnHead(upgradesCard, "Drop", 16, 72)
-	local upgradeGainHead = columnHead(upgradesCard, "DPS", 16 + 72, 84)
-	local upgradesArea = Style.ScrollArea(upgradesCard)
+	columnHead(upgradesList, "Drop", 16, 72)
+	local upgradeGainHead = columnHead(upgradesList, "DPS", 16 + 72, 84)
+	local upgradesArea = Style.ScrollArea(upgradesList)
 	upgradesArea:SetPoint("TOPLEFT", 8, -44)
 	upgradesArea:SetPoint("BOTTOMRIGHT", -12, 12)
 	local upgradeRows = {}
@@ -521,17 +390,20 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		Planner.RefreshWindow()
 	end)
 	steps.onClose = function() Planner.RefreshWindow() end
+	setSteps = Planner.BuildBestSetSteps(view, function(text, isOwnedOnly)
+		local problem = Planner.SaveBestSets(state.plan, state.ownership, text, isOwnedOnly)
+		if not problem then
+			Planner.WindowState().upgradeSlot = isOwnedOnly and "set:owned" or "set:all"
+			state.isListScrollToTop = true
+		end
+		return problem
+	end)
+	setSteps.onClose = function() Planner.RefreshWindow() end
 	view:HookScript("OnHide", function()
 		steps.Close(true)
+		setSteps.Close(true)
 		state.done = nil
 	end)
-
-	-- The quality comes with the item's data: asked for once, and the "items" redraw brings it.
-	local function setItemIcon(icon, itemID)
-		local quality = select(3, C_Item.GetItemInfo(itemID))
-		if not quality then Planner.RequestItemData(itemID) end
-		icon:SetIcon(C_Item.GetItemIconByID(itemID), quality)
-	end
 
 	local function drawStatus(model)
 		status:SetShown(model ~= nil)
@@ -552,7 +424,7 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		status.reason:ClearAllPoints()
 		if itemID then
 			status.icon.itemID = itemID
-			setItemIcon(status.icon, itemID)
+			Planner.SetGearIcon(status.icon, itemID)
 			local moreCount = #changes.items - 1
 			status.reason:SetText((C_Item.GetItemInfo(itemID) or "new gear") .. (moreCount > 0 and (" and " .. moreCount .. " more") or "") .. " equipped"
 				.. (changes.isTalents and ", talents changed" or ""))
@@ -594,7 +466,7 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 				Style.SetTextColor(row.gain, place.chance and "green" or "faint")
 				row.reserve:SetShown(place.reserve ~= nil)
 				row.reserve.entry = place.reserve
-				if place.reserve then setItemIcon(row.reserve, place.reserve.upgrade.itemID) end
+				if place.reserve then Planner.SetGearIcon(row.reserve, place.reserve.upgrade.itemID) end
 				row:ClearAllPoints()
 				row:SetPoint("TOPLEFT", 0, -y)
 				row:SetPoint("TOPRIGHT", 0, -y)
@@ -605,44 +477,54 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		for index = captionCount + 1, #captions do captions[index]:Hide() end
 		for index = rowCount + 1, #placeRows do placeRows[index]:Hide() end
 		for _, row in ipairs(slotRows) do row:Hide() end
+		drawSetRows(nil)
 		placesArea:SetContentHeight(y)
 	end
 
-	local function drawSlots(model, pickedName)
+	local function drawSlots(model, pickedKey)
+		local bestSets = model.bestSets
+		local top = drawSetRows(bestSets, pickedKey and pickedKey:match("^set:(.+)"))
+		local setPieces = {}
+		for _, piece in ipairs(bestSets and bestSets.all.sets[1] and bestSets.all.sets[1].pieces or {}) do setPieces[piece.slot] = piece end
 		for index, slot in ipairs(model.slots) do
 			local row, best = slotRowAt(index), slot.best
+			local setPiece = #slot.entries == 0 and setPieces[slot.name] or nil
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", 0, -(top + (index - 1) * slotHeight))
+			row:SetPoint("TOPRIGHT", 0, -(top + (index - 1) * slotHeight))
 			-- A slot with no upgrade has nothing to list: no hover, no click.
-			row.slot, row.canPick = slot, #slot.entries > 0
+			row.slot, row.isSetPiece, row.canPick = slot, setPiece ~= nil, #slot.entries > 0 or setPiece ~= nil
 			for wornIndex, icon in ipairs(row.worn) do
 				local worn = slot.worn[wornIndex]
 				icon:SetShown(worn ~= nil)
 				if worn then
 					icon.itemID, icon.link = worn.itemID, worn.link
-					setItemIcon(icon, worn.itemID)
+					Planner.SetGearIcon(icon, worn.itemID)
 					icon:SetAlpha(row.canPick and 1 or 0.55)
 				end
 			end
 			row.name:SetText(slot.name)
-			Style.SetTextColor(row.name, slot.name == pickedName and "gold" or row.canPick and "text" or "faint")
-			row.selection:SetShown(slot.name == pickedName)
-			row.count:SetText(row.canPick and #slot.entries or "")
-			row.best:SetShown(best ~= nil)
+			Style.SetTextColor(row.name, slot.name == pickedKey and "gold" or row.canPick and "text" or "faint")
+			row.selection:SetShown(slot.name == pickedKey)
+			row.count:SetText(#slot.entries > 0 and #slot.entries or "")
+			row.best:SetShown(best ~= nil or setPiece ~= nil)
+			row.setChip:SetShown(setPiece ~= nil)
 			-- You have every upgrade the sims found for it.
-			row.check:SetShown(row.canPick and best == nil)
-			row.bestName:SetText(best and best.upgrade.name or "")
+			row.check:SetShown(#slot.entries > 0 and best == nil)
+			row.bestName:SetText(best and best.upgrade.name or setPiece and setPiece.name or "")
 			row.gain:SetText(best and gainText(best.upgrade.gain) or "")
 			local isOld = best ~= nil and best.upgrade.isOld
 			row.oldGlyph:SetShown(isOld)
-			if best then
-				row.best.entry, row.best.itemID = best, best.upgrade.itemID
-				setItemIcon(row.best, best.upgrade.itemID)
+			if best or setPiece then
+				row.best.entry, row.best.itemID = best, best and best.upgrade.itemID or setPiece.itemID
+				Planner.SetGearIcon(row.best, row.best.itemID)
 			end
 			for _, part in ipairs({ row.best, row.bestName, row.gain }) do part:SetAlpha(isOld and 0.75 or 1) end
 			row:Show()
 		end
 		for _, caption in ipairs(captions) do caption:Hide() end
 		for _, row in ipairs(placeRows) do row:Hide() end
-		placesArea:SetContentHeight(#model.slots * placeHeight)
+		placesArea:SetContentHeight(top + #model.slots * slotHeight)
 	end
 
 	local function drawUpgrades(model, picked)
@@ -661,7 +543,7 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 			local kind = entry.kind or picked and picked.kind
 			row.entry = entry
 			row.isReserve = picked ~= nil and picked.reserve == entry
-			setItemIcon(row.icon, upgrade.itemID)
+			Planner.SetGearIcon(row.icon, upgrade.itemID)
 			row.icon:SetDone(upgrade.isOwned)
 			row.check:SetShown(upgrade.isOwned)
 			row.name:SetText(upgrade.name)
@@ -687,12 +569,16 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		-- The steps hold the text of one character.
 		if state.guid ~= guid then
 			steps.Close(true)
+			setSteps.Close(true)
 			state.isScrollToTop, state.done = true, nil
 		end
 		state.guid, state.plan = guid, plan
 		local problem = plan.isClassPlan and "Pick one of your characters to sim its gear"
 			or plan.level < Planner.upgradeSimLevel and ("wowsims only sims level " .. Planner.upgradeSimLevel) or nil
-		local model = not problem and Planner.UpgradeSims(plan, Planner.CollectOwnership(plan)) or nil
+		local ownership = not problem and Planner.CollectOwnership(plan) or nil
+		local model = not problem and Planner.UpgradeSims(plan, ownership) or nil
+		if model then model.bestSets = Planner.BestSets(plan, ownership) end
+		state.ownership = ownership
 		state.model = model
 		state.metric = model and model.sims.metric:upper() or "DPS"
 		emptyText:SetShown(problem ~= nil)
@@ -704,6 +590,7 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		drawStatus(model)
 		local isAsked = Planner.isUpgradeStepsAsked
 		Planner.isUpgradeStepsAsked = nil
+		if not model then setSteps.Close(true) elseif setSteps:IsShown() then setSteps.Update(plan, ownership) end
 		if problem then
 			steps.Close(true)
 			return
@@ -712,6 +599,7 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 			steps.Open(plan, true, isAsked)
 			return
 		end
+		if isAsked then setSteps.Close(true) end
 		if isAsked or steps:IsShown() then steps.Open(plan, false, isAsked) end
 		gainHead.label:SetText(state.metric .. " a run")
 		upgradeGainHead.label:SetText(state.metric)
@@ -724,11 +612,18 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		if isSlots then
 			local picked = model.slotByName[windowState.upgradeSlot or ""]
 			if picked and #picked.entries == 0 then picked = nil end
-			drawSlots(model, picked and picked.name)
+			local setKey = (windowState.upgradeSlot or ""):match("^set:(.+)")
+			local shownSet = setKey and model.bestSets and model.bestSets[setKey]
+			if shownSet and #shownSet.sets == 0 then shownSet = nil end
+			drawSlots(model, picked and picked.name or shownSet and windowState.upgradeSlot)
+			drawSetPanel(shownSet or nil, state.metric, setKey)
+			upgradesList:SetShown(not shownSet)
 			drawUpgrades(model, picked)
 		else
 			local picked = model.placeByName[windowState.upgradePlace or ""]
 			drawPlaces(model, picked and picked.name)
+			drawSetPanel(nil)
+			upgradesList:Show()
 			drawUpgrades(model, picked)
 		end
 		if state.isListScrollToTop then

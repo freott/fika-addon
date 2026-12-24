@@ -867,6 +867,8 @@ local function percentText(percent, upgrade)
 	if percent == math.huge then return string.format("+%.1f", upgrade) end
 	local rounded = math.floor(math.abs(percent) * 100 + 0.5)
 	if rounded == 0 then return "0%" end
+	-- Against a starter piece: the size says enough, and the number must fit its column.
+	if rounded > 999 then return percent > 0 and ">999%" or "<-999%" end
 	return (percent > 0 and "+" or "-") .. rounded .. "%"
 end
 
@@ -1104,7 +1106,7 @@ local function buildSlotPopover(parent, card, handlers)
 		row:SetWidth(width)
 		row.level:SetText(tostring(look.choice.start))
 		local percent = look.choice.percent
-		row.isDimmed = not look.choice.isTicked and percent ~= nil and percent < -0.005
+		row.isDimmed = not look.choice.isTicked and (look.isOutOfReach or (percent ~= nil and percent < -0.005))
 		row:SetAlpha(row.isDimmed and not row:IsMouseOver() and dimmedRowAlpha or 1)
 		-- A drop or dungeon quest piece is grayed: icon, name and upgrade.
 		local isHard = look.tier == "hard"
@@ -1250,7 +1252,11 @@ local function buildSlotPopover(parent, card, handlers)
 	local drawnRowKey
 	function popover.Open(info)
 		popover.title:SetText(info.title:upper())
-		popover.icon:SetIcon(info.icon, info.quality)
+		-- An empty slot has no icon to show.
+		popover.icon:SetShown(info.icon ~= nil)
+		if info.icon then popover.icon:SetIcon(info.icon, info.quality) end
+		popover.title:ClearAllPoints()
+		if info.icon then popover.title:SetPoint("LEFT", popover.icon, "RIGHT", 12, 0) else popover.title:SetPoint("TOPLEFT", 16, -22) end
 		local width = slotPopoverWidth - 20
 		local upgradeLeft = width - markColumn - costColumn - 16 - upgradeBarWidth - 8 - upgradeTextWidth
 		captions[3]:ClearAllPoints()
@@ -2105,7 +2111,9 @@ function Planner.BuildGearTab(panel)
 		local isOtherSource = not option.isSold and source.kind ~= "crafted" and source.kind ~= "ah" and source.text ~= nil
 		local price = not option.place and ((craft and not option.isSold and craft.total) or (option.isSold and option.price)
 			or vendorPiecePrice(option)) or nil
-		return { choice = choice, option = option, band = context.band, nameText = nameText, quality = quality, chips = chips, tier = tier,
+		-- A craft that binds on pickup without its profession: you can neither make nor buy it.
+		local isOutOfReach = source.kind == "crafted" and not skill and not option.isSold and not option.place
+		return { choice = choice, option = option, band = context.band, isOutOfReach = isOutOfReach, nameText = nameText, quality = quality, chips = chips, tier = tier,
 			segments = segments, subText = isOtherSource and source.text or nil, cost = cost, extraLines = extraLines, price = price }
 	end
 	-- A piece of the shopping range to show without a pick: one to buy, or to craft with the profession, that a band of the
@@ -2145,14 +2153,18 @@ function Planner.BuildGearTab(panel)
 			end
 		end
 		if best then table.insert(best.chips, 1, { "gold", "Best value" }) end
-		-- The shown rows by level, then the folds: weaker pieces of these levels, quests and drops, later levels.
+		-- The shown rows by level, then the folds: the other pieces of these levels, quests and drops, later levels, and
+		-- the crafts you cannot make.
 		local items = {}
-		local folds = { weaker = {}, hard = {}, later = {} }
+		local folds = { others = {}, hard = {}, later = {}, outOfReach = {} }
+		local isAllWeaker = true
 		for _, look in ipairs(looks) do
 			if slotState.shownKeys[look.choice.entry.key] then
 				items[#items + 1] = { kind = "row", look = look }
 			else
-				table.insert(look.choice.start > context.rangeTo and folds.later or look.tier and folds.hard or folds.weaker, look)
+				local fold = look.isOutOfReach and folds.outOfReach or look.choice.start > context.rangeTo and folds.later or look.tier and folds.hard or folds.others
+				table.insert(fold, look)
+				if fold == folds.others and not (look.choice.percent and look.choice.percent < 0.005) then isAllWeaker = false end
 			end
 		end
 		local function addFold(groupKey, label)
@@ -2160,9 +2172,11 @@ function Planner.BuildGearTab(panel)
 			items[#items + 1] = { kind = slotState.openGroups[groupKey] and "group" or "fold", groupKey = groupKey, looks = folds[groupKey],
 				label = #folds[groupKey] .. " " .. label }
 		end
-		addFold("weaker", "weaker")
+		-- "Weaker" only against a piece you have on or picked.
+		addFold("others", isAllWeaker and "weaker" or "more")
 		addFold("hard", #folds.hard == 1 and "quest or drop" or "quests and drops")
 		addFold("later", "from level " .. context.rangeTo + 1)
+		addFold("outOfReach", #folds.outOfReach == 1 and "craft you can't make" or "crafts you can't make")
 		local block = Planner.GearBlockAt(context.blocksByRow[slotState.rowKey] or {}, context.level)
 		local iconItemID = block and block.entry.item.itemID
 		local scrollToKey = slotState.isScrollPending and slotState.focusKey or nil

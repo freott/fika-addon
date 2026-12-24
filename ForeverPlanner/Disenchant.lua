@@ -256,11 +256,12 @@ end
 
 -- "AH usual" and the price now against it ("-12%  36 10"), first: right under Auctionator's Auction line. The text is
 -- kept in the item's entry, so it is built again only when the prices, the log or the day change. None for a
--- random-suffix copy: the price log is the item id's, the cheapest of every suffix.
+-- random-suffix copy: the price log is the item id's, the cheapest of every suffix. None for an item that binds on pickup:
+-- its history is from before it did.
 local function addUsualLine(tooltip, itemID, itemLink)
 	if itemLink and Planner.IsSuffixLink(itemLink, itemID) then return end
 	local entry = Planner.ItemUsualNow(itemID)
-	if not entry then return end
+	if not entry or Planner.IsBindOnPickup(itemID) then return end
 	if not entry.text then
 		entry.text = Planner.UsualChangeText(entry.now, entry.usual) .. "  " .. coinText(entry.usual)
 	end

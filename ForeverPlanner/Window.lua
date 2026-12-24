@@ -190,7 +190,8 @@ function Planner.ResolvePlan(isLoggedInCharacter)
 		local _, detectedClass = UnitClass("player")
 		plan = {
 			shownClass = detectedClass, classFile = not isLoggedInCharacter and planSettings.classFile or detectedClass,
-			specName = (isLoggedInCharacter or not planSettings.classFile) and Planner.DetectSpecName() or nil,
+			specName = (isLoggedInCharacter or not planSettings.classFile)
+				and (Planner.DetectSpecName() or Planner.TalentPlanSpecName(detectedClass)) or nil,
 			isClassPlan = not isLoggedInCharacter and planSettings.classFile ~= nil,
 			level = UnitLevel("player"), plannedRoutes = planSettings.plannedRoutes,
 		}

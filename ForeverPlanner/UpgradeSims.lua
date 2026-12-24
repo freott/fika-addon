@@ -143,11 +143,11 @@ local function byGain(left, right)
 	return left.itemID < right.itemID
 end
 
--- The results of a Drops run: { metric, value, gear (item id per slot, 0 for none), enchants (per slot, "" for none), talents, upgrades = { { itemID, slotIndex,
--- gain, percent, name, isSuffix (one of the item's random suffixes) }, ... } best first, others = ",id,..." (simmed, no upgrade) }, or nil
--- when the text is something else. The line breaks do not count: a paste can lose them, so rows are read by their number
--- of columns, and a row's last field runs into the next row's first one. Neither is used.
-function Planner.ParseSimResults(text)
+-- The rows of a wowsims result CSV: { metric, worn = the worn gear's row, rows = the others in the file's order }, or nil
+-- when the text is something else. A row: { rank ("" for none), gain, percent, value, talents, gear (item id per slot, 0 for
+-- none), names, enchants ("" for none), links }. The line breaks do not count: a paste can lose them, so rows are read by
+-- their number of columns, and a row's last field runs into the next row's first one. Neither is used.
+local function readResults(text)
 	text = text:gsub("[\r\n]+", "")
 	local nextField = fieldReader(text, text:sub(1, 200):find("\t", 1, true) and "\t" or ",")
 	local columnByName, columnCount = {}, 0
@@ -171,7 +171,7 @@ function Planner.ParseSimResults(text)
 
 	-- Less damage taken is the better one.
 	local sign = (metric == "dtps" or metric == "tmi") and -1 or 1
-	local rows, result = {}, nil
+	local results = { metric = metric, rows = {} }
 	local isFirstRankSeen = false
 	while true do
 		local fields = {}
@@ -182,46 +182,71 @@ function Planner.ParseSimResults(text)
 			if isFirstRankSeen then break end
 			isFirstRankSeen = true
 		end
-		local row = { gear = {}, names = {}, enchants = {}, links = {}, gain = sign * (tonumber(fields[gainColumn]) or 0), percent = sign * (tonumber(fields[percentColumn]) or 0) }
+		local row = { rank = fields[rankColumn], gain = sign * (tonumber(fields[gainColumn]) or 0), percent = sign * (tonumber(fields[percentColumn]) or 0),
+			value = tonumber(fields[valueColumn]) or 0, talents = fields[talentsColumn], gear = {}, names = {}, enchants = {}, links = {} }
 		for slotIndex = 1, #simSlots do
 			local column = firstSlotColumn + 4 * (slotIndex - 1)
-			row.names[slotIndex], row.gear[slotIndex], row.enchants[slotIndex] = fields[column], tonumber(fields[column + 2]) or 0, fields[column + 3]
-			row.links[slotIndex] = fields[column + 1]
+			row.names[slotIndex], row.links[slotIndex] = fields[column], fields[column + 1]
+			row.gear[slotIndex], row.enchants[slotIndex] = tonumber(fields[column + 2]) or 0, fields[column + 3]
 		end
-		if fields[wornColumn] == "yes" and not result then
-			-- Only a Drops result gives the worn gear no rank; the site's other modes rank it with the rest.
-			if fields[rankColumn] ~= "" then return nil end
-			row.enchants[#simSlots] = "" -- the field that runs into the next row
-			result = { metric = metric, value = tonumber(fields[valueColumn]) or 0, gear = row.gear, enchants = row.enchants,
-				talents = fields[talentsColumn] }
-		else
-			rows[#rows + 1] = row
-		end
+		row.enchants[#simSlots] = "" -- the field that runs into the next row
+		if fields[wornColumn] == "yes" and not results.worn then results.worn = row else results.rows[#results.rows + 1] = row end
 	end
-	if not result or #rows == 0 then return nil end
+	return results.worn and results or nil
+end
+
+-- "Deathbringer (Enchant Weapon - Crusader)": the enchant the sim put on it is no part of the name.
+local function pieceName(row, slotIndex)
+	local name = row.names[slotIndex]:gsub('"', "")
+	if row.enchants[slotIndex] ~= "" then name = name:gsub(" %(.*%)$", "") end
+	return name
+end
+
+-- The best losses of each slot, for the best full set (BestSet.lua): a piece that only loses because it breaks a set bonus.
+local lossesPerSlot = 4
+local function bestLosses(losses)
+	table.sort(losses, byGain)
+	local kept, countBySlot = {}, {}
+	for _, loss in ipairs(losses) do
+		local count = (countBySlot[loss.slotIndex] or 0) + 1
+		countBySlot[loss.slotIndex] = count
+		if count <= lossesPerSlot then kept[#kept + 1] = loss end
+	end
+	return kept
+end
+
+-- The results of a Drops run: { metric, value, gear (item id per slot, 0 for none), enchants (per slot, "" for none), talents,
+-- upgrades = { { itemID, slotIndex, gain, percent, name, isSuffix (one of the item's random suffixes) }, ... } best first,
+-- losses = the best ones per slot, others = ",id,..." (simmed, no upgrade) }, or nil when the text is something else.
+function Planner.ParseSimResults(text)
+	local results = readResults(text)
+	-- Only a Drops result gives the worn gear no rank; the site's other modes rank it with the rest.
+	if not results or results.worn.rank ~= "" or #results.rows == 0 then return nil end
+	local worn = results.worn
+	local result = { metric = results.metric, value = worn.value, gear = worn.gear, enchants = worn.enchants, talents = worn.talents, upgrades = {} }
 
 	-- An item simmed in both rings or hands counts once, in its best slot.
 	local bestByItem, items = {}, {}
-	for _, row in ipairs(rows) do
+	for _, row in ipairs(results.rows) do
 		local itemID, slotIndex = addedItem(row.gear, result.gear)
 		local best = itemID and bestByItem[itemID]
 		if itemID and (not best or row.gain > best.gain) then
 			if not best then items[#items + 1] = itemID end
-			-- "Deathbringer (Enchant Weapon - Crusader)": the enchant the sim put on it is no part of the name.
-			local name = row.names[slotIndex]:gsub('"', "")
-			if row.enchants[slotIndex] ~= "" then name = name:gsub(" %(.*%)$", "") end
-			bestByItem[itemID] = { itemID = itemID, slotIndex = slotIndex, gain = row.gain, percent = row.percent, name = name,
+			bestByItem[itemID] = { itemID = itemID, slotIndex = slotIndex, gain = row.gain, percent = row.percent, name = pieceName(row, slotIndex),
 				isSuffix = row.links[slotIndex]:find("bonus=", 1, true) ~= nil or nil }
 		end
 	end
-	local others = {}
-	result.upgrades = {}
+	local others, losses = {}, {}
 	for _, itemID in ipairs(items) do
 		local best = bestByItem[itemID]
-		if best.percent >= minPercent then result.upgrades[#result.upgrades + 1] = best else others[#others + 1] = itemID end
+		if best.percent >= minPercent then
+			result.upgrades[#result.upgrades + 1] = best
+		else
+			others[#others + 1], losses[#losses + 1] = itemID, best
+		end
 	end
 	table.sort(result.upgrades, byGain)
-	result.others = "," .. table.concat(others, ",") .. ","
+	result.others, result.losses = "," .. table.concat(others, ",") .. ",", bestLosses(losses)
 	return result
 end
 
@@ -307,6 +332,12 @@ local function addEarlier(result, sims)
 	end
 	result.others = "," .. table.concat(others, ",") .. ","
 	table.sort(result.upgrades, byGain)
+	local losses = {}
+	for _, loss in ipairs(result.losses) do losses[#losses + 1] = loss end
+	for _, loss in ipairs(sims.losses or {}) do
+		if not isNew[loss.itemID] then losses[#losses + 1] = loss end
+	end
+	result.losses = bestLosses(losses)
 	result.toldItems = sims.toldItems
 end
 
@@ -342,7 +373,8 @@ function Planner.SaveSimResults(plan, text)
 end
 
 function Planner.ClearSimResults(plan)
-	planCharacter(plan).upgradeSims = nil
+	local character = planCharacter(plan)
+	character.upgradeSims, character.bestSets = nil, nil
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -364,6 +396,12 @@ local function sourcesOf(upgrades)
 	end
 	return sources
 end
+
+local indexByInventorySlot = {}
+for slotIndex, slot in ipairs(simSlots) do indexByInventorySlot[slot[2]] = slotIndex end
+-- For the best full set (BestSet.lua).
+Planner.simParts = { indexByInventorySlot = indexByInventorySlot, slots = simSlots, minPercent = minPercent, byGain = byGain, readResults = readResults, pieceName = pieceName, wornGear = wornGear, planCharacter = planCharacter,
+	sourcesOf = sourcesOf }
 
 local placeKinds = { raid = 1, dungeon = 2, world = 2, reputation = 3, other = 4 }
 local standings = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }

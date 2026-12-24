@@ -301,11 +301,15 @@ local function createSwapChip(tile)
 end
 
 -- The tile's price: a vendor line, or a button { text, isOutlined, blocker, action (the purchase request), vendorOffer (a
--- buy at the open vendor), extra (the badge's text), extraColor (its color, red when nil) }, or neither.
-local function fillTilePrice(tile, vendorText, spec)
+-- buy at the open vendor), extra (the badge's text), extraColor (its color, red when nil) }, or neither. isCraft: the line
+-- says what to craft, without the vendor glyph.
+local function fillTilePrice(tile, vendorText, spec, isCraft)
 	tile.vendorText:SetShown(vendorText ~= nil)
-	tile.vendorGlyph:SetShown(vendorText ~= nil)
-	if vendorText then tile.vendorText:SetText(vendorText) end
+	tile.vendorGlyph:SetShown(vendorText ~= nil and not isCraft)
+	if vendorText then
+		tile.vendorText:SetText(vendorText)
+		tile.vendorText:SetPoint("CENTER", tile, "TOP", isCraft and 0 or 9, -(afterCount + buttonHeight / 2))
+	end
 	tile.shownButton = spec and (spec.isOutlined and tile.outlinedButton or tile.mainButton)
 	tile.mainButton:SetShown(tile.shownButton == tile.mainButton)
 	tile.outlinedButton:SetShown(tile.shownButton == tile.outlinedButton)
@@ -601,9 +605,11 @@ local function showCarryTooltip(tile, blocker)
 		-- A poison costs what Cheap at AH compares it with (Reagent Economy, Bartering), so the lines agree.
 		local craftEach = Planner.PoisonCraftCostEach(itemID) or recipe and Planner.CraftCostEach(recipe.reagents, recipe.made)
 		local craftText = craftOrBuyText(craftEach, buyEach, atVendor and "Vendor" or "AH")
+		-- AH never sells it: the craft cost alone, dim (green means crafting saves).
+		if not buyEach and craftEach and Planner.IsBindOnPickup(itemID) then priceText = "Crafting " .. Style.GoldText(math.floor(craftEach + 0.5)) .. " each" end
 		local isCraftPriceShown = craftText ~= nil
 		-- When buying is cheaper the craft line names the price already.
-		if craftText and math.floor(craftEach + 0.5) >= buyEach then priceText, craftText = craftText, nil end
+		if craftText and buyEach and math.floor(craftEach + 0.5) >= buyEach then priceText, craftText = craftText, nil end
 		if priceText then addLine(priceText) end
 		local short = data.need - data.have
 		local deal = Planner.isAuctionHouseOpen and not data.isBlocked and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
@@ -647,7 +653,7 @@ local function fillCarryTile(tile, data)
 	tile.SetHover(tile.isHovered or false)
 	local short = data.need - data.have
 	local blocker = Planner.BuyBlocker()
-	local vendorText, button
+	local vendorText, button, isCraft
 	-- Cheap at AH (CheapAtAuction.lua): the green % on the AH buy. A full tile gets the buy too, for one carry count more.
 	local deal = Planner.isAuctionHouseOpen and not data.camp and not data.isBlocked and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
 	local dealExtra = deal and ("-" .. deal.percent .. "%")
@@ -660,6 +666,9 @@ local function fillCarryTile(tile, data)
 		-- The open vendor sells it: buy there, also when the AH is cheaper.
 		button = { text = Style.GoldText(data.vendorOffer.total, "plain"), blocker = InCombatLockdown() and "Not in combat" or nil,
 			vendorOffer = data.vendorOffer }
+	elseif short > 0 and Planner.IsBindOnPickup(itemID) and not isVendorBuy(data.pick) then
+		-- AH never sells it: craft it when a recipe makes it, else no buy.
+		if Planner.PoisonRecipe(itemID) or data.craftRecipe then vendorText, isCraft = "Craft " .. short, true end
 	elseif short > 0 then
 		local pick = data.pick
 		local name = C_Item.GetItemInfo(itemID) or pick.name
@@ -671,7 +680,7 @@ local function fillCarryTile(tile, data)
 			request.vendorTotal = vendorPrice and vendorPrice * short
 			-- One line, like the other tiles: at the AH the gold AH buy with what it costs more than the vendor, else the
 			-- vendor price. Both prices are in the tooltip.
-			if Planner.isAuctionHouseOpen then
+			if Planner.isAuctionHouseOpen and not Planner.IsBindOnPickup(itemID) then
 				local extra = auctionTotal and vendorPrice and auctionTotal > vendorPrice * short and auctionTotal - vendorPrice * short
 				button = { text = auctionTotal and Style.GoldText(auctionTotal, "plain") or ("Buy " .. short), blocker = blocker, action = request,
 					extra = extra and ("+" .. Style.GoldText(extra)) or dealExtra, extraColor = not extra and deal and "green" or nil }
@@ -688,7 +697,7 @@ local function fillCarryTile(tile, data)
 			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or data.pick.name, count = data.need, shownTotal = deal.total,
 				bagsVersion = Planner.bagsVersion } }
 	end
-	fillTilePrice(tile, vendorText, button)
+	fillTilePrice(tile, vendorText, button, isCraft)
 	if data.cheaper and not tile.swapChip then tile.swapChip = createSwapChip(tile) end
 	local chip = tile.swapChip
 	if chip then chip:SetShown(data.cheaper ~= nil) end
@@ -1323,9 +1332,9 @@ function Planner.BuildConsumablesTab(panel)
 		for _, row in ipairs(allRows) do
 			local itemID = row.camp and row.camp.itemID or row.pick.itemIDs[1]
 			local short = math.max(0, row.need - row.have)
-			if not row.isBlocked and (short > 0 or (row.inMail or 0) > 0) then
-				-- At a vendor that sells it, like its tile.
-				local isVendor = not row.camp and (row.vendorOffer ~= nil or isVendorBuy(row.pick))
+			-- At a vendor that sells it, like its tile. A bind on pickup item only a vendor sells: else it is crafted.
+			local isVendor = not row.camp and (row.vendorOffer ~= nil or isVendorBuy(row.pick))
+			if not row.isBlocked and (short > 0 or (row.inMail or 0) > 0) and (isVendor or not Planner.IsBindOnPickup(itemID)) then
 				local unitPrice = isVendor and Planner.VendorPrice(itemID) or not isVendor and Planner.ItemAuctionPrice(itemID) or nil
 				buyRows[#buyRows + 1] = { itemID = itemID, name = row.camp and (row.camp.name .. " Kit") or row.pick.name, need = row.need,
 					have = row.have, buy = short, inMail = row.inMail or 0, section = isVendor and "vendor" or "ah", unitPrice = unitPrice,
@@ -1377,7 +1386,7 @@ function Planner.BuildConsumablesTab(panel)
 				groups[#groups + 1] = { key = group.key, title = group.name, items = items }
 			end
 		end
-		-- The lowest listings at the AH: the carried items (vendor items too: the AH may sell them for less), the kits
+		-- The lowest listings at the AH: the carried items but those that bind on pickup (vendor items too: the AH may sell them for less), the kits
 		-- and the camps' materials for craft or kit.
 		if Planner.isAuctionHouseOpen then
 			local itemIDs = {}
