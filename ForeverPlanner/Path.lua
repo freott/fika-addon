@@ -1,4 +1,4 @@
--- The Professions tab's one route, always the cheapest path, the shopping list up to the goal, and the action
+-- The Professions tab's one route, always the best path, the shopping list up to the goal, and the action
 -- bar: buy at the AH or a vendor, train, craft. No frames here, so the offline test can run all of it.
 
 local _, Planner = ...
@@ -188,11 +188,40 @@ local function learnCost(recipe, context)
 	return recipe.cost or 0
 end
 
+-- How long one craft of a recipe takes, in seconds. The game's own number, read once: a haste buff never moves the path.
+local craftSecondsBySpell = {}
+function Planner.CraftSeconds(recipe)
+	local seconds = craftSecondsBySpell[recipe.spellID]
+	if not seconds then
+		local info = C_Spell.GetSpellInfo(recipe.spellID)
+		seconds = info and info.castTime / 1000 or 0
+		if info then craftSecondsBySpell[recipe.spellID] = seconds end
+	end
+	return seconds
+end
+
+-- The Skill up buttons, in their order: what a second of crafting counts in the choice of path, in copper. Cheapest
+-- counts a hair, so of two paths that cost the same the faster one wins; Balanced is 10g an hour, Fastest 360g.
+Planner.pathSpeeds = {
+	{ key = "cheapest", label = "Cheapest", secondCost = 0.1 },
+	{ key = "balanced", label = "Balanced", secondCost = 28 },
+	{ key = "fastest", label = "Fastest", secondCost = 1000 },
+}
+function Planner.PathSpeed(routePlan)
+	for _, speed in ipairs(Planner.pathSpeeds) do
+		if speed.key == (routePlan.speed or "balanced") then return speed end
+	end
+end
+
 -- What a path reads of the stock and prices, by reagent and by recipe, read once for both passes. context.pathReads
--- shares them between the paths of one redraw and StepOptions, while nothing can change.
+-- shares them between the paths of one redraw and StepOptions, while nothing can change. Paths of another speed share
+-- the prices, not the candidates: which reagents may pay to make depends on it.
 local function pathReadsOf(context)
-	local reads = context.pathReads or {}
-	if not reads.reagents then reads.reagents, reads.recipes = {}, {} end
+	local shared = context.pathReads or {}
+	shared.reagents, shared.recipes, shared.bySpeed = shared.reagents or {}, shared.recipes or {}, shared.bySpeed or {}
+	local secondCost = context.secondCost or 0
+	local reads = shared.bySpeed[secondCost] or { reagents = shared.reagents, recipes = shared.recipes }
+	shared.bySpeed[secondCost] = reads
 	return reads
 end
 local function reagentRead(reagent, context, reads)
@@ -223,7 +252,7 @@ function Planner.AuctionSalesCount(recipe)
 end
 
 -- A change of any AH count or another setting of the settings panel: caches keyed on settings read the version. Your
--- saved path keeps its recipes; Switch to cheaper path shows what the change would gain.
+-- saved path keeps its recipes; Switch to better path shows what the change would gain.
 function Planner.AuctionCountsChanged()
 	ForeverPlannerDB.auctionCountsVersion = (ForeverPlannerDB.auctionCountsVersion or 0) + 1
 end
@@ -464,7 +493,7 @@ local candidatesFor
 local function newPlanner(context)
 	local route = context.route
 	local planner = { context = context, reads = pathReadsOf(context), startSkill = math.max(context.skill, route.steps[1].from),
-		target = math.min(context.goal or math.huge, route.steps[#route.steps].to), craftCost = context.craftCost or 0, stepCost = context.stepCost or 0 }
+		target = math.min(context.goal or math.huge, route.steps[#route.steps].to), secondCost = context.secondCost or 0, stepCost = context.stepCost or 0 }
 	local reads, startSkill, target = planner.reads, planner.startSkill, planner.target
 	if not reads.guideAt then
 		reads.recipeBySpell, reads.guideAt, reads.guideSpellAt, reads.guideSpells = {}, {}, {}, {}
@@ -566,7 +595,18 @@ local function newPlanner(context)
 	return planner
 end
 
-local noReagents = {}
+local noReagents, noneUsable, huge = {}, {}, math.huge
+
+-- What one craft counts in the choice of path: the gold it loses plus its time, with the reagents it makes for itself.
+-- Only what a vendor or disenchanting pays is counted back: an AH sale may never come, so it is a bonus. A craft never
+-- earns, so no profit pulls a recipe in. Returns the score, then its gold and its seconds.
+local function craftScores(planner, recipe, money, makes)
+	local seconds = Planner.CraftSeconds(recipe)
+	for _, make in ipairs(makes or noReagents) do seconds = seconds + make.count * Planner.CraftSeconds(make.recipe) end
+	local sure = money.sellsTo == "ah" and money.restValue or money.sellsTo ~= "ah" and money.sale or 0
+	local gold = math.max(0, money.reagents - sure)
+	return gold + planner.secondCost * seconds, gold, seconds
+end
 
 -- The candidates of a pass by number: { recipe, reagents, key, group, money, learnCost, baseLearn, isKnown, isPriced,
 -- isUsable, minPoint }, a recipe's variants after it. A later pass fills only changed ones, on first use.
@@ -633,8 +673,8 @@ function candidatesFor(planner, usage, craftsBySpell)
 		local first = math.max(recipe.learnSkill or recipe.colors.orange, make.minPoint, startSkill)
 		local makerPoints, recipePoints = Planner.PointsPerCraft(make.recipe.colors, first), Planner.PointsPerCraft(recipe.colors, first)
 		if not (makerPoints and recipePoints) then return false end
-		local recipePointCost = (money.reagents - money.sale + planner.craftCost) / recipePoints
-		return (makeCost - buyCost) / makerPoints < recipePointCost
+		local makeTime = planner.secondCost * Planner.CraftSeconds(make.recipe)
+		return (makeCost - buyCost + makeTime) / makerPoints < craftScores(planner, recipe, money) / recipePoints
 	end
 	local function add(candidate, group)
 		candidates[#candidates + 1] = candidate
@@ -679,7 +719,7 @@ function candidatesFor(planner, usage, craftsBySpell)
 					if make.isSame then
 						minPoint = math.max(minPoint, make.minPoint)
 						extras = extras or {}
-						extras[#extras + 1] = { colors = make.recipe.colors, count = make.count }
+						extras[#extras + 1] = { colors = make.recipe.colors, count = make.count, spellID = make.recipe.spellID }
 					end
 				end
 				table.sort(spells)
@@ -741,8 +781,6 @@ local function lockedTail(planner, lockAt)
 	return point + 1, runs
 end
 
-local noneUsable, huge = {}, math.huge
-
 -- A candidate's crafts (1 / skill-up chance; 0.4 points per craft where gray) and tie breaks summed up to each point,
 -- so a run's crafts are one subtraction. Kept per candidate key for the paths that share the reads.
 local function fillTrack(planner, candidate, track, point)
@@ -768,18 +806,19 @@ local function trackOf(planner, candidate, point)
 end
 
 -- A run of one candidate: the points in a row it can make. It costs its learn cost and stepCost once, perCraft for each
--- craft in its AH count, perLaterCraft after that, plus craftCost each. Its first points wait in a cheapest-first queue.
+-- craft a later step needs, perLaterCraft after that (craftScores). Its first points wait in a cheapest-first queue.
 local function newRun(planner, candidate, point)
 	local run = { candidate = candidate, track = trackOf(planner, candidate, point), head = 1, tail = 0, starts = {}, befores = {},
-		values = {}, nextLater = point, laterBest = math.huge, perCraft = 0, perLaterCraft = 0, auctionCount = math.huge, learn = 0 }
+		values = {}, nextLater = point, laterBest = math.huge, perCraft = 0, perLaterCraft = 0, needCount = math.huge, learn = 0 }
 	if candidate.isPriced then
-		-- What it makes for itself costs no craftCost: a made reagent is one Create All for the whole step.
-		local money, reagents = candidate.money, candidate.money.reagents + planner.craftCost
-		run.learn = candidate.learnCost + planner.stepCost
-		if money.sellsTo == "ah" then
-			run.perCraft, run.perLaterCraft, run.auctionCount = reagents - money.auctionNet, reagents - (money.restValue or 0), money.auctionCount
-		else
-			run.perCraft, run.perLaterCraft = reagents - money.sale, reagents - money.sale
+		run.perLaterCraft = craftScores(planner, candidate.recipe, candidate.money, candidate.makes)
+		run.perCraft, run.learn = run.perLaterCraft, candidate.learnCost + planner.stepCost
+		-- The first crafts a later step uses (laterNeeds): what it would make itself is made anyway, for free here.
+		local need = candidate.need
+		if need then
+			run.needCount, run.learn = need.crafts, need.madeShare > 0 and 0 or candidate.learnCost
+			-- One it buys: what making costs more than buying, plus its time.
+			run.perCraft = (1 - need.madeShare) * (candidate.money.reagents - need.buyPrice + planner.secondCost * Planner.CraftSeconds(candidate.recipe))
 		end
 	end
 	return run
@@ -813,7 +852,7 @@ local function walk(planner, walkState, candidates, lockAt, walkEnd, snapshotAt)
 		end
 	end
 	local active, keptCosts, keptIndexes, keptStarts, keptBefores = {}, {}, {}, {}, {}
-	local isFirstPass = candidates == reads.firstCandidates.candidates
+	local isFirstPass = candidates == reads.firstCandidates.candidates and not walkState.needs
 	local point = walkState.point
 	while point < walkEnd do
 		if snapshotAt and snapshotAt[point] then
@@ -848,8 +887,17 @@ local function walk(planner, walkState, candidates, lockAt, walkEnd, snapshotAt)
 			pointActive = pricedAt[point] or noneUsable
 			activeCount = #pointActive
 		else
+			local isListed = {}
 			for _, index in ipairs(pricedAt[point] or noneUsable) do
 				if candidates[index].isPriced then
+					activeCount = activeCount + 1
+					active[activeCount], isListed[index] = index, true
+				end
+			end
+			-- A craft a later step needs is made anyway: every point it can give counts, also one no setting would take.
+			for _, index in ipairs(walkState.needs and walkState.needs.indexes or noneUsable) do
+				local candidate = candidates[index]
+				if not isListed[index] and candidate.isPriced and point >= candidate.minPoint and point < candidate.recipe.colors.gray then
 					activeCount = activeCount + 1
 					active[activeCount] = index
 				end
@@ -901,12 +949,12 @@ local function walk(planner, walkState, candidates, lockAt, walkEnd, snapshotAt)
 				tail = tail + 1
 				starts[tail], befores[tail], values[tail] = point, prior, value
 			end
-			-- First points from which the crafts up to here pass the AH count: their later crafts sell to a vendor. Without
-			-- an AH count (math.huge) none does; at later = point + 1 the difference is 0.
+			-- First points from which the crafts up to here pass what later steps need: their later crafts count in full.
+			-- Without a need (math.huge) none does; at later = point + 1 the difference is 0.
 			local craftsEnd, later = crafts[point + 1], run.nextLater
-			if craftsEnd - crafts[later] > run.auctionCount then
-				local auctionCount, perLaterCraft = run.auctionCount, run.perLaterCraft
-				while later <= point and craftsEnd - crafts[later] > auctionCount do
+			if craftsEnd - crafts[later] > run.needCount then
+				local needCount, perLaterCraft = run.needCount, run.perLaterCraft
+				while later <= point and craftsEnd - crafts[later] > needCount do
 					local laterPrior = plansAt[later][1]
 					local isForcedLater = kinds[later]
 					if isForcedLater and laterPrior.index == index or not isForcedLater and laterPrior.used[group] then laterPrior = before(index, group, later) end
@@ -924,7 +972,7 @@ local function walk(planner, walkState, candidates, lockAt, walkEnd, snapshotAt)
 			if head <= tail then cost, isQueued = values[head] + perCraft * craftsEnd + tieEnd, true end
 			local laterStart = run.laterStart
 			if laterStart then
-				local laterCost = run.laterBest + run.perLaterCraft * craftsEnd + (perCraft - run.perLaterCraft) * run.auctionCount + tieEnd
+				local laterCost = run.laterBest + run.perLaterCraft * craftsEnd + (perCraft - run.perLaterCraft) * run.needCount + tieEnd
 				if laterCost < cost then cost, isQueued = laterCost, false end
 			end
 			-- Kept when among the cheapest; points are looked at in candidate order, so a tie keeps the first candidate.
@@ -955,7 +1003,7 @@ local function walk(planner, walkState, candidates, lockAt, walkEnd, snapshotAt)
 		-- reads a cost from before it, so it counts from 0, and paths with other locks before it walk the same from here.
 		if forcedKind == "locked" and kept == 1 then
 			local group = groupOf[keptIndexes[1]]
-			if point >= (lastPricedOf[group] or -1) and point >= (lockAt.lastLockedOf[group] or -1) then plans[1].cost, plans[1].isRoot = 0, true end
+			if not (walkState.needs and walkState.needs.byIndex[group]) and point >= (lastPricedOf[group] or -1) and point >= (lockAt.lastLockedOf[group] or -1) then plans[1].cost, plans[1].isRoot = 0, true end
 		end
 		runs = nextRuns
 		plansAt[point + 1] = plans
@@ -1012,9 +1060,18 @@ local function planSteps(planner, walkState, candidates, tailStart, tailRuns)
 	end
 	-- A recipe used again later is learned once: its later steps cost no pattern. So is what a step makes for itself.
 	-- A camp tool is paid on its first step only.
-	local isLearned, isToolPaid = {}, {}
+	local isLearned, isToolPaid, isMadeEarlier = {}, {}, {}
 	for _, step in ipairs(steps) do
-		local cacheKey = step.extras and Planner.PathStepKey(step) or step.colors
+		-- What an earlier step already makes gives its points there, not again in this one.
+		local extras, extraKey = nil, step.spellID .. ""
+		for _, extra in ipairs(step.extras or noReagents) do
+			if not isMadeEarlier[extra.spellID] then
+				extras = extras or {}
+				extras[#extras + 1], extraKey = extra, extraKey .. "+" .. extra.spellID
+			end
+		end
+		step.extras, isMadeEarlier[step.spellID] = extras, true
+		local cacheKey = extras and extraKey or step.colors
 		local craftsByRange = craftsFor[cacheKey]
 		if not craftsByRange then
 			craftsByRange = {}
@@ -1053,15 +1110,25 @@ local function planSteps(planner, walkState, candidates, tailStart, tailRuns)
 	return steps
 end
 
--- What a path's steps use of each reagent, and whether that is more than you own of any.
+-- What a path's steps use of each reagent, less what an earlier step makes or, made for the step itself, you own
+-- (linkSteps), and whether that is more than you own of any.
 local function usageOf(planner, steps)
 	local usage, isOverused = {}, false
+	local function add(itemID, count) usage[itemID] = (usage[itemID] or 0) + count end
 	for _, step in ipairs(steps) do
-		for _, reagent in ipairs(step.reagents) do usage[reagent.itemID] = (usage[reagent.itemID] or 0) + step.crafts * reagent.count end
+		for _, reagent in ipairs(step.reagents) do add(reagent.itemID, step.crafts * reagent.count) end
+		local isMadeHere = {}
+		for _, make in ipairs(step.makes or noReagents) do isMadeHere[make.itemID] = true end
+		for itemID, count in pairs(step.fromPath) do
+			if not isMadeHere[itemID] then add(itemID, -count) end
+		end
+		for _, make in ipairs(step.makes or noReagents) do
+			for _, inner in ipairs(make.recipe.reagents) do add(inner.itemID, -(step.madeBefore[make.itemID] or 0) * inner.count) end
+		end
 	end
 	for itemID, used in pairs(usage) do
 		local read = planner.reads.reagents[itemID]
-		if read.have > 0 and used > read.have then isOverused = true end
+		if read and read.have > 0 and used > read.have then isOverused = true end
 	end
 	return usage, isOverused
 end
@@ -1092,34 +1159,229 @@ local function walkFromRoot(planner, walkState, candidates, lockAt, walkEnd, sha
 		kinds = setmetatable({}, { __index = function(_, point) return (point >= lockEnd and earlierState.kinds or ownKinds)[point] end }) }
 end
 
+-- What the steps take of items the same profession makes, past the copies you own: { byIndex, indexes }, by candidate
+-- index { crafts, madeShare (of them, what a step makes for itself), buyPrice }. Only steps from the maker's first skill
+-- on. Nil for none. freeEnd: from there on every point is locked, so a maker with no point before it is left out.
+local function laterNeeds(planner, steps, freeEnd)
+	local context, first, reads = planner.context, planner.reads.firstCandidates, planner.reads
+	local byIndex, indexes = {}, {}
+	for _, step in ipairs(steps) do
+		for _, reagent in ipairs(step.source.reagents) do
+			local isBought = context.boughtReagents and context.boughtReagents[reagent.itemID]
+			for _, maker in ipairs(not isBought and makersOf(reagent.itemID) or noReagents) do
+				local index = maker.profession == context.route.name and first.candidateBySpell[maker.recipe.spellID]
+				local candidate = index and first.candidates[index]
+				if candidate and candidate.isUsable and candidate.isPriced and step.from >= candidate.minPoint and candidate.minPoint < freeEnd
+					and maker.recipe.colors.gray > planner.startSkill then
+					local need = byIndex[index]
+					if not need then
+						local read = reagentRead(reagent, context, reads)
+						need = { used = 0, made = 0, have = read.have, buyPrice = read.buyPrice or 0 }
+						byIndex[index], indexes[#indexes + 1] = need, index
+					end
+					local used, isMade = step.crafts * reagent.count, false
+					for _, make in ipairs(step.makes or noReagents) do isMade = isMade or make.itemID == reagent.itemID end
+					need.used, need.made = need.used + used, need.made + (isMade and used or 0)
+				end
+			end
+		end
+	end
+	table.sort(indexes)
+	local kept = {}
+	for _, index in ipairs(indexes) do
+		local need = byIndex[index]
+		need.crafts, need.madeShare = need.used - need.have, need.made / need.used
+		if need.crafts > 0 then kept[#kept + 1] = index else byIndex[index] = nil end
+	end
+	return #kept > 0 and { byIndex = byIndex, indexes = kept } or nil
+end
+
+-- Whether a path planned with needs asks for others: another maker, or it makes more than its own steps use.
+local function hasOtherNeeds(planner, needs, ownNeeds, steps)
+	local byIndex, ownByIndex = needs and needs.byIndex or noReagents, ownNeeds and ownNeeds.byIndex or noReagents
+	for index in pairs(byIndex) do
+		if not ownByIndex[index] then return true end
+	end
+	for index in pairs(ownByIndex) do
+		if not byIndex[index] then return true end
+	end
+	for _, step in ipairs(steps) do
+		if byIndex[planner.reads.firstCandidates.groupOf[step.candidateIndex]] and step.neededCrafts < step.crafts then return true end
+	end
+	return false
+end
+
+-- The needs of planner.neededBy, a path planned before: StepOptions starts each option with your path's needs.
+local function givenNeedsOf(planner)
+	if not planner.neededBy then return nil end
+	if planner.givenNeeds == nil then planner.givenNeeds = laterNeeds(planner, planner.neededBy, planner.target) or false end
+	return planner.givenNeeds or nil
+end
+
+-- The candidates where the crafts a later step needs count as made anyway.
+local function withNeeds(candidates, needs)
+	if not needs then return candidates end
+	local needed = {}
+	for index, need in pairs(needs.byIndex) do needed[index] = setmetatable({ need = need }, { __index = candidates[index] }) end
+	return setmetatable(needed, { __index = candidates })
+end
+
+-- Links what a step makes to the later steps that use it. The maker gets neededCrafts (kept, not sold) and neededScore,
+-- neededGold, neededSeconds (what pathScore counts for them). The later step gets fromPath (by item: from earlier
+-- steps), madeBefore (of what it makes for itself: from earlier steps or owned), and pathSaving and pathSpendSaving, the
+-- reagents it no longer pays (StepCost, StepSpend). usage: what the steps' money was priced with (candidatesFor).
+local function linkSteps(planner, steps, usage)
+	local reads, context = planner.reads, planner.context
+	local function craftsOf(step) return step.plannedCrafts or step.crafts end
+	for _, step in ipairs(steps) do
+		step.neededCrafts, step.neededScore, step.neededGold, step.neededSeconds = 0, 0, 0, 0
+		step.pathSaving, step.pathSpendSaving, step.fromPath, step.madeBefore, step.linkedCrafts = 0, 0, {}, {}, craftsOf(step)
+	end
+	for index, step in ipairs(steps) do
+		-- What you own goes to the steps up to this one first.
+		local owned = Planner.HaveCount(context.stock, step.itemID)
+		for earlierIndex = 1, owned > 0 and index or 0 do
+			local earlier = steps[earlierIndex]
+			for _, reagent in ipairs(earlier.source.reagents) do
+				if reagent.itemID == step.itemID then owned = math.max(0, owned - craftsOf(earlier) * reagent.count + (earlier.fromPath[step.itemID] or 0)) end
+			end
+		end
+		local uses, left = {}, -owned
+		for laterIndex = index + 1, #steps do
+			local later = steps[laterIndex]
+			for _, reagent in ipairs(later.source.reagents) do
+				if reagent.itemID == step.itemID then
+					local count = craftsOf(later) * reagent.count - (later.fromPath[reagent.itemID] or 0)
+					uses[#uses + 1], left = { step = later, reagent = reagent, count = count }, left + count
+				end
+			end
+		end
+		left = math.min(craftsOf(step), left)
+		local spendEach, buyPrice, unitPrice = 0, nil, nil
+		if left > 0 then
+			for _, reagent in ipairs(step.reagents) do spendEach = spendEach + (reagentRead(reagent, context, reads).buyPrice or 0) * reagent.count end
+			local read = reagentRead(uses[1].reagent, context, reads)
+			buyPrice, unitPrice = read.buyPrice or 0, unitCost(read, step.itemID, usage) or 0
+		end
+		for _, use in ipairs(uses) do
+			local later, count = use.step, math.min(left, use.count)
+			if count > 0 then
+				local isMade = false
+				for _, make in ipairs(later.makes or noReagents) do isMade = isMade or make.itemID == step.itemID end
+				left, step.neededCrafts = left - count, step.neededCrafts + count
+				later.fromPath[step.itemID] = (later.fromPath[step.itemID] or 0) + count
+				later.pathSaving = later.pathSaving + count * (isMade and step.money.reagents or unitPrice)
+				later.pathSpendSaving = later.pathSpendSaving + count * (isMade and spendEach or buyPrice)
+				if isMade then
+					later.madeBefore[step.itemID] = (later.madeBefore[step.itemID] or 0) + count
+				else
+					-- Without a price for its reagents the maker counts at what it saves.
+					local gold = step.money.unpriced and 0 or step.money.reagents - unitPrice
+					step.neededScore = step.neededScore + count * (gold + planner.secondCost * Planner.CraftSeconds(step.source))
+					step.neededGold = step.neededGold + count * gold
+					step.neededSeconds = step.neededSeconds + count * Planner.CraftSeconds(step.source)
+				end
+			end
+		end
+	end
+	-- The copies you own go to the first steps that use them, also as they are.
+	local ownedLeft, isMadeItem = {}, {}
+	for _, step in ipairs(steps) do
+		for _, make in ipairs(step.makes or noReagents) do isMadeItem[make.itemID] = true end
+	end
+	for _, step in ipairs(steps) do
+		for _, reagent in ipairs(next(isMadeItem) and step.source.reagents or noReagents) do
+			local itemID = reagent.itemID
+			if isMadeItem[itemID] then
+				local owned = ownedLeft[itemID] or Planner.HaveCount(context.stock, itemID)
+				local used = math.min(owned, math.max(0, craftsOf(step) * reagent.count - (step.fromPath[itemID] or 0)))
+				ownedLeft[itemID], step.madeBefore[itemID] = owned - used, (step.fromPath[itemID] or 0) + used
+			end
+		end
+	end
+end
+
+-- What the choice of path counts a path at, lowest best (craftScores, learning, tools and stepCost), then of it its gold
+-- and its craft time. A step without a price counts its time only. Crafts a later step uses are a step only in name:
+-- made anyway, so no stepCost.
+local function scorePath(planner, steps)
+	local score, cost, seconds = 0, 0, 0
+	for _, step in ipairs(steps) do
+		local once, crafts = (step.learnCost or 0) + (step.toolCost or 0), (step.plannedCrafts or step.crafts) - step.neededCrafts
+		local craftScore, craftGold, craftSeconds = craftScores(planner, step.source, step.money, step.makes)
+		if step.money.unpriced then craftScore, craftGold = craftScore - craftGold, 0 end
+		score = score + once + (step.neededCrafts > 0 and 0 or planner.stepCost) + step.neededScore + crafts * craftScore
+		cost = cost + once + step.neededGold + crafts * craftGold
+		seconds = seconds + step.neededSeconds + crafts * craftSeconds
+		-- What it makes for itself and you own takes no time: madeBefore less what earlier steps made (counted there).
+		for _, make in ipairs(step.makes or noReagents) do
+			local owned = (step.madeBefore[make.itemID] or 0) - (step.fromPath[make.itemID] or 0)
+			seconds = seconds - owned * Planner.CraftSeconds(make.recipe)
+			score = score - owned * planner.secondCost * Planner.CraftSeconds(make.recipe)
+		end
+	end
+	-- Bolts cheaper to make than to buy can bring a path that vendors well under 0: it costs nothing.
+	return score, math.max(0, cost), seconds
+end
+
+-- Your path once its current step has other crafts than planned (plannedCrafts: what is left, or added): linked again,
+-- with leftSeconds and leftCost for its speed button, the sum of its rows. score stays the plan's, to compare paths by.
+function Planner.LinkPlannedCrafts(context, steps)
+	local current = steps[1]
+	if not current or (current.plannedCrafts or current.crafts) == current.linkedCrafts then return end
+	local planner = { reads = pathReadsOf(context), context = context, secondCost = context.secondCost or 0, stepCost = context.stepCost or 0 }
+	linkSteps(planner, steps, steps.usage)
+	steps.leftCost, steps.leftSeconds = select(2, scorePath(planner, steps))
+end
+
+-- How often a path is planned again with the needs of the one before: a step that needed bolts can leave the path.
+local needPasses = 3
+
 -- A path with these locks. Owned reagents count at sale value only as far as they go; a second pass prices the rest
--- as bought (the cheaper pass wins). firstWalk: the first pass's state at a later start, else it starts at the skill.
--- shared: see walkFromRoot.
+-- as bought, and gives what later steps need its own points (the cheaper pass wins). firstWalk: the first pass's state
+-- at a later start, else it starts at the skill. shared: see walkFromRoot.
 local function planPath(planner, lockAt, tailStart, tailRuns, firstWalk, shared)
 	local walkEnd = tailStart < planner.target and tailStart + 1 or planner.target
-	local candidates = candidatesFor(planner, nil)
+	-- With the needs known (planner.neededBy) the first pass plans with them, and that is enough while the path's own
+	-- needs are the same.
+	local givenNeeds = givenNeedsOf(planner)
+	local candidates = withNeeds(candidatesFor(planner, nil), givenNeeds)
 	local walkState = firstWalk or newWalk(planner)
+	walkState.needs = givenNeeds
 	if shared then
 		walkState = walkFromRoot(planner, walkState, candidates, lockAt, walkEnd, shared)
 	else
 		walk(planner, walkState, candidates, lockAt, walkEnd)
 	end
 	local steps = planSteps(planner, walkState, candidates, tailStart, tailRuns)
+	linkSteps(planner, steps)
 	local usage, isOverused = usageOf(planner, steps)
 	local isRepriced = false
-	if isOverused then
-		local secondCandidates = candidatesFor(planner, usage, {})
-		walkState = newWalk(planner)
-		walk(planner, walkState, secondCandidates, lockAt, walkEnd)
-		local secondSteps = planSteps(planner, walkState, secondCandidates, tailStart, tailRuns)
+	-- A fully locked path has no point to give to what its steps need.
+	local isNeedsOpen = tailStart > planner.startSkill
+	local needs = isNeedsOpen and laterNeeds(planner, steps, tailStart) or nil
+	if isOverused or isNeedsOpen and hasOtherNeeds(planner, givenNeeds, needs, steps) then
+		local pricedCandidates = candidatesFor(planner, usage, {})
 		-- The first pass counted all it uses as owned and won against the second. Priced at what it uses, a
 		-- tie (a step without a price counts 0) goes to the second pass, which knows what is bought.
-		for _, step in ipairs(steps) do step.money = secondCandidates[step.candidateIndex].money end
-		if Planner.PathCost(secondSteps, planner.startSkill) <= Planner.PathCost(steps, planner.startSkill) then
-			-- Priced below at what it uses itself: the second pass priced the first one's usage.
-			usage, isOverused = usageOf(planner, secondSteps)
-			steps, isRepriced = secondSteps, true
+		for _, step in ipairs(steps) do step.money = pricedCandidates[step.candidateIndex].money end
+		linkSteps(planner, steps, usage)
+		local score = scorePath(planner, steps)
+		for _ = 1, needPasses do
+			local nextCandidates = withNeeds(pricedCandidates, needs)
+			walkState = newWalk(planner)
+			walkState.needs = needs
+			walk(planner, walkState, nextCandidates, lockAt, walkEnd)
+			local nextSteps = planSteps(planner, walkState, nextCandidates, tailStart, tailRuns)
+			linkSteps(planner, nextSteps, usage)
+			local nextScore = scorePath(planner, nextSteps)
+			local ownNeeds = isNeedsOpen and laterNeeds(planner, nextSteps, tailStart) or nil
+			local isOtherNeeds = isNeedsOpen and hasOtherNeeds(planner, needs, ownNeeds, nextSteps)
+			if nextScore <= score then steps, score, isRepriced = nextSteps, nextScore, true end
+			if not isOtherNeeds then break end
+			needs = ownNeeds
 		end
+		if isRepriced then usage, isOverused = usageOf(planner, steps) end
 	end
 	-- The money of a recipe the path makes past its AH count: what one craft sells for on average.
 	local craftsBySpell, isPastCount = {}, false
@@ -1131,7 +1393,10 @@ local function planPath(planner, lockAt, tailStart, tailRuns, firstWalk, shared)
 	if isPastCount or isRepriced then
 		local averaged = candidatesFor(planner, isOverused and usage or {}, craftsBySpell)
 		for _, step in ipairs(steps) do step.money = averaged[step.candidateIndex].money end
+		steps.usage = isOverused and usage or nil
+		linkSteps(planner, steps, steps.usage)
 	end
+	steps.score, steps.cost, steps.seconds = scorePath(planner, steps)
 	return steps
 end
 
@@ -1142,7 +1407,9 @@ function Planner.UnpaidMakes(context, openStep)
 	for _, make in ipairs(openStep.makes or {}) do isMade[make.itemID] = true end
 	local crafts = Planner.CraftsLeft(openStep, context.skill)
 	for _, reagent in ipairs(openStep.source and openStep.source.reagents or {}) do
-		local make = not isMade[reagent.itemID] and makerFor(reagent, context)
+		-- What an earlier step makes is not bought.
+		local bought = crafts * reagent.count - (openStep.fromPath and openStep.fromPath[reagent.itemID] or 0)
+		local make = bought > 0 and not isMade[reagent.itemID] and makerFor(reagent, context)
 		local buyCost = make and Planner.BuyPrice(reagent.itemID, reagent.vendor, reagent.vendorPrice)
 		local makeCost = buyCost and 0
 		for _, inner in ipairs(buyCost and make.recipe.reagents or {}) do
@@ -1150,7 +1417,7 @@ function Planner.UnpaidMakes(context, openStep)
 			makeCost = price and makeCost + price * inner.count or nil
 		end
 		if makeCost and makeCost >= buyCost and crafts > 0 then
-			unpaid[#unpaid + 1] = { make = make, makeCost = makeCost, buyCost = buyCost, crafts = crafts, loss = (makeCost - buyCost) * reagent.count * crafts }
+			unpaid[#unpaid + 1] = { make = make, makeCost = makeCost, buyCost = buyCost, crafts = crafts, loss = (makeCost - buyCost) * bought }
 		end
 	end
 	return unpaid
@@ -1161,10 +1428,11 @@ function Planner.PathCandidates(context)
 	return newPlanner(context).reads.firstCandidates.candidates
 end
 
--- The cheapest path to the route's end (or context.goal), as route-like steps plus source, money, learnCost, isKnown,
--- isLocked and isFallback. craftCost and stepCost steer the choice only, never the costs shown.
-function Planner.CheapestPath(context)
+-- The best path to the route's end (or context.goal), as route-like steps plus source, money, learnCost, isKnown,
+-- isLocked and isFallback, with score, cost and seconds (scorePath) on the list. context.neededBy: see givenNeedsOf. secondCost (copper a second of crafting) and stepCost steer the choice only, never the costs shown.
+function Planner.BestPath(context)
 	local planner = newPlanner(context)
+	planner.neededBy = context.neededBy
 	local lockAt = lockMap(planner, context.lockedSteps)
 	local tailStart, tailRuns = lockedTail(planner, lockAt)
 	return planPath(planner, lockAt, tailStart, tailRuns)
@@ -1177,16 +1445,29 @@ function Planner.StepCost(step, skill)
 	if money.unpriced or not step.learnCost or step.toolCost == false then return nil end
 	local once = step.learnCost + (step.toolCost or 0)
 	local crafts = Planner.CraftsLeft(step, skill)
-	if not step.auctionCrafts then return money.net * crafts + once end
-	local atAuction = math.min(step.auctionCrafts, crafts)
-	return money.reagents * crafts - atAuction * money.auctionNet - (crafts - atAuction) * (money.restValue or 0) + once
+	-- What a later step uses is not sold; that later step does not pay for it again.
+	local sold = math.max(0, crafts - (step.neededCrafts or 0))
+	once = once - (step.pathSaving or 0)
+	if not step.auctionCrafts then return money.reagents * crafts - money.sale * sold + once end
+	local atAuction = math.min(step.auctionCrafts, sold)
+	return money.reagents * crafts - atAuction * money.auctionNet - (sold - atAuction) * (money.restValue or 0) + once
 end
 
 -- What a step costs to buy from this skill: its crafts left at reagentsEach (one craft's reagents at their buy price,
 -- also the ones you own), the recipe and the camp tool. Nothing for what the crafts sell for. Nil without prices.
 function Planner.StepSpend(step, skill, reagentsEach)
 	if not reagentsEach or not step.learnCost or step.toolCost == false then return nil end
-	return reagentsEach * Planner.CraftsLeft(step, skill) + step.learnCost + (step.toolCost or 0)
+	return math.max(0, reagentsEach * Planner.CraftsLeft(step, skill) - (step.pathSpendSaving or 0)) + step.learnCost + (step.toolCost or 0)
+end
+
+-- How long a step's crafts from this skill take, in seconds, with the reagents it makes for itself: not those you
+-- own or an earlier step makes.
+function Planner.StepSeconds(step, skill)
+	local crafts, seconds = Planner.CraftsLeft(step, skill), 0
+	for _, make in ipairs(step.makes or {}) do
+		seconds = seconds + math.max(0, crafts * make.count - (step.madeBefore[make.itemID] or 0)) * Planner.CraftSeconds(make.recipe)
+	end
+	return seconds + crafts * Planner.CraftSeconds(step.source)
 end
 
 -- A path's cost from this skill: its priced steps. Below 0 it is a profit.
@@ -1196,7 +1477,7 @@ function Planner.PathCost(steps, skill)
 	return total
 end
 
--- Where the best path uses another recipe than yours: { from, to, yours, best, gain } each, in skill order. A recipe
+-- Where the best path uses another recipe than yours: { from, to, yours, best, gain, seconds (craft time saved) } each, in skill order. A recipe
 -- only one path learns adds its price to its first change; one both learn costs nothing extra. Nil without a price.
 function Planner.PathChanges(yourSteps, bestSteps, skill)
 	-- Steps are in skill order and points are asked in order: each list keeps its place.
@@ -1208,10 +1489,15 @@ function Planner.PathChanges(yourSteps, bestSteps, skill)
 		local step = steps[index]
 		if step and step.from <= point then return step end
 	end
-	local function rangeCost(step, from, to)
-		if not Planner.StepCost(step, skill) then return nil end
-		local crafts = Planner.CraftsFor(step.colors, from, to, step.extras) or math.ceil(step.crafts * (to - from) / (step.to - step.from))
-		return step.money.net * crafts
+	-- The part of a step's crafts, money (without learning and tools) and craft time in a range.
+	local function rangePart(step, from, to)
+		local crafts, cost = Planner.CraftsLeft(step, skill), Planner.StepCost(step, skill)
+		if crafts == 0 then return cost and 0, 0 end
+		local share = 1
+		if from > math.max(step.from, skill) or to < step.to then
+			share = math.min(1, (Planner.CraftsFor(step.colors, from, to, step.extras) or step.crafts * (to - from) / (step.to - step.from)) / crafts)
+		end
+		return cost and (cost - step.learnCost - step.toolCost) * share, Planner.StepSeconds(step, skill) * share
 	end
 	-- What each path pays to learn each recipe.
 	local function learnCosts(steps)
@@ -1243,8 +1529,10 @@ function Planner.PathChanges(yourSteps, bestSteps, skill)
 		return (yourLearn[step.spellID] or 0) - (bestLearn[step.spellID] or 0)
 	end
 	for _, change in ipairs(changes) do
-		local yourCost = change.yours and rangeCost(change.yours, change.from, change.to)
-		local bestCost = rangeCost(change.best, change.from, change.to)
+		local yourCost, yourSeconds
+		if change.yours then yourCost, yourSeconds = rangePart(change.yours, change.from, change.to) end
+		local bestCost, bestSeconds = rangePart(change.best, change.from, change.to)
+		change.seconds = (yourSeconds or 0) - bestSeconds
 		change.gain = yourCost and bestCost and yourCost - bestCost + learnGain(change.yours) + learnGain(change.best) or nil
 	end
 	return changes
@@ -1277,6 +1565,8 @@ function Planner.SettingsBreak(context, step, from, to)
 			if priced == index then isTaken = true end
 		end
 		if not isTaken then
+			-- What a later step needs is made at every point it can give (walk).
+			if (step.neededCrafts or 0) > 0 then return nil end
 			if reads.spiked[index] then return "spike" end
 			if settings.maxCraftCost >= 0 and candidate.money.reagents > settings.maxCraftCost then return "cost" end
 			local colors = recipe.colors
@@ -1288,7 +1578,7 @@ function Planner.SettingsBreak(context, step, from, to)
 end
 
 -- Instead of a step: each other recipe that can do part of it, from its first point to the step's end, with the rest
--- of the route planned again around it (CheapestPath with its own lock). A recipe goes only where the lowest skill-up
+-- of the route planned again around it (BestPath with its own lock). A recipe goes only where the lowest skill-up
 -- chance lets the path use it. By the planner's own score, best first, so none beats the path.
 function Planner.StepOptions(context, routeSteps, openStep)
 	local skill = context.skill
@@ -1298,6 +1588,7 @@ function Planner.StepOptions(context, routeSteps, openStep)
 	end
 	local options, unpricedNames, blockedRecipes = {}, {}, {}
 	local planner = newPlanner(context)
+	planner.neededBy = routeSteps
 	local firstPass, pricedAt = planner.reads.firstCandidates, planner.reads.pricedAt
 	-- A candidate the path can choose at this point: it has a price and passes the lowest skill-up chance.
 	local pricedSets = {}
@@ -1313,11 +1604,9 @@ function Planner.StepOptions(context, routeSteps, openStep)
 	local function addOption(recipe, from, steps, isInRoute, makesKey, makes)
 		local option = { recipe = recipe, steps = steps, run = {}, routeCost = 0, crafts = 0, pathCrafts = 0, sale = 0, reagents = 0,
 			learnCost = 0, isInRoute = isInRoute, makesKey = makesKey, makes = makes }
-		-- The planner's own score: the gold plus craftCost per craft (not what a step makes for itself) and stepCost per step.
-		local isPriced, hiddenCost = true, 0
+		local isPriced = true
 		for _, step in ipairs(steps) do
 			local cost, stepCrafts = Planner.StepCost(step, skill), Planner.CraftsLeft(step, skill)
-			hiddenCost = hiddenCost + stepCrafts * planner.craftCost + planner.stepCost
 			option.pathCrafts = option.pathCrafts + stepCrafts
 			option.routeCost = option.routeCost + (cost or 0)
 			local last = option.run[#option.run]
@@ -1333,7 +1622,7 @@ function Planner.StepOptions(context, routeSteps, openStep)
 				option.learnCost = option.learnCost + (step.learnCost or 0)
 			end
 		end
-		option.score = option.routeCost + hiddenCost
+		option.score = steps.score
 		if not isInRoute and (not isPriced or #option.run == 0) then
 			unpricedNames[#unpricedNames + 1] = recipe.name
 			return
@@ -1381,7 +1670,8 @@ function Planner.StepOptions(context, routeSteps, openStep)
 	local baseTailStart, baseTailRuns = lockedTail(planner, baseLockAt)
 	local base = newWalk(planner)
 	base.snapshots = {}
-	if lastFrom then walk(planner, base, firstPass.candidates, baseLockAt, math.min(planner.target, lastFrom + 1), snapshotAt) end
+	base.needs = givenNeedsOf(planner)
+	if lastFrom then walk(planner, base, withNeeds(firstPass.candidates, base.needs), baseLockAt, math.min(planner.target, lastFrom + 1), snapshotAt) end
 	local sharedWalks = {}
 	for _, entry in ipairs(planned) do
 		local recipe, from = entry.recipe, entry.from
@@ -1737,7 +2027,7 @@ local function extrasToMake(step, stock)
 		end
 		if make.isSame and canMake then
 			extras = extras or {}
-			extras[#extras + 1] = { colors = make.recipe.colors, count = make.count }
+			extras[#extras + 1] = { colors = make.recipe.colors, count = make.count, spellID = make.recipe.spellID }
 		end
 	end
 	return extras
@@ -2035,7 +2325,7 @@ function Planner.PathPriceSpikes(steps, skill, shoppingRows, isBuysOnly)
 	if isBuysOnly then return spikes end
 	local keep = 1 - Planner.auctionCut
 	for _, step in ipairs(steps) do
-		local count = step.itemID and step.auctionCrafts and math.min(step.auctionCrafts, Planner.CraftsLeft(step, skill)) or 0
+		local count = step.itemID and step.auctionCrafts and math.min(step.auctionCrafts, math.max(0, Planner.CraftsLeft(step, skill) - (step.neededCrafts or 0))) or 0
 		local now = count > 0 and Planner.ItemAuctionPrice(step.itemID)
 		local usual = now and Planner.PriceSpikeUsual(step.itemID, now)
 		local gap = usual and now * keep - math.max(usual * keep, step.money.restValue or 0)

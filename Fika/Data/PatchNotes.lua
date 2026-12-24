@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.269.0", date = "2026-12-24", entries = {
+		{ title = "Cheapest, Balanced, Fastest paths", author = "Fredrik", text = "Skill up has three buttons, Cheapest, Balanced and Fastest, each with its craft time and cost, and your path now makes the bolts later steps need while they give skill points.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
+	} },
 	{ version = "3.268.0", date = "2026-12-24", entries = {
 		{ title = "Best full set", author = "Fredrik", text = "Upgrades can find the full gear set that beats your set bonus, and says if you should swap with what you have now.", addons = { "Fika Planner" } },
 		{ title = "Crafts you can't make", author = "Fredrik", text = "In the Gear tab an empty slot no longer calls pieces weaker, and crafts you cannot make are dimmed in their own group.", addons = { "Fika Planner" } },
@@ -99,8 +102,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.247.0", date = "2026-12-18", entries = {
 		{ title = "Quick Buy", author = "Viktor", text = "Type /fp buy, pick an item, a price and how many you want: each press of the button or its key searches AH or buys what is under your price.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.246.1", date = "2026-12-17", entries = {
-		{ title = "Suffix gear prices", author = "Fredrik", text = "Gear with a random suffix like \"of the Bandit\" is now named and priced as itself in Selling, never at another suffix's price.", addons = { "Fika Planner" } },
 	} },
 }

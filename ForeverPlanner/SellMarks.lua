@@ -103,7 +103,7 @@ local function syncCaches()
 end
 
 -- Item ids the logged-in character's plans still need: reagents of route steps not done and what the Professions
--- plans take (Planner.SellingProfessionNeeds: the cheapest path uses recipes outside the steps), kept consumables
+-- plans take (Planner.SellingProfessionNeeds: the best path uses recipes outside the steps), kept consumables
 -- (Planner.KeptConsumableIDs), gear of its current and later bands, and the reagents (or kits) of its Gear enchant
 -- choices and Enchant shop picks.
 local buildNeededItemIDs = Planner.Measured("marks:needed-items", function()

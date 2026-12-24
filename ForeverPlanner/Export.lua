@@ -522,7 +522,7 @@ local function gearOnly(items)
 	return gear
 end
 
--- What the cheapest path reads for every route's recipes, so tests/replay.lua can plan with real prices offline.
+-- What the best path reads for every route's recipes, so tests/replay.lua can plan with real prices offline.
 -- Built only on export: it reads about 1500 items.
 local function collectSkillUpInputs()
 	local items, inMail = {}, Planner.ItemsInMail()

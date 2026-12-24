@@ -395,7 +395,7 @@ end
 -- item data and "all".
 local tabDefinitions = {
 	{ name = "Professions", build = function(panel) return Planner.BuildProfessionsTab(panel) end,
-		reasons = { bags = true, prices = true, money = true, cooldowns = true, vendor = true, trainer = true, auctionHouse = true, buy = true, history = true,
+		reasons = { path = true, bags = true, prices = true, money = true, cooldowns = true, vendor = true, trainer = true, auctionHouse = true, buy = true, history = true,
 			auctionResults = true } },
 	{ name = "Gear", build = function(panel) return Planner.BuildGearTab(panel) end,
 		reasons = { bags = true, prices = true, listings = true, money = true, mail = true, vendor = true, auctionHouse = true, buy = true, layout = true } },

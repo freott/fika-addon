@@ -1,4 +1,4 @@
--- The Professions tab: a card per planned profession on top, then two columns: the route (always the cheapest path, by
+-- The Professions tab: a card per planned profession on top, then two columns: the route (always the best path, by
 -- rank) with the open step inside it, and the shopping list with one action button. Logic: Path.lua.
 
 local _, Planner = ...
@@ -35,12 +35,13 @@ local function selectRecipeInProfessionWindow(recipeID, craftCount)
 	C_TradeSkillUI.OpenRecipe(recipeID)
 end
 
--- The cheapest path takes milliseconds and AH events redraw several times a second. It is computed again at once when
+-- The best path takes milliseconds and AH events redraw several times a second. It is computed again at once when
 -- the skill, goal, known recipes or what you own change; for new prices at most every 5 seconds.
 local pathRefreshSeconds = 5
--- Two paths per redraw: yours (locked to its saved recipes) and the best one now, each in its own cache.
+-- Two paths per redraw: yours (locked to its saved recipes) and the best one now, each in its own cache. The full tab
+-- also has the best path of the other two speed buttons: only their time and gold show, so new prices wait longer.
 local cachedPaths, isPathRedrawPending = {}, false
-local measuredCheapestPath = Planner.Measured("path:cheapest", function(context) return Planner.CheapestPath(context) end)
+local measuredBestPath = Planner.Measured("path:best", function(context) return Planner.BestPath(context) end)
 local measuredStepOptions = Planner.Measured("path:step-options", function(...) return Planner.StepOptions(...) end)
 -- The open step's Instead rows, kept while the path and the open step stay the same. allOptionsShown: step keys whose
 -- whole list is open.
@@ -58,19 +59,21 @@ local function addCounts(signature, counts)
 end
 -- The stock's part, kept while the stock is the same table (CollectOwnership makes a new one when the stock changes).
 local stockSignature = {}
-local function pathSignature(context, planKey)
+-- isStockLeftOut: for the speed buttons' paths, which do not follow every bag change.
+local function pathSignature(context, planKey, isStockLeftOut)
 	local stock = context.stock
 	if stockSignature.stock ~= stock then
 		stockSignature = { stock = stock, value = addCounts(addCounts(addCounts(0, stock.carriedBags), stock.bank), stock.inMail) }
 	end
 	local settings = ForeverPlannerDB.settings
-	local parts = { planKey, context.route.name, context.skill, context.professionMax, stockSignature.value,
+	local parts = { planKey, context.route.name, context.skill, context.professionMax, isStockLeftOut and 0 or stockSignature.value,
 		addCounts(0, context.knownRecipes), addCounts(0, ForeverPlannerDB.blockedRecipes), addCounts(0, context.boughtReagents or {}), settings.auctionSalesGear, settings.auctionSalesStackable,
 		addCounts(0, ForeverPlannerDB.auctionSalesByRecipe), settings.minSkillUpChance, ForeverPlannerDB.craftHistory.version,
 		settings.auctionMarginOverVendor, settings.neverListedMarkup, settings.maxCraftCost, tostring(settings.includeLimitedPatterns),
 		tostring(settings.includeDropPatterns), tostring(settings.onlyCityTrainers), tostring(settings.skipPriceSpikes), tostring(Planner.DisenchantState()), Planner.WorkingOvertimeRank(), "log:" .. context.skillUpLog,
 		Planner.gameReagentsVersion }
 	parts[#parts + 1] = "goal:" .. (context.goal or "")
+	parts[#parts + 1] = "speed:" .. context.secondCost
 	for name, other in pairs(context.professions or {}) do parts[#parts + 1] = name .. ":" .. other.rank .. ":" .. other.max end
 	for _, locked in ipairs(context.lockedSteps or {}) do parts[#parts + 1] = locked.spellID .. (locked.makesKey or "") .. ":" .. locked.from .. ":" .. locked.to end
 	-- Every path sees the variants your path makes (keptMakes), also the best path.
@@ -79,7 +82,7 @@ local function pathSignature(context, planKey)
 	end
 	return table.concat(parts, "|")
 end
-local function cheapestPath(context, planKey, cacheName)
+local function bestPath(context, planKey, cacheName)
 	local signature, now = pathSignature(context, planKey), GetTime()
 	local cachedPath = cachedPaths[cacheName]
 	if cachedPath and cachedPath.signature == signature then
@@ -91,16 +94,44 @@ local function cheapestPath(context, planKey, cacheName)
 				isPathRedrawPending = true
 				C_Timer.After(pathRefreshSeconds - age, function()
 					isPathRedrawPending = false
-					for _, cached in pairs(cachedPaths) do cached.computedAt = -math.huge end
+					for _, cached in pairs(cachedPaths) do if not cached.owner then cached.computedAt = -math.huge end end
 					Planner.RequestRefresh("prices")
 				end)
 			end
 			return cachedPath.steps
 		end
 	end
-	local steps = measuredCheapestPath(context)
+	local steps = measuredBestPath(context)
 	cachedPaths[cacheName] = { signature = signature, steps = steps, computedAt = now, priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount }
 	return steps
+end
+
+-- The best paths of the speed buttons that are not picked, planned after the redraw, one a frame; the window redraws once
+-- with all of them. By cache name, so a newer context takes the place of a waiting one.
+local planSpeedLater
+do
+	local waitingPlans = {}
+	local function planNext()
+		local cacheName, waiting = next(waitingPlans)
+		if not cacheName then return end
+		waitingPlans[cacheName] = nil
+		if InCombatLockdown() or not Planner.ShownTabReads({ path = true }) then
+			waitingPlans = {}
+			return
+		end
+		local context, planKey = waiting.context, waiting.planKey
+		cachedPaths[cacheName] = { steps = measuredBestPath(context), speedSignature = pathSignature(context, planKey, true),
+			signature = pathSignature(context, planKey), priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount,
+			computedAt = GetTime(), owner = planKey .. context.route.name }
+		if next(waitingPlans) then C_Timer.After(0, planNext) else Planner.RequestRefresh("path") end
+	end
+	function planSpeedLater(context, planKey, cacheName)
+		local isIdle = next(waitingPlans) == nil
+		local speedContext = {}
+		for key, value in pairs(context) do speedContext[key] = value end
+		waitingPlans[cacheName] = { context = speedContext, planKey = planKey }
+		if isIdle then C_Timer.After(0, planNext) end
+	end
 end
 
 -- Each option plans the whole route again, so they are worked out only for the open step, once per path.
@@ -990,6 +1021,7 @@ local function createRouteRowParts(row, list)
 	row.stepName = Style.Wrap(Style.Text(row, Style.size.body), 3)
 	row.range = Style.Text(row, Style.size.caption, "textDim")
 	row.crafts = Style.Text(row, Style.size.caption)
+	row.time = Style.Text(row, Style.size.caption, "textDim")
 	row.colorBar = CreateFrame("Frame", nil, row)
 	row.colorBar:SetHeight(3)
 	row.colorParts = {}
@@ -1154,7 +1186,7 @@ end
 -- A Make gold row: icon, name, how it is learned (and its cooldown) under it, the profit per craft right.
 local function fillGoldRow(row, data, layout)
 	local centerY = -data.height / 2
-	for _, region in ipairs({ row.rankName, row.rankTo, row.rankCost, row.rankMeta, row.chevron, row.range, row.crafts, row.colorBar, row.placeGlyph }) do region:Hide() end
+	for _, region in ipairs({ row.rankName, row.rankTo, row.rankCost, row.rankMeta, row.chevron, row.range, row.crafts, row.time, row.colorBar, row.placeGlyph }) do region:Hide() end
 	for _, region in ipairs({ row.icon, row.stepName, row.cost }) do region:Show() end
 	-- A Fishing zone (goldZone) has no recipe: its zone icon, dim when you can't catch at the full rate there.
 	row.icon:SetIcon(data.zone and Planner.ZoneIcon(data.zone) or Planner.StepIcon(data.recipe))
@@ -1198,7 +1230,7 @@ end
 
 -- The open step's row: the open panel inside it (title, chips, bar, Buy, Sell, Profit or Alternatives).
 local function fillOpenRow(row, data, layout)
-	for _, region in ipairs({ row.rankName, row.rankTo, row.rankMeta, row.rankCost, row.icon, row.stepName, row.range, row.crafts,
+	for _, region in ipairs({ row.rankName, row.rankTo, row.rankMeta, row.rankCost, row.icon, row.stepName, row.range, row.crafts, row.time,
 		row.colorBar, row.cost, row.chevron, row.clock, row.cooldown, row.placeGlyph, row.noAuctionBadge }) do region:Hide() end
 	for _, chip in ipairs(row.chipPool or {}) do chip:Hide() end
 	row.canBan = data.kind ~= "spot"
@@ -1228,7 +1260,7 @@ end
 
 local function fillSpotRow(row, data, layout)
 	local centerY = -data.height / 2
-	for _, region in ipairs({ row.rankName, row.rankTo, row.rankMeta, row.rankCost, row.chevron, row.colorBar, row.placeGlyph,
+	for _, region in ipairs({ row.rankName, row.rankTo, row.rankMeta, row.rankCost, row.chevron, row.time, row.colorBar, row.placeGlyph,
 		row.noAuctionBadge }) do region:Hide() end
 	for _, region in ipairs({ row.icon, row.stepName, row.range, row.crafts, row.cost }) do region:Show() end
 	local spot = data.step.spot
@@ -1359,7 +1391,7 @@ local function fillRow(row, data, layout)
 	if data.kind == "goal" then
 		-- Under the last step: where the path stops, or that the goal is reached (a click shows the rest).
 		for _, region in ipairs({ row.rankTo, row.rankCost, row.rankMeta, row.chevron, row.icon, row.stepName, row.cost,
-			row.range, row.crafts, row.colorBar, row.placeGlyph }) do region:Hide() end
+			row.range, row.crafts, row.time, row.colorBar, row.placeGlyph }) do region:Hide() end
 		row.rankName:Show()
 		row.rankName:SetText(data.text)
 		Style.SetTextColor(row.rankName, data.isReached and "gold" or "faint")
@@ -1373,7 +1405,7 @@ local function fillRow(row, data, layout)
 	row.rankMeta:SetShown(isRank)
 	row.chevron:Hide()
 	for _, region in ipairs({ row.icon, row.stepName, row.cost }) do region:SetShown(isStep) end
-	for _, region in ipairs({ row.range, row.crafts, row.colorBar }) do region:SetShown(isStep) end
+	for _, region in ipairs({ row.range, row.crafts, row.time, row.colorBar }) do region:SetShown(isStep) end
 	row.placeGlyph:Hide()
 	local costRight = rowEdge
 	if isRank then
@@ -1465,6 +1497,14 @@ local function fillRow(row, data, layout)
 	row.crafts:SetPoint("TOPLEFT", nameX + rangeColumnWidth, lineY)
 	row.crafts:SetWidth(layout.craftsWidth)
 	local barLeft = nameX + rangeColumnWidth + layout.craftsWidth + 12
+	row.time:SetShown(isStep and data.timeText ~= nil)
+	if isStep and layout.timeWidth > 0 then
+		row.time:SetText(data.timeText or "")
+		row.time:ClearAllPoints()
+		row.time:SetPoint("TOPLEFT", barLeft, lineY)
+		row.time:SetWidth(layout.timeWidth)
+		barLeft = barLeft + layout.timeWidth + 12
+	end
 	if row.noAuctionBadge:IsShown() then
 		row.noAuctionBadge:SetWidth(layout.noAuctionWidth)
 		row.noAuctionBadge:ClearAllPoints()
@@ -1539,7 +1579,7 @@ local function fillRow(row, data, layout)
 	end
 end
 
--- The panel under "Switch to cheaper path": each step that changes, your recipe struck through, the new one with how you
+-- The panel under "Switch to better path": each step that changes, your recipe struck through, the new one with how you
 -- learn it, and what the change makes; the total on top is the sum of the rows.
 local popoverWidth, popoverPadding, popoverRangeWidth, popoverGainWidth = 500, 16, 72, 80
 local function createBestPopover(parent)
@@ -1550,7 +1590,7 @@ local function createBestPopover(parent)
 	Style.Popover(popover)
 	popover.title = Style.Text(popover, Style.size.title, "text", true)
 	popover.title:SetPoint("TOPLEFT", popoverPadding, -14)
-	popover.title:SetText("Cheaper path")
+	popover.title:SetText("Better path")
 	popover.total = Style.Text(popover, Style.size.title, "green", true)
 	popover.total:SetPoint("TOPRIGHT", -popoverPadding, -14)
 	popover.measure = Style.Text(popover, Style.size.body)
@@ -1581,6 +1621,8 @@ local function createBestPopover(parent)
 		row.newName:SetWidth(nameWidth - 26)
 		row.gain = Style.Text(row, Style.size.body)
 		row.gain:SetPoint("RIGHT", row, "TOPRIGHT", 0, -30)
+		row.time = Style.Text(row, Style.size.caption, "textDim")
+		row.time:SetPoint("RIGHT", row, "TOPRIGHT", 0, -47)
 		popover.rows[index] = row
 		return row
 	end
@@ -1590,9 +1632,9 @@ local function createBestPopover(parent)
 		for _, change in ipairs(changes) do
 			if change.reason then brokenCount = brokenCount + 1 end
 		end
-		self.title:SetText(not isFollow and "Cheaper path" or brokenCount == 1 and "1 step breaks your settings"
+		self.title:SetText(not isFollow and "Better path" or brokenCount == 1 and "1 step breaks your settings"
 			or (brokenCount .. " steps break your settings"))
-		self.total:SetText(Style.GoldText(gain, "profit"))
+		self.total:SetText(isFollow and Style.GoldText(gain, "profit") or gain)
 		local y = 48
 		for index, change in ipairs(changes) do
 			local row = rowAt(index)
@@ -1610,6 +1652,7 @@ local function createBestPopover(parent)
 			local nameLines = Style.LineCount(self.measure, Planner.StepTitle(change.best) .. how, nameWidth - 26) > 1 and 2 or 1
 			row.newName:SetHeight(nameLines * 20)
 			row.gain:SetText(change.gain and costText(-change.gain) or Style.Colorize("amber", "No price"))
+			row.time:SetText(math.abs(change.seconds) >= 30 and Planner.CraftTimeChangeText(-change.seconds) or "")
 			local rowHeight = 56 + (nameLines - 1) * 20
 			row:SetHeight(rowHeight)
 			row:Show()
@@ -1629,7 +1672,7 @@ local sellWays = {
 	{ way = "de", glyph = "wand", colorName = "sellDisenchant", unit = "disenchant", head = "Disenchant" },
 }
 
--- The sell sums without the items that kept all their crafts for later steps; nil when nothing is sold.
+-- The sell sums; nil when nothing is sold.
 local function sellShown(sell)
 	local items = {}
 	for _, item in ipairs(sell.items) do
@@ -1792,10 +1835,10 @@ local function createGoalControl(parent, onSet, captionMeasure)
 	return control
 end
 
--- The green "Switch to cheaper path" button over the list, the view's primary: a light-to-deep green gradient with a
+-- The green "Switch to better path" button over the list, the view's primary: a light-to-deep green gradient with a
 -- light top edge and a soft shadow, dark text, a trend glyph, then a thin divider and the gain. "Update path" is the
 -- same in gold with the settings glyph, and its gain can be a loss.
-local function createCheaperButton(parent, onClick, labelText, topColor, bottomColor, glyphName)
+local function createPathButton(parent, onClick, labelText, topColor, bottomColor, glyphName)
 	local button = CreateFrame("Button", nil, parent)
 	button:SetHeight(40)
 	Style.Shadow(button, 6, Style.radius.control)
@@ -1808,7 +1851,7 @@ local function createCheaperButton(parent, onClick, labelText, topColor, bottomC
 	Style.AddHighlight(button, 0.14)
 	button.label = Style.Text(button, Style.size.body, "ink", true)
 	button.label:SetFontObject(Style.FontObject(Style.size.body, true))
-	button.label:SetText(labelText or "Switch to cheaper path")
+	button.label:SetText(labelText or "Switch to better path")
 	button.glyph = Style.Glyph(button, glyphName or "trend", 16, "ink")
 	button.divider = button:CreateTexture(nil, "ARTWORK")
 	button.divider:SetColorTexture(0.067, 0.071, 0.078, 0.28)
@@ -1833,8 +1876,9 @@ local function createCheaperButton(parent, onClick, labelText, topColor, bottomC
 		self.gain:SetPoint("LEFT", left + 24 + self.labelWidth + 25, 0)
 	end
 	button:SetScript("OnSizeChanged", place)
+	-- gain: gold, or a text ("25 min faster").
 	function button:SetGain(gain, measure)
-		self.gain:SetText((gain < 0 and "-" or "+") .. Style.GoldText(gain, "plain"))
+		self.gain:SetText(type(gain) == "string" and gain or (gain < 0 and "-" or "+") .. Style.GoldText(gain, "plain"))
 		local gainWidth = textWidth(measure, self.gain:GetText())
 		self.labelWidth = textWidth(measure, self.label:GetText())
 		self.contentWidth = 16 + 8 + self.labelWidth + 25 + gainWidth
@@ -2311,7 +2355,6 @@ local function craftsChangeText(change)
 	if change == 0 then return Style.Colorize("textDim", "Same") end
 	return change < 0 and Style.Colorize("green", -change .. " fewer") or Style.Colorize("amber", change .. " more")
 end
-
 -- The plan's profit. A recipe row's spent never holds its pattern or training (History.lua keeps them as learned rows
 -- of the rank), so isRecipe leaves the plan's learn cost out too.
 local function planProfitOf(plan, isRecipe)
@@ -2372,7 +2415,7 @@ end
 -- at your skill between what you did and what is planned.
 function fillDoneRow(row, data, layout)
 	for _, region in ipairs({ row.rankName, row.rankTo, row.rankCost, row.rankMeta, row.chevron, row.icon, row.stepName, row.cost, row.range,
-		row.crafts, row.colorBar, row.placeGlyph, row.noAuctionBadge, row.clock, row.cooldown }) do region:Hide() end
+		row.crafts, row.time, row.colorBar, row.placeGlyph, row.noAuctionBadge, row.clock, row.cooldown }) do region:Hide() end
 	for _, chip in ipairs(row.chipPool or {}) do chip:Hide() end
 	local done = doneParts(row)
 	done:Show()
@@ -3173,7 +3216,7 @@ local function createAuctionSalesChip(card, onChange)
 		updateFooter()
 		panel:SetScale(chip:GetEffectiveScale() / UIParent:GetEffectiveScale())
 		panel:ClearAllPoints()
-		-- To the right, over the shopping list: the cheaper path and its gain stay in view while a setting changes.
+		-- To the right, over the shopping list: the better path and its gain stay in view while a setting changes.
 		panel:SetPoint("TOPLEFT", chip, "TOPRIGHT", 8, 0)
 		panel:Show()
 	end)
@@ -3217,18 +3260,18 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 	column.schoolsToggle = schoolsToggle
 	column.perCraft = Style.Text(card, Style.size.caption, "faint")
 	column.perCraft:SetText("per craft")
-	column.cheaperButton = createCheaperButton(card, function() actions.UseBestPath() end)
+	column.betterButton = createPathButton(card, function() actions.UseBestPath() end)
 	column.bestPopover = createBestPopover(card)
-	column.bestPopover:SetPoint("TOPLEFT", column.cheaperButton, "BOTTOMLEFT", 0, -8)
-	column.cheaperButton:HookScript("OnEnter", function()
+	column.bestPopover:SetPoint("TOPLEFT", column.betterButton, "BOTTOMLEFT", 0, -8)
+	column.betterButton:HookScript("OnEnter", function()
 		column.bestPopover:Fill(column.bestChanges, column.bestGain, column.stock, column.skill)
 		column.bestPopover:ClearAllPoints()
-		column.bestPopover:SetPoint("TOPLEFT", column.cheaperButton, "BOTTOMLEFT", 0, -8)
+		column.bestPopover:SetPoint("TOPLEFT", column.betterButton, "BOTTOMLEFT", 0, -8)
 	end)
-	column.cheaperButton:HookScript("OnLeave", function() column.bestPopover:Hide() end)
-	column.cheaperButton:Hide()
+	column.betterButton:HookScript("OnLeave", function() column.bestPopover:Hide() end)
+	column.betterButton:Hide()
 	-- Steps of your path break your settings: "Update path" in the same place.
-	column.followButton = createCheaperButton(card, function() actions.UseBestPath(true) end, "Update path", "goldLight", "goldDeep", "settings")
+	column.followButton = createPathButton(card, function() actions.UseBestPath(true) end, "Update path", "goldLight", "goldDeep", "settings")
 	column.followButton:HookScript("OnEnter", function()
 		column.bestPopover:Fill(column.bestChanges, column.bestGain, column.stock, column.skill, true)
 		column.bestPopover:ClearAllPoints()
@@ -3236,6 +3279,8 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 	end)
 	column.followButton:HookScript("OnLeave", function() column.bestPopover:Hide() end)
 	column.followButton:Hide()
+	column.speedButtons = Planner.CreateSpeedButtons(card, function(speedKey) actions.PickSpeed(speedKey) end)
+	column.speedButtons:Hide()
 	column.goalControl = createGoalControl(card, function(goal) actions.SetGoal(goal) end, captionMeasure)
 	column.goalControl:Hide()
 	-- The money of every rank still to go, left on the goal's line: in view while the settings panel is open.
@@ -3591,8 +3636,9 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		if column.historyList then column.historyList:Hide() end
 		if column.sessionList then column.sessionList:Hide() end
 		if column.poisonList then column.poisonList:Hide() end
-		column.cheaperButton:Hide()
+		column.betterButton:Hide()
 		column.followButton:Hide()
+		column.speedButtons:Hide()
 		column.goalControl:Hide()
 		column.planTotal:Hide()
 		for _, region in ipairs({ column.doneCaption, column.doneTotal, column.donePlan, column.toGoCaption }) do region:Hide() end
@@ -3670,11 +3716,12 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		if column.sessionList then column.sessionList:Hide() end
 		if column.poisonList then column.poisonList:Hide() end
 		listArea:Show()
-		layout.craftsWidth, layout.costWidth = 0, 0
+		layout.craftsWidth, layout.costWidth, layout.timeWidth = 0, 0, 0
 		layout.noAuctionWidth = textWidth(captionMeasure, noAuctionText) + 20
 		layout.doneCraftsWidth = 0
 		for _, data in ipairs(rows) do
 			if data.step then layout.craftsWidth = math.max(layout.craftsWidth, textWidth(captionMeasure, data.craftsText or "")) end
+			if data.timeText then layout.timeWidth = math.max(layout.timeWidth, textWidth(captionMeasure, data.timeText)) end
 			if data.costText then layout.costWidth = math.max(layout.costWidth, textWidth(measure, data.costText)) end
 			if data.step and data.spendText then layout.costWidth = math.max(layout.costWidth, textWidth(captionMeasure, data.spendText)) end
 			if data.planText then layout.costWidth = math.max(layout.costWidth, textWidth(captionMeasure, data.planText)) end
@@ -3755,7 +3802,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 			end
 			signatureParts[#signatureParts + 1] = data.key .. ":" .. data.height
 		end
-		-- The view switch on top (not at 300), "per craft" over Make gold's money, then the cheaper path: a green button
+		-- The view switch on top (not at 300), "per craft" over Make gold's money, then the better path: a green button
 		-- while one makes at least 1s more.
 		local isGold = info.view == "gold"
 		local isGathering = info.view == "gathering" or info.view == "fishingGold"
@@ -3787,11 +3834,11 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		column.perCraft:SetPoint("RIGHT", card, "TOPRIGHT", -(8 + scrollSpace + rowEdge), -(top + 10))
 		if isGold or isFishingGold then top = top + 22 end
 		local isFollow = not isGold and info.followGain ~= nil
-		local hasCheaper = not isGold and (isFollow or info.bestGain ~= nil)
-		local pathButton = isFollow and column.followButton or column.cheaperButton
-		column.cheaperButton:SetShown(hasCheaper and not isFollow)
+		local hasPathButton = not isGold and (isFollow or info.bestGain ~= nil)
+		local pathButton = isFollow and column.followButton or column.betterButton
+		column.betterButton:SetShown(hasPathButton and not isFollow)
 		column.followButton:SetShown(isFollow)
-		if hasCheaper then
+		if hasPathButton then
 			local gain = isFollow and info.followGain or info.bestGain
 			pathButton:SetGain(gain, measures.bodySemibold)
 			column.bestChanges, column.bestGain, column.stock, column.skill = info.bestChanges, gain, info.stock, info.skill
@@ -3824,8 +3871,14 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		end
 		local hasFoot = hasBlacklist or hasSwaps or hasCounts
 		local y = top + 4
-		-- The total and the goal on their own line (Skill up only), then the cheaper path under them: a goal change
-		-- moves neither.
+		-- The speed buttons (Skill up only), the total and the goal on their own line, then the better path under them: a
+		-- goal change moves none of them.
+		column.speedButtons:SetShown(not isGold and info.speeds ~= nil)
+		if column.speedButtons:IsShown() then
+			column.speedButtons:ClearAllPoints()
+			column.speedButtons:SetPoint("TOPLEFT", 16, -y)
+			y = y + column.speedButtons:Fill(info.speeds, cardWidth - 32, measures) + 12
+		end
 		local goalControl = column.goalControl
 		goalControl:SetShown(not isGold and info.goal ~= nil)
 		local hasPlanTotal = goalControl:IsShown() and info.planTotalText ~= nil
@@ -3883,12 +3936,12 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 			goalControl:SetPoint("RIGHT", card, "TOPRIGHT", -16, -(y + ((hasDone or hasPlanTotal) and 16 + 16 or 18)))
 		end
 		if hasDone or goalControl:IsShown() then y = y + lineHeight + 8 end
-		for _, button in ipairs({ column.cheaperButton, column.followButton }) do
+		for _, button in ipairs({ column.betterButton, column.followButton }) do
 			button:ClearAllPoints()
 			button:SetPoint("TOPLEFT", 16, -y)
 			button:SetPoint("TOPRIGHT", -16, -y)
 		end
-		if hasCheaper then y = y + 40 + 8 end
+		if hasPathButton then y = y + 40 + 8 end
 		listArea:SetPoint("TOPLEFT", 8, y > top + 4 and -y or -top)
 		listArea:SetPoint("BOTTOMRIGHT", -8, hasFoot and 44 or 12)
 		if not hasBlacklist then column.blacklistLink.menu:Hide() end
@@ -3970,11 +4023,14 @@ end
 local function reagentWarning(step, skill, money)
 	if money.unpriced then return nil end
 	local crafts = Planner.CraftsLeft(step, skill)
-	if money.cost * crafts <= reagentWarningLimit then return nil end
+	-- Not what earlier steps make for it.
+	local reagents = money.cost * crafts - (step.pathSpendSaving or 0)
+	if reagents <= reagentWarningLimit then return nil end
 	local stepMoney = step.money
+	crafts = math.max(0, crafts - (step.neededCrafts or 0))
 	local atAuction = step.auctionCrafts and math.min(step.auctionCrafts, crafts)
 	local sale = atAuction and (atAuction * stepMoney.auctionNet + (crafts - atAuction) * (stepMoney.restValue or 0)) or crafts * stepMoney.sale
-	return { reagents = money.cost * crafts, crafts = crafts, perCraft = money.cost, sale = sale, auctionCrafts = atAuction, restWay = stepMoney.restWay }
+	return { reagents = reagents, crafts = crafts, perCraft = money.cost, sale = sale, auctionCrafts = atAuction, restWay = stepMoney.restWay }
 end
 
 -- The AH count of a recipe for the open recipe's lines: how many of these crafts sell at AH, the default when the
@@ -4064,7 +4120,7 @@ local cardPadding = 12
 -- range and that share of its money; its pattern or training counts when its first point is inside. Nil profit when a
 -- step has no price.
 local function rangeMoney(steps, from, to, skill)
-	local crafts, profit = 0, 0
+	local crafts, profit, seconds = 0, 0, 0
 	for _, step in ipairs(steps) do
 		local stepStart = math.max(step.from, skill)
 		local partFrom, partTo = math.max(stepStart, from), math.min(step.to, to)
@@ -4080,19 +4136,21 @@ local function rangeMoney(steps, from, to, skill)
 				profit = profit - (stepCrafts > 0 and (cost - learn) * partCrafts / stepCrafts or 0) - (partFrom == stepStart and learn or 0)
 			end
 			crafts = crafts + partCrafts
+			if stepCrafts > 0 then seconds = seconds + Planner.StepSeconds(step, skill) * partCrafts / stepCrafts end
 		end
 	end
-	return crafts, profit
+	return crafts, profit, seconds
 end
 
 -- One path for the compare popover: its money, crafts and step keys, read once per path.
 function planSide(steps, cost, skill)
-	local keys, crafts = {}, 0
+	local keys, crafts, seconds = {}, 0, 0
 	for _, step in ipairs(steps) do
+		seconds = seconds + Planner.StepSeconds(step, skill)
 		keys[Planner.PathStepKey(step) .. ":" .. step.from .. ":" .. step.to] = true
 		crafts = crafts + Planner.CraftsLeft(step, skill)
 	end
-	return { allSteps = steps, profit = cost, crafts = crafts, keys = keys }
+	return { allSteps = steps, profit = cost, crafts = crafts, seconds = seconds, keys = keys }
 end
 
 -- The popover's data for your path now against another (after a swap, or an earlier path): the steps that change,
@@ -4119,7 +4177,7 @@ function comparePlan(nowSide, afterSide, skill, goal, afterLabel)
 		end
 		return shown
 	end
-	local function view(side) return { profit = side.profit, crafts = side.crafts, keys = side.keys, steps = spanSteps(side.allSteps) } end
+	local function view(side) return { profit = side.profit, crafts = side.crafts, seconds = side.seconds, keys = side.keys, steps = spanSteps(side.allSteps) } end
 	return { goal = goal, skill = skill, afterLabel = afterLabel, now = view(nowSide), after = view(afterSide), afterChanged = afterChanged }
 end
 
@@ -4185,6 +4243,7 @@ function createSwapPopover(parent)
 		for _, line in ipairs({
 			{ "Profit", moneyText(data.now.profit and -data.now.profit), moneyText(data.after.profit and -data.after.profit), moneyText(profitChange and -profitChange) },
 			{ "Crafts", tostring(data.now.crafts), tostring(data.after.crafts), craftsChangeText(data.after.crafts - data.now.crafts) },
+			{ "Craft time", Planner.CraftTimeText(data.now.seconds), Planner.CraftTimeText(data.after.seconds), Planner.CraftTimeChangeText(data.after.seconds - data.now.seconds) },
 		}) do
 			local label = text(Style.size.body, "text", true)
 			label:SetText(line[1])
@@ -4330,6 +4389,7 @@ local function buildOpenPanel(actions, measures, parent)
 	-- The title has the closed row's icon, font and places, so opening a step only unfolds what is under it.
 	panel.name = Style.Wrap(Style.Text(panel, Style.size.body, "text"), 3)
 	panel.crafts = Style.Text(panel, Style.size.body, "text", true)
+	panel.time = Style.Text(panel, Style.size.body, "textDim")
 	panel.money = Style.Text(panel, Style.size.body)
 	panel.makesText = Style.Wrap(Style.Text(panel, Style.size.caption, "textDim"))
 	panel.switch = createPillSwitch(panel, function(index) panel.onSwitch(index == 2) end)
@@ -4718,8 +4778,15 @@ local function buildOpenPanel(actions, measures, parent)
 			rows[#rows + 1] = { itemID = reagent.itemID, label = reagent.count .. " " .. Planner.ItemName(reagent) .. forText, cells = { each, total } }
 			eachCells[#eachCells + 1], totalCells[#totalCells + 1] = each, total
 		end
+		-- What earlier steps of the path make for this one is paid there.
+		local saved = data.step.pathSpendSaving or 0
+		if saved > 0 then
+			local savedText = "-" .. Style.GoldText(saved, "plain")
+			rows[#rows + 1] = { label = Style.Colorize("textDim", "Made in earlier steps"), cells = { "", savedText } }
+			totalCells[#totalCells + 1] = savedText
+		end
 		-- The pattern and tool are in the Needs card; Spent includes them.
-		local learn = (data.step.learnCost or 0) + (data.step.toolCost or 0)
+		local learn = (data.step.learnCost or 0) + (data.step.toolCost or 0) - saved
 		local spentEach = money.unpriced and Style.Colorize("amber", "No price") or Style.GoldText(money.cost)
 		local spentTotal = money.unpriced and "" or Style.GoldText(money.cost * crafts + learn)
 		eachCells[#eachCells + 1], totalCells[#totalCells + 1] = spentEach, spentTotal
@@ -4731,7 +4798,9 @@ local function buildOpenPanel(actions, measures, parent)
 	-- Sell: AH and the rest way (Vendor, or Disenchant when it pays more) with Each craft, Total and Profit each, the AH
 	-- count editable, then Earned.
 	local function fillSell(data, money, width)
-		local crafts = data.crafts
+		-- What later steps of the path use is not sold.
+		local kept = math.min(data.crafts, data.step.neededCrafts or 0)
+		local crafts = data.crafts - kept
 		local card = panel.sellCard
 		local isAuction = money.sellsTo == "ah"
 		local atAuction = isAuction and math.min(crafts, data.auctionCrafts) or 0
@@ -4765,15 +4834,17 @@ local function buildOpenPanel(actions, measures, parent)
 			if not money.isGuess and spikedItemIDs(data)[data.step.source.itemID] then auctionRow.cells[1] = Style.Colorize("amber", auctionRow.cells[1]) end
 		end
 		local isDisenchant = money.restWay == "de"
+		local keptLabel = "Later steps"
 		local restLabel = isDisenchant and (Style.GlyphText("wand", "sellDisenchant") .. " Disenchant") or "Vendor"
 		local restRow
 		if money.restValue or atVendor > 0 then restRow = addRow(restLabel, atVendor, money.restValue, false) end
 		if #rows == 0 then addRow("Sells for", crafts, nil, false) end
+		if kept > 0 then rows[#rows + 1] = { label = keptLabel, count = kept, cells = { "", "", "" } } end
 		local earnedText = money.sale and Style.GoldText(earned) or Style.Colorize("amber", "No price")
 		columns[2][#columns[2] + 1] = earnedText
 		local rights = columnRights(width, columns)
 		-- The label, then its count: "AH ×10" with the count's own column.
-		local countX = cardPadding + math.max(textWidth(measure, "Vendor"), textWidth(measure, restLabel)) + 12
+		local countX = cardPadding + math.max(textWidth(measure, "Vendor"), textWidth(measure, restLabel), kept > 0 and textWidth(measure, keptLabel) or 0) + 12
 		for _, row in ipairs(rows) do
 			if not row.isInfo then row.labelRight = countX - 6 end
 		end
@@ -4827,9 +4898,9 @@ local function buildOpenPanel(actions, measures, parent)
 		return height, money.sale and earned or nil
 	end
 
-	-- Alternatives: Yours first, then by Total. Each row covers the open step's range only.
+	-- Alternatives: Yours first, then the planner's order at your speed. Each row covers the open step's range only.
 	panel.altHeads = {}
-	for index, label in ipairs({ "Crafts", "Per craft", "Total" }) do
+	for index, label in ipairs({ "Crafts", "Per craft", "Total", "Time" }) do
 		panel.altHeads[index] = Style.Text(panel, Style.size.caption, "textDim")
 		panel.altHeads[index]:SetText(label)
 	end
@@ -4857,6 +4928,7 @@ local function buildOpenPanel(actions, measures, parent)
 		row.name:SetPoint("TOPLEFT", 6 + altIconSize + 10, -8)
 		row.sub = Style.Wrap(Style.Text(row, Style.size.caption, "textDim"), 6)
 		row.crafts = Style.Text(row, Style.size.body)
+		row.time = Style.Text(row, Style.size.body, "textDim")
 		row.perCraft = Style.Text(row, Style.size.body)
 		row.total = Style.Text(row, Style.size.body, "text", true)
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -4916,8 +4988,8 @@ local function buildOpenPanel(actions, measures, parent)
 		local yours, rows, hiddenCount = nil, {}, 0
 		local step = data.step
 		for _, option in ipairs(data.options) do
-			local crafts, profit = rangeMoney(option.steps, step.from, step.to, data.skill)
-			local entry = { option = option, crafts = crafts, profit = profit }
+			local crafts, profit, seconds = rangeMoney(option.steps, step.from, step.to, data.skill)
+			local entry = { option = option, crafts = crafts, profit = profit, seconds = seconds }
 			-- The money covers the whole range: other recipes the option's path takes inside it are named under it.
 			local thenParts = {}
 			for _, pathStep in ipairs(option.steps) do
@@ -4929,11 +5001,11 @@ local function buildOpenPanel(actions, measures, parent)
 			entry.thenText = #thenParts > 0 and ("Then " .. table.concat(thenParts, ", ")) or nil
 			if option.isInRoute then yours = entry else rows[#rows + 1] = entry end
 		end
-		table.sort(rows, function(left, right)
-			if (left.profit ~= nil) ~= (right.profit ~= nil) then return left.profit ~= nil end
-			if left.profit and left.profit ~= right.profit then return left.profit > right.profit end
-			return left.option.recipe.name < right.option.recipe.name
-		end)
+		-- StepOptions' order: the planner's own score at your speed, best first; without a price last.
+		local priced, unpriced = {}, {}
+		for _, entry in ipairs(rows) do table.insert(entry.profit and priced or unpriced, entry) end
+		for _, entry in ipairs(unpriced) do priced[#priced + 1] = entry end
+		rows = priced
 		if not data.isAllOptionsShown and #rows > optionsFirstShown then
 			hiddenCount = #rows - optionsFirstShown
 			for index = #rows, optionsFirstShown + 1, -1 do rows[index] = nil end
@@ -4944,19 +5016,23 @@ local function buildOpenPanel(actions, measures, parent)
 			table.insert(rows, yours and 2 or 1, { option = { recipe = step.source, run = { step } }, unpaid = unpaid, crafts = unpaid.crafts, profit = -unpaid.loss,
 				subText = "Crafting " .. unpaid.make.name .. " yourself: " .. Style.GoldText(unpaid.makeCost) .. " each, buying " .. Style.GoldText(unpaid.buyCost) })
 		end
-		-- Columns: Crafts, Per craft, Total.
+		-- Columns: Crafts, Time, Per craft, Total.
 		local craftsWidth, perWidth, totalWidth = textWidth(captionMeasure, "Crafts"), textWidth(captionMeasure, "Per craft"), textWidth(captionMeasure, "Total")
+		local timeWidth = textWidth(captionMeasure, "Time")
 		for _, entry in ipairs(rows) do
 			entry.craftsText = "×" .. entry.crafts
 			entry.perText = entry.profit and entry.crafts > 0 and costText(-entry.profit / entry.crafts) or Style.Colorize("amber", "No price")
 			entry.totalText = entry.profit and costText(-entry.profit) or Style.Colorize("amber", "No price")
+			entry.timeText = entry.seconds and Planner.CraftTimeText(entry.seconds) or ""
+			timeWidth = math.max(timeWidth, textWidth(measure, entry.timeText))
 			craftsWidth = math.max(craftsWidth, textWidth(measure, entry.craftsText))
 			perWidth = math.max(perWidth, textWidth(measure, entry.perText))
 			totalWidth = math.max(totalWidth, textWidth(measures.bodySemibold, entry.totalText))
 		end
 		local totalRight = width - 12
 		local perRight = totalRight - totalWidth - 16
-		local craftsRight = perRight - perWidth - 16
+		local timeRight = perRight - perWidth - 16
+		local craftsRight = timeRight - timeWidth - 16
 		local textRoom = craftsRight - craftsWidth - 12 - (6 + altIconSize + 10)
 		-- PROFIT over Per craft and Total, a hairline under it.
 		panel.profitCaption:ClearAllPoints()
@@ -4967,7 +5043,7 @@ local function buildOpenPanel(actions, measures, parent)
 		y = y + 26
 		panel.profitCaption:Show()
 		panel.profitRule:Show()
-		for index, right in ipairs({ craftsRight, perRight, totalRight }) do
+		for index, right in ipairs({ craftsRight, perRight, totalRight, timeRight }) do
 			panel.altHeads[index]:ClearAllPoints()
 			panel.altHeads[index]:SetPoint("TOPRIGHT", panel, "TOPLEFT", right, -y)
 			panel.altHeads[index]:Show()
@@ -5030,9 +5106,11 @@ local function buildOpenPanel(actions, measures, parent)
 			local height = math.max(altIconSize + 16, textY + subHeight + 8)
 			row:SetHeight(height)
 			local centerY = -math.min(height / 2, 8 + 10)
-			for _, region in ipairs({ row.crafts, row.perCraft, row.total }) do region:ClearAllPoints() end
+			for _, region in ipairs({ row.crafts, row.time, row.perCraft, row.total }) do region:ClearAllPoints() end
 			row.crafts:SetText(entry.craftsText)
 			row.crafts:SetPoint("RIGHT", row, "TOPLEFT", craftsRight, centerY)
+			row.time:SetText(entry.timeText)
+			row.time:SetPoint("RIGHT", row, "TOPLEFT", timeRight, centerY)
 			row.perCraft:SetText(entry.perText)
 			row.perCraft:SetPoint("RIGHT", row, "TOPLEFT", perRight, centerY)
 			row.total:SetText(entry.totalText)
@@ -5079,16 +5157,21 @@ local function buildOpenPanel(actions, measures, parent)
 		local step = data.step
 		panel.icon:SetIcon(Planner.StepIcon(step))
 		local craftsText = step.plannedCrafts == 0 and not data.isGold and Style.Colorize("amber", "×0") or ("×" .. data.crafts)
+		local timeText = not data.isGold and Planner.CraftsLeft(step, data.skill) > 0 and Planner.CraftTimeText(Planner.StepSeconds(step, data.skill)) or ""
+		local timeWidth = timeText ~= "" and textWidth(measure, timeText) + 12 or 0
+		panel.time:SetText(timeText)
 		panel.crafts:SetText(craftsText)
 		panel.money:SetText(data.moneyText or "")
 		local moneyWidth = textWidth(measure, data.moneyText or "")
 		local craftsWidth = textWidth(measures.bodySemibold, craftsText)
 		panel.money:ClearAllPoints()
 		panel.money:SetPoint("TOPRIGHT", panel, "TOPLEFT", width, -10)
+		panel.time:ClearAllPoints()
+		panel.time:SetPoint("TOPRIGHT", panel, "TOPLEFT", width - moneyWidth - 16, -10)
 		panel.crafts:ClearAllPoints()
-		panel.crafts:SetPoint("TOPRIGHT", panel, "TOPLEFT", width - moneyWidth - 16, -10)
+		panel.crafts:SetPoint("TOPRIGHT", panel, "TOPLEFT", width - moneyWidth - 16 - timeWidth, -10)
 		local nameX = openIconSize + 12
-		local nameWidth = width - nameX - moneyWidth - 16 - craftsWidth - 12
+		local nameWidth = width - nameX - moneyWidth - 16 - timeWidth - craftsWidth - 12
 		local nameLines = math.min(3, lineCount(measure, Planner.StepTitle(step), nameWidth))
 		panel.name:SetText(Planner.StepTitle(step))
 		panel.name:ClearAllPoints()
@@ -5677,7 +5760,7 @@ local function rankMeta(rank, trainer, gate)
 	return "needs skill " .. gate.skill, "amber", "lock"
 end
 
--- The AH items of a shopping list, and the reagents of the path Switch to cheaper path offers: their real listings
+-- The AH items of a shopping list, and the reagents of the path Switch to better path offers: their real listings
 -- (Planner.CheckListings). A vendor item only when AH looks close to its price or cheaper.
 local function checkListings(shoppingRows, bestSteps)
 	if not Planner.isAuctionHouseOpen then return end
@@ -5970,6 +6053,11 @@ function Planner.BuildProfessionsTab(panel)
 
 	function actions.UseBestPath(isFollow)
 		Planner.SavePath(current.routePlan, current.bestSteps)
+		Planner.RefreshWindow()
+	end
+	-- A speed button: your path is planned anew at that speed (the redraw saves the best path when there is none).
+	function actions.PickSpeed(speedKey)
+		current.routePlan.speed, current.routePlan.pathSteps = speedKey, {}
 		Planner.RefreshWindow()
 	end
 	function actions.SetGoal(goal)
@@ -7234,8 +7322,6 @@ function Planner.BuildProfessionsTab(panel)
 		-- Ticks are kept per planned character or class, and for this character.
 		local routePlanKey = plan.characterGUID or (plan.isClassPlan and ("class:" .. plan.classFile)) or "self"
 		local routePlan = Planner.RoutePlan(routePlanKey, routeData.name)
-		-- Time and effort count in the choice of path: 5s a craft and 1g a step gave 20 to 30% fewer crafts and steps for
-		-- about 1% less gold (tests/replay.lua).
 		-- Your other professions, for reagents you can make in them.
 		local professions = {}
 		for _, other in ipairs(plan.professions) do
@@ -7245,7 +7331,10 @@ function Planner.BuildProfessionsTab(panel)
 		local routeEnd = routeData.steps[#routeData.steps].to
 		local goal = routePlan.goal and routePlan.goal < routeEnd and routePlan.goal or nil
 		local pathContext = { route = routeData, recipes = recipes, skill = skill, professionMax = profession.max, professions = professions, goal = goal,
-			knownRecipes = ownership.knownRecipes, stock = ownership, pathReads = {}, craftCost = 500, stepCost = 10000, skillUpLog = skillUpLog }
+			knownRecipes = ownership.knownRecipes, stock = ownership, pathReads = {}, stepCost = 10000, skillUpLog = skillUpLog }
+		-- The speed button picked for this route: how much craft time weighs against gold.
+		local pathSpeed = Planner.PathSpeed(routePlan)
+		pathContext.secondCost = pathSpeed.secondCost
 		-- Your path keeps its recipes until your own click changes it; the best path follows the prices, for the button,
 		-- and keeps your swaps. A blacklisted recipe's steps and swaps wait until it is off the blacklist.
 		Planner.FollowBlacklist(routePlan)
@@ -7254,8 +7343,30 @@ function Planner.BuildProfessionsTab(panel)
 		pathContext.boughtReagents = routePlan.boughtReagents
 		Planner.DropDoneSwaps(routePlan, skill)
 		pathContext.lockedSteps = routePlan.swaps
-		local bestSteps = cheapestPath(pathContext, routePlanKey, "best")
+		local bestSteps = bestPath(pathContext, routePlanKey, "best")
 		if #routePlan.pathSteps == 0 then Planner.SavePath(routePlan, bestSteps) end
+		-- The best path of each speed, for its button.
+		local speedSteps = { [pathSpeed.key] = bestSteps }
+		if not isStateOnly and not isMaxed then
+			-- One new path a frame, after this redraw; until then the button keeps its last one of this route. New prices and
+			-- stock plan them again when the tab opens: only their time and gold show, and those follow the prices.
+			for _, speed in ipairs(Planner.pathSpeeds) do
+				if speed ~= pathSpeed then
+					local cacheName = "speed " .. speed.key
+					local cachedPath = cachedPaths[cacheName]
+					pathContext.secondCost = speed.secondCost
+					if cachedPath and cachedPath.speedSignature == pathSignature(pathContext, routePlanKey, true)
+						and (not isOpening or cachedPath.priceVersion == Planner.priceVersion and cachedPath.searchCount == Planner.priceSearchCount
+							and cachedPath.signature == pathSignature(pathContext, routePlanKey)) then
+						speedSteps[speed.key] = cachedPath.steps
+					else
+						if cachedPath and cachedPath.owner == routePlanKey .. routeData.name then speedSteps[speed.key] = cachedPath.steps end
+						planSpeedLater(pathContext, routePlanKey, cacheName)
+					end
+				end
+			end
+			pathContext.secondCost = pathSpeed.secondCost
+		end
 		-- Each swap in the foot's menu: what it costs against the path with only the other swaps.
 		local swaps, recipeBySpell = {}, {}
 		for _, recipe in ipairs(recipes) do recipeBySpell[recipe.spellID] = recipe end
@@ -7265,25 +7376,29 @@ function Planner.BuildProfessionsTab(panel)
 				if otherIndex ~= index then otherSwaps[#otherSwaps + 1] = other end
 			end
 			pathContext.lockedSteps = otherSwaps
-			local withoutSteps = cheapestPath(pathContext, routePlanKey, "without swap " .. index)
+			local withoutSteps = bestPath(pathContext, routePlanKey, "without swap " .. index)
 			swaps[#swaps + 1] = { swap = swap, recipe = recipeBySpell[swap.spellID], replaced = recipeBySpell[swap.replacedSpellID],
 				cost = Planner.PathCost(bestSteps, skill) - Planner.PathCost(withoutSteps, skill) }
 		end
 		pathContext.lockedSteps = routePlan.pathSteps
-		local steps = cheapestPath(pathContext, routePlanKey, "yours")
+		local steps = bestPath(pathContext, routePlanKey, "yours")
 		Planner.FillPath(routePlan, steps)
 		local currentStep = steps[1]
 		if currentStep and routePlanKey == "self" then
 			Planner.PlanStepCrafts(routePlan, currentStep, skill, ownership)
+			Planner.LinkPlannedCrafts(pathContext, steps)
 			-- What the path plans for this step is saved once, so its done row can show the plan beside the result. Tried
 			-- once per step and planned crafts, not on every redraw.
 			local planKey = currentStep.spellID .. ":" .. currentStep.to .. ":" .. tostring(currentStep.plannedCrafts)
 			local money = notedPlanKey ~= planKey and (currentStep.plannedCrafts or 0) > 0 and craftMoney(currentStep.source, currentStep.reagents)
 			notedPlanKey = planKey
 			if money and not money.unpriced and money.sale then
+				-- History counts a craft a later step uses at its AH price, so the plan does too.
+				local kept = math.min(currentStep.plannedCrafts, currentStep.neededCrafts)
+				local keptAndAuctionCrafts = currentStep.auctionCrafts and kept + math.min(currentStep.auctionCrafts, currentStep.plannedCrafts - kept)
 				Planner.NoteStepPlan({ spellID = currentStep.spellID, from = skill, to = currentStep.to, crafts = currentStep.plannedCrafts,
 					costEach = money.cost, auctionNet = money.sellsTo == "ah" and money.auctionNet or nil, restValue = money.restValue,
-					auctionCrafts = currentStep.auctionCrafts, once = (currentStep.learnCost or 0) + (currentStep.toolCost or 0) })
+					auctionCrafts = keptAndAuctionCrafts, once = (currentStep.learnCost or 0) + (currentStep.toolCost or 0) })
 			end
 		end
 		local currentRankIndex = currentStep and Planner.RankIndexForStep(routeData, currentStep)
@@ -7356,26 +7471,12 @@ function Planner.BuildProfessionsTab(panel)
 		local planTotal, planHasCost = 0, false
 		-- How the crafts still to go are sold, per item in path order: AH up to the step's AH crafts, the rest its rest way.
 		local sell = { goal = goal or routeEnd, items = {}, totals = { 0, 0, 0 } }
-		local sellItemByID, madeForLater = {}, {}
+		local sellItemByID = {}
 		local sellWayIndex = { ah = 1, vendor = 2, de = 3 }
-		-- What a later step uses of an earlier step's item (bolts) is kept, not sold, like the shopping list counts it.
-		local function keepForStep(step, crafts)
-			for _, reagent in ipairs(step.reagents or {}) do
-				local item = sellItemByID[reagent.itemID]
-				local kept = item and math.min(madeForLater[reagent.itemID] or 0, crafts * reagent.count) or 0
-				if kept > 0 then
-					madeForLater[reagent.itemID] = madeForLater[reagent.itemID] - kept
-					-- The rest way first, then AH: the crafts that earn least are the ones kept.
-					for _, wayIndex in ipairs({ 3, 2, 1 }) do
-						local taken = math.min(kept, item.counts[wayIndex])
-						item.counts[wayIndex], sell.totals[wayIndex], kept = item.counts[wayIndex] - taken, sell.totals[wayIndex] - taken, kept - taken
-					end
-				end
-			end
-		end
+		-- What a later step uses (bolts) is kept, not sold.
 		local function addSell(step, crafts)
+			crafts = crafts - (step.neededCrafts or 0)
 			if crafts <= 0 then return end
-			keepForStep(step, crafts)
 			local money = step.money or {}
 			local atAuction = money.sellsTo == "ah" and math.min(step.auctionCrafts or 0, crafts) or 0
 			-- No sale price yet (the item not loaded): a vendor, like the rest of an AH item without a rest way.
@@ -7390,7 +7491,6 @@ function Planner.BuildProfessionsTab(panel)
 			item.counts[1], sell.totals[1] = item.counts[1] + atAuction, sell.totals[1] + atAuction
 			item.counts[restIndex] = item.counts[restIndex] + crafts - atAuction
 			sell.totals[restIndex] = sell.totals[restIndex] + crafts - atAuction
-			madeForLater[itemKey] = (madeForLater[itemKey] or 0) + crafts
 		end
 		local barHighlight = barState and barState.highlight
 		local history = doneHistory(plan, profession)
@@ -7464,6 +7564,7 @@ function Planner.BuildProfessionsTab(panel)
 						isEndEdited = Planner.IsStepEndEdited(routePlan, step),
 						craftsText = isCurrent and step.plannedCrafts == 0 and Style.Colorize("amber", "×0")
 							or ("×" .. (isCurrent and Planner.CraftsLeft(step, skill) or step.crafts)),
+						timeText = Planner.CraftsLeft(step, skill) > 0 and Planner.CraftTimeText(Planner.StepSeconds(step, skill)) or nil,
 						highlight = (barHighlight == "step" and isCurrent) and "craft" or isOpen and "open" or nil }
 				end
 			end
@@ -7484,13 +7585,17 @@ function Planner.BuildProfessionsTab(panel)
 			options, unpricedOptionNames, blockedOptionRecipes = stepOptions(pathContext, steps, openStep)
 			unpaidMakes = Planner.UnpaidMakes(pathContext, openStep)
 		end
-		-- The button's gain is the sum of its rows, so the two always match; at least 1s, so price noise shows nothing.
 		local bestChanges, changesGain = Planner.PathChanges(steps, bestSteps, skill), 0
-		for _, change in ipairs(bestChanges) do changesGain = changesGain + (change.gain or 0) end
-		-- The rows count per skill point, the paths whole crafts: the button shows only when both say the best path makes
-		-- at least 1s more, so a click never offers the old path back.
+		local hasUnpricedChange = false
+		for _, change in ipairs(bestChanges) do
+			changesGain = changesGain + (change.gain or 0)
+			hasUnpricedChange = hasUnpricedChange or change.best.money.unpriced ~= nil
+		end
+		-- Switch to better path: shows when the planner's score is at least 1s better, and it saves a minute or gold. Not
+		-- to a step without a price: its gold is not known.
 		local minGain = 100
-		local bestGain = changesGain >= minGain and Planner.PathCost(bestSteps, skill) + minGain <= Planner.PathCost(steps, skill) and changesGain or nil
+		local bestGain = #bestChanges > 0 and not hasUnpricedChange and bestSteps.score + minGain <= steps.score
+			and Planner.PathGainText(steps.seconds - bestSteps.seconds, steps.cost - bestSteps.cost) or nil
 		-- Settings never change your path: where it uses a recipe they leave out, Update path shows, whatever it costs.
 		local followGain
 		for _, change in ipairs(bestChanges) do
@@ -7529,6 +7634,17 @@ function Planner.BuildProfessionsTab(panel)
 				onToggleAlternatives = function(isShown) actions.ShowAlternatives(openKeyNow, isShown) end,
 				isAllOptionsShown = allOptionsShown[openKeyNow], onToggleOptions = actions.ToggleOptions }
 		end
+		-- The picked button shows your own path, so its numbers are those of the steps under it.
+		local speeds
+		if not isMaxed and not isHistory and currentStep then
+			speeds = {}
+			for index, speed in ipairs(Planner.pathSpeeds) do
+				local isPicked = speed == pathSpeed
+				-- Not planned yet: no numbers for a frame.
+				local path = isPicked and steps or speedSteps[speed.key] or {}
+				speeds[index] = { seconds = isPicked and path.leftSeconds or path.seconds, cost = isPicked and path.leftCost or path.cost, isPicked = isPicked }
+			end
+		end
 		if isHistory then
 			refreshHistory(plan, profession, routeData, { leftWidth, rightWidth }, false)
 		else
@@ -7536,7 +7652,7 @@ function Planner.BuildProfessionsTab(panel)
 				isOpening = isOpening, openKey = openKey, bestGain = bestGain, followGain = followGain, bestChanges = bestChanges, stock = ownership, skill = skill,
 				view = "path", routeData = routeData,
 				blacklistedRecipes = blacklistedRecipes, changedRecipes = changedRecipes, professionName = profession.name,
-				goal = not isMaxed and (goal or routeEnd) or nil, goalMin = math.min(skill + 1, routeEnd), routeEnd = routeEnd, swaps = swaps,
+				speeds = speeds, goal = not isMaxed and (goal or routeEnd) or nil, goalMin = math.min(skill + 1, routeEnd), routeEnd = routeEnd, swaps = swaps,
 				planTotalText = planHasCost and costText(planTotal) or nil,
 				sell = sellShown(sell),
 				doneTotalText = history and history.done.crafts > 0 and costText(history.done.spent - history.done.madeBack) or nil,
@@ -7551,7 +7667,7 @@ function Planner.BuildProfessionsTab(panel)
 			local yoursCost = Planner.PathCost(steps, skill)
 			for _, makeSwitch in ipairs(makeSwitches) do
 				local otherCost = Planner.PathCost(Planner.PathOtherWay(pathContext, routePlan, recipeBySpell, makeSwitch.make, not makeSwitch.isOn,
-					function(otherContext, name) return cheapestPath(otherContext, routePlanKey, name) end), skill)
+					function(otherContext, name) return bestPath(otherContext, routePlanKey, name) end), skill)
 				makeSwitch.saving, makeSwitch.pathCost = makeSwitch.isOn and otherCost - yoursCost or yoursCost - otherCost, yoursCost
 			end
 		end

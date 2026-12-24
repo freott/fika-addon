@@ -8,7 +8,7 @@ local white8 = "Interface\\Buttons\\WHITE8X8"
 local color = Style.color
 local fontObject, evenWidth, pillLabel, fitLabel = Style.FontObject, Style.EvenWidth, Style.PillLabel, Style.FitLabel
 
--- The "Switch to cheaper path" button: a light-to-deep green gradient, top to bottom.
+-- The "Switch to better path" button: a light-to-deep green gradient, top to bottom.
 color.greenLight = { 0.361, 0.922, 0.627 } -- #5CEBA0
 color.greenDeep = { 0.200, 0.788, 0.467 } -- #33C977
 -- The "Update path" button: the same, light-to-deep gold.

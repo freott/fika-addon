@@ -348,7 +348,7 @@ function Planner.RequestRefresh(reason)
 	C_Timer.After(0.2, redrawAfterBurst)
 end
 
--- Goes up when an AH or vendor price may have changed: the cheapest path is computed again then.
+-- Goes up when an AH or vendor price may have changed: the best path is computed again then.
 Planner.priceVersion = 0
 -- Go up when what the caches read may have changed: bagsVersion for the bags, bank, worn gear and bought mail;
 -- planVersion for the level, worn gear, skills, recipes, spec and the plan settings.

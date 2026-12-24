@@ -486,7 +486,7 @@ function Style.Caption(parent, text, colorName)
 	return caption
 end
 
--- Every button is raised like the "Switch to cheaper path" button, so it reads as a button and never as a status pill:
+-- Every button is raised like the "Switch to better path" button, so it reads as a button and never as a status pill:
 -- a fill (a top-to-bottom gradient or flat), a light top edge, a dark outline and, for the raised ones, a soft shadow.
 -- Under 32 px no shadow: squeezed into 4 px it draws a hard dark frame with square corners.
 local buttonColors = {
