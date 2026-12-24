@@ -250,7 +250,7 @@ Planner.consumableGroups = {
 	{ key = "potion", name = "Potions" }, { key = "weapon", name = "Weapon buffs" },
 	{ key = "ammo", name = "Ammo" }, { key = "reagent", name = "Reagents" }, { key = "camp", name = "Camp" }, { key = "bandage", name = "Bandages" },
 }
-local groupBySubclass = { [1] = "potion", [2] = "elixir", [3] = "flask", [4] = "elixir", [5] = "food", [6] = "weapon", [7] = "bandage" }
+local groupBySubclass = { [1] = "potion", [2] = "elixir", [3] = "flask", [4] = "elixir", [5] = "food", [7] = "bandage" }
 -- The game files' "scroll" is shown in the elixirs' group.
 local function tabGroup(fileGroup) return fileGroup == "scroll" and "elixir" or fileGroup end
 
@@ -442,19 +442,48 @@ local function planPickIDs()
 	return ids
 end
 
--- Family key ("potion:Mana Potion") to its items { itemID, level, tier }, one per name: the plan's id, else the one
--- with the highest required level (the level 1 copies are not the AH ones).
+-- One game-file entry per name: the plan's id, else the one with the highest required level (the level 1 copies, like two
+-- of the three Swiftness Potions, are not the AH ones). Level 1 is no better than none: Rumsey Rum Dark needs no level.
+local entryByName
+local function entriesByName()
+	if entryByName then return entryByName end
+	entryByName = {}
+	local planIDs = planPickIDs()
+	for _, entry in ipairs(Planner.consumableNames) do
+		local kept = entryByName[entry[2]]
+		local isBetter = not kept or (planIDs[entry[1]] and not planIDs[kept[1]]) or (planIDs[entry[1]] == planIDs[kept[1]] and math.max(entry[3], 1) > math.max(kept[3], 1))
+		if isBetter then entryByName[entry[2]] = entry end
+	end
+	return entryByName
+end
+
+-- What the add field searches: the game-file list, then the class plans' picks it lacks, as its entries (Blinding Powder
+-- is junk in the game files, Dark Rune a trade good).
+local searchedLists
+local function addFieldLists()
+	if searchedLists then return searchedLists end
+	local planOnly, listed = {}, {}
+	for _, consumablePlan in pairs(Planner.consumablePlans) do
+		for _, band in ipairs(consumablePlan.bands) do
+			for _, pick in ipairs(band.picks) do
+				local itemID = pick.itemIDs[1]
+				if not listed[itemID] and not consumableEntry(itemID) and not isCampItem(itemID) then
+					listed[itemID] = true
+					planOnly[#planOnly + 1] = { itemID, pick.name, pick.level, Planner.ItemGroup(itemID) }
+				end
+			end
+		end
+	end
+	searchedLists = { Planner.consumableNames, planOnly }
+	return searchedLists
+end
+
+-- Family key ("potion:Mana Potion") to its items { itemID, level, tier }, one per name.
 local familyItems
 local function itemsByFamily()
 	if familyItems then return familyItems end
 	familyItems = {}
-	local planIDs, byName = planPickIDs(), {}
-	for _, entry in ipairs(Planner.consumableNames) do
-		local kept = byName[entry[2]]
-		local isBetter = not kept or (planIDs[entry[1]] and not planIDs[kept[1]]) or (planIDs[entry[1]] == planIDs[kept[1]] and entry[3] > kept[3])
-		if isBetter then byName[entry[2]] = entry end
-	end
-	for name, entry in pairs(byName) do
+	for name, entry in pairs(entriesByName()) do
 		local family, tier = nameFamily(name)
 		local key = entry[4] .. ":" .. family
 		familyItems[key] = familyItems[key] or {}
@@ -639,7 +668,14 @@ function Planner.BandRows(plan, consumablePlan, band, ownership, professions, we
 	local level = Planner.BandViewLevel(band, plan.level)
 	local rows, removedRows = Planner.CarryRows(consumablePlan, band, level, ownership, professions, weaponKind, ownCounts, carryChanges)
 	local campRows, removedCampRows = Planner.CampRows(Planner.camps, ownership, professions, ownCounts, Planner.PreferredCamps(band, level), carryChanges.removed)
-	return rows, campRows, removedRows, removedCampRows
+	-- A kit added before its profession was learned: the camp row, which counts the materials too, takes its place.
+	local campRowByItemID, shownRows = {}, {}
+	for _, row in ipairs(campRows) do campRowByItemID[row.camp.itemID] = row end
+	for _, row in ipairs(rows) do
+		local campRow = row.addedItem and campRowByItemID[row.pick.itemIDs[1]]
+		if campRow then campRow.tiedAdded = { row.addedItem } else shownRows[#shownRows + 1] = row end
+	end
+	return shownRows, campRows, removedRows, removedCampRows
 end
 
 -- Packs the groups on a grid, left to right; a group that does not fit starts a new line, and the last group of a full
@@ -933,12 +969,14 @@ local function byPriceThenName(first, second)
 	return first.name < second.name
 end
 
+-- Item Enhancement and Scope: they stay on the gear.
+local permanentSubclasses = { [6] = true, [14] = true }
 -- An item the add field takes by id or link: one of the game-file consumables, a camp object, a plan's pick (Dark Rune
--- is a trade good) or what the client calls a consumable. Not Linen Cloth or a sword.
+-- is a trade good) or what the client calls a consumable. Not Linen Cloth, a sword or an armor kit (it stays on the gear).
 local function isConsumableItem(itemID)
 	if consumableEntry(itemID) or isCampItem(itemID) or planPickIDs()[itemID] then return true end
-	local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(itemID)
-	return classID == Enum.ItemClass.Consumable
+	local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(itemID)
+	return classID == Enum.ItemClass.Consumable and not permanentSubclasses[subclassID]
 end
 
 -- The add field's list as sections { key, kind, title, choices, isFolded }: what the class can use and the AH, a vendor
@@ -964,18 +1002,24 @@ function Planner.AddChoices(context, groupKey, text)
 		end
 		return item
 	end
-	-- Camp objects only of the character's own professions.
-	local function isCampShown(itemID)
-		local camp = campOfItem(itemID)
-		return not camp or campProfession(camp, context.professions)
-	end
 	text = strtrim(text or "")
 	if text ~= "" then
 		local choices = {}
 		local isOneItem = text:match("^%d+$") or text:match("item[=:]%d+")
+		-- A carried copy (the level 1 Swiftness Potion) shows instead of the AH one, so its check box takes it off.
+		local addedIDByName, removedRowByID = {}, {}
+		for _, row in ipairs(context.removedRows or {}) do removedRowByID[row.camp and row.camp.itemID or row.pick.itemIDs[1]] = row end
+		for _, row in ipairs(context.shownRows) do
+			if row.addedItem then addedIDByName[row.addedItem.name] = row.addedItem.itemID end
+		end
 		for _, result in ipairs(Planner.SearchConsumables(text, 200)) do
-			if isOneItem and isConsumableItem(result.itemID) or not isOneItem and (groupKey == nil or Planner.ItemGroup(result.itemID) == groupKey) and isCampShown(result.itemID) then
-				choices[#choices + 1] = choice(result.itemID, result.name, result.level)
+			if isOneItem and isConsumableItem(result.itemID) or not isOneItem and (groupKey == nil or Planner.ItemGroup(result.itemID) == groupKey) then
+				local itemID = not isOneItem and not carriedRows[result.itemID] and addedIDByName[result.name] or result.itemID
+				local found = choice(itemID, result.name, result.level)
+				-- A removed plan row comes back as itself, not as an added item beside it.
+				local removedRow = not found.isCarried and removedRowByID[itemID]
+				if removedRow then found.count, found.defaultCount, found.removedKey = removedRow.need, removedRow.defaultNeed, removedRow.countKey end
+				choices[#choices + 1] = found
 			end
 		end
 		return { { key = "search", kind = "search", choices = choices } }
@@ -992,11 +1036,13 @@ function Planner.AddChoices(context, groupKey, text)
 		listedIDs[suggestion.itemID], listedNames[suggestion.name] = true, true
 	end
 	local entries = {}
-	for _, entry in ipairs(Planner.consumableNames) do
-		local entryGroup = isCampItem(entry[1]) and "camp" or tabGroup(entry[4])
-		if (groupKey == nil or entryGroup == groupKey) and entry[3] <= context.band.maxLevel and isForClass(entry, context.classFile) and not listedIDs[entry[1]]
-			and not (entryGroup == "bandage" and context.isBandageHidden) then
-			entries[#entries + 1] = entry
+	for _, list in ipairs(addFieldLists()) do
+		for _, entry in ipairs(list) do
+			local entryGroup = isCampItem(entry[1]) and "camp" or tabGroup(entry[4])
+			if (groupKey == nil or entryGroup == groupKey) and entry[3] <= context.band.maxLevel and isForClass(entry, context.classFile) and not listedIDs[entry[1]]
+				and not (entryGroup == "bandage" and context.isBandageHidden) then
+				entries[#entries + 1] = entry
+			end
 		end
 	end
 	table.sort(entries, function(first, second)
@@ -1008,11 +1054,9 @@ function Planner.AddChoices(context, groupKey, text)
 	local craftRecipes = context.craftRecipes or {}
 	for _, entry in ipairs(entries) do
 		local itemID = entry[1]
-		-- Only what the character can get: game-file items no one sells or makes stay out. Every camp object of its
-		-- professions shows: most have no AH price.
-		local isCamp = isCampItem(itemID)
-		if not listedNames[entry[2]] and (isCamp and isCampShown(itemID)
-			or not isCamp and (not context.isFiltered or carriedRows[itemID] or craftRecipes[itemID] or cheaperPrice(itemID))) then
+		-- Only what the character can get: game-file items no one sells or makes stay out. Every camp object shows:
+		-- most have no AH price.
+		if not listedNames[entry[2]] and (isCampItem(itemID) or not context.isFiltered or carriedRows[itemID] or craftRecipes[itemID] or cheaperPrice(itemID)) then
 			listedNames[entry[2]] = true
 			candidates[#candidates + 1] = choice(itemID, entry[2], entry[3])
 		end
@@ -1074,6 +1118,10 @@ function Planner.AddChoices(context, groupKey, text)
 				return first.name < second.name
 			end)
 			section.rank = 4
+			-- Another profession's objects are kits to give or trade: folded until one is carried.
+			local hasCarried = false
+			for _, item in ipairs(choices) do hasCarried = hasCarried or item.isCarried end
+			section.isFolded = not campProfession(choices[1].camp, context.professions) and not hasCarried
 		else
 			table.sort(choices, function(first, second)
 				if first.level ~= second.level then return first.level > second.level end
@@ -1086,6 +1134,7 @@ function Planner.AddChoices(context, groupKey, text)
 	for _, section in ipairs(sections) do
 		-- "Other" needs no title when it is the group's only section (Camp, Reagents).
 		if section.kind == "other" and sectionCounts[section.groupKey] > 1 then section.title = "Other" end
+		if section.isFolded then section.foldedTitle = section.title end
 		if groupKey == nil and section.title then section.title = groupNames[section.groupKey] .. " · " .. section.title end
 	end
 	table.sort(sections, function(first, second)
@@ -1099,7 +1148,7 @@ function Planner.AddChoices(context, groupKey, text)
 end
 
 -- Items for the add field's search: an item id, a Wowhead link or an item link finds that item; else names that hold
--- the text, the ones that start with it first, at most maxCount.
+-- the text, one per name, the ones that start with it first, at most maxCount.
 function Planner.SearchConsumables(text, maxCount)
 	text = strtrim(text or "")
 	local itemID = tonumber(text:match("^(%d+)$") or text:match("item[=:](%d+)"))
@@ -1107,8 +1156,10 @@ function Planner.SearchConsumables(text, maxCount)
 		local name = C_Item.GetItemInfo(itemID)
 		if not name then
 			Planner.RequestItemData(itemID)
-			for _, entry in ipairs(Planner.consumableNames) do
-				if entry[1] == itemID then name = entry[2] end
+			for _, list in ipairs(addFieldLists()) do
+				for _, entry in ipairs(list) do
+					if entry[1] == itemID then name = entry[2] end
+				end
 			end
 		end
 		return { { itemID = itemID, name = name or ("Item " .. itemID), level = 0 } }
@@ -1116,11 +1167,14 @@ function Planner.SearchConsumables(text, maxCount)
 	if #text < 2 then return {} end
 	local wanted = text:lower()
 	local starts, contains = {}, {}
-	for _, entry in ipairs(Planner.consumableNames) do
-		local position = entry[2]:lower():find(wanted, 1, true)
-		if position then
-			local results = position == 1 and starts or contains
-			results[#results + 1] = { itemID = entry[1], name = entry[2], level = entry[3], effect = entry[5] }
+	local keptByName = entriesByName()
+	for _, list in ipairs(addFieldLists()) do
+		for _, entry in ipairs(list) do
+			local position = entry[2]:lower():find(wanted, 1, true)
+			if position and (keptByName[entry[2]] or entry) == entry then
+				local results = position == 1 and starts or contains
+				results[#results + 1] = { itemID = entry[1], name = entry[2], level = entry[3], effect = entry[5] }
+			end
 		end
 	end
 	for _, result in ipairs(contains) do starts[#starts + 1] = result end

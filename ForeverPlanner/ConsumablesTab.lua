@@ -10,19 +10,22 @@ local minColumnWidth = 87
 -- A tile: the icon (room above it for the x on its corner), the count, an optional vendor line and buttons.
 local iconSize, iconTop, countTop, textHeight, buttonHeight = 46, 10, 60, 18, 22
 local afterCount = countTop + textHeight + 2
-local badgeHeight, badgeOverlap = 18, 2
+local badgeHeight = 18
+-- A price is as wide as its column less this on each side, so it starts under the group's title.
+local columnPadding = 10
 local swapChipHeight = 22
 -- The chip's parts left to right: pad, glyph, gap, icon, gap, then the label and the right pad. Tight, so "-0.12g" fits
 -- one 87 px column.
 local chipPad, chipGlyph, chipGlyphGap, chipIcon, chipIconGap, chipEndPad = 4, 10, 2, 16, 3, 5
--- The room a chip takes under the buttons: a 2 px gap above, 4 below.
-local chipRoom = 2 + swapChipHeight + 4
+-- Under the price: the gap to the chip or the tile's end, and the room a chip takes with the gap below it.
+local priceGap = 4
+local chipRoom = swapChipHeight + priceGap
 local groupTitleHeight, linePadding = 22, 12
 -- Elixirs and scrolls: a stat label over the first tile of each run.
 local runLabelHeight = 22
 -- The add field's dropdown.
-local dropdownWidth, dropdownHeight, groupListWidth = 720, 446, 180
-local sectionHeight, choiceHeight, slimChoiceHeight, moreHeight, shownPerSection = 30, 48, 40, 28, 3
+local dropdownWidth, dropdownHeight, groupListWidth = 780, 446, 196
+local sectionHeight, choiceHeight, moreHeight, shownPerSection = 30, 48, 28, 3
 local choicePriceWidth = 110
 
 -- The picked band (by its first level) is in Planner.WindowState().
@@ -115,7 +118,6 @@ local function createTileButton(tile, isOutlined)
 	button:HookScript("OnLeave", function() isHovered = false paint() end)
 	function button:SetLabel(text)
 		self.label:SetText(text)
-		self:SetWidth(math.max(76, 2 * math.ceil((self.label:GetStringWidth() + 10) / 2)))
 	end
 	paint()
 	return button
@@ -165,18 +167,19 @@ local function createTile(parent, owner)
 	tile.count:SetPoint("TOP", 0, -countTop)
 	-- The vendor line: the vendor glyph and the price, centered together.
 	tile.vendorText = Style.Text(tile, Style.size.caption, "textDim")
-	tile.vendorText:SetPoint("TOP", 9, -afterCount)
+	tile.vendorText:SetPoint("CENTER", tile, "TOP", 9, -(afterCount + buttonHeight / 2))
 	tile.vendorGlyph = Style.Glyph(tile, "vendor", 14, "textDim")
 	tile.vendorGlyph:SetPoint("RIGHT", tile.vendorText, "LEFT", -4, 0)
 	tile.mainButton = createTileButton(tile, false)
+	tile.mainButton:SetPoint("TOP", 0, -afterCount)
 	tile.outlinedButton = createTileButton(tile, true)
-	-- A badge on the gold button's top-right corner, solid under its tint: red with what the AH costs more than the
-	-- vendor, green with how far under AH usual the buy is (Cheap at AH). It sits above the button, its bottom 2 px on
-	-- the button's edge, so it never covers the price.
+	tile.outlinedButton:SetPoint("TOP", 0, -afterCount)
+	-- A badge on the icon's bottom, solid under its tint: red with what the AH costs more than the vendor, green with how
+	-- far under AH usual the buy is (Cheap at AH). On the icon it takes no room, so no count or price moves for it.
 	tile.extraBadge = CreateFrame("Frame", nil, tile)
 	tile.extraBadge:SetHeight(badgeHeight)
-	tile.extraBadge:SetFrameLevel(tile.mainButton:GetFrameLevel() + 2)
-	tile.extraBadge:SetPoint("BOTTOMRIGHT", tile.mainButton, "TOPRIGHT", 0, -badgeOverlap)
+	tile.extraBadge:SetFrameLevel(tile.iconBox:GetFrameLevel() + 2)
+	tile.extraBadge:SetPoint("BOTTOM", tile.iconBox, "BOTTOM", 0, 0)
 	Style.Pill(tile.extraBadge, 18, "panel2", 1)
 	tile.extraBadge.tint = Style.Pill(tile.extraBadge, 18, "redHi", 0.2, "BORDER")
 	tile.extraBadge.label = Style.Text(tile.extraBadge, Style.size.caption, "redHi", true)
@@ -255,6 +258,7 @@ local function createSwapChip(tile)
 	local owner = tile.owner
 	local chip = CreateFrame("Button", nil, tile)
 	chip:SetHeight(swapChipHeight)
+	chip:SetPoint("TOP", 0, -(afterCount + buttonHeight + priceGap))
 	-- A 1 px green ring (full green on hover) around the card's color under a light green tint.
 	chip.ring = Style.Pill(chip, swapChipHeight, "green", 0.5)
 	local inside = CreateFrame("Frame", nil, chip)
@@ -296,47 +300,35 @@ local function createSwapChip(tile)
 	return chip
 end
 
--- The tile's buttons, top down: each { text, isOutlined, blocker, action (the purchase request), vendorOffer (a buy at
--- the open vendor), extra (the badge's text, gold button only), extraColor (its color, red when nil) }, under an optional vendor line. Returns the bottom of the last one and the widest part.
-local function placeTileButtons(tile, vendorText, buttons)
+-- The tile's price: a vendor line, or a button { text, isOutlined, blocker, action (the purchase request), vendorOffer (a
+-- buy at the open vendor), extra (the badge's text), extraColor (its color, red when nil) }, or neither.
+local function fillTilePrice(tile, vendorText, spec)
 	tile.vendorText:SetShown(vendorText ~= nil)
 	tile.vendorGlyph:SetShown(vendorText ~= nil)
-	local y = afterCount
-	if vendorText then
-		tile.vendorText:SetText(vendorText)
-		y = y + textHeight + 2
-	end
-	local widest = vendorText and (18 + tile.vendorText:GetStringWidth()) or 0
-	local shown = {}
-	tile.extraBadge:Hide()
-	for _, spec in ipairs(buttons) do
-		local button = spec.isOutlined and tile.outlinedButton or tile.mainButton
-		shown[button] = true
+	if vendorText then tile.vendorText:SetText(vendorText) end
+	tile.shownButton = spec and (spec.isOutlined and tile.outlinedButton or tile.mainButton)
+	tile.mainButton:SetShown(tile.shownButton == tile.mainButton)
+	tile.outlinedButton:SetShown(tile.shownButton == tile.outlinedButton)
+	tile.extraBadge:SetShown(spec and spec.extra and true or false)
+	if spec then
+		local button = tile.shownButton
 		button:SetLabel(spec.text)
 		button:SetEnabled(spec.blocker == nil)
 		button.blocker = spec.blocker
 		button.action = spec.action
 		button.vendorOffer = spec.vendorOffer
-		-- The badge sits above the button: the button moves down by its height, so it clears the count.
 		if spec.extra then
-			y = y + badgeHeight - badgeOverlap
 			tile.extraBadge.label:SetText(spec.extra)
 			Style.SetTextColor(tile.extraBadge.label, spec.extraColor or "redHi")
 			tile.extraBadge.tint:SetColor(spec.extraColor or "redHi", 0.2)
 			tile.extraBadge:SetWidth(tile.extraBadge.label:GetStringWidth() + 12)
-			tile.extraBadge:ClearAllPoints()
-			tile.extraBadge:SetPoint("BOTTOMRIGHT", button, "TOPRIGHT", 0, -badgeOverlap)
-			tile.extraBadge:Show()
-			widest = math.max(widest, tile.extraBadge:GetWidth())
 		end
-		button:ClearAllPoints()
-		button:SetPoint("TOP", 0, -y)
-		y = y + buttonHeight + 4
-		widest = math.max(widest, button:GetWidth())
 	end
-	tile.mainButton:SetShown(shown[tile.mainButton] or false)
-	tile.outlinedButton:SetShown(shown[tile.outlinedButton] or false)
-	return math.max(y, afterCount + 2), widest
+end
+
+-- A tile's height: always with room for a price, so a line does not move when an item runs short.
+local function tileHeight(isChipLine)
+	return afterCount + buttonHeight + priceGap + (isChipLine and chipRoom or 0)
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -396,33 +388,33 @@ local function createGrid(area, owner)
 				action.tooltip, action.onClick = group.action.tooltip, group.action.onClick
 				headerWidth = headerWidth + 12 + action:GetWidth()
 			end
-			-- Fill each tile first: its widest part decides whether it takes one column or two.
-			group.tiles, group.tileHeight, group.hasRuns = {}, 0, false
+			group.tiles, group.hasRuns, group.hasChipRoom = {}, false, false
 			local spanSum = 0
 			for _, data in ipairs(group.items) do
 				tileIndex = tileIndex + 1
 				local tile = grid.tiles[tileIndex] or createTile(content, owner)
 				grid.tiles[tileIndex] = tile
-				local contentWidth, height = owner.FillTile(tile, data)
+				owner.FillTile(tile, data)
 				if data.runTitle then
 					if not tile.runLabel then
 						tile.runLabel = Style.Text(tile, Style.size.caption, "textDim")
-						tile.runLabel:SetPoint("BOTTOMLEFT", tile, "TOPLEFT", 10, 4)
+						tile.runLabel:SetPoint("BOTTOMLEFT", tile, "TOPLEFT", columnPadding, 4)
 						tile.runLine = Style.Fill(tile, "BORDER", "white", 0.07)
 						tile.runLine:SetWidth(Style.PixelSize())
 						tile.runLine:SetPoint("TOPLEFT", 0, runLabelHeight)
-						tile.runLine:SetPoint("BOTTOMLEFT", 0, 4)
+						tile.runLine:SetPoint("BOTTOMLEFT", 0, -4)
 					end
 					tile.runLabel:SetText(data.runTitle)
 				end
 				if tile.runLabel then tile.runLabel:SetShown(data.runTitle ~= nil) end
 				group.hasRuns = group.hasRuns or data.runTitle ~= nil
-				tile.span = math.min(columns, math.max(1, math.ceil((contentWidth + 4) / columnWidth)))
+				group.hasChipRoom = group.hasChipRoom or tile.hasChipRoom
+				-- The columns to the next tile: one, more at the end of a run with a wide label. The tile itself is always one.
+				tile.span = 1
 				spanSum = spanSum + tile.span
-				group.tileHeight = math.max(group.tileHeight, height)
 				group.tiles[#group.tiles + 1] = tile
 			end
-			-- A run label wider than its run widens the run's last tile, never a tile of a wider run.
+			-- A run label wider than its run leaves empty columns after the run's last tile, never in a wider run.
 			local runFirst
 			for position, tile in ipairs(group.tiles) do
 				if tile.runLabel and tile.runLabel:IsShown() then runFirst = position end
@@ -451,7 +443,15 @@ local function createGrid(area, owner)
 		end
 		local y, verticalIndex = 0, 0
 		for lineIndex, packed in ipairs(lines) do
-			local lineHeight = 0
+			-- One height for every group in the line, so icons, counts and prices each sit on one row: with a stat label
+			-- anywhere in it, all make room for it.
+			local lineHeight, hasRuns, isChipLine = 0, false, false
+			for _, group in ipairs(packed.groups) do
+				hasRuns = hasRuns or group.hasRuns
+				isChipLine = isChipLine or group.hasChipRoom
+			end
+			local runTop, lineTileHeight = hasRuns and runLabelHeight or 0, tileHeight(isChipLine)
+			local rowHeight = runTop + lineTileHeight
 			for _, group in ipairs(packed.groups) do
 				-- The tiles wrap inside a group wider than the grid.
 				local column, row = 0, 0
@@ -460,9 +460,7 @@ local function createGrid(area, owner)
 					tile.gridColumn, tile.gridRow = column, row
 					column = column + tile.span
 				end
-				group.rowHeight = group.tileHeight + (group.hasRuns and runLabelHeight or 0)
-				group.height = groupTitleHeight + (#group.tiles > 0 and (group.tiles[#group.tiles].gridRow + 1) * group.rowHeight or 0)
-				lineHeight = math.max(lineHeight, group.height)
+				lineHeight = math.max(lineHeight, groupTitleHeight + (row + 1) * rowHeight)
 			end
 			lineHeight = lineHeight + 2 * linePadding
 			local topLine = lineAt(grid.lineLines, lineIndex)
@@ -476,7 +474,7 @@ local function createGrid(area, owner)
 				local left, right = group.column * columnWidth, (group.column + group.span) * columnWidth
 				local title, detail, action = titleAt(groupIndex)
 				title:ClearAllPoints()
-				title:SetPoint("TOPLEFT", left + 10, -(y + linePadding))
+				title:SetPoint("TOPLEFT", left + columnPadding, -(y + linePadding))
 				title:Show()
 				detail:ClearAllPoints()
 				detail:SetPoint("LEFT", title, "RIGHT", 8, 0)
@@ -485,10 +483,11 @@ local function createGrid(area, owner)
 				action:SetPoint("TOPRIGHT", content, "TOPLEFT", right - 10, -(y + linePadding - 2))
 				for _, tile in ipairs(group.tiles) do
 					tile:ClearAllPoints()
-					local runTop = group.hasRuns and runLabelHeight or 0
-					tile:SetPoint("TOPLEFT", left + tile.gridColumn * columnWidth, -(y + linePadding + groupTitleHeight + runTop + tile.gridRow * group.rowHeight))
-					tile:SetSize(tile.span * columnWidth, group.tileHeight)
-					tile:SetHeight(group.tileHeight)
+					tile:SetPoint("TOPLEFT", left + tile.gridColumn * columnWidth, -(y + linePadding + groupTitleHeight + runTop + tile.gridRow * rowHeight))
+					tile:SetSize(columnWidth, lineTileHeight)
+					tile:SetHeight(lineTileHeight)
+					local button = tile.shownButton
+					if button then button:SetWidth(math.max(columnWidth - 2 * columnPadding, button.label:GetStringWidth() + 10)) end
 					-- A hairline between runs, not before the first tile of a line.
 					if tile.runLine then tile.runLine:SetShown(tile.runLabel:IsShown() and tile.gridColumn > 0) end
 					tile:Show()
@@ -631,7 +630,7 @@ local function showSwapTooltip(tile)
 	GameTooltip:Show()
 end
 
--- Fills a carry or camp tile. Returns its widest part and its height.
+-- Fills a carry or camp tile.
 local function fillCarryTile(tile, data)
 	tile.data, tile.isCarry = data, true
 	local itemID = data.camp and data.camp.itemID or data.pick.itemIDs[1]
@@ -648,18 +647,18 @@ local function fillCarryTile(tile, data)
 	tile.SetHover(tile.isHovered or false)
 	local short = data.need - data.have
 	local blocker = Planner.BuyBlocker()
-	local vendorText, buttons = nil, {}
+	local vendorText, button
 	-- Cheap at AH (CheapAtAuction.lua): the green % on the AH buy. A full tile gets the buy too, for one carry count more.
 	local deal = Planner.isAuctionHouseOpen and not data.camp and not data.isBlocked and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
 	local dealExtra = deal and ("-" .. deal.percent .. "%")
 	if short > 0 and data.camp then
 		local kitTotal = Planner.AuctionCost(itemID, short)
-		buttons[1] = { text = short .. (short == 1 and " kit" or " kits") .. (kitTotal and (" " .. Style.GoldText(kitTotal, "plain")) or ""), blocker = blocker,
+		button = { text = kitTotal and Style.GoldText(kitTotal, "plain") or ("Buy " .. short), blocker = blocker,
 			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or (data.camp.name .. " Kit"), count = short, shownTotal = kitTotal,
 				bagsVersion = Planner.bagsVersion } }
 	elseif short > 0 and data.vendorOffer then
 		-- The open vendor sells it: buy there, also when the AH is cheaper.
-		buttons[1] = { text = Style.GoldText(data.vendorOffer.total, "plain"), blocker = InCombatLockdown() and "Not in combat" or nil,
+		button = { text = Style.GoldText(data.vendorOffer.total, "plain"), blocker = InCombatLockdown() and "Not in combat" or nil,
 			vendorOffer = data.vendorOffer }
 	elseif short > 0 then
 		local pick = data.pick
@@ -674,38 +673,35 @@ local function fillCarryTile(tile, data)
 			-- vendor price. Both prices are in the tooltip.
 			if Planner.isAuctionHouseOpen then
 				local extra = auctionTotal and vendorPrice and auctionTotal > vendorPrice * short and auctionTotal - vendorPrice * short
-				buttons[1] = { text = auctionTotal and Style.GoldText(auctionTotal, "plain") or ("Buy " .. short), blocker = blocker, action = request,
+				button = { text = auctionTotal and Style.GoldText(auctionTotal, "plain") or ("Buy " .. short), blocker = blocker, action = request,
 					extra = extra and ("+" .. Style.GoldText(extra)) or dealExtra, extraColor = not extra and deal and "green" or nil }
 			else
 				vendorText = vendorPrice and Style.GoldText(vendorPrice * short) or ""
 			end
 		else
-			buttons[1] = { text = auctionTotal and Style.GoldText(auctionTotal, "plain") or ("Buy " .. short), blocker = blocker, action = request,
+			button = { text = auctionTotal and Style.GoldText(auctionTotal, "plain") or ("Buy " .. short), blocker = blocker, action = request,
 				extra = dealExtra, extraColor = deal and "green" or nil }
 		end
 	elseif short <= 0 and deal then
 		-- Gold means you are short: the stock-up buy of a full tile is the quiet one.
-		buttons[1] = { text = Style.GoldText(deal.total, "plain"), isOutlined = true, blocker = blocker, extra = dealExtra, extraColor = "green",
+		button = { text = Style.GoldText(deal.total, "plain"), isOutlined = true, blocker = blocker, extra = dealExtra, extraColor = "green",
 			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or data.pick.name, count = data.need, shownTotal = deal.total,
 				bagsVersion = Planner.bagsVersion } }
 	end
-	local bottom, widest = placeTileButtons(tile, vendorText, buttons)
+	fillTilePrice(tile, vendorText, button)
 	if data.cheaper and not tile.swapChip then tile.swapChip = createSwapChip(tile) end
 	local chip = tile.swapChip
 	if chip then chip:SetShown(data.cheaper ~= nil) end
 	if data.cheaper then
 		chip.icon:SetTexture(C_Item.GetItemIconByID(data.cheaper.item.itemID) or 134400)
-		chip.label:SetText("-" .. Style.GoldText(data.cheaper.saving, "plain"))
+		-- From 10g in whole gold, so the chip fits one column.
+		local saving = data.cheaper.saving
+		chip.label:SetText("-" .. (saving >= 100000 and math.floor(saving / 10000) .. "g" or Style.GoldText(saving, "plain")))
 		chip:SetWidth(chipPad + chipGlyph + chipGlyphGap + chipIcon + chipIconGap + math.ceil(chip.label:GetStringWidth()) + chipEndPad)
-		-- Under the buttons with a gap, never on them.
-		chip:ClearAllPoints()
-		chip:SetPoint("TOP", 0, -(bottom + 2))
-		widest = math.max(widest, chip:GetWidth())
 	end
 	-- A group that showed a chip this AH visit keeps its room, so the lines do not move with each new price.
-	if data.cheaper or data.isChipRoomKept then bottom = bottom + chipRoom end
+	tile.hasChipRoom = data.cheaper ~= nil or data.isChipRoomKept == true
 	tile:Show()
-	return math.max(widest, tile.count:GetStringWidth(), 72), bottom + 2
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -790,21 +786,16 @@ local function createDropdown(mainCard, field, onToggle)
 			row.boxCheck:SetPoint("CENTER")
 			row.icon = Style.Icon(row, 32)
 			row.icon:SetPoint("LEFT", 38, 0)
-			-- Right: the price on the name line with where it comes from, "Level 38" under it.
+			-- Right: the price with where it comes from, always centered, so all prices line up.
 			row.price = Style.Text(row, Style.size.body)
 			row.price:SetJustifyH("RIGHT")
-			row.price:SetPoint("TOPRIGHT", -10, -5)
+			row.price:SetPoint("RIGHT", -10, 0)
 			row.source = Style.Glyph(row, "vendor", 14, "textDim")
 			row.source:SetPoint("RIGHT", row.price, "LEFT", -6, 0)
 			row.level = Style.Text(row, Style.size.caption, "amber")
-			row.level:SetJustifyH("RIGHT")
-			row.level:SetPoint("TOPRIGHT", -10, -26)
+			row.level:SetPoint("TOPLEFT", 82, -26)
 			row.name = Style.Text(row, Style.size.body)
-			row.name:SetPoint("TOPLEFT", 82, -5)
-			row.name:SetPoint("RIGHT", -(10 + choicePriceWidth), 0)
 			row.effect = Style.Text(row, Style.size.caption, "textDim")
-			row.effect:SetPoint("TOPLEFT", 82, -26)
-			row.effect:SetPoint("RIGHT", -(10 + choicePriceWidth), 0)
 			local function clickRow()
 				PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 				onToggle(row.choice)
@@ -884,7 +875,15 @@ local function createDropdown(mainCard, field, onToggle)
 		local isLater = (choice.level or 0) > characterLevel
 		row.level:SetShown(isLater or choice.missingSkill ~= nil)
 		row.level:SetText(choice.missingSkill or isLater and ("Level " .. choice.level) or "")
-		return (effect or row.level:IsShown()) and choiceHeight or slimChoiceHeight
+		-- The second line: "Level 38" or "Skill 140" in amber, then the effect. Without one the name is centered.
+		row.effect:ClearAllPoints()
+		row.effect:SetPoint("TOPLEFT", 82 + (row.level:IsShown() and math.ceil(row.level:GetStringWidth()) + 8 or 0), -26)
+		row.effect:SetPoint("TOPRIGHT", -(10 + choicePriceWidth), -26)
+		local hasSecondLine = effect ~= nil or row.level:IsShown()
+		row.name:ClearAllPoints()
+		row.name:SetPoint(hasSecondLine and "TOPLEFT" or "LEFT", 82, hasSecondLine and -5 or 0)
+		row.name:SetPoint(hasSecondLine and "TOPRIGHT" or "RIGHT", -(10 + choicePriceWidth), hasSecondLine and -5 or 0)
+		return choiceHeight
 	end
 
 	function dropdown.Redraw()
@@ -902,9 +901,9 @@ local function createDropdown(mainCard, field, onToggle)
 			choiceCount = choiceCount + #section.choices
 			if section.isFolded and not dropdown.expanded.folded then
 				foldedCount = foldedCount + #section.choices
-				if not isFoldedTitle[section.effect.title] then
-					isFoldedTitle[section.effect.title] = true
-					foldedTitles[#foldedTitles + 1] = section.effect.title
+				if not isFoldedTitle[section.foldedTitle] then
+					isFoldedTitle[section.foldedTitle] = true
+					foldedTitles[#foldedTitles + 1] = section.foldedTitle
 				end
 			else
 				if section.title then
