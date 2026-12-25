@@ -530,7 +530,7 @@ local function namedPieceOf(itemID)
 	if piece == nil then
 		local name, link, quality, _, requiredLevel, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(itemID)
 		if not name then
-			Planner.RequestItemData(itemID)
+			Planner.WantGearItem(itemID)
 			return nil
 		end
 		local stats = quality >= 2 and bindType ~= 1 and C_Item.GetItemStats(link)
@@ -547,14 +547,41 @@ local function namedPieceOf(itemID)
 	return piece or nil
 end
 
+-- The base item of a listing with a random suffix: { link, requiredLevel }, kept from its first read too.
+local gearBaseByItemID = {}
+local function gearBaseOf(itemID)
+	local base = gearBaseByItemID[itemID]
+	if not base then
+		local _, link, _, _, requiredLevel = C_Item.GetItemInfo(itemID)
+		if not requiredLevel then
+			Planner.WantGearItem(itemID)
+			return nil
+		end
+		base = { link = link, requiredLevel = requiredLevel }
+		gearBaseByItemID[itemID] = base
+	end
+	return base
+end
+
+-- Keeps what the gear lists need of a loaded item. False: it is not loaded.
+function Planner.ReadGearItem(itemID)
+	if not C_Item.GetItemInfo(itemID) then return false end
+	namedPieceOf(itemID)
+	gearBaseOf(itemID)
+	return true
+end
+
+function Planner.SuffixStats(suffixID, itemID)
+	local base = gearBaseOf(itemID)
+	return base and suffixStats(Planner.randomSuffixes[suffixID], base.requiredLevel, slotOf(itemID), itemID)
+end
+
 local function listingOption(itemKey, price, slot, band, weights, classFile)
 	local suffix = Planner.randomSuffixes[itemKey.itemSuffix]
 	if not suffix or slotOf(itemKey.itemID) ~= slot then return nil end
-	local _, baseLink, _, _, requiredLevel = C_Item.GetItemInfo(itemKey.itemID)
-	if not requiredLevel then
-		Planner.RequestItemData(itemKey.itemID)
-		return nil
-	end
+	local base = gearBaseOf(itemKey.itemID)
+	if not base then return nil end
+	local baseLink, requiredLevel = base.link, base.requiredLevel
 	local stats = suffixStats(suffix, requiredLevel, slot, itemKey.itemID)
 	-- A bow, gun or crossbow with a suffix is no wand: its suffix stats and DPS are not scored here.
 	if not stats or requiredLevel > band.maxLevel or not canUseListing(itemKey.itemID, slot, classFile, band.minLevel) then return nil end
@@ -973,18 +1000,18 @@ local function isKnownListing(itemKey)
 	return (itemKey.itemSuffix or 0) == 0 or Planner.randomSuffixes[itemKey.itemSuffix] ~= nil
 end
 
--- This AH visit's gear listings as a list, made once per change of the listings (an Auctionator scan leaves thousands).
+-- The known gear listings as a list, made once per change of them (a full scan leaves thousands).
 local visitListingsCache = { version = -1, list = {} }
 local function visitListings()
 	if visitListingsCache.version == Planner.gearListingsVersion then return visitListingsCache.list end
 	local list = {}
 	for key, listing in pairs(Planner.GearListings()) do
 		if isKnownListing(listing.itemKey) and slotOf(listing.itemKey.itemID) then
-			local price = listing.price
-			-- A named one that is sold out or bought is gone.
-			if (listing.itemKey.itemSuffix or 0) == 0 then price = Planner.BrowsedGearPrice(listing.itemKey.itemID) end
-			if price then list[#list + 1] = { key = key, itemKey = listing.itemKey, price = price } end
+			list[#list + 1] = { key = key, itemKey = listing.itemKey, price = listing.price }
 		end
+	end
+	for itemID, price in pairs(Planner.NamedGearPrices()) do
+		if slotOf(itemID) then list[#list + 1] = { key = "item:" .. itemID, itemKey = { itemID = itemID, itemLevel = 0, itemSuffix = 0 }, price = price } end
 	end
 	visitListingsCache.version, visitListingsCache.list = Planner.gearListingsVersion, list
 	return list
@@ -1059,31 +1086,32 @@ function Planner.GearExtras(ownership, addedByRow, ticks)
 end
 
 -- A listing as a piece of its slot over the bands: { option, named, scores (per band the class can use it in), bestScore,
--- startIndex, start }, or nil. A named piece's never changes, so it is kept per plan: a full scan leaves thousands, and
--- every browse page builds the timeline again.
-local namedCandidates = setmetatable({}, { __mode = "k" })
+-- startIndex, start }, or nil. It never changes (the price is not in it), so it is kept per plan: a full scan leaves
+-- thousands, and every browse page builds the timeline again.
+local listingCandidates = setmetatable({}, { __mode = "k" })
 local function listingCandidate(listing, slot, bands, extras)
 	local itemID, classFile = listing.itemKey.itemID, extras.classFile
 	local isNamed = (listing.itemKey.itemSuffix or 0) == 0
-	local kept = isNamed and namedCandidates[bands]
-	if isNamed and not (kept and kept.weights == extras.weights and kept.classFile == classFile) then
-		kept = { weights = extras.weights, classFile = classFile, byItemID = {} }
-		namedCandidates[bands] = kept
+	local kept = listingCandidates[bands]
+	if not (kept and kept.weights == extras.weights and kept.classFile == classFile) then
+		kept = { weights = extras.weights, classFile = classFile, byKey = {} }
+		listingCandidates[bands] = kept
 	end
-	if kept and kept.byItemID[itemID] ~= nil then return kept.byItemID[itemID] or nil end
+	if kept.byKey[listing.key] ~= nil then return kept.byKey[listing.key] or nil end
 	-- A named bow or wand has its own DPS; fitsClassSlot checked its type.
 	local function canUse(level) return isNamed and slot == "Ranged" or canUseListing(itemID, slot, classFile, level) end
-	-- No item data is asked for a named piece the class never wears.
-	if isNamed and not canUse(bands[#bands].maxLevel) then
-		kept.byItemID[itemID] = false
+	-- No item data is asked for a piece the class never wears.
+	if not canUse(bands[#bands].maxLevel) then
+		kept.byKey[listing.key] = false
 		return nil
 	end
 	local named = isNamed and namedPieceOf(itemID) or nil
 	if isNamed and not named then return nil end
-	local requiredLevel = named and named.requiredLevel or select(5, C_Item.GetItemInfo(itemID))
-	if not requiredLevel then Planner.RequestItemData(itemID) end
+	local base = not isNamed and gearBaseOf(itemID)
+	if not (named or base) then return nil end
+	local requiredLevel = (named or base).requiredLevel
 	local isForClass = not (named and named.classes and not named.classes:find(LOCALIZED_CLASS_NAMES_MALE[classFile] or "", 1, true))
-	local firstIndex = isForClass and requiredLevel and requiredLevel <= bands[#bands].maxLevel
+	local firstIndex = isForClass and requiredLevel <= bands[#bands].maxLevel
 		and Planner.CurrentBandIndex(bands, math.max(bands[1].minLevel, requiredLevel))
 	local option
 	if firstIndex and named then
@@ -1094,7 +1122,7 @@ local function listingCandidate(listing, slot, bands, extras)
 			for stat, amount in pairs(named.stats) do if stat ~= "ITEM_MOD_DAMAGE_PER_SECOND_SHORT" then option.stats[stat] = amount end end
 		end
 	elseif firstIndex then
-		option = listingOption(listing.itemKey, listing.price, slot, bands[#bands], bands[firstIndex].weights or extras.weights, classFile)
+		option = listingOption(listing.itemKey, nil, slot, bands[#bands], bands[firstIndex].weights or extras.weights, classFile)
 	end
 	local candidate = { option = option, named = named, scores = {}, bestScore = 0 }
 	-- The stats are the same in every band; the weights and, for armor, the types the class wears change (mail from a band
@@ -1108,7 +1136,9 @@ local function listingCandidate(listing, slot, bands, extras)
 		end
 	end
 	if not candidate.startIndex then candidate = nil else candidate.start = math.max(bands[candidate.startIndex].minLevel, requiredLevel) end
-	if isNamed then kept.byItemID[itemID] = candidate or false end
+	-- A weapon whose DPS the game has not read yet is worked out again.
+	local isUnread = option and not isNamed and (slot == "MainHand" or slot == "Ranged") and not baseDpsByItemID[itemID]
+	if not isUnread then kept.byKey[listing.key] = candidate or false end
 	return candidate
 end
 
@@ -2343,9 +2373,9 @@ function Planner.GearListingsReport()
 			if entry.key:find("^listing:") or entry.key:find("^item:") then shownKeys[entry.key] = (shownKeys[entry.key] and (shownKeys[entry.key] .. ",") or "") .. row.key end
 		end
 	end
-	local all = Planner.GearListings()
 	local count = 0
-	for key, listing in pairs(all) do
+	for _, listing in ipairs(visitListings()) do
+		local key = listing.key
 		count = count + 1
 		if count <= 40 and bands then
 			local itemKey = listing.itemKey
@@ -2363,7 +2393,7 @@ function Planner.GearListingsReport()
 			local weights = bandIndex and (bands[bandIndex].weights or extras.weights)
 			report.listings[#report.listings + 1] = { key, listing.price, suffix and suffix.phrase or itemKey.itemSuffix == 0 and "named" or "unknown suffix", slot or "no slot",
 				classID or false, subClassID or false, requiredLevel or false, stats and weights and Planner.GearScore(stats, weights) or "no score",
-				slot and timeline and timeline.byKey[slot] and "row" or "no row", shownKeys["listing:" .. key] or itemKey.itemSuffix == 0 and shownKeys["item:" .. itemKey.itemID] or "not shown" }
+				slot and timeline and timeline.byKey[slot] and "row" or "no row", shownKeys["listing:" .. key] or shownKeys[key] or "not shown" }
 		end
 	end
 	report.listingCount = count

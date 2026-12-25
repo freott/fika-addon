@@ -557,7 +557,7 @@ function Planner.ShowExport(partKey)
 		-- Window settings, the People list (other players' names and notes) and friends' AH prices stay out. The game's
 		-- reagents go in as gameReagentChanges only.
 		for key, value in pairs(ForeverPlannerDB) do
-			if key ~= "settings" and key ~= "people" and key ~= "sharedPrices" and key ~= "planPrices" and key ~= "gameReagents"
+			if key ~= "settings" and key ~= "people" and key ~= "sharedPrices" and key ~= "planPrices" and key ~= "gearScans" and key ~= "gameReagents"
 				and key ~= "tooltipRecipes" and key ~= "gameCraftCounts" then exportData[key] = value end
 		end
 	else

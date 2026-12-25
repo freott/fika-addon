@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.273.0", date = "2026-12-25", entries = {
+		{ title = "Gear from full scans", author = "Fredrik", text = "The Gear tab now finds upgrades in any full AH scan, also from Auctionator or OneForAll, and keeps them after you close AH.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.272.2", date = "2026-12-25", entries = {
 		{ title = "Missing gear upgrades", author = "Fredrik", text = "The Gear tab now offers every green or better piece it sees at AH, like Emblazoned Hat, not only the ones in the class plan.", addons = { "Fika Planner" } },
 		{ title = "Missing gear upgrades", author = "Fredrik", text = "Looking for gear upgrades at AH does less work.", addons = { "Fika Planner" } },
@@ -97,8 +100,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.253.0", date = "2026-12-20", entries = {
 		{ title = "Pet status bar", author = "Fredrik", text = "Fika HUD shows what your pet does in a bar under your pet frame: following, staying, or the mob it attacks and its health.", addons = { "Fika Planner", "Fika HUD" } },
-	} },
-	{ version = "3.252.0", date = "2026-12-19", entries = {
-		{ title = "Rogue leveling plan", author = "Viktor", text = "Rogues now get talents, gear and consumables for every level from 1, and what you removed from the level 60 list is back while you level.", addons = { "Fika Planner" } },
 	} },
 }
