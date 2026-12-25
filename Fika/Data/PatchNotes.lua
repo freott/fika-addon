@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.273.1", date = "2026-12-25", entries = {
+		{ title = "AH freeze fixed", author = "Fredrik", text = "The game no longer freezes at AH. Gear from full scans is off until it is fast.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.273.0", date = "2026-12-25", entries = {
 		{ title = "Gear from full scans", author = "Fredrik", text = "The Gear tab now finds upgrades in any full AH scan, also from Auctionator or OneForAll, and keeps them after you close AH.", addons = { "Fika Planner" } },
 	} },
@@ -97,8 +100,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.254.0", date = "2026-12-21", entries = {
 		{ title = "Engineering path", author = "Fredrik", text = "The Professions tab plans Engineering 1-300, and Alchemy, Leatherworking, Tailoring and Cooking have the newest recipes and costs.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.253.0", date = "2026-12-20", entries = {
-		{ title = "Pet status bar", author = "Fredrik", text = "Fika HUD shows what your pet does in a bar under your pet frame: following, staying, or the mob it attacks and its health.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
 }

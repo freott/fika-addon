@@ -195,13 +195,13 @@ end
 -- What Check AH searches for the upgrades: the named pieces AH can sell, and the rows with something to find (their greens
 -- of any random suffix are browsed per slot, see Planner.GearCheckRequests).
 function Planner.AuctionUpgradeChecks(info)
-	local itemIDs, rowsToBrowse, candidatesByRow, shownByRow = {}, {}, candidatesOf(info), Planner.AuctionUpgrades(info)
+	local itemIDs, rowsToBrowse, candidatesByRow = {}, {}, candidatesOf(info)
 	for _, row in ipairs(info.timeline.rows) do
 		local candidates = candidatesByRow[row.key].candidates
 		for _, candidate in ipairs(candidates) do
-			-- A full scan leaves hundreds of listed pieces: only the one its row shows is searched, the slot's browse asks for the rest.
-			local isLeftOut = candidate.entry.isListing and not (shownByRow[row.key] and shownByRow[row.key].entry == candidate.entry)
-			if not candidate.entry.item.itemKey and not isLeftOut and Planner.GearEntryOption(candidate.entry, info.ownership).isSold then
+			-- The slot's browse asks for a named listing again; its own search would only hold that browse up.
+			local isBrowsed = candidate.entry.isListing and Planner.BrowsedGearPrice(candidate.entry.item.itemID) ~= nil
+			if not candidate.entry.item.itemKey and not isBrowsed and Planner.GearEntryOption(candidate.entry, info.ownership).isSold then
 				itemIDs[#itemIDs + 1] = candidate.entry.item.itemID
 			end
 		end

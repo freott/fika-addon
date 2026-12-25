@@ -42,7 +42,6 @@ function Planner.ListenToAuctionatorScans()
 			Planner.scanProgress = nil
 			Planner.priceVersion = Planner.priceVersion + 1
 			Planner.RequestRefresh("prices")
-			if eventName == incremental.ScanComplete then Planner.ReadBrowseScan() end
 		end
 		Planner.RequestRefresh("scan")
 	end
@@ -395,8 +394,8 @@ local checkedPrices, checkedAt, answeredItemIDs = {}, {}, {}
 -- GetTime() of each item's last answer this AH visit, for the tooltip refetch.
 local answeredAt = {}
 
--- The lowest price of named gear by item id: from this visit's browses, a later search of the item or the last full scan.
--- Nil once a search finds none or you buy it.
+-- The lowest price of named gear a browse of this visit has seen: from the browse, or a later search of the item. Nil
+-- once a search finds none or you buy it.
 local browsedPrices = {}
 function Planner.BrowsedGearPrice(itemID)
 	return browsedPrices[itemID]
@@ -912,9 +911,8 @@ function Planner.HandleSellEvent(event, ...)
 end
 
 ----------------------------------------------------------------------------------------------------
--- Gear listings: from the last full scan (GearScan.lua) and the AH's browse results, named pieces (browsedPrices) and ones
--- with a random suffix. The game fires the results of any browse (also Auctionator's) for every addon, so reading them
--- sends no query.
+-- Gear listings from the AH's browse results, named pieces and ones with a random suffix. The game fires the results of
+-- any browse (also Auctionator's) for every addon, so reading them sends no query. Listings add up until the AH closes.
 ----------------------------------------------------------------------------------------------------
 local gearListings = {}
 
@@ -922,66 +920,31 @@ local function listingKey(itemKey)
 	return itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
 end
 
--- The saved full scan the listings came from (Planner.UseGearScan): newer prices of this visit go into it too.
-local usedScan
-
-local function isGear(itemID)
+-- Saves a named item's price when it is gear; whether it is.
+local function noteNamedGear(itemID, price)
 	local classID = select(6, C_Item.GetItemInfoInstant(itemID))
-	return classID == Enum.ItemClass.Weapon or classID == Enum.ItemClass.Armor
+	if classID ~= Enum.ItemClass.Weapon and classID ~= Enum.ItemClass.Armor then return false end
+	browsedPrices[itemID] = price
+	return true
 end
 
 -- AUCTION_HOUSE_BROWSE_RESULTS_UPDATED has no payload, so all results are read again, like Blizzard's own frame does.
 local function rememberListings(browseResults)
-	local now, listings, scanned, isChanged = GetTime(), gearListings, usedScan and usedScan.suffixed, false
+	local now, listings = GetTime(), gearListings
+	if browseResults and browseResults[1] then Planner.gearListingsVersion = Planner.gearListingsVersion + 1 end
 	for _, result in ipairs(browseResults or {}) do
 		local itemKey, price = result.itemKey, result.minPrice
-		if itemKey and price and price > 0 then
-			if itemKey.itemSuffix == 0 then
-				if browsedPrices[itemKey.itemID] ~= price and isGear(itemKey.itemID) then browsedPrices[itemKey.itemID], isChanged = price, true end
+		if itemKey and price and price > 0 and (itemKey.itemSuffix ~= 0 or noteNamedGear(itemKey.itemID, price)) then
+			-- Written out: a page has 50 results.
+			local key = itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
+			local listing = listings[key]
+			if listing then
+				listing.itemKey, listing.price, listing.seenAt = itemKey, price, now
 			else
-				-- Written out: a page has 50 results.
-				local key = itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
-				local listing = listings[key]
-				if not listing then
-					listings[key], isChanged = { itemKey = itemKey, price = price, seenAt = now }, true
-				else
-					isChanged = isChanged or listing.price ~= price
-					listing.itemKey, listing.price, listing.seenAt = itemKey, price, now
-				end
-				if scanned then scanned[key] = price end
+				listings[key] = { itemKey = itemKey, price = price, seenAt = now }
 			end
 		end
 	end
-	-- The same prices again (the AH watch asks every few seconds) change no list.
-	if isChanged then Planner.gearListingsVersion = Planner.gearListingsVersion + 1 end
-end
-
--- A search of a suffix piece answered: its price now, or nil for none.
-local function noteSuffixPrice(itemKey, price)
-	local key = listingKey(itemKey)
-	if usedScan then usedScan.suffixed[key] = price end
-	if gearListings[key] then
-		if price then gearListings[key].price = price else gearListings[key] = nil end
-		Planner.gearListingsVersion = Planner.gearListingsVersion + 1
-	end
-end
-
--- The gear of the last full scan in place of the listings: at login and after a scan. Without a scan the listings end with
--- the AH visit.
-function Planner.UseGearScan()
-	usedScan = Planner.GearScan()
-	gearListings, browsedPrices = {}, usedScan and usedScan.named or {}
-	for key, price in pairs(usedScan and usedScan.suffixed or {}) do
-		local itemID, itemLevel, suffixID = key:match("^(%d+):(%d+):(%d+)$")
-		if itemID then gearListings[key] = { itemKey = { itemID = tonumber(itemID), itemLevel = tonumber(itemLevel), itemSuffix = tonumber(suffixID), battlePetSpeciesID = 0 },
-			price = price } end
-	end
-	Planner.gearListingsVersion = Planner.gearListingsVersion + 1
-end
-
--- The lowest price of each named piece by item id, from this visit's browses and the last full scan.
-function Planner.NamedGearPrices()
-	return browsedPrices
 end
 
 -- { itemKey, price (the lowest buyout), seenAt (GetTime) } by item key.
@@ -1071,11 +1034,8 @@ function Planner.HandleListingEvent(event, ...)
 		isOpeningSearchPending, isBrowseRead, blizzardSearch = false, false, nil
 		-- A scan stops with the AH, also when Auctionator sends no end: DB updates count again.
 		Planner.scanProgress = nil
-		-- With a full scan everything known stays.
-		if not usedScan then
-			gearListings, browsedPrices = {}, {}
-			Planner.gearListingsVersion = Planner.gearListingsVersion + 1
-		end
+		gearListings, browsedPrices = {}, {}
+		Planner.gearListingsVersion = Planner.gearListingsVersion + 1
 	end
 end
 
@@ -1574,7 +1534,8 @@ local function succeed()
 	if Planner.OpenBuyItemID() == purchase.itemID then Planner.SearchLowestListings({ purchase.itemID }, true) end
 	-- The listing's price was this auction's; the next one costs more, so the panel drops it until a new search.
 	if purchase.itemKey then
-		noteSuffixPrice(purchase.itemKey, nil)
+		gearListings[listingKey(purchase.itemKey)] = nil
+		Planner.gearListingsVersion = Planner.gearListingsVersion + 1
 	end
 	Planner.Print(string.format("bought %s for %s. In your mail.",
 		purchase.count > 1 and (purchase.count .. " " .. purchase.name) or purchase.name, Planner.Style.GoldText(purchase.totalPrice)))
@@ -1752,8 +1713,7 @@ function Planner.HandleBuyEvent(event, ...)
 			return
 		end
 		local cheapest = cheapestListing(itemKey)
-		if purchase.itemKey then noteSuffixPrice(purchase.itemKey, cheapest and cheapest.buyoutAmount)
-		else rememberChecked(purchase.itemID, cheapest and cheapest.buyoutAmount) end
+		if not purchase.itemKey then rememberChecked(purchase.itemID, cheapest and cheapest.buyoutAmount) end
 		if not cheapest then
 			fail("No listing with a buyout from another player now.")
 			return
