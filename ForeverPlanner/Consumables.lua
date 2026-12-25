@@ -136,7 +136,7 @@ end
 local function carrySettings(field, classFile, characterGUID, makeEmpty)
 	local planSettings = Planner.PlanSettings(characterGUID)
 	planSettings[field] = planSettings[field] or {}
-	if characterGUID and isEmptySetting(planSettings[field][classFile]) and select(2, UnitClass("player")) ~= classFile then
+	if characterGUID and not planSettings.isCarryRestored and isEmptySetting(planSettings[field][classFile]) and select(2, UnitClass("player")) ~= classFile then
 		local own = Planner.PlanSettings()
 		local old = own ~= planSettings and own[field] and own[field][classFile]
 		if not isEmptySetting(old) then planSettings[field][classFile], own[field][classFile] = old, nil end
@@ -179,6 +179,23 @@ function Planner.CarryChanges(classFile, characterGUID)
 		end
 	end
 	return carryChanges
+end
+
+-- Whether the player changed the list of a class: a count, an added or removed item, or a swap.
+function Planner.HasCarryEdits(classFile, characterGUID)
+	local carryChanges = Planner.CarryChanges(classFile, characterGUID)
+	return next(Planner.CarryCounts(classFile, characterGUID)) ~= nil or next(carryChanges.removed) ~= nil or next(carryChanges.added) ~= nil
+		or next(carryChanges.swaps or {}) ~= nil
+end
+
+-- The planner's own list again, in every band.
+function Planner.RestoreCarryDefaults(classFile, characterGUID)
+	local planSettings = Planner.PlanSettings(characterGUID)
+	-- Both exist: Planner.HasCarryEdits made them.
+	planSettings.carryCounts[classFile], planSettings.carryChanges[classFile] = nil, nil
+	-- carrySettings fills an empty saved character with what the logged-in one has for its class: never after this.
+	if characterGUID then planSettings.isCarryRestored = true end
+	Planner.planVersion = Planner.planVersion + 1
 end
 
 -- Whether a row is removed in the band starting at a level: true is every band, a number only from that level.

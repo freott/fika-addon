@@ -2065,6 +2065,16 @@ local function isTracked(itemID)
 	return isSellingItem(itemID)
 end
 
+-- A removed character's auctions.
+function Planner.ForgetAuctions(guid)
+	for auctionID, auction in pairs(saved().auctions) do
+		if auction[5] == guid then saved().auctions[auctionID] = nil end
+	end
+	for auctionID, auction in pairs(ForeverPlannerDB.auctionResults and ForeverPlannerDB.auctionResults.open or {}) do
+		if auction[3] == guid then ForeverPlannerDB.auctionResults.open[auctionID] = nil end
+	end
+end
+
 local function readOwned()
 	local byItem, auctions, listed, guid = {}, {}, {}, UnitGUID("player")
 	-- The saved list holds every character's auctions: only this one's are read again.

@@ -81,6 +81,16 @@ function Planner.NoteEarningCooldowns(record, earningKeys, clockNow)
 	Planner.profitLogVersion = Planner.profitLogVersion + 1
 end
 
+-- A removed character's gained and lost cooldowns leave the chart.
+function Planner.ForgetProfitChanges(record)
+	local log, kept = profitLog(), {}
+	for _, change in ipairs(log.changes) do
+		if not (change.name == Planner.CharacterName(record) and change.class == record.class) then kept[#kept + 1] = change end
+	end
+	log.changes = kept
+	Planner.profitLogVersion = Planner.profitLogVersion + 1
+end
+
 -- At login: days and changes older than keptDays go.
 function Planner.PruneProfitLog(clockNow)
 	local log = profitLog()

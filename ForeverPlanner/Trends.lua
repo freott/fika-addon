@@ -69,6 +69,13 @@ local function ownFavorites()
 	return own
 end
 
+-- A removed character's stars: they can no longer be taken back in game.
+function Planner.ForgetFavorites(guid)
+	if not (ForeverPlannerDB.ahFavorites and ForeverPlannerDB.ahFavorites[guid]) then return end
+	ForeverPlannerDB.ahFavorites[guid] = nil
+	favoritesChanged()
+end
+
 local function sharedFavoritePeers()
 	ForeverPlannerDB.sharedFavorites = ForeverPlannerDB.sharedFavorites or {}
 	local market = Planner.MarketKey()

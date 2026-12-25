@@ -242,7 +242,7 @@ local markReasons = { all = true, bags = true, prices = true, plan = true, items
 local snapshotReasons = { all = true, bags = true, plan = true, money = true, xp = true, mail = true, cooldowns = true }
 -- The shown ready toast follows its row's step: an AH, mailbox or bank opening or closing, the bags (a buy too) and
 -- mail, item names. Not "buy": it fires on every AH event.
-local readyToastReasons = { all = true, bags = true, plan = true, mail = true, items = true, mailbox = true, auctionHouse = true, bank = true }
+local readyToastReasons = { all = true, bags = true, plan = true, mail = true, items = true, mailbox = true, auctionHouse = true, readyPlace = true }
 local isReadyToastDue = false
 -- Cheap at AH looks again when a price, the bags, the plan or the AH's state may have changed, only at AH.
 local cheapNoticeReasons = { all = true, bags = true, plan = true, prices = true, auctionHouse = true, cheapSeen = true }
@@ -341,7 +341,7 @@ function Planner.RequestRefresh(reason)
 		if reason ~= "prices" then isMarksPriceOnly = false end
 	end
 	if isWindowShown() then windowReasons[reason] = true end
-	if Planner.isReadyToastShown and readyToastReasons[reason] then isReadyToastDue = true end
+	if (Planner.isReadyToastShown or Planner.isReadyReturnDue) and readyToastReasons[reason] then isReadyToastDue = true end
 	if cheapNoticeReasons[reason] and (Planner.isAuctionHouseOpen or reason == "auctionHouse") then isCheapCheckDue = true end
 	if isRefreshPending or not (isMarksRedrawDue or isReadyToastDue or isCheapCheckDue or next(windowReasons)) then return end
 	isRefreshPending = true
@@ -417,9 +417,11 @@ local function onProfessionWindowShown()
 		ProfessionsFrame:HookScript("OnHide", function()
 			Planner.CloseWith("profession")
 			Planner.WatchCrafts(false)
+			Planner.NoteReadyPlace(false)
 		end)
 	end
 	Planner.WatchCrafts(true)
+	Planner.NoteReadyPlace(true)
 	Planner.ShowOpenButton("profession", ProfessionsFrame, professionWindowProfession)
 	local professionName = professionWindowProfession()
 	if not (professionName and Planner.OpensByItselfWith("openWithProfessionWindow")) then return end
@@ -680,10 +682,11 @@ local function onEvent(_, event, ...)
 		Planner.RequestRefresh("bags")
 	elseif event == "BANKFRAME_OPENED" then
 		isBankOpen, Planner.isBankOpen = true, true
+		Planner.NoteReadyPlace(true)
 		requestBankRead()
 	elseif event == "BANKFRAME_CLOSED" then
 		isBankOpen, Planner.isBankOpen = false, false
-		Planner.RequestRefresh("bank")
+		Planner.NoteReadyPlace(false)
 	elseif event == "BAG_UPDATE_DELAYED" then
 		Planner.bagsVersion = Planner.bagsVersion + 1
 		if isBankOpen then requestBankRead() end
@@ -699,6 +702,7 @@ local function onEvent(_, event, ...)
 		local flagName = interactionFlags[...]
 		if flagName then
 			Planner[flagName] = event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW"
+			if flagName ~= "isMerchantOpen" then Planner.NoteReadyPlace(Planner[flagName]) end
 			if flagName == "isAuctionHouseOpen" and Planner.isAuctionHouseOpen then Planner.auctionVisit = Planner.auctionVisit + 1 end
 			Planner.RequestRefresh(interactionReasons[flagName])
 			if flagName == "isAuctionHouseOpen" then Planner.QuickBuyAuctionChanged() end

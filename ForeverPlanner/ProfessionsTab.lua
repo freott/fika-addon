@@ -213,7 +213,7 @@ local function cooldownChoice(tracked, record, profession)
 		look.subIcon = C_Item.GetItemIconByID(tracked.yields.items[1].itemID)
 		look.sub = tracked.yields.min .. " to " .. tracked.yields.max .. " " .. tracked.yields.noun .. " · " .. tracked.cooldownText
 	else
-		look.subIcon = tracked.iconItemID and C_Item.GetItemIconByID(tracked.iconItemID)
+		look.subIcon = Planner.CooldownIcon(tracked)
 		look.sub = tracked.name .. " · " .. (best and cooldownHoursText(best.hours) or tracked.cooldownText)
 	end
 	if best then

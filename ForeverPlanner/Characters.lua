@@ -4,11 +4,12 @@
 local _, Planner = ...
 
 -- Every big transmute shares one cooldown, so they are one entry. toolItemID is named in the tooltip only when the
--- character has none. makes: what the item's use makes, for its profit.
+-- character has none. makes: what the item's use makes, for its profit. icon: a texture of its own instead of iconItemID's.
 Planner.trackedCooldowns = {
 	{ key = "transmute", name = "Transmute", spellIDs = { 17187, 1317279, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146, 22430 },
 		profession = "Alchemy", skill = 275, toolItemID = 9149, cooldownText = "47 h · essence 23 h", note = "one shared cooldown",
-		hours = 23, hoursBySpellID = { [17187] = 47, [1317279] = 47, [25146] = 10 / 60, [22430] = 2 }, iconItemID = 12958 },
+		hours = 23, hoursBySpellID = { [17187] = 47, [1317279] = 47, [25146] = 10 / 60, [22430] = 2 }, iconItemID = 12360,
+		icon = "Interface\\AddOns\\ForeverPlanner\\media\\transmute.tga" },
 	{ key = "mooncloth", name = "Mooncloth", spellIDs = { 18560 }, profession = "Tailoring", skill = 230, cooldownText = "95 h", hours = 95,
 		iconItemID = 14342, needsMoonwell = true },
 	{ key = "saltShaker", name = "Salt Shaker", itemID = 15846, useSpellID = 19566, profession = "Leatherworking", skill = 250, cooldownText = "71 h", hours = 71,
@@ -22,6 +23,11 @@ Planner.trackedCooldowns = {
 			{ itemID = 12808, name = "Essence of Undeath" }, { itemID = 7076, name = "Essence of Earth" }, { itemID = 7080, name = "Essence of Water" } } } },
 	{ key = "essenceOfInnovation", name = "Essence of Innovation", spellIDs = { 1225470 }, cooldownText = "23 h", hours = 23 },
 }
+
+-- A cooldown's icon wherever it stands for the cooldown, not for the one craft picked for it.
+function Planner.CooldownIcon(tracked)
+	return tracked.icon or tracked.iconItemID and C_Item.GetItemIconByID(tracked.iconItemID) or C_Spell.GetSpellTexture(tracked.spellIDs[1])
+end
 
 -- Pix Xizzix's weekly in Booty Bay. Which quest is up this week is not known, so a turn-in of any counts.
 Planner.weekly = { questIDs = { 96076, 96075 }, name = "Weekly", title = "Booty Bay weekly", icon = "Interface\\Icons\\INV_Misc_Bag_10" }
@@ -438,6 +444,45 @@ function Planner.AccountCharacters()
 	return characters
 end
 
+-- Clears what is saved for a character: the game never tells an addon that one was deleted. The craft history and the
+-- profit of past days stay: they are sums of the account.
+function Planner.RemoveCharacter(guid)
+	local db = ForeverPlannerDB
+	local settings, record = db.settings, db.characters[guid]
+	if not record or guid == UnitGUID("player") then return end
+	local isPlanned = Planner.PlanSettings().characterGUID == guid
+	if Planner.SavedCharacterGUID(db.mailRecipient) == guid then db.mailRecipient, db.planMailRecipient = nil, nil end
+	db.characters[guid], settings.plans[guid] = nil, nil
+	for _, planSettings in pairs(settings.plans) do
+		if planSettings.characterGUID == guid then planSettings.characterGUID = nil end
+	end
+	for index, orderGUID in ipairs(settings.characterOrder or {}) do
+		if orderGUID == guid then
+			table.remove(settings.characterOrder, index)
+			break
+		end
+	end
+	if settings.foldedCharacters then
+		settings.foldedCharacters[guid] = nil
+		if not next(settings.foldedCharacters) then settings.foldedCharacters, settings.isFoldedOpen = nil, nil end
+	end
+	for _, tracked in ipairs(Planner.trackedCooldowns) do settings.announcedCooldowns[guid .. ":" .. tracked.key] = nil end
+	db.sentMail[guid] = nil
+	if db.countDisenchanting then db.countDisenchanting[guid] = nil end
+	Planner.ForgetProfitChanges(record)
+	Planner.ForgetFavorites(guid)
+	Planner.ForgetAuctions(guid)
+	Planner.ResetCharacterCrafts()
+	-- Fika HUD's own choices of the character (Reminder.lua).
+	for _, field in ipairs({ "reminderSlotChoices", "lastSelfBuffs", "reminderPicks" }) do
+		if ForeverHUDDB and ForeverHUDDB[field] then ForeverHUDDB[field][guid] = nil end
+	end
+	Planner.bagsVersion, Planner.planVersion = Planner.bagsVersion + 1, Planner.planVersion + 1
+	Planner.CheckReadyCooldowns()
+	Planner.RequestRefresh("plan")
+	if isPlanned then Planner.SelectPlan(nil, nil) else Planner.RefreshWindow() end
+end
+
 -- One character's tracked cooldowns, ready ones first, then by end, held last: { tracked, endTime, isReady, isHeld }. A run-out
 -- Dedicated Study below 300 in any of the five is held, not ready: a cast now gives no essences.
 function Planner.CharacterCooldowns(record, clockNow)
@@ -587,8 +632,7 @@ function Planner.CooldownGuide(character, tracked, profession, clockNow)
 	-- The moonwell is a step of its own, so the sub line does not say it again.
 	local sub = tracked.needsMoonwell and tooltip.sub:gsub(" · Moonwell", ""):gsub("^Moonwell$", "") or tooltip.sub
 	local guide = { title = tracked.name, sub = sub, steps = {},
-		icon = (best and best.itemID or tracked.iconItemID) and C_Item.GetItemIconByID(best and best.itemID or tracked.iconItemID)
-			or C_Spell.GetSpellTexture(tracked.spellIDs[1]),
+		icon = best and best.itemID and C_Item.GetItemIconByID(best.itemID) or Planner.CooldownIcon(tracked),
 		craftSpellID = best and best.spellID, craftItemID = best and best.itemID }
 	-- The Philosopher's Stone binds on pickup; the Salt Shaker can be bought.
 	if tracked.toolItemID then guide.steps[#guide.steps + 1] = guideItemStep(places, tracked.toolItemID, nil, 1, true) end

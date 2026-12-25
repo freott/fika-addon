@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.275.0", date = "2026-12-25", entries = {
+		{ title = "Cooldown pop-up comes back", author = "Fredrik", text = "A closed cooldown pop-up comes back at AH or with the green button on top, Consumables can restore defaults, deleted characters can be removed, and transmutes have one icon.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.274.0", date = "2026-12-25", entries = {
 		{ title = "Fast gear from scans", author = "Fredrik", text = "The Gear tab finds upgrades in any full AH scan again, now without freezing the game, also after Auctionator's Full Scan.", addons = { "Fika Planner" } },
 	} },
@@ -97,8 +100,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.256.0", date = "2026-12-21", entries = {
 		{ title = "All poisons listed", author = "Fredrik", text = "The Poisons card lists every poison you can make, with lower ranks in a fold at the end.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.255.0", date = "2026-12-21", entries = {
-		{ title = "Buffs by stat", author = "Fredrik", text = "Elixirs and scrolls now share one group on the Consumables tab, sorted by the stat they give, and rogues carry ammo.", addons = { "Fika Planner" } },
 	} },
 }

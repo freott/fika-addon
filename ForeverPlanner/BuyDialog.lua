@@ -1,10 +1,10 @@
--- The confirm dialogs of the Auction House (the purchase and the post themselves are in Auction.lua): Buy, Sell at
--- the AH and Blacklist. Escape, the close glyph and Cancel all cancel.
+-- The confirm dialogs: Buy and Sell at AH (the purchase and the post themselves are in Auction.lua), Blacklist and
+-- Remove a character. Escape, the close glyph and Cancel all cancel.
 
 local _, Planner = ...
 local Style = Planner.Style
 local dialogWidth = 440
-local dialog, postDialog, blacklistDialog
+local dialog, postDialog, blacklistDialog, removeDialog
 
 local function build(frameName, actionText, onAction, onHide, titleText)
 	local newDialog = Style.Window(frameName, titleText or "Auction House", dialogWidth, 160)
@@ -32,10 +32,13 @@ local function build(frameName, actionText, onAction, onHide, titleText)
 end
 
 -- nil leaves out the question, detail or warning. The action button is off unless isActionOn and hidden once it
--- failed; Cancel turns into Close after a failure.
+-- failed; Cancel turns into Close after a failure. Without itemID the caller sets the icon.
 local function fill(shownDialog, itemID, isFailed, isActionOn, isCancelOn, question, detail, warning)
-	local name, _, quality = C_Item.GetItemInfo(itemID)
-	shownDialog.icon:SetIcon(C_Item.GetItemIconByID(itemID), quality)
+	if itemID then
+		local name, _, quality = C_Item.GetItemInfo(itemID)
+		shownDialog.icon:SetIcon(C_Item.GetItemIconByID(itemID), quality)
+		if not name then Planner.RequestItemData(itemID) end
+	end
 	Style.SetTextColor(shownDialog.question, isFailed and "amber" or "text")
 	shownDialog.question:SetText(question)
 	shownDialog.detail:SetText(detail or "")
@@ -56,7 +59,6 @@ local function fill(shownDialog, itemID, isFailed, isActionOn, isCancelOn, quest
 	shownDialog.cancelButton:ClearAllPoints()
 	if isFailed then shownDialog.cancelButton:SetPoint("BOTTOMRIGHT", -16, 16)
 	else shownDialog.cancelButton:SetPoint("RIGHT", shownDialog.actionButton, "LEFT", -8, 0) end
-	if not name then Planner.RequestItemData(itemID) end
 	shownDialog:Show()
 end
 
@@ -141,6 +143,20 @@ function Planner.ShowBlacklistDialog(recipe, onConfirm)
 	blacklistDialog.onConfirm = onConfirm
 	fill(blacklistDialog, recipe.itemID, false, true, true, "Blacklist " .. recipe.name .. "?",
 		"No path uses it, on any character. The steps that use it now get the next best recipe. Undo it under Blacklist.", nil)
+end
+
+function Planner.ShowRemoveCharacterDialog(guid)
+	local record = ForeverPlannerDB.characters[guid]
+	if not removeDialog then
+		removeDialog = build("ForeverPlannerRemoveDialog", "Remove", function()
+			Planner.RemoveCharacter(removeDialog.guid)
+			removeDialog:Hide()
+		end, nil, "Remove a character")
+	end
+	removeDialog.guid = guid
+	Planner.SetClassIcon(removeDialog.icon.texture, record.class)
+	fill(removeDialog, nil, false, true, true, "Remove " .. Planner.CharacterName(record) .. "?",
+		"Clears all that is saved for this character, except past crafts and sales. If it still exists, its next login saves it again.", nil)
 end
 
 function Planner.ShowPostDialog()

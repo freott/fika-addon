@@ -23,8 +23,8 @@ local tileHeight, tileIconSize, tileGap = 32, 26, 6
 local tileTextX = 3 + tileIconSize + 8
 -- The folded characters' row: their class icons overlapping, the count and a chevron.
 local foldedIconSize, foldedIconStep, foldedIconMax = 28, 20, 6
--- Room at the right end of a row for the fold button.
-local foldButtonSize, foldButtonRoom = 24, 32
+-- Room at the right end of a row for the fold and remove buttons.
+local rowButtonSize, rowButtonsRoom = 24, 60
 local maxLevel, maxSkill = 60, 300
 -- Herbalism, Mining and Skinning by skill line: their ranks need other levels.
 local gatheringSkillLines = { [182] = true, [186] = true, [393] = true }
@@ -91,7 +91,11 @@ local function showRowControls(row, isShown)
 	local isCharacter = row.data and row.data.kind == "character"
 	row.grip:SetShown(isShown and isCharacter and not row.data.isFolded)
 	row.foldButton:SetShown(isShown and isCharacter)
-	if not row.foldButton:IsShown() then row.foldButton.fill:SetColor("white", 0.06) end
+	row.removeButton:SetShown(isShown and isCharacter and not row.data.isYou)
+end
+
+local function isOverRowControls(row)
+	return row:IsMouseOver() or row.foldButton:IsMouseOver() or row.removeButton:IsMouseOver()
 end
 
 local function joinRow(part, row)
@@ -103,7 +107,7 @@ local function joinRow(part, row)
 	end)
 	part:HookScript("OnLeave", function()
 		row:UnlockHighlight()
-		if not row:IsMouseOver() and not row.foldButton:IsMouseOver() then showRowControls(row, false) end
+		if not isOverRowControls(row) then showRowControls(row, false) end
 	end)
 	part:RegisterForClicks("LeftButtonUp")
 	part:SetScript("OnClick", function(_, button) row:Click(button) end)
@@ -327,31 +331,42 @@ local function createCharacterRowParts(row)
 	row.foldedCount = Style.Text(row, Style.size.body, "textDim")
 	row.foldedChevron = Style.Glyph(row, "chevron", 14, "textDim")
 	row.foldedChevron:SetPoint("LEFT", row.foldedCount, "RIGHT", 6, 0)
-	-- At the right end while the mouse is over the row: fold the character into the folded row, or back out of it.
-	row.foldButton = CreateFrame("Button", nil, row)
-	row.foldButton:SetSize(foldButtonSize, foldButtonSize)
-	row.foldButton:SetPoint("RIGHT", -6, 0)
-	row.foldButton:SetFrameLevel(row:GetFrameLevel() + 5)
-	row.foldButton.fill = Style.RoundedFill(row.foldButton, Style.radius.control)
-	row.foldButton.fill:SetColor("white", 0.06)
-	row.foldButton.glyph = Style.Glyph(row.foldButton, "shrink", 14, "textDim")
-	row.foldButton.glyph:SetPoint("CENTER")
-	row.foldButton:Hide()
-	row.foldButton:SetScript("OnEnter", function(self)
-		self.fill:SetColor("white", 0.12)
-		local isFolded = row.data.isFolded
-		showTooltip(self, isFolded and "Unfold" or "Fold", { { isFolded and "Back to a row of its own." or "Into one row at the bottom with the others you fold: their gold in one sum." } })
-	end)
-	row.foldButton:SetScript("OnLeave", function(self)
-		self.fill:SetColor("white", 0.06)
-		GameTooltip:Hide()
-		if not row:IsMouseOver() then showRowControls(row, false) end
-	end)
-	row.foldButton:SetScript("OnClick", function()
-		if not row.data.onFold then return end
-		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-		row.data.onFold(row.data)
-	end)
+	-- At the right end while the mouse is over the row: fold the character into the folded row, or back out of it, and
+	-- remove it (never your own).
+	local function createRowButton(glyphName, right, getTooltip, onClick)
+		local button = CreateFrame("Button", nil, row)
+		button:SetSize(rowButtonSize, rowButtonSize)
+		button:SetPoint("RIGHT", -right, 0)
+		button:SetFrameLevel(row:GetFrameLevel() + 5)
+		button.fill = Style.RoundedFill(button, Style.radius.control)
+		button.fill:SetColor("white", 0.06)
+		button.glyph = Style.Glyph(button, glyphName, 14, "textDim")
+		button.glyph:SetPoint("CENTER")
+		button:Hide()
+		button:SetScript("OnEnter", function(self)
+			self.fill:SetColor("white", 0.12)
+			local title, text = getTooltip()
+			showTooltip(self, title, { { text } })
+		end)
+		button:SetScript("OnLeave", function(self)
+			self.fill:SetColor("white", 0.06)
+			GameTooltip:Hide()
+			if not isOverRowControls(row) then showRowControls(row, false) end
+		end)
+		-- Hidden under the mouse it gets no OnLeave.
+		button:SetScript("OnHide", function(self) self.fill:SetColor("white", 0.06) end)
+		button:SetScript("OnClick", function()
+			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+			onClick()
+		end)
+		return button
+	end
+	row.removeButton = createRowButton("close", 6, function() return "Remove", "For a character you deleted: clears what is saved for it." end,
+		function() Planner.ShowRemoveCharacterDialog(row.data.key) end)
+	row.foldButton = createRowButton("shrink", 6 + rowButtonSize + 4, function()
+		if row.data.isFolded then return "Unfold", "Back to a row of its own." end
+		return "Fold", "Into one row at the bottom with the others you fold: their gold in one sum."
+	end, function() row.data.onFold(row.data) end)
 	Style.AddHighlight(row, 0.03)
 	row:RegisterForDrag("LeftButton")
 	row:HookScript("OnEnter", function(self)
@@ -362,7 +377,7 @@ local function createCharacterRowParts(row)
 		end
 	end)
 	row:SetScript("OnLeave", function(self)
-		if not self.foldButton:IsMouseOver() then showRowControls(self, false) end
+		if not isOverRowControls(self) then showRowControls(self, false) end
 		GameTooltip:Hide()
 	end)
 	row:SetScript("OnClick", function(self)
@@ -1489,7 +1504,7 @@ function Planner.BuildCharactersTab(panel)
 				hasCooldowns = true
 				local tracked = cooldown.tracked
 				local place = { cooldown = cooldown, record = record, character = character, name = tracked.name, isReady = cooldown.isReady, isHeld = cooldown.isHeld, endTime = cooldown.endTime,
-					icon = tracked.iconItemID and C_Item.GetItemIconByID(tracked.iconItemID) or C_Spell.GetSpellTexture(tracked.spellIDs[1]),
+					icon = Planner.CooldownIcon(tracked),
 					timeText = cooldown.isReady and "Ready" or cooldown.isHeld and "Wait for 300" or Planner.DurationText(cooldown.endTime - clockNow) }
 				if not cooldown.isReady and not cooldown.isHeld then
 					place.secondsLeft = cooldown.endTime - clockNow
@@ -1596,8 +1611,8 @@ function Planner.BuildCharactersTab(panel)
 		viewWidth = width - 32
 		layout.cooldownX = layout.professionX + professionWidth + columnGap
 		local cooldownWidth
-		cooldownWidth, layout.tilesPerLine = cooldownColumn(viewWidth - layout.cooldownX - foldButtonRoom - 14, slotCount, layout.tileWidth)
-		local contentWidth = (slotCount > 0 and (layout.cooldownX + cooldownWidth) or (layout.professionX + professionWidth)) + foldButtonRoom + 14
+		cooldownWidth, layout.tilesPerLine = cooldownColumn(viewWidth - layout.cooldownX - rowButtonsRoom - 14, slotCount, layout.tileWidth)
+		local contentWidth = (slotCount > 0 and (layout.cooldownX + cooldownWidth) or (layout.professionX + professionWidth)) + rowButtonsRoom + 14
 
 		-- The table scrolls sideways when the card is narrower than its columns.
 		sideRange = math.max(0, contentWidth - viewWidth)

@@ -1072,10 +1072,33 @@ function Planner.BuildConsumablesTab(panel)
 
 	local function afterEdit()
 		Planner.RefreshWindow()
+		-- The sell marks keep what the list keeps.
+		Planner.RequestRefresh("plan")
 		Planner.RequestRefillCheck()
 		Planner.CheckCheapAtAuction()
 	end
 	local dropdown
+	-- Only while something is changed. The second click restores; leaving the button takes the question back.
+	local restoreButton
+	local isRestoreAsked = false
+	local function askRestore(isAsked)
+		isRestoreAsked = isAsked
+		restoreButton:SetKind(isAsked and "warning" or "quiet")
+		restoreButton:SetLabel(isAsked and "Restore defaults?" or "Restore defaults")
+	end
+	restoreButton = Style.Button(mainCard, "Restore defaults", "quiet", function()
+		local isConfirmed = isRestoreAsked
+		askRestore(not isConfirmed)
+		if not isConfirmed then return end
+		GameTooltip:Hide()
+		Planner.RestoreCarryDefaults(mainCard.addContext.classFile, mainCard.addContext.characterGUID)
+		afterEdit()
+	end, "reset")
+	restoreButton:SetPoint("RIGHT", addField, "LEFT", -8, 0)
+	Style.SetTooltip(restoreButton, function() return "Restore defaults", "Every level band gets the planner's own items and counts. Your added items, removals and swaps go." end)
+	for _, scriptName in ipairs({ "OnLeave", "OnHide" }) do
+		restoreButton:HookScript(scriptName, function() if isRestoreAsked then askRestore(false) end end)
+	end
 	local carryOwner = { FillTile = fillCarryTile, ShowTooltip = showCarryTooltip, ShowSwapTooltip = showSwapTooltip }
 	function carryOwner.ChangeCount(tile, count)
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
@@ -1237,7 +1260,7 @@ function Planner.BuildConsumablesTab(panel)
 	local emptyButtons = {}
 
 	local function showEmptyState(plan)
-		for _, region in ipairs({ caption, progress, addField, gridArea, switchBlock, doneLink, footer }) do region:Hide() end
+		for _, region in ipairs({ caption, progress, addField, restoreButton, gridArea, switchBlock, doneLink, footer }) do region:Hide() end
 		for _, row in ipairs(bandRows) do row:Hide() end
 		local classFiles = {}
 		for classFile in pairs(Planner.consumablePlans) do classFiles[#classFiles + 1] = classFile end
@@ -1369,6 +1392,7 @@ function Planner.BuildConsumablesTab(panel)
 			professions = professions,
 		}
 		dropdown.context = mainCard.addContext
+		restoreButton:SetShown(Planner.HasCarryEdits(plan.classFile, plan.characterGUID))
 		if dropdown:IsShown() then dropdown.Redraw() end
 		local groups = {}
 		for _, group in ipairs(Planner.consumableGroups) do

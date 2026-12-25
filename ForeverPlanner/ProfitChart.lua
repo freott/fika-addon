@@ -20,9 +20,7 @@ Planner.profitChartHeight = 24 + headHeight + headGap + markerRoom + plotHeight 
 local function cooldownLook(key)
 	if key == "weekly" then return Planner.weekly.icon, Planner.weekly.name end
 	for _, tracked in ipairs(Planner.trackedCooldowns) do
-		if tracked.key == key then
-			return tracked.iconItemID and C_Item.GetItemIconByID(tracked.iconItemID) or C_Spell.GetSpellTexture(tracked.spellIDs[1]), tracked.name
-		end
+		if tracked.key == key then return Planner.CooldownIcon(tracked), tracked.name end
 	end
 	return 134400, key
 end

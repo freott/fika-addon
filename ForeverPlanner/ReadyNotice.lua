@@ -10,6 +10,13 @@ local textLeft = 12 + craftIconSize + 16
 -- Notices: the header, then a card from this offset.
 local cardTop = 48
 local isLoggedIn = false
+-- Asked for in combat (the login, the ready button): shown at the first check after it.
+local isToastAsked = false
+-- The logged-in character's own ready cooldowns, for the ready buttons.
+local ownReadyCooldowns = {}
+-- A place the pop-up can help at opened while it was closed: it comes back once this visit when your own row has a
+-- button to use there. Planner.RequestRefresh reads it.
+Planner.isReadyReturnDue = false
 -- The cooldown end the one waiting timer is for, so a check never starts a second timer for the same end.
 local timerEndTime
 
@@ -228,7 +235,7 @@ local function readyAction(cooldown)
 	local action = reagentAction(guide)
 	if not action then
 		local isOpen = Planner.OpenProfessionSkillLine() == skillLine
-		action = { label = isOpen and "Craft" or ("Open " .. tracked.profession), spellID = guide.craftSpellID, skillLine = skillLine }
+		action = { label = isOpen and "Craft" or ("Open " .. tracked.profession), spellID = guide.craftSpellID, skillLine = skillLine, isCraft = isOpen }
 	end
 	action.itemID, action.craftName = guide.craftItemID, guide.craftName
 	return action
@@ -287,8 +294,14 @@ local function createToast()
 	Style.MakeMovable(toast, Planner.SaveNoticeSpot)
 	toast:Hide()
 	-- Planner.RequestRefresh redraws the shown toast on the reasons its step reads.
-	toast:SetScript("OnShow", function() Planner.isReadyToastShown = true end)
-	toast:SetScript("OnHide", function() Planner.isReadyToastShown = false end)
+	toast:SetScript("OnShow", function()
+		Planner.isReadyToastShown, Planner.isReadyReturnDue = true, false
+		Planner.RefreshReadyButtons()
+	end)
+	toast:SetScript("OnHide", function()
+		Planner.isReadyToastShown = false
+		Planner.RefreshReadyButtons()
+	end)
 	Style.Notice(toast)
 	toast.card = Style.Card(toast)
 	toast.card:SetPoint("TOPLEFT", 16, -cardTop)
@@ -303,7 +316,8 @@ local function createToast()
 	local closeButton = Style.GlyphButton(toast, "close", function() toast:Hide() end)
 	closeButton:SetPoint("TOPRIGHT", -8, -8)
 	toast.openButton = Style.Button(toast, "Open Characters", "primary", function()
-		toast:Hide()
+		-- Your own ready craft still needs its row.
+		if #ownReadyCooldowns == 0 then toast:Hide() end
 		Planner.ShowCharacters()
 	end)
 	toast.openButton:SetPoint("BOTTOMLEFT", 16, 16)
@@ -349,11 +363,11 @@ local function showToast(readyCooldowns, isTest)
 		local tracked = cooldown.tracked
 		row.craftIcon.itemID = action and action.itemID or tracked.iconItemID
 		row.craftIcon.spellID = not row.craftIcon.itemID and tracked.spellIDs and tracked.spellIDs[1] or nil
-		if row.craftIcon.itemID then
+		if action and action.itemID then
 			local _, _, quality = C_Item.GetItemInfo(row.craftIcon.itemID)
 			row.craftIcon:SetIcon(C_Item.GetItemIconByID(row.craftIcon.itemID), quality)
 		else
-			row.craftIcon:SetIcon(row.craftIcon.spellID and C_Spell.GetSpellTexture(row.craftIcon.spellID))
+			row.craftIcon:SetIcon(Planner.CooldownIcon(tracked))
 		end
 		-- Your craft by the item it makes ("Arcanite Bar"), until it loads by the craft ("Transmute: Arcanite"); the
 		-- others' by the cooldown. The load's "items" reason redraws the toast.
@@ -457,7 +471,7 @@ function Planner.TestNotices()
 		for _, character in ipairs(Planner.AccountCharacters()) do
 			if character.isYou then you = character end
 		end
-		samples[1] = { character = you, tracked = { name = "Transmute", key = "transmute", iconItemID = 12958 } }
+		samples[1] = { character = you, tracked = Planner.trackedCooldowns[1] }
 	end
 	showToast(samples, true)
 	toast.isTesting = true
@@ -491,18 +505,85 @@ local function scheduleNextCheck(cooldowns, clockNow)
 	end)
 end
 
--- A toast and a chat line when a cooldown ended since the last notice, and the toast at login (isLogin) while any
--- is ready. After login only, and never in combat.
-function Planner.CheckReadyCooldowns(isLogin)
+-- Whether one of your own rows has a button for where you stand: Buy, Take, or Craft with its profession open.
+local function hasActionHere(cooldowns)
+	for _, cooldown in ipairs(cooldowns) do
+		local action = readyAction(cooldown)
+		if action and (action.isCraft or action.isHere) then return true end
+	end
+	return false
+end
+
+-- AH, the mailbox, the bank or a profession window opened or closed. The game can close one window after it opened the
+-- next, so a close ends the wait only when no other place is open.
+function Planner.NoteReadyPlace(isOpen)
+	if isOpen then
+		Planner.isReadyReturnDue = #ownReadyCooldowns > 0 and not Planner.isReadyToastShown
+	elseif not (Planner.isAuctionHouseOpen or Planner.isMailboxOpen or Planner.isBankOpen or (ProfessionsFrame and ProfessionsFrame:IsShown())) then
+		Planner.isReadyReturnDue = false
+	end
+	Planner.RequestRefresh("readyPlace")
+end
+
+-- The ready buttons: the way back to a closed pop-up, in the full window's title bar and the mini's header.
+local readyButtons = {}
+local readyIconSize = 20
+function Planner.RefreshReadyButtons()
+	local isShown = #ownReadyCooldowns > 0 and not Planner.isReadyToastShown
+	for _, button in ipairs(readyButtons) do
+		if isShown then
+			local names = {}
+			for _, cooldown in ipairs(ownReadyCooldowns) do names[#names + 1] = cooldown.tracked.name end
+			button.icon:SetIcon(Planner.CooldownIcon(ownReadyCooldowns[1].tracked))
+			button.tooltipText = Planner.PlayerFullName() .. ": " .. table.concat(names, ", ")
+			if button.label then
+				button.label:SetText(#names == 1 and (names[1] .. " ready") or (#names .. " cooldowns ready"))
+				button:SetWidth(4 + readyIconSize + 8 + Style.StringWidth(button.label, button.label:GetText()) + 10)
+			end
+		end
+		button:SetShown(isShown)
+	end
+end
+
+-- hasLabel: the full window names the cooldown, the mini shows only its icon.
+function Planner.CreateReadyButton(parent, hasLabel)
+	local button = CreateFrame("Button", nil, parent)
+	button:SetSize(28, 28)
+	Style.RoundedFill(button, Style.radius.control):SetColor("green", 0.12)
+	Style.RoundedBorder(button, Style.radius.control, "green", 0.6)
+	Style.AddHighlight(button, 0.08)
+	button.icon = Style.Icon(button, readyIconSize)
+	button.icon:SetPoint("LEFT", 4, 0)
+	if hasLabel then
+		button.label = Style.Text(button, Style.size.body, "green", true)
+		button.label:SetPoint("LEFT", button.icon, "RIGHT", 8, 0)
+	end
+	button:SetScript("OnClick", function()
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		if InCombatLockdown() then Planner.Print("the cooldown pop-up opens after combat.") end
+		Planner.CheckReadyCooldowns(true)
+	end)
+	Style.SetTooltip(button, function(self) return "Open the cooldown pop-up", self.tooltipText end)
+	readyButtons[#readyButtons + 1] = button
+	Planner.RefreshReadyButtons()
+	return button
+end
+
+-- A toast and a chat line when a cooldown ended since the last notice, and the toast while any is ready when asked for
+-- (isAsked: the login, a ready button). After login only; asked for in combat it waits for the end.
+function Planner.CheckReadyCooldowns(isAsked)
 	if not isLoggedIn then return end
+	isToastAsked = isToastAsked or isAsked or false
 	if InCombatLockdown() then return end
 	local clockNow = time()
 	local cooldowns = Planner.AccountCooldowns(clockNow)
 	local readyCooldowns, hasNewEnd = {}, false
+	ownReadyCooldowns = {}
 	local announced = ForeverPlannerDB.settings.announcedCooldowns
 	for _, cooldown in ipairs(cooldowns) do
 		if cooldown.isReady then
 			readyCooldowns[#readyCooldowns + 1] = cooldown
+			if cooldown.character.isYou then ownReadyCooldowns[#ownReadyCooldowns + 1] = cooldown end
 			local announceKey = cooldown.character.guid .. ":" .. cooldown.tracked.key
 			if announced[announceKey] ~= cooldown.endTime then
 				announced[announceKey] = cooldown.endTime
@@ -512,7 +593,10 @@ function Planner.CheckReadyCooldowns(isLogin)
 	end
 	-- A shown toast follows the cooldowns: a used one leaves it, and Open becomes Craft once the window is open.
 	local isToastShown = toast and toast:IsShown() and not toast.isTesting
-	if hasNewEnd or (isLogin and #readyCooldowns > 0) or isToastShown then showToast(readyCooldowns) end
+	local isReturning = Planner.isReadyReturnDue and not isToastShown and hasActionHere(ownReadyCooldowns)
+	if hasNewEnd or (isToastAsked and #readyCooldowns > 0) or isToastShown or isReturning then showToast(readyCooldowns) end
+	isToastAsked = false
+	Planner.RefreshReadyButtons()
 	if hasNewEnd then
 		local texts = {}
 		for _, cooldown in ipairs(readyCooldowns) do texts[#texts + 1] = nameAndCraft(cooldown) end

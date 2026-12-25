@@ -674,6 +674,7 @@ local function createMainFrame()
 	local versionText = Style.Text(mainFrame, Style.size.body, "textDim")
 	versionText:SetPoint("LEFT", mainFrame.title, "RIGHT", 8, 0)
 	versionText:SetText(Planner.addonVersion or "")
+	Planner.CreateReadyButton(mainFrame, true):SetPoint("LEFT", versionText, "RIGHT", 16, 0)
 	-- Shrink: the mini planner instead. At AH it remembers mini again.
 	local shrinkButton = Style.GlyphButton(mainFrame, "shrink", function()
 		-- The mini planner has secure buttons.
