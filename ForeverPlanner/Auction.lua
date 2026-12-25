@@ -41,6 +41,7 @@ function Planner.ListenToAuctionatorScans()
 		else
 			Planner.scanProgress = nil
 			Planner.priceVersion = Planner.priceVersion + 1
+			Planner.SendQueuedSearches()
 			Planner.RequestRefresh("prices")
 		end
 		Planner.RequestRefresh("scan")
@@ -59,6 +60,7 @@ function Planner.ListenToAuctionatorSearches()
 	shoppingSearchListener = {}
 	function shoppingSearchListener:ReceiveEvent(eventName)
 		Planner.isAuctionatorSearching = eventName == events.SearchStart or nil
+		if not Planner.isAuctionatorSearching then Planner.SendQueuedSearches() end
 	end
 	pcall(Auctionator.EventBus.Register, Auctionator.EventBus, shoppingSearchListener, { events.SearchStart, events.SearchEnd })
 end
@@ -358,6 +360,8 @@ end
 -- One commodity search per item gives the lowest listing for this visit.
 ----------------------------------------------------------------------------------------------------
 local lowestListings, searchedItemIDs, searchQueue, quietItemIDs = {}, {}, {}, {}
+-- A search a click waits for (Check, a post's new line): first in the queue, also past the quiet searches' share.
+local urgentItemIDs = {}
 -- Gear's lowest listing per name from its last search: itemID to { ["Merciless Greaves of the Bandit"] = copper }. A gear
 -- search answers with every random suffix, so lowestListings holds the cheapest of any suffix. Auctionator keeps one
 -- price per gear item id, so this is the only price of a suffix: kept after the AH closes, until a reload.
@@ -431,29 +435,99 @@ local function isMissingAnswer(itemKey, isCommodity)
 	return not auctionHouse.HasFullItemSearchResults(itemKey) and auctionHouse.GetItemSearchResultsQuantity(itemKey) == 0
 end
 
+-- The game takes at most 100 searches a minute, all addons together (its note on SendSellSearchQuery). The searches that
+-- run by themselves stop at 60, so a click and a post still go.
+local searchTimes, quietSearchesPerMinute = {}, 60
+function Planner.HasQuietSearchRoom()
+	local now = GetTime()
+	while searchTimes[1] and now - searchTimes[1] >= 60 do table.remove(searchTimes, 1) end
+	return #searchTimes < quietSearchesPerMinute
+end
+
+-- /fp ah: the last messages to AH with the addon that sent each, and AH's answers, to see what keeps it busy.
+local auctionLog, maxLogLines = {}, 200
+function Planner.LogAuction(text)
+	auctionLog[#auctionLog + 1] = string.format("%.2f %s", GetTime(), text)
+	if #auctionLog > maxLogLines then table.remove(auctionLog, 1) end
+end
+function Planner.AuctionLogReport()
+	Planner.HasQuietSearchRoom()
+	return { report = "Fika Planner AH messages", version = Planner.addonVersion, now = GetTime(), isAuctionHouseOpen = Planner.isAuctionHouseOpen,
+		searches = #searchTimes, lines = auctionLog }
+end
+if hooksecurefunc and C_AuctionHouse then
+	-- The addon that sent it: the first other one in the stack, else this one (its hook and this function are on top).
+	local function senderName()
+		local sender = "?"
+		for name in (debugstack and debugstack(1, 20, 0) or ""):gmatch("AddOns[/\\]([^/\\]+)") do
+			if name ~= Planner.addonName then return name end
+			sender = name
+		end
+		return sender
+	end
+	-- true: it counts as a search.
+	for functionName, isSearch in pairs({ SendSearchQuery = true, SendSellSearchQuery = true, SendBrowseQuery = true, SearchForItemKeys = true,
+		SearchForFavorites = true, RequestMoreBrowseResults = true, QueryOwnedAuctions = false, ReplicateItems = false, PostItem = false,
+		PostCommodity = false, CancelAuction = false }) do
+		if C_AuctionHouse[functionName] then
+			hooksecurefunc(C_AuctionHouse, functionName, function()
+				if isSearch then
+					Planner.HasQuietSearchRoom()
+					searchTimes[#searchTimes + 1] = GetTime()
+				end
+				Planner.LogAuction(functionName .. " by " .. senderName())
+			end)
+		end
+	end
+end
+
 -- A search for an item whose key info is not loaded yet is often ignored, so that item waits for
 -- ITEM_KEY_ITEM_INFO_RECEIVED.
-local answerBrowse
+local answerBrowse, askNextBrowsePage
 -- The AH watch's bulk search (Planner.SearchLowestPrices): { itemIDs (in order), isAsked (itemID to true) } until its
 -- browse answer comes or 10 s pass. It shares the browse results with the gear browses, so one waits for the other.
 local pendingBulk
 -- A visit whose bulk search got no answer: the watch searches one by one until AH opens again.
 local unansweredBulkVisit
-local function sendQueuedSearches()
+local isRoomTimerSet = false
+local sendQueuedSearches
+-- Quiet searches over the 60 a minute go when the oldest one of the minute is over.
+local function waitForRoom()
+	if isRoomTimerSet then return end
+	isRoomTimerSet = true
+	local setAt = GetTime()
+	C_Timer.After(math.max(1, 60.1 - (setAt - searchTimes[1])), function()
+		isRoomTimerSet = false
+		-- A test stub runs a timer at once, which would start the next one for ever. After a fight the main event frame sends.
+		if GetTime() > setAt and not InCombatLockdown() then sendQueuedSearches() end
+	end)
+end
+function sendQueuedSearches()
 	local auctionHouse = C_AuctionHouse
-	if not (auctionHouse and auctionHouse.SendSearchQuery and Planner.isAuctionHouseOpen) or isOpeningSearchPending then return end
+	if not (auctionHouse and auctionHouse.SendSearchQuery and Planner.isAuctionHouseOpen) or isOpeningSearchPending or Planner.IsSellSending() then return end
 	if blizzardSearch then
 		if blizzardSearch.isDropped and auctionHouse.IsThrottledMessageSystemReady() and AuctionHouseFrame:IsShown() then
 			AuctionHouseFrame:QueryItem(blizzardSearch.searchContext, blizzardSearch.itemKey, blizzardSearch.byItemID)
 		end
 		return
 	end
+	if pendingBrowse and pendingBrowse.isPageWaiting and not next(urgentItemIDs) and auctionHouse.IsThrottledMessageSystemReady() then
+		pendingBrowse.isPageWaiting = nil
+		if not askNextBrowsePage() then
+			answerBrowse()
+			return
+		end
+	end
 	local priceSort = { { sortOrder = Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } }
 	local index = 1
+	local isQuietHeld = Planner.IsAuctionBrowsing() or Planner.IsAuctionatorScanning() or Planner.isAuctionatorSearching
+	local hasRoom = not isQuietHeld and Planner.HasQuietSearchRoom()
 	while index <= #searchQueue and auctionHouse.IsThrottledMessageSystemReady() do
 		-- A quiet search waits while a buy or sell view shows: its answer would replace the list there, and AH busy turns
 		-- Create Auction off. GetItemKeyInfo asks AH too for an item not loaded, so it waits as well.
-		local isWaiting = quietItemIDs[searchQueue[index]] and Planner.IsAuctionBrowsing()
+		local queuedID = searchQueue[index]
+		local isWaiting = quietItemIDs[queuedID] and not urgentItemIDs[queuedID] and (isQuietHeld or not hasRoom)
+		if isWaiting and not isQuietHeld then waitForRoom() end
 		local keyInfo = not isWaiting and auctionHouse.GetItemKeyInfo(auctionHouse.MakeItemKey(searchQueue[index]))
 		if not keyInfo then
 			index = index + 1
@@ -467,8 +541,10 @@ local function sendQueuedSearches()
 			end
 			-- Some searches never get an answer, so after 10 seconds one counts as done. Only this search: the same item
 			-- searched again on the next AH visit waits for its own answer.
-			local searched = {}
+			local searched = { isUrgent = urgentItemIDs[itemID] }
+			urgentItemIDs[itemID] = nil
 			searchedItemIDs[itemID] = searched
+			hasRoom = hasRoom and Planner.HasQuietSearchRoom()
 			C_Timer.After(10, function()
 				if searchedItemIDs[itemID] == searched and not answeredItemIDs[itemID] then
 					answeredItemIDs[itemID], answeredAt[itemID] = true, GetTime()
@@ -495,10 +571,15 @@ Planner.SendQueuedSearches = sendQueuedSearches
 
 -- A browse with more pages (pages: how many more it may read) asks for the next one while the AH has more; its
 -- answer is then the page's BROWSE_RESULTS_ADDED, or 10 s.
-local function askNextBrowsePage()
+function askNextBrowsePage()
 	local browse, auctionHouse = pendingBrowse, C_AuctionHouse
 	if not (browse and (browse.pages or 0) > 0 and auctionHouse.RequestMoreBrowseResults and auctionHouse.HasFullBrowseResults
-		and not auctionHouse.HasFullBrowseResults() and auctionHouse.IsThrottledMessageSystemReady()) then return false end
+		and not auctionHouse.HasFullBrowseResults()) then return false end
+	-- Not into a post or before a search a click waits for: the next free moment asks (sendQueuedSearches).
+	if Planner.IsSellSending() or next(urgentItemIDs) or not auctionHouse.IsThrottledMessageSystemReady() then
+		browse.isPageWaiting = true
+		return true
+	end
 	browse.pages = browse.pages - 1
 	pcall(auctionHouse.RequestMoreBrowseResults)
 	C_Timer.After(10, function()
@@ -516,12 +597,29 @@ answerBrowse = function()
 	Planner.RequestRefresh("listings")
 end
 
+-- Urgent ones first, in the order they were asked; an item is queued once.
+local function queueSearch(itemID, isUrgent)
+	local urgentCount = 0
+	for index = #searchQueue, 1, -1 do
+		if searchQueue[index] == itemID then
+			table.remove(searchQueue, index)
+			isUrgent = isUrgent or urgentItemIDs[itemID]
+		elseif urgentItemIDs[searchQueue[index]] then
+			urgentCount = urgentCount + 1
+		end
+	end
+	-- true, or "retry": an empty answer is asked first once more, then like any other.
+	urgentItemIDs[itemID] = isUrgent or nil
+	table.insert(searchQueue, isUrgent and urgentCount + 1 or #searchQueue + 1, itemID)
+end
+
 local function searchAgain(itemID)
 	if answeredItemIDs[itemID] then return end
 	for _, queuedItemID in ipairs(searchQueue) do
 		if queuedItemID == itemID then return end
 	end
-	searchQueue[#searchQueue + 1] = itemID
+	local searched = searchedItemIDs[itemID]
+	queueSearch(itemID, type(searched) == "table" and searched.isUrgent == true and "retry")
 	sendQueuedSearches()
 end
 
@@ -531,7 +629,7 @@ function Planner.CanSearchLowestPrices()
 	local auctionHouse = C_AuctionHouse
 	local browseList = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
 	return auctionHouse ~= nil and auctionHouse.SearchForItemKeys ~= nil and Planner.isAuctionHouseOpen and not isOpeningSearchPending
-		and not blizzardSearch and not pendingBulk and not pendingBrowse and not browseQueue[1] and unansweredBulkVisit ~= Planner.auctionVisit
+		and not Planner.IsSellSending() and not blizzardSearch and not pendingBulk and not pendingBrowse and not browseQueue[1] and unansweredBulkVisit ~= Planner.auctionVisit
 		and auctionHouse.IsThrottledMessageSystemReady()
 		and not (type(browseList) == "table" and browseList.IsVisible ~= nil and browseList:IsVisible())
 end
@@ -763,14 +861,18 @@ local function readCommodityListings(itemID)
 end
 
 -- isQuiet: the Selling checks and the prices of a shown list or tab. It waits while a buy or sell view shows, and its
--- answer redraws only a changed price. It never makes a clicked search that still waits quiet.
-function Planner.SearchLowestListings(itemIDs, isAgain, isQuiet)
+-- answer redraws only a changed price. It never makes a clicked search that still waits quiet. isUrgent: before all others.
+function Planner.SearchLowestListings(itemIDs, isAgain, isQuiet, isUrgent)
 	for _, itemID in ipairs(itemIDs) do
-		if isAgain and answeredItemIDs[itemID] then searchedItemIDs[itemID], answeredItemIDs[itemID] = nil, nil end
+		-- An urgent one is asked again also while an older search waits: its answer can be from before the post.
+		if isAgain and (answeredItemIDs[itemID] or isUrgent and type(searchedItemIDs[itemID]) == "table") then searchedItemIDs[itemID], answeredItemIDs[itemID] = nil, nil end
 		if not isQuiet then quietItemIDs[itemID] = nil elseif not searchedItemIDs[itemID] then quietItemIDs[itemID] = true end
 		if not searchedItemIDs[itemID] then
 			searchedItemIDs[itemID] = true
-			searchQueue[#searchQueue + 1] = itemID
+			-- Without the look for a second entry: a Gear check queues hundreds.
+			if isUrgent then queueSearch(itemID, true) else searchQueue[#searchQueue + 1] = itemID end
+		elseif isUrgent and searchedItemIDs[itemID] == true then
+			queueSearch(itemID, true)
 		end
 	end
 	sendQueuedSearches()
@@ -901,7 +1003,7 @@ function Planner.HandleSellEvent(event, ...)
 		sendQueuedSearches()
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		lowestListings, searchedItemIDs, searchQueue, answeredItemIDs, quietItemIDs, buyListings, refetchedAt, answeredAt = {}, {}, {}, {}, {}, {}, {}, {}
-		listingAsks = {}
+		listingAsks, urgentItemIDs = {}, {}
 		Planner.CloseBuyListings()
 		Planner.QuickBuyAuctionChanged()
 		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk = {}, nil, {}, nil, nil
@@ -1023,8 +1125,8 @@ end
 local function endBlizzardSearch()
 	blizzardSearch = nil
 	Planner.SendWaitingBuySearch()
-	sendQueuedSearches()
 	Planner.SellingAuctionReady()
+	sendQueuedSearches()
 end
 
 local function noteBlizzardSearch(_, searchContext, itemKey, byItemID)
@@ -1043,14 +1145,15 @@ local function endOpeningSearch()
 		hooksecurefunc(AuctionHouseFrame, "QueryItem", Planner.Measured("hook:AH frame search", noteBlizzardSearch))
 	end
 	Planner.WatchAuctionViews()
-	sendQueuedSearches()
 	Planner.StartSellingChecks()
+	sendQueuedSearches()
 end
 
 function Planner.HandleListingEvent(event, ...)
 	if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then
 		local opening = openingCount + 1
 		openingCount = opening
+		Planner.LogAuction("AH opened")
 		isOpeningSearchPending = C_AuctionHouse.HasFavorites() and true or false
 		if not isOpeningSearchPending then
 			Planner.ReadFavorites({})
@@ -1403,6 +1506,10 @@ local function isActive()
 	return purchase ~= nil and purchase.state ~= "failed"
 end
 
+function Planner.IsPurchaseActive()
+	return isActive()
+end
+
 function Planner.BuyBlocker()
 	if not Planner.isAuctionHouseOpen then return "Open the Auction House" end
 	if InCombatLockdown() then return "Not in combat" end
@@ -1616,7 +1723,7 @@ local function sendItemSearch()
 	local searchKey = purchase.itemKey or auctionHouse.MakeItemKey(purchase.itemID)
 	local keyInfo = auctionHouse.GetItemKeyInfo(searchKey)
 	-- A search of the AH's own frame goes first: a message sent before its answer leaves it on "Searching...".
-	purchase.isSearchWaiting = not (auctionHouse.IsThrottledMessageSystemReady() and keyInfo) or Planner.IsBlizzardSearchPending()
+	purchase.isSearchWaiting = not (auctionHouse.IsThrottledMessageSystemReady() and keyInfo) or Planner.IsBlizzardSearchPending() or Planner.IsSellSending()
 	if purchase.isSearchWaiting then return end
 	local sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }
 	if not purchase.itemKey and keyInfo.isEquipment then
@@ -1811,38 +1918,59 @@ end
 function Planner.PostBlocker()
 	if not Planner.isAuctionHouseOpen then return "Open the Auction House" end
 	if InCombatLockdown() then return "Not in combat" end
-	if post and post.state == "posting" then return "Wait for the other post" end
+	if Planner.IsSellSending() then return "Waits for the last post or cancel" end
+end
+function Planner.IsDialogPosting()
+	return post ~= nil and post.state == "posting"
+end
+
+-- An item (not a commodity) posted under 1 silver kept AH busy until a relog (spec/selling.md, "What runs by itself").
+function Planner.PostablePrice(price, isCommodityPost)
+	return isCommodityPost and price or math.max(100, price)
 end
 
 local function failPost(message)
+	local wasPosting = post.state == "posting"
 	post.state, post.message = "failed", message
 	Planner.ShowPostDialog()
+	if wasPosting then Planner.SellEnded() end
+end
+-- Each auction AH makes gives the post answerSeconds more.
+local function armPostTimeout(posting)
+	posting.waits = (posting.waits or 0) + 1
+	local wait = posting.waits
+	C_Timer.After(answerSeconds, function()
+		if post == posting and posting.state == "posting" and posting.waits == wait then failPost("No answer from the Auction House. Look at your auctions before you post again.") end
+	end)
 end
 
 function Planner.StartPost(request)
 	if Planner.PostBlocker() then return false end
-	post = { itemID = request.itemID, name = request.name, count = request.count, unitPrice = request.unitPrice, state = "confirm" }
+	post = { itemID = request.itemID, name = request.name, count = request.count, unitPrice = Planner.PostablePrice(request.unitPrice, isCommodity(request.itemID)), state = "confirm" }
 	Planner.ShowPostDialog()
 	return true
 end
 
 function Planner.ConfirmPost()
-	if not (post and post.state == "confirm") or InCombatLockdown() or not Planner.isAuctionHouseOpen then return end
+	if not (post and post.state == "confirm") or Planner.PostBlocker() then return end
 	local itemLocation = Planner.ItemBagLocation(post.itemID)
 	if not itemLocation then
 		failPost("No " .. post.name .. " in your bags now. Nothing was posted.")
 		return
 	end
-	post.state = "posting"
-	if isCommodity(post.itemID) then
-		C_AuctionHouse.PostCommodity(itemLocation, postDuration, post.count, post.unitPrice)
+	-- An item post makes one auction each.
+	local isCommodityPost, needsConfirmation = isCommodity(post.itemID), nil
+	post.state, post.created, post.auctions, post.isQueued = "posting", 0, isCommodityPost and 1 or post.count, not C_AuctionHouse.IsThrottledMessageSystemReady()
+	armPostTimeout(post)
+	if isCommodityPost then
+		needsConfirmation = C_AuctionHouse.PostCommodity(itemLocation, postDuration, post.count, post.unitPrice)
 	else
-		C_AuctionHouse.PostItem(itemLocation, postDuration, post.count, nil, post.unitPrice)
+		needsConfirmation = C_AuctionHouse.PostItem(itemLocation, postDuration, post.count, nil, post.unitPrice)
 	end
-	local posting = post
-	C_Timer.After(answerSeconds, function()
-		if post == posting and posting.state == "posting" then failPost("No answer from the Auction House. Look at your auctions before you post again.") end
-	end)
+	if needsConfirmation and post.state == "posting" then
+		failPost("The game has a warning about this price. Nothing was posted.")
+		return
+	end
 	Planner.ShowPostDialog()
 end
 
@@ -1853,16 +1981,29 @@ function Planner.CancelPost()
 	Planner.ShowPostDialog()
 end
 
+local function endDialogPost()
+	Planner.Print(string.format("posted %d %s at %s each.", post.auctions == 1 and post.count or post.created, post.name, Planner.Style.GoldText(post.unitPrice)))
+	post = nil
+	Planner.ShowPostDialog()
+	Planner.SellEnded()
+	Planner.RequestRefresh("buy")
+end
+
 function Planner.HandlePostEvent(event)
 	if not post then return end
 	if event == "AUCTION_HOUSE_CLOSED" or event == "PLAYER_REGEN_DISABLED" then
 		Planner.CancelPost()
-	elseif event == "AUCTION_HOUSE_AUCTION_CREATED" and post.state == "posting" then
-		Planner.Print(string.format("posted %d %s at %s each.", post.count, post.name, Planner.Style.GoldText(post.unitPrice)))
-		post = nil
-		Planner.ShowPostDialog()
-		Planner.RequestRefresh("buy")
-	elseif event == "AUCTION_HOUSE_POST_ERROR" and post.state == "posting" then
-		failPost("The Auction House said no. Nothing was posted.")
+		return
+	end
+	if post.state ~= "posting" then return end
+	if event == "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
+		post.isQueued = nil
+	elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
+		post.created = post.created + 1
+		if post.created >= post.auctions then endDialogPost() else armPostTimeout(post) end
+	elseif event == "AUCTION_HOUSE_POST_ERROR" or event == "AUCTION_MULTISELL_FAILURE" or event == "AUCTION_HOUSE_SHOW_ERROR" and not Planner.IsPurchaseActive()
+		or event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" and post.isQueued then
+		-- A gear post that stopped after some auctions says how many went.
+		if post.created > 0 then endDialogPost() else failPost("The Auction House said no. Nothing was posted.") end
 	end
 end

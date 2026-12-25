@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.275.2", date = "2026-12-25", entries = {
+		{ title = "Posting no longer fails", author = "Fredrik", text = "Posting several items at AH no longer fails or waits behind price checks, Check goes first, and /fp ah shows what keeps AH busy.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.275.1", date = "2026-12-25", entries = {
 		{ title = "Arcanite transmute icon", author = "Fredrik", text = "The transmute cooldown shows the Arcanite Bar icon.", addons = { "Fika Planner" } },
 	} },
@@ -97,8 +100,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.257.0", date = "2026-12-21", entries = {
 		{ title = "Cheaper swap hint", author = "Fredrik", text = "A consumable tile shows a cheaper item with the same stat; click it to swap.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.256.1", date = "2026-12-21", entries = {
-		{ title = "Engineering vendor pins", author = "Fredrik", text = "Weak Flux, stocks and Nightcrawlers for Engineering show their closest vendor and a map pin.", addons = { "Fika Planner" } },
 	} },
 }

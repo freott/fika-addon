@@ -15,7 +15,7 @@
 local _, Planner = ...
 local Style = Planner.Style
 
--- One search per item about every 10 s, never more than 100 a minute.
+-- One search per item about every 10 s, at most 60 a minute (Planner.HasQuietSearchRoom).
 local checkSeconds, minGapSeconds, pausedSeconds = 10, 0.6, 2
 -- Listings read per answer: enough to find yours behind the cheapest ones.
 local maxListings = 20
@@ -366,12 +366,24 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The checks while the AH is open
 ----------------------------------------------------------------------------------------------------
+-- AH takes one message at a time, and a gear post of 5 is five of them: another post or a search in between stopped or
+-- dropped posts. So while a post or cancel goes out, also from the Professions tab's dialog, nothing else does.
+local function isSellSending()
+	for _, pending in pairs(pendingByItem) do
+		if not pending.isDone then return true end
+	end
+	return false
+end
+function Planner.IsSellSending()
+	return isSellSending() or Planner.IsDialogPosting()
+end
+
 -- Sent when the AH takes a message and no search of its own frame waits (Auction.lua), else at the next ready. While a
 -- buy or sell view shows only for the planner's own post or cancel: AH busy turns Create Auction off.
 local isOwnedQueryDue = false
 local function queryOwned()
 	if not (Planner.isAuctionHouseOpen and C_AuctionHouse.QueryOwnedAuctions) then return end
-	isOwnedQueryDue = Planner.IsBlizzardSearchPending() or not isAuctionReady() or Planner.IsAuctionBrowsing() and next(pendingByItem) == nil
+	isOwnedQueryDue = Planner.IsBlizzardSearchPending() or Planner.IsSellSending() or not isAuctionReady() or Planner.IsAuctionBrowsing() and next(pendingByItem) == nil
 	if not isOwnedQueryDue then pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end
 end
 
@@ -384,7 +396,6 @@ local function dropCancelled(auctionID)
 			if list[index].auctionID == auctionID then table.remove(list, index) end
 		end
 	end
-	queryOwned()
 	changed()
 end
 
@@ -405,8 +416,8 @@ end
 local resumeAfterBrowsing = Planner.Measured("timer:AH view hidden", function()
 	Planner.isBrowsingEndHeld = Planner.isAuctionHouseOpen and InCombatLockdown() or nil
 	if InCombatLockdown() or not Planner.isAuctionHouseOpen or Planner.IsAuctionBrowsing() then return end
-	Planner.SendQueuedSearches()
 	Planner.SellingAuctionReady()
+	Planner.SendQueuedSearches()
 end)
 Planner.ResumeAfterBrowsing = resumeAfterBrowsing
 local isHideHooked = {}
@@ -542,7 +553,7 @@ end
 
 -- An item tooltip's Shift refetch (Auction.lua) asks nothing then, like the checks.
 function Planner.IsAuctionBusy()
-	return isAuctionBusy() or isPostWaiting()
+	return isAuctionBusy() or isPostWaiting() or Planner.IsSellSending()
 end
 
 local function checkNext()
@@ -563,7 +574,7 @@ local function checkNext()
 	end
 	setStatus("live")
 	-- The checks wait while a post waits for its answer.
-	if isPostWaiting() or not isAuctionReady() or Planner.IsBlizzardSearchPending() then
+	if isPostWaiting() or Planner.IsSellSending() or not isAuctionReady() or Planner.IsBlizzardSearchPending() then
 		scheduleTick(minGapSeconds)
 		return
 	end
@@ -583,6 +594,10 @@ local function checkNext()
 		end
 		startPass(due)
 		watchChanged()
+	end
+	if not Planner.HasQuietSearchRoom() then
+		scheduleTick(1)
+		return
 	end
 	-- The shopping items need only their lowest price: one bulk search asks for all of them (Auction.lua). The Selling
 	-- items, the open Buy's item (its listings), gear (its item level) and an item whose listings were not read this visit
@@ -833,6 +848,10 @@ local function rowState(itemID, bags, boundCount, source)
 		frozen.pending, frozen.isPending, frozen.isFailed, frozen.posted = pending, true, false, nil
 		frozen.nextKind, frozen.rowAction, frozen.isPicked, frozen.actionIndex = nil, nil, false, nil
 		frozen.chipKind, frozen.chipText = chipFor(frozen)
+		-- AH took it: the button says Posted at once, the rest of the row still waits for your list and the line.
+		if pending.isDone and pending.kind == "post" then
+			frozen.pending, frozen.posted = nil, { at = GetTime(), count = pending.created >= pending.auctions and pending.count or pending.created }
+		end
 		return frozen
 	end
 	local data = saved()
@@ -950,6 +969,7 @@ local function rowState(itemID, bags, boundCount, source)
 	local ownPrice = own and own.copyName == copyName and own.price or nil
 	local isPriceKnown = check or (ownedByItem and ahCount == 0 and not isCheckDue)
 	local priceNow = postable > 0 and (ownPrice or (isPriceKnown and (lowest or auctionatorPrice() or guessPrice))) or nil
+	if priceNow then priceNow = Planner.PostablePrice(priceNow, isCommodity) end
 	local postPrice = ahShare > 0 and priceNow or nil
 	row.priceNow, row.isOwnPrice, row.isChecking = priceNow, ownPrice ~= nil, checkingAt[itemID] ~= nil
 	local ownPostCount = takenCount > 0 and ahShare or math.min(ahShare, row.perPost or ahShare)
@@ -1510,13 +1530,28 @@ local function pickRow(itemID)
 end
 
 -- A post or cancel AH took shows its result once your auctions and the item's line are both read again (or at the
--- 10 s limit): one change from "Posting 5" to "Posted 5" and the new status.
+-- 10 s limit): the row changes once to its new status.
+local refreshNotice
+-- What waited for the post or cancel goes now: a waiting Buy, your auctions, then the searches.
+local function sellEnded()
+	Planner.SendWaitingBuySearch()
+	if isOwnedQueryDue then queryOwned() end
+	Planner.SendQueuedSearches()
+	refreshNotice()
+end
+-- Auction.lua: the Professions tab's Sell dialog ended its post.
+Planner.SellEnded = sellEnded
+
 local function finishPending(itemID)
 	local pending = pendingByItem[itemID]
 	pendingByItem[itemID] = nil
+	if not pending.isDone then
+		-- It stopped after some auctions with no answer: the price and count you set were for this post.
+		if pending.created > 0 then ownPrices[itemID], ownCounts[itemID] = nil, nil end
+		sellEnded()
+	end
 	-- A gear post of 5 makes 5 auctions: one that stopped after 2 says Posted 2.
 	if pending.kind == "post" and pending.created > 0 then
-		ownPrices[itemID], ownCounts[itemID] = nil, nil
 		local posted = { at = GetTime(), count = pending.created >= pending.auctions and pending.count or pending.created }
 		postedByItem[itemID] = posted
 		C_Timer.After(postedSeconds, function() if postedByItem[itemID] == posted then changedAction(itemID) end end)
@@ -1540,13 +1575,17 @@ end
 
 -- row: the row as it showed at the click; it stays so until the answer. auctions: how many auctions a post makes (gear:
 -- one per item, a commodity: one).
+-- isQueued: AH was busy at the click, so the game holds the message until it is ready.
 local pendingCount = 0
-local function markPending(itemID, kind, count, row, auctionID, auctions)
+local function markPending(itemID, kind, count, row, isQueued, auctionID, auctions)
+	-- A cancel of an item whose last post still waits for your list: that post is done.
+	if pendingByItem[itemID] then finishPending(itemID) end
 	pendingCount = pendingCount + 1
-	local pending = { at = GetTime(), order = pendingCount, kind = kind, count = count, row = row, auctionID = auctionID, auctions = auctions or 1, created = 0 }
+	local pending = { at = GetTime(), order = pendingCount, kind = kind, count = count, row = row, isQueued = isQueued, auctionID = auctionID, auctions = auctions or 1, created = 0 }
 	pendingByItem[itemID] = pending
 	failedByItem[itemID] = nil
 	armTimeout(itemID, pending)
+	refreshNotice()
 end
 
 -- The oldest post AH has not finished: AH makes the auctions in the order they were sent.
@@ -1558,11 +1597,31 @@ local function waitingPost()
 	return oldestID, oldest
 end
 
--- AH answered the item's post or cancel: the row waits for your list and the item's line (settlePending).
+-- AH answered the item's post or cancel: the row waits for your list and the item's line (settlePending), read before
+-- any other search. The price and count you set were for this post.
 local function markDone(itemID, pending)
 	pending.isDone, pending.needsOwned, pending.needsListing = true, C_AuctionHouse.QueryOwnedAuctions ~= nil, true
+	if pending.kind == "post" then ownPrices[itemID], ownCounts[itemID] = nil, nil end
 	queryOwned()
-	Planner.SearchLowestListings({ itemID }, true, true)
+	Planner.SearchLowestListings({ itemID }, true, true, true)
+	changedAction(itemID)
+	refreshNotice()
+end
+
+-- The row says NOT POSTED for 10 s.
+local function markFailed(itemID)
+	local failedAt = GetTime()
+	failedByItem[itemID] = failedAt
+	C_Timer.After(10, function()
+		if failedByItem[itemID] ~= failedAt then return end
+		failedByItem[itemID] = nil
+		changed()
+	end)
+end
+
+-- AUCTION_HOUSE_THROTTLED_MESSAGE_SENT: the post or cancel the game held is out, a later drop is another message's.
+function Planner.NoteSellSent()
+	for _, pending in pairs(pendingByItem) do pending.isQueued = nil end
 end
 
 -- Searches the item now, before the rest of the pass: a click on Check, or a pick of a row not checked yet.
@@ -1571,7 +1630,7 @@ function Planner.CheckSellingItem(itemID)
 	local startedAt = GetTime()
 	checkingAt[itemID] = startedAt
 	if pass and pass.items[itemID] then pass.sentAt[itemID] = startedAt end
-	Planner.SearchLowestListings({ itemID }, true, true)
+	Planner.SearchLowestListings({ itemID }, true, true, true)
 	-- No answer: the row offers Check again.
 	C_Timer.After(answerLimitSeconds, function()
 		if checkingAt[itemID] ~= startedAt then return end
@@ -1618,25 +1677,38 @@ function Planner.DoSellingNext(itemID, shown)
 	if row.rowAction == "post" then
 		local location = Planner.ItemBagLocation(row.itemID, row.copyName)
 		if not location then return end
-		local duration, count = ForeverPlannerDB.settings.sellingPostDuration, row.postCount
-		if row.isCommodity then
-			C_AuctionHouse.PostCommodity(location, duration, count, row.postPrice)
-		else
+		local duration, count, isQueued = ForeverPlannerDB.settings.sellingPostDuration, row.postCount, not isAuctionReady()
+		-- Before the call: AH can turn it down inside it.
+		local needsConfirmation
+		if not row.isCommodity then
 			-- Gear: a count above 1 makes that many auctions, at most what the AH says it can take from the bags.
 			local isRead, available = pcall(C_AuctionHouse.GetAvailablePostCount, location)
 			if isRead and type(available) == "number" and available > 0 then count = math.min(count, available) end
-			C_AuctionHouse.PostItem(location, duration, count, nil, row.postPrice)
 		end
-		markPending(row.itemID, "post", count, row, nil, row.isCommodity and 1 or count)
+		markPending(row.itemID, "post", count, row, isQueued, nil, row.isCommodity and 1 or count)
+		if row.isCommodity then
+			needsConfirmation = C_AuctionHouse.PostCommodity(location, duration, count, row.postPrice)
+		else
+			needsConfirmation = C_AuctionHouse.PostItem(location, duration, count, nil, row.postPrice)
+		end
+		-- The game posts nothing until its own warning is confirmed.
+		if needsConfirmation and pendingByItem[row.itemID] then
+			pendingByItem[row.itemID] = nil
+			markFailed(row.itemID)
+			sellEnded()
+			changedNow()
+			return
+		end
 	else
 		local auctionID = row.cancelAuction.auctionID
 		if C_AuctionHouse.CanCancelAuction and not C_AuctionHouse.CanCancelAuction(auctionID) then
 			dropCancelled(auctionID)
+			queryOwned()
 			changedNow()
 			return
 		end
+		markPending(row.itemID, "cancel", row.cancelAuction.count, row, not isAuctionReady(), auctionID)
 		C_AuctionHouse.CancelAuction(auctionID)
-		markPending(row.itemID, "cancel", row.cancelAuction.count, row, auctionID)
 	end
 	-- The main button goes on with the next row that needs one; a row's own button leaves the pick.
 	if not itemID then
@@ -1660,11 +1732,11 @@ function Planner.SellingCancelAuction(itemID, auctionID)
 	if Planner.SellingBlocker() then return end
 	if C_AuctionHouse.CanCancelAuction and not C_AuctionHouse.CanCancelAuction(auctionID) then
 		dropCancelled(auctionID)
+		queryOwned()
 		changedNow()
 		return
 	end
 	local view = Planner.SellingRows()
-	C_AuctionHouse.CancelAuction(auctionID)
 	local count, itemRow = 1, nil
 	for _, row in ipairs(view.rows) do
 		if row.itemID == itemID then itemRow = row end
@@ -1672,7 +1744,8 @@ function Planner.SellingCancelAuction(itemID, auctionID)
 			if auction.auctionID == auctionID then count = auction.count end
 		end
 	end
-	markPending(itemID, "cancel", count, itemRow, auctionID)
+	markPending(itemID, "cancel", count, itemRow, not isAuctionReady(), auctionID)
+	C_AuctionHouse.CancelAuction(auctionID)
 	changedNow()
 end
 
@@ -1681,7 +1754,7 @@ function Planner.SellingAuctionReady()
 	if isOwnedQueryDue then queryOwned() end
 end
 -- Why a post or cancel cannot go now, nil when it can. AH busy with a search is no reason: the game holds the post
--- until AH is ready, so the buttons do not blink with every search.
+-- until AH is ready, so the buttons do not blink with every search. It holds only one: the next waits for AH's answer.
 function Planner.SellingBlocker()
 	return Planner.PostBlocker()
 end
@@ -1950,6 +2023,11 @@ local function createNotice()
 	Planner.SearchItemOnRightClick(notice, function(self) return self.action.itemID end)
 end
 
+-- A post or cancel ended: the button of the next item is on again.
+function refreshNotice()
+	if notice and notice:IsShown() and not InCombatLockdown() then fillNotice() end
+end
+
 local function showNotice(row)
 	if not notice then createNotice() end
 	for _, itemID in ipairs(noticeItemIDs) do
@@ -2195,22 +2273,27 @@ function Planner.HandleSellingEvent(event, ...)
 			local auction = auctionID and saved().auctions[auctionID]
 			Planner.NoteAuctionCancel(auctionID, auction and auction[1] or Planner.OpenAuctionItem(auctionID))
 		end
-		-- AH took it: the row keeps "Posting 8" until your list and the item's line are read again (settlePending).
+		-- AH took it: the button says Posted, the row changes when your list and the item's line are read again (settlePending).
 		-- A cancel is matched by its auction: one cancelled in Blizzard's own list frees no row here. A post is the
 		-- oldest one waiting; a gear post of several counts its auctions by AUCTION_MULTISELL_UPDATE.
 		if event == "AUCTION_CANCELED" then
-			local cancelledID = ...
+			local cancelledID, isOwnCancel = ..., false
 			for itemID, pending in pairs(pendingByItem) do
-				if pending.kind == "cancel" and not pending.isDone and pending.auctionID == cancelledID then markDone(itemID, pending) end
+				if pending.kind == "cancel" and not pending.isDone and pending.auctionID == cancelledID then
+					isOwnCancel = true
+					markDone(itemID, pending)
+				end
 			end
 			if cancelledID then dropCancelled(cancelledID) end
+			if not isOwnCancel then queryOwned() end
 		else
 			local itemID, pending = waitingPost()
 			if pending and not pending.isMultisell then
 				pending.created = pending.created + 1
 				if pending.created >= pending.auctions then markDone(itemID, pending) else armTimeout(itemID, pending) end
 			end
-			queryOwned()
+			-- Our own post reads the list when it is done (markDone).
+			if next(pendingByItem) == nil then queryOwned() end
 		end
 	elseif event == "AUCTION_MULTISELL_START" or event == "AUCTION_MULTISELL_UPDATE" then
 		local itemID, pending = waitingPost()
@@ -2221,28 +2304,24 @@ function Planner.HandleSellingEvent(event, ...)
 				if pending.created >= pending.auctions then markDone(itemID, pending) else armTimeout(itemID, pending) end
 			end
 		end
-	elseif (event == "AUCTION_HOUSE_POST_ERROR" or event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" or event == "AUCTION_MULTISELL_FAILURE")
-		and next(pendingByItem) then
-		-- Never silent: the rows whose post was turned down, or dropped by a full AH queue, say so for 10 s. A gear post
-		-- that stopped after some auctions says how many went (Posted 2). A cancel waits for its own answer.
-		local failedAt = GetTime()
-		-- A multisell stop is the oldest post's own: the others still wait.
-		local multisellID = event == "AUCTION_MULTISELL_FAILURE" and waitingPost() or nil
+	elseif (event == "AUCTION_HOUSE_POST_ERROR" or event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" or event == "AUCTION_MULTISELL_FAILURE"
+		or event == "AUCTION_HOUSE_SHOW_ERROR" and not Planner.IsPurchaseActive()) and isSellSending() then
+		-- Never silent: the row whose post was turned down, or dropped while the game held it, says so for 10 s. A gear post
+		-- that stopped after some auctions says how many went (Posted 2). A cancel turned down can be clicked again.
 		for itemID, pending in pairs(pendingByItem) do
-			local isThisPost = pending.kind == "post" and not pending.isDone and (not multisellID or itemID == multisellID)
-			if isThisPost and pending.created > 0 then
+			-- A dropped message is a search's when the post went out already.
+			local isEnded = not pending.isDone and (event ~= "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" or pending.isQueued)
+			if isEnded and pending.created > 0 then
 				markDone(itemID, pending)
-			elseif isThisPost then
-				failedByItem[itemID], pendingByItem[itemID] = failedAt, nil
+			elseif isEnded and (pending.kind == "post" or event ~= "AUCTION_MULTISELL_FAILURE") then
+				pendingByItem[itemID] = nil
+				if pending.kind == "post" then markFailed(itemID) end
+				sellEnded()
 			end
 		end
-		C_Timer.After(10, function()
-			for itemID, at in pairs(failedByItem) do
-				if at == failedAt then failedByItem[itemID] = nil end
-			end
-			changed()
-		end)
-		changed()
+		-- Drawn now, without the 2 s price wait.
+		version = version + 1
+		Planner.RequestRefresh("sellingAction")
 	elseif event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
 		local kind, _, auctionID = ...
 		local auctions = saved().auctions

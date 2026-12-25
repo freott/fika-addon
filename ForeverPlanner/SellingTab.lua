@@ -774,6 +774,8 @@ local function buildList(card, actions, measures)
 			row.actionButton:SetLabel(actionText)
 			row.actionButton:SetGlyph(actionGlyph, actionColor)
 			row.actionButton:SetWidth(columns.next.width)
+			-- Set price only opens the price field.
+			row.actionButton:SetEnabled(item.rowAction == "price" or not Planner.IsSellSending())
 			row.actionButton:ClearAllPoints()
 			row.actionButton:SetPoint("RIGHT", row, "TOPRIGHT", columns.next.right, centerY)
 		end

@@ -561,7 +561,7 @@ for _, optionalEvent in ipairs({
 	"REPLICATE_ITEM_LIST_UPDATE", "SKILL_LINES_CHANGED", "CHAT_MSG_SKILL", "NEW_RECIPE_LEARNED", "TRADE_SKILL_LIST_UPDATE", "ITEM_DATA_LOAD_RESULT",
 	"CURRENCY_DISPLAY_UPDATE", "MERCHANT_SHOW", "MERCHANT_CLOSED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
 	"TRAINER_SHOW", "TRAINER_CLOSED", "TRAINER_UPDATE",
-	"COMMODITY_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "ITEM_KEY_ITEM_INFO_RECEIVED", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR",
+	"COMMODITY_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "ITEM_KEY_ITEM_INFO_RECEIVED", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR",
 	"AUCTION_MULTISELL_START", "AUCTION_MULTISELL_UPDATE", "AUCTION_MULTISELL_FAILURE",
 	-- The Selling checks (Selling.lua): your auctions, a cancel, the sold and expired notices.
 	"OWNED_AUCTIONS_UPDATED", "AUCTION_CANCELED", "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
@@ -759,6 +759,7 @@ local function onEvent(_, event, ...)
 			-- The AH watch's seconds stood still in the fight.
 			if Planner.isAuctionHouseOpen then
 				Planner.ResumeAuctionWatchSeconds()
+				Planner.SendQueuedSearches()
 				if Planner.isBrowsingEndHeld then Planner.ResumeAfterBrowsing() end
 			end
 			if isStateReadAfterCombat then
@@ -800,15 +801,24 @@ local function onEvent(_, event, ...)
 	elseif event == "TRADE_SKILL_CLOSE" then
 		-- The profession window's own OnHide closes the planner; this client can keep it open on its book page.
 		if not ProfessionsFrame then Planner.CloseWith("profession") end
+	elseif event == "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
+		Planner.LogAuction("sent")
+		Planner.NoteSellSent()
+		Planner.HandlePostEvent(event)
 	elseif event == "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" then
+		Planner.LogAuction("dropped")
+		Planner.HandlePostEvent(event)
 		Planner.HandleListingEvent(event)
 		Planner.HandleSellingEvent(event)
 	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
 		-- The AH takes a message again, or an item's key info loaded: send a waiting Buy search first, then the
-		-- queued price searches. Selling redraws a button that waited for it.
+		-- list of your auctions, then the queued price searches: a long queue must not hold the list back.
 		Planner.HandleBuyEvent(event)
+		if event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
+			Planner.LogAuction("ready")
+			Planner.SellingAuctionReady()
+		end
 		Planner.HandleSellEvent(event)
-		if event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then Planner.SellingAuctionReady() end
 	elseif event:find("^AUCTION_") or event:find("^COMMODITY_") or event == "ITEM_SEARCH_RESULTS_UPDATED" then
 		Planner.HandleListingEvent(event, ...)
 		-- Auctionator's own searches fire the search events too: they redraw only a price the planner shows.
@@ -945,6 +955,9 @@ SlashCmdList.FOREVERPLANNER = function(message)
 		showPerformance()
 	elseif message == "dump" then
 		Planner.ShowLayoutDump()
+	elseif message == "ah" then
+		Planner.Print("the last messages to AH. Copy the report and paste it in the AI chat.")
+		Planner.ShowCopyText(Planner.AuctionLogReport())
 	elseif message == "listings" then
 		Planner.Print("the known AH gear listings. Copy the report and paste it in the AI chat.")
 		Planner.ShowCopyText(Planner.GearListingsReport())
