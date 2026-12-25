@@ -556,7 +556,7 @@ end
 -- Which of these this client has is not known, so try them; unknown ones are skipped.
 for _, optionalEvent in ipairs({
 	"AUCTION_ITEM_LIST_UPDATE", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
-	"SKILL_LINES_CHANGED", "CHAT_MSG_SKILL", "NEW_RECIPE_LEARNED", "TRADE_SKILL_LIST_UPDATE", "ITEM_DATA_LOAD_RESULT",
+	"REPLICATE_ITEM_LIST_UPDATE", "SKILL_LINES_CHANGED", "CHAT_MSG_SKILL", "NEW_RECIPE_LEARNED", "TRADE_SKILL_LIST_UPDATE", "ITEM_DATA_LOAD_RESULT",
 	"CURRENCY_DISPLAY_UPDATE", "MERCHANT_SHOW", "MERCHANT_CLOSED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
 	"TRAINER_SHOW", "TRAINER_CLOSED", "TRAINER_UPDATE",
 	"COMMODITY_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "ITEM_KEY_ITEM_INFO_RECEIVED", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_POST_ERROR",
@@ -623,6 +623,10 @@ local function onEvent(_, event, ...)
 	-- watch's bulk answer redraws only a changed price (Auction.lua).
 	if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
 		if not Planner.HandleListingEvent(event, ...) then Planner.RequestRefresh("listings") end
+		return
+	end
+	if event == "REPLICATE_ITEM_LIST_UPDATE" then
+		Planner.ReadGearScan()
 		return
 	end
 	if isHeldInCombat(event) then
@@ -938,7 +942,7 @@ SlashCmdList.FOREVERPLANNER = function(message)
 	elseif message == "dump" then
 		Planner.ShowLayoutDump()
 	elseif message == "listings" then
-		Planner.Print("the AH gear listings this visit. Copy the report and paste it in the AI chat.")
+		Planner.Print("the known AH gear listings. Copy the report and paste it in the AI chat.")
 		Planner.ShowCopyText(Planner.GearListingsReport())
 	elseif message == "perf reset" then
 		Planner.ResetMeasures()

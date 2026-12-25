@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.274.0", date = "2026-12-25", entries = {
+		{ title = "Fast gear from scans", author = "Fredrik", text = "The Gear tab finds upgrades in any full AH scan again, now without freezing the game, also after Auctionator's Full Scan.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.273.1", date = "2026-12-25", entries = {
 		{ title = "AH freeze fixed", author = "Fredrik", text = "The game no longer freezes at AH. Gear from full scans is off until it is fast.", addons = { "Fika Planner" } },
 	} },
@@ -97,8 +100,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.255.0", date = "2026-12-21", entries = {
 		{ title = "Buffs by stat", author = "Fredrik", text = "Elixirs and scrolls now share one group on the Consumables tab, sorted by the stat they give, and rogues carry ammo.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.254.0", date = "2026-12-21", entries = {
-		{ title = "Engineering path", author = "Fredrik", text = "The Professions tab plans Engineering 1-300, and Alchemy, Leatherworking, Tailoring and Cooking have the newest recipes and costs.", addons = { "Fika Planner" } },
 	} },
 }
