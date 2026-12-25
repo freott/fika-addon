@@ -394,6 +394,13 @@ local checkedPrices, checkedAt, answeredItemIDs = {}, {}, {}
 -- GetTime() of each item's last answer this AH visit, for the tooltip refetch.
 local answeredAt = {}
 
+-- The lowest price of named gear a browse of this visit has seen: from the browse, or a later search of the item. Nil
+-- once a search finds none or you buy it.
+local browsedPrices = {}
+function Planner.BrowsedGearPrice(itemID)
+	return browsedPrices[itemID]
+end
+
 -- True when the lowest listing changed, or none is listed for the first time.
 local function rememberChecked(itemID, lowest)
 	local isNoneNew = lowest == nil and not select(4, Planner.ItemAuctionPrice(itemID))
@@ -403,6 +410,10 @@ local function rememberChecked(itemID, lowest)
 	Planner.RecordPrice(itemID, lowest)
 	-- A new step of the AH watch's line redraws too, also when the price was read before.
 	local isWatchChanged = Planner.NoteWatchPrice(itemID, lowest)
+	if browsedPrices[itemID] and browsedPrices[itemID] ~= lowest then
+		browsedPrices[itemID] = lowest
+		Planner.gearListingsVersion = Planner.gearListingsVersion + 1
+	end
 	lowestListings[itemID] = lowest
 	checkedPrices[itemID], checkedAt[itemID], answeredItemIDs[itemID], answeredAt[itemID] = lowest or false, time(), true, GetTime()
 	Planner.NoteTrendScanAnswer(itemID)
@@ -900,13 +911,21 @@ function Planner.HandleSellEvent(event, ...)
 end
 
 ----------------------------------------------------------------------------------------------------
--- Gear listings from the AH's browse results with a random suffix. The game fires the results of any browse (also
--- Auctionator's) for every addon, so reading them sends no query. Listings add up until the AH closes.
+-- Gear listings from the AH's browse results, named pieces and ones with a random suffix. The game fires the results of
+-- any browse (also Auctionator's) for every addon, so reading them sends no query. Listings add up until the AH closes.
 ----------------------------------------------------------------------------------------------------
 local gearListings = {}
 
 local function listingKey(itemKey)
 	return itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
+end
+
+-- Saves a named item's price when it is gear; whether it is.
+local function noteNamedGear(itemID, price)
+	local classID = select(6, C_Item.GetItemInfoInstant(itemID))
+	if classID ~= Enum.ItemClass.Weapon and classID ~= Enum.ItemClass.Armor then return false end
+	browsedPrices[itemID] = price
+	return true
 end
 
 -- AUCTION_HOUSE_BROWSE_RESULTS_UPDATED has no payload, so all results are read again, like Blizzard's own frame does.
@@ -915,7 +934,7 @@ local function rememberListings(browseResults)
 	if browseResults and browseResults[1] then Planner.gearListingsVersion = Planner.gearListingsVersion + 1 end
 	for _, result in ipairs(browseResults or {}) do
 		local itemKey, price = result.itemKey, result.minPrice
-		if itemKey and (itemKey.itemSuffix or 0) ~= 0 and price and price > 0 then
+		if itemKey and price and price > 0 and (itemKey.itemSuffix ~= 0 or noteNamedGear(itemKey.itemID, price)) then
 			-- Written out: a page has 50 results.
 			local key = itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
 			local listing = listings[key]
@@ -1015,7 +1034,7 @@ function Planner.HandleListingEvent(event, ...)
 		isOpeningSearchPending, isBrowseRead, blizzardSearch = false, false, nil
 		-- A scan stops with the AH, also when Auctionator sends no end: DB updates count again.
 		Planner.scanProgress = nil
-		gearListings = {}
+		gearListings, browsedPrices = {}, {}
 		Planner.gearListingsVersion = Planner.gearListingsVersion + 1
 	end
 end
@@ -1505,6 +1524,10 @@ end
 
 local function succeed()
 	recordBought(purchase.itemID, purchase.count)
+	if browsedPrices[purchase.itemID] then
+		browsedPrices[purchase.itemID] = nil
+		Planner.gearListingsVersion = Planner.gearListingsVersion + 1
+	end
 	if purchase.isCommodity then takeBoughtListings(purchase.itemID, purchase.count) end
 	-- The bought listings are gone: an open row searches its item again.
 	buyListings[purchase.itemID] = nil

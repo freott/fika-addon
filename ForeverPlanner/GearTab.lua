@@ -1429,7 +1429,7 @@ end
 -- "New": nothing on in that slot. A picked piece AH no longer has: "None".
 function Planner.AuctionUpgradeLook(offer, classFile)
 	local nameText, quality = entryName(offer.entry)
-	return { name = nameText or "", quality = quality, slotLabel = offer.slot == "Ranged" and (classFile == "HUNTER" and "Ranged" or "Wand") or rowLabel(offer.rowKey),
+	return { name = nameText or "", quality = quality, slotLabel = offer.slot == "Ranged" and (Planner.bowClasses[classFile] and "Ranged" or "Wand") or rowLabel(offer.rowKey),
 		gainText = offer.isNew and "New" or percentText(offer.percent, offer.upgrade), gainColor = upgradeColor(offer.percent),
 		priceText = offer.price and Style.GoldText(offer.price) or Style.Colorize("amber", "None") }
 end
@@ -2228,8 +2228,8 @@ function Planner.BuildGearTab(panel)
 			return
 		end
 		local bands = Planner.GearBands(plan.classFile, plan.specName)
-		-- A hunter's Ranged slot holds a bow, gun or crossbow; every other class's a wand.
-		slotNames.Ranged = plan.classFile == "HUNTER" and "Ranged" or "Wand"
+		-- A hunter's and a rogue's Ranged slot holds a bow, gun or crossbow; every other class's a wand.
+		slotNames.Ranged = Planner.bowClasses[plan.classFile] and "Ranged" or "Wand"
 		rowLabels.Ranged = slotNames.Ranged
 		if not bands then
 			closeAll()

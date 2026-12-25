@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.272.2", date = "2026-12-25", entries = {
+		{ title = "Missing gear upgrades", author = "Fredrik", text = "The Gear tab now offers every green or better piece it sees at AH, like Emblazoned Hat, not only the ones in the class plan.", addons = { "Fika Planner" } },
+		{ title = "Missing gear upgrades", author = "Fredrik", text = "Looking for gear upgrades at AH does less work.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.272.1", date = "2026-12-24", entries = {
 		{ title = "Professions error fixed", author = "Fredrik", text = "Opening the planner no longer shows a Lua error from the Skill up speed buttons.", addons = { "Fika Planner" } },
 	} },
@@ -96,8 +100,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.252.0", date = "2026-12-19", entries = {
 		{ title = "Rogue leveling plan", author = "Viktor", text = "Rogues now get talents, gear and consumables for every level from 1, and what you removed from the level 60 list is back while you level.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.251.0", date = "2026-12-19", entries = {
-		{ title = "Poisons vs craft cost", author = "Fredrik", text = "Cheap at AH compares poisons with what crafting them costs you, Legacy perks included.", addons = { "Fika Planner" } },
 	} },
 }

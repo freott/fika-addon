@@ -12,10 +12,11 @@ local scoreRounding = 0.0501
 
 local siblingRows = { Finger = "Finger2", Finger2 = "Finger", Trinket = "Trinket2", Trinket2 = "Trinket" }
 
--- Whether a band of the levels from..to lists the piece.
+-- Whether a band of the levels from..to lists the piece, or one after them (an AH piece starts at the level it needs, see
+-- Planner.GearEntryStart: the callers check that).
 function Planner.IsGearListedInRange(entry, bands, from, to)
 	for index, band in ipairs(bands) do
-		if entry.scores[index] and band.maxLevel >= from and band.minLevel <= to then return true end
+		if (entry.scores[index] or index < entry.firstBandIndex) and band.maxLevel >= from and band.minLevel <= to then return true end
 	end
 	return false
 end
@@ -100,9 +101,12 @@ local function candidatesOf(info)
 		-- With a two-hander in the main hand there is no off hand to buy for.
 		local isHidden = row.key == "OffHand" and mainHand ~= nil and Planner.IsTwoHander(mainHand.entry.item.itemID)
 		for _, entry in ipairs(isHidden and {} or row.entries) do
-			local start = Planner.GearEntryStart(timeline, entry)
-			if start <= info.to and not entry.isWorn and not Planner.IsSuffixPick(entry.item) and not Planner.IsHardToGet(entry.item)
-				and (info.ownership.isClassPlan or not Planner.IsGearOwned(entry.item, info.ownership)) and Planner.IsGearListedInRange(entry, timeline.bands, info.from, info.to) then
+			-- The cheap checks first: a plan has hundreds of quests and drops.
+			local canBuy = not entry.isWorn and not Planner.IsHardToGet(entry.item) and not Planner.IsSuffixPick(entry.item)
+				and Planner.IsGearListedInRange(entry, timeline.bands, info.from, info.to)
+			local start = canBuy and Planner.GearEntryStart(timeline, entry)
+			if start and start <= info.to
+				and (info.ownership.isClassPlan or not Planner.IsGearOwned(entry.item, info.ownership)) then
 				local bandIndex = scoreBand(timeline, start, info.level)
 				-- A two-hander takes the off hand's place too.
 				local lostOffHand = row.key == "MainHand" and wornOffHand and Planner.IsTwoHander(entry.item.itemID) and Planner.GearScoreAt(wornOffHand, bandIndex) or 0
@@ -195,7 +199,9 @@ function Planner.AuctionUpgradeChecks(info)
 	for _, row in ipairs(info.timeline.rows) do
 		local candidates = candidatesByRow[row.key].candidates
 		for _, candidate in ipairs(candidates) do
-			if not candidate.entry.item.itemKey and Planner.GearEntryOption(candidate.entry, info.ownership).isSold then
+			-- The slot's browse asks for a named listing again; its own search would only hold that browse up.
+			local isBrowsed = candidate.entry.isListing and Planner.BrowsedGearPrice(candidate.entry.item.itemID) ~= nil
+			if not candidate.entry.item.itemKey and not isBrowsed and Planner.GearEntryOption(candidate.entry, info.ownership).isSold then
 				itemIDs[#itemIDs + 1] = candidate.entry.item.itemID
 			end
 		end
