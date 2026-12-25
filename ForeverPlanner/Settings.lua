@@ -14,6 +14,10 @@ local openWithKeys = {
 	{ "openWhileFishing", "While fishing", "The mini planner at your first cast." },
 }
 
+-- Zone ids of forever.warcraftlogs.com, in its own order.
+local warcraftLogsZones = { 0, 3003, 3002, 3001 }
+local warcraftLogsZoneNames = { "Site default", "Barrow Deeps", "Hyjal Summit", "Onyxia" }
+
 local function buildGeneralPage(page)
 	local settings = ForeverPlannerDB.settings
 	local content = page.content
@@ -72,11 +76,18 @@ local function buildGeneralPage(page)
 		Planner.TestNotices()
 	end, "Shows the ready notice with your crafts as an example. Drag it where you want it."))
 
-	local sections = { window, opens, tooltips, notices }
+	local warcraftLogs = Style.SettingsSection(content, "Warcraft Logs link", "wide")
+	local zone = warcraftLogs:Add(Style.SegmentRow(content, "Opens on", warcraftLogsZoneNames,
+		function(index) save("warcraftLogsZone", warcraftLogsZones[index]) end))
+
+	local sections = { window, opens, tooltips, notices, warcraftLogs }
 	page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
 	function page:Render()
 		scale:SetValue(settings.windowScale)
 		textSize:SetValue(settings.tooltipTextSize)
+		for index, zoneID in ipairs(warcraftLogsZones) do
+			if zoneID == settings.warcraftLogsZone then zone.segment:Select(index) end
+		end
 		for key, row in pairs(checkRows) do row:SetChecked(settings[key]) end
 		for _, openWith in ipairs(openWithKeys) do checkRows[openWith[1]]:SetEnabled(settings.opensByItself) end
 		Style.LayoutSettings(self, sections)

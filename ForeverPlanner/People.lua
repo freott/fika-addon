@@ -506,11 +506,15 @@ local function addTooltipLine(tooltip)
 end
 
 -- Warcraft Logs keys a Forever character by region, ruleset and name: /character/eu/pvp/kara%20dunn. Players group only
--- inside their own ruleset, so ours is also theirs.
+-- inside their own ruleset, so ours is also theirs. The game rules give it: GetRealmName() is empty in Forever.
 function Planner.WarcraftLogsLink(name)
-	local ruleset = GetRealmName():lower():gsub("[^%w]+", "-")
+	local isPvP = C_GameRules.IsGameRuleActive(Enum.GameRule.PvPRuleset)
+	local isRoleplay = C_GameRules.IsGameRuleActive(Enum.GameRule.RPRuleset)
+	local ruleset = isRoleplay and (isPvP and "roleplay-pvp" or "roleplay") or isPvP and "pvp" or "normal"
 	local encodedName = name:lower():gsub("[^%w%-]", function(character) return ("%%%02X"):format(character:byte()) end)
-	return ("https://forever.warcraftlogs.com/character/%s/%s/%s"):format(GetCurrentRegionName():lower(), ruleset, encodedName)
+	local zoneID = ForeverPlannerDB.settings.warcraftLogsZone
+	return ("https://forever.warcraftlogs.com/character/%s/%s/%s%s"):format(GetCurrentRegionName():lower(), ruleset, encodedName,
+		zoneID > 0 and "?zone=" .. zoneID or "")
 end
 
 -- Unit menus (chat names, target, party, raid, guild): "Save to People", or "Edit in People" for a saved player, and

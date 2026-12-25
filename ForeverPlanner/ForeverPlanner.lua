@@ -47,13 +47,14 @@ end
 -- maxCraftCost: the path skips a recipe whose reagents cost more a craft (copper), unless no recipe costs less; -1 no limit. includeLimitedPatterns, includeDropPatterns: the path may plan a bop pattern
 -- from a vendor with a stock limit, or from a drop or quest. onlyCityTrainers: only trainers and vendors in Horde capitals.
 -- skipPriceSpikes: the path skips a recipe with a price spike (an AH reagent or AH sale), unless no other recipe is left.
+-- warcraftLogsZone: the raid a copied Warcraft Logs link opens on, 0 for the site's own pick.
 -- buysSpareReagents: the Skill up shopping list buys reagents that last to each step's end Planner.spareReagentChance of the time.
 Planner.settingDefaults = { windowScale = 1, isMinimapButtonHidden = false, opensByItself = true, openWithProfessionWindow = true,
 	openWithAuctionHouse = true, openWithVendor = true, openWithTrainer = true, openWhileFishing = true,
 	auctionSalesGear = 5, auctionSalesStackable = 20, sellingOverrideEach = 2, sellingOverrideStackable = 20, minSkillUpChance = 0.33, auctionMarginOverVendor = 0.15, neverListedMarkup = 0.5,
 	maxCraftCost = 100000, buysSpareReagents = true, includeLimitedPatterns = false, includeDropPatterns = false, onlyCityTrainers = false,
 	skipPriceSpikes = false, sellingPostDuration = 1, isAuctionChecksOff = false,
-	showPeopleInTooltips = true, showDisenchantInTooltips = true, tooltipTextSize = 14 }
+	showPeopleInTooltips = true, showDisenchantInTooltips = true, tooltipTextSize = 14, warcraftLogsZone = 0 }
 -- A fixed share, not a slider: a slider for it could not be explained.
 Planner.spareReagentChance = 0.9
 
