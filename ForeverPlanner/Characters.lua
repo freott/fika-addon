@@ -4,12 +4,11 @@
 local _, Planner = ...
 
 -- Every big transmute shares one cooldown, so they are one entry. toolItemID is named in the tooltip only when the
--- character has none. makes: what the item's use makes, for its profit. icon: a texture of its own instead of iconItemID's.
+-- character has none. makes: what the item's use makes, for its profit.
 Planner.trackedCooldowns = {
 	{ key = "transmute", name = "Transmute", spellIDs = { 17187, 1317279, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146, 22430 },
 		profession = "Alchemy", skill = 275, toolItemID = 9149, cooldownText = "47 h · essence 23 h", note = "one shared cooldown",
-		hours = 23, hoursBySpellID = { [17187] = 47, [1317279] = 47, [25146] = 10 / 60, [22430] = 2 }, iconItemID = 12360,
-		icon = "Interface\\AddOns\\ForeverPlanner\\media\\transmute.tga" },
+		hours = 23, hoursBySpellID = { [17187] = 47, [1317279] = 47, [25146] = 10 / 60, [22430] = 2 }, iconItemID = 12360 },
 	{ key = "mooncloth", name = "Mooncloth", spellIDs = { 18560 }, profession = "Tailoring", skill = 230, cooldownText = "95 h", hours = 95,
 		iconItemID = 14342, needsMoonwell = true },
 	{ key = "saltShaker", name = "Salt Shaker", itemID = 15846, useSpellID = 19566, profession = "Leatherworking", skill = 250, cooldownText = "71 h", hours = 71,
@@ -26,7 +25,7 @@ Planner.trackedCooldowns = {
 
 -- A cooldown's icon wherever it stands for the cooldown, not for the one craft picked for it.
 function Planner.CooldownIcon(tracked)
-	return tracked.icon or tracked.iconItemID and C_Item.GetItemIconByID(tracked.iconItemID) or C_Spell.GetSpellTexture(tracked.spellIDs[1])
+	return tracked.iconItemID and C_Item.GetItemIconByID(tracked.iconItemID) or C_Spell.GetSpellTexture(tracked.spellIDs[1])
 end
 
 -- Pix Xizzix's weekly in Booty Bay. Which quest is up this week is not known, so a turn-in of any counts.
