@@ -536,6 +536,7 @@ local function addMenuEntry(_, rootDescription, contextData)
 	end
 	rootDescription:CreateButton("Copy Warcraft Logs link", function()
 		Planner.ShowCopyText(Planner.WarcraftLogsLink(person.name), "Warcraft Logs link")
+		Planner.MarkCopiedLink(person.name)
 	end)
 end
 
@@ -551,6 +552,7 @@ end
 
 function Planner.HookPeople()
 	Planner.HookPeopleTooltip()
+	Planner.HookChatNames()
 	if Menu and Menu.ModifyMenu then
 		local measuredMenu = Planner.Measured("hook:people menu", addMenuEntry)
 		for _, tag in ipairs(menuTags) do pcall(Menu.ModifyMenu, tag, measuredMenu) end
