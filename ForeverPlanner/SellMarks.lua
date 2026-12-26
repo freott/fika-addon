@@ -154,11 +154,12 @@ end
 -- reagents (or kits) of its Gear enchant choices and Enchant shop picks. What its professions need is a count
 -- (Planner.SellingProfessionNeeds), here only the reagents of a route the Professions tab has not worked out yet.
 -- isUnlockable: Alt-click unlocks it (Planner.SetUnlocked).
-local useReason = { kind = "use", text = "in your consumables" }
-local gearReason = { kind = "keep", text = "in your gear plan", isUnlockable = true }
-local enchantReason = { kind = "keep", text = "for your enchants", isUnlockable = true }
-local neverSoldReason = { kind = "keep", text = "never for sale", isUnlockable = true }
-local reagentReason = { kind = "keep", text = "a class reagent", isUnlockable = true }
+-- label: the short word under its icon in the Bags view.
+local useReason = { kind = "use", text = "in your consumables", label = "Consumables" }
+local gearReason = { kind = "keep", text = "in your gear plan", label = "Gear plan", isUnlockable = true }
+local enchantReason = { kind = "keep", text = "for your enchants", label = "Enchants", isUnlockable = true }
+local neverSoldReason = { kind = "keep", text = "never for sale", label = "Not for sale", isUnlockable = true }
+local reagentReason = { kind = "keep", text = "a class reagent", label = "Reagent", isUnlockable = true }
 -- The items of the plan's current and later gear bands: named picks, each slot's chosen option and the piece that makes it
 -- done, and what the player picked or added. The costly part, so it is kept while your gear is the same: most bag
 -- changes bring no gear.
@@ -206,7 +207,7 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 		local route = profession.routeKey and Planner.routes[profession.routeKey]
 		local stepIndex = route and not needsByRoute[route.name] and Planner.FindStepIndex(route, profession.rank)
 		if stepIndex then
-			local reason = { kind = "keep", text = profession.name .. " needs it", isUnlockable = true }
+			local reason = { kind = "keep", text = profession.name .. " needs it", label = profession.name, isUnlockable = true }
 			for index = stepIndex, #route.steps do
 				for _, reagent in ipairs(route.steps[index].reagents) do needed[reagent.itemID] = reason end
 			end
@@ -246,20 +247,21 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 	end
 end)
 
--- Items hidden in Auctionator's Selling tab (its right-click Hide), hidden in Selling or marked Keep are never sold, on
--- every character: item id to { kind, text, isOwn (Alt-click takes it back) }. By item id: a link carries the level of
--- the character that saw it.
-local ownKeepReason, ownHiddenReason = { kind = "keep", text = "marked by you", isOwn = true }, { kind = "keep", text = "hidden in Selling", isOwn = true }
-local auctionatorReason = { kind = "keep", text = "hidden in Auctionator" }
+-- Items hidden in Auctionator's Selling tab (its right-click Hide) or marked Keep are never sold, on every character:
+-- item id to { kind, text, label, isOwn (Alt-click takes it back) }. By item id: a link carries the level of the
+-- character that saw it.
+local ownKeepReason = { kind = "keep", text = "marked by you", label = "By you", isOwn = true }
+local auctionatorReason = { kind = "keep", text = "hidden in Auctionator", label = "Auctionator" }
 local function hiddenItemReasons()
 	if hiddenReasons then return hiddenReasons end
+	-- An item hidden in Selling by an older version becomes Keep first (it resets these reasons).
+	Planner.SellingMigrate()
 	hiddenReasons = {}
 	local groups = Auctionator and Auctionator.Groups
 	for _, link in ipairs(groups and groups.GetHiddenItemLinks and groups.GetHiddenItemLinks() or {}) do
 		local itemID = tonumber(link:match("item:(%d+)"))
 		if itemID then hiddenReasons[itemID] = auctionatorReason end
 	end
-	for itemID in pairs(Planner.SellingHiddenIDs()) do hiddenReasons[itemID] = ownHiddenReason end
 	for itemID in pairs(Planner.NeverSellIDs()) do hiddenReasons[itemID] = ownKeepReason end
 	return hiddenReasons
 end
@@ -272,7 +274,7 @@ local function keepReason(itemID)
 	local setNames = setNamesByItemID[itemID]
 	if setNames then
 		local name = setNames[1]
-		setReasons[name] = setReasons[name] or { kind = "keep", text = "in your " .. name .. " set" }
+		setReasons[name] = setReasons[name] or { kind = "keep", text = "in your " .. name .. " set", label = name }
 		return setReasons[name]
 	end
 	if not neededReasons then buildNeededReasons() end
@@ -436,6 +438,10 @@ function Planner.BagTag(itemLink, isBound, isQuestItem, bag, slot)
 end
 
 local tagLabels = { ah = "AH", noPrice = "AH?", vendor = "V", de = "DE" }
+-- A tag's color name in Style.color, for its hover line.
+function Planner.TagColorName(kind)
+	return markColors[kind]
+end
 local tagGlyphs = { use = "flask", keep = "lock" }
 
 ----------------------------------------------------------------------------------------------------
@@ -882,6 +888,113 @@ function Planner.VendorItems()
 	end)
 	vendorCache = { version = markVersion, items = result }
 	return result
+end
+
+-- The Bags view: every bag item with a tag, grouped by it: { groups = { { key ("ah", "vendor", "de", "use", "keep"),
+-- items, copper (the group's gold, when any; never for use and keep) } } }, only groups with items. Each item { key
+-- (unique: its group and item), itemID, link, quality, count, tag, bag, slot (a stack of it with this tag), whyText (set
+-- when no stack shows why: the kept part of a stack a profession needs part of), copper (all its copies: AH after the
+-- cut, vendor, disenchant), label, labelColor }; a random-suffix copy is its own item. A stack a profession needs part of
+-- sells its surplus and keeps the rest. Read once per mark version; the same view while nothing shown changed.
+local bagsViewGroups = { "ah", "vendor", "de", "use", "keep" }
+local bagsViewGroupOf = { ah = "ah", noPrice = "ah", vendor = "vendor", de = "de", use = "use", keep = "keep" }
+local bagsViewCache = {}
+function Planner.BagsView()
+	syncCaches()
+	if bagsViewCache.version == markVersion then return bagsViewCache.view end
+	local byGroup, counts = {}, Planner.CountBagItems()
+	for bag = 0, NUM_BAG_SLOTS + 1 do
+		for slot = 1, C_Container.GetContainerNumSlots(bag) do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			local isQuestItem = info and C_Container.GetContainerItemQuestInfo(bag, slot).isQuestItem
+			local tag = info and info.hyperlink and Planner.BagTag(info.hyperlink, info.isBound, isQuestItem, bag, slot)
+			local group = tag and bagsViewGroupOf[tag]
+			if group then
+				local isSuffix = Planner.IsSuffixLink(info.hyperlink, info.itemID)
+				local itemKey = isSuffix and (info.itemID .. ":" .. Planner.LinkName(info.hyperlink)) or info.itemID
+				byGroup[group] = byGroup[group] or {}
+				local item = byGroup[group][itemKey]
+				if not item then
+					item = { key = group .. ":" .. itemKey, itemKey = itemKey, itemID = info.itemID, link = info.hyperlink, count = 0, tag = tag, isSuffix = isSuffix,
+						isBound = info.isBound == true, bag = bag, slot = slot, quality = select(3, C_Item.GetItemInfo(info.itemID)) or info.quality or 1 }
+					byGroup[group][itemKey] = item
+				end
+				item.count = item.count + (info.stackCount or 1)
+			end
+		end
+	end
+	-- A stack a profession needs part of: the need stays (KEEP), only the surplus sells. Collected first: no new key while
+	-- the groups are walked.
+	local _, needNames = Planner.SellingProfessionNeeds()
+	local splits = {}
+	for group, items in pairs(byGroup) do
+		if group ~= "keep" and group ~= "use" then
+			for itemKey, item in pairs(items) do
+				local need = not item.isSuffix and professionNeeds[item.itemID] or 0
+				if need > 0 then splits[#splits + 1] = { items = items, itemKey = itemKey, item = item, need = need } end
+			end
+		end
+	end
+	for _, split in ipairs(splits) do
+		local item, total = split.item, counts[split.item.itemID] or 0
+		item.count = math.min(item.count, total - split.need)
+		if item.count <= 0 then split.items[split.itemKey] = nil end
+		byGroup.keep = byGroup.keep or {}
+		local kept = byGroup.keep[split.itemKey] or { key = "keep:" .. split.itemKey, itemKey = split.itemKey, itemID = item.itemID, link = item.link, quality = item.quality, tag = "keep" }
+		kept.count = math.min(split.need, total)
+		kept.whyText = "Keep: " .. (needNames[item.itemID] or "a profession") .. " needs " .. split.need
+		byGroup.keep[split.itemKey] = kept
+	end
+	local view, parts = { groups = {} }, {}
+	for _, group in ipairs(bagsViewGroups) do
+		local list, total = {}, 0
+		for _, item in pairs(byGroup[group] or {}) do
+			item.name = Planner.LinkName(item.link) or ""
+			if group == "ah" then
+				local _, auctionPrice = Planner.BagTag(item.link, item.isBound, false)
+				item.copper = auctionPrice and math.floor(auctionPrice * (1 - Planner.auctionCut) * item.count + 0.5)
+			elseif group == "vendor" then
+				local sellPrice = select(11, C_Item.GetItemInfo(item.itemID))
+				-- The game can drop a loaded item from its cache: ask again, the view shows its gold when it loads.
+				if not sellPrice then
+					waitingItemIDs[item.itemID] = true
+					Planner.RequestItemData(item.itemID)
+				end
+				item.copper = sellPrice and sellPrice * item.count
+			elseif group == "de" then
+				local worth = Planner.DisenchantValue(item.itemID)
+				item.copper = worth and math.floor(worth * item.count + 0.5)
+			elseif group == "use" then
+				local row = Planner.CarryRowOf(item.itemID)
+				if row then item.label, item.labelColor = row.have .. "/" .. row.need, row.have >= row.need and "green" or "amber" else item.label = useReason.label end
+			else
+				local reason = keepReason(item.itemID)
+				item.label = reason and reason.label or needNames[item.itemID] or "Keep"
+			end
+			if item.copper then
+				total = total + item.copper
+				item.label = Style.GoldText(item.copper, "plain")
+			elseif group == "ah" then
+				item.label, item.labelColor = "No price", "textDim"
+			end
+			list[#list + 1] = item
+		end
+		table.sort(list, function(first, second)
+			if (first.copper or 0) ~= (second.copper or 0) then return (first.copper or 0) > (second.copper or 0) end
+			if first.name ~= second.name then return first.name < second.name end
+			return first.key < second.key
+		end)
+		if #list > 0 then
+			view.groups[#view.groups + 1] = { key = group, items = list, copper = total > 0 and total or nil }
+			parts[#parts + 1] = group .. total
+			for _, item in ipairs(list) do parts[#parts + 1] = table.concat({ item.key, item.count, item.label or "", item.link, tostring(item.whyText) }, "/") end
+		end
+	end
+	-- A price answer moves the mark version: the same items, counts and words keep the same view, so the tab holds still.
+	local signature = table.concat(parts, ",")
+	if bagsViewCache.signature ~= signature then bagsViewCache.view = view end
+	bagsViewCache.version, bagsViewCache.signature = markVersion, signature
+	return bagsViewCache.view
 end
 
 -- At login, when every addon has loaded.

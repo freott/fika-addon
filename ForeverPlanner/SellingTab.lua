@@ -1,6 +1,6 @@
--- The Selling tab (Selling.lua): the table of your items with the bag tray under it (left); the picked item's way and
--- post count, its line at AH and its sales, or at an open vendor the counts to sell (right); the footer posts at AH or sells to a
--- vendor. Rules: spec/selling.md.
+-- The Selling tab (Selling.lua): the table of what goes to AH, or the Bags view of every bag item by its tag (left); the
+-- picked item's way and post count, its line at AH and its sales, or at an open vendor the icons to sell (right); the
+-- footer posts at AH or sells to a vendor. Rules: spec/selling.md.
 
 local _, Planner = ...
 local Style = Planner.Style
@@ -11,16 +11,14 @@ local rowEdge, scrollSpace, iconSize = 12, 14, 26
 local rowHeight, headerHeight, lineHeight = 42, 30, 32
 -- The table's head and an item's row: one line, the same height for every item, whatever it shows.
 local tableHeadHeight, itemRowHeight, groupHeight = 30, 38, 34
--- NOT AT AH shows its first items' icons in its head while it is closed.
-local groupIconSize, maxGroupIcons = 20, 3
 -- Table names are a size smaller and end in "..." when long: the row's hover has the whole name.
 local tableNameSize = 15
--- The bag tray under the table: its head, icons and a group's caption.
-local bagTopSpace, bagHeadHeight, bagIconSize, bagIconGap, bagCaptionHeight, bagGroupGap = 6, 32, 40, 6, 40, 10
+-- The Bags view: an icon, the column it sits in (its word under it wraps there) and the space after a group.
+local bagIconSize, bagCellWidth, bagIconGap, bagGroupGap = 40, 72, 6, 14
 local footerHeight, footerButtonHeight = 64, 40
 -- With Override post count on, the footer takes a second line for its counts.
 local overrideFooterHeight = 104
--- The "To sell | Stats" switch at the top of the list.
+-- The "To sell | Bags | Stats" switch at the top of the list.
 local switchHeight = 32
 -- The share bar: listed, to post, to vendor, to disenchant, and what stays in the bags.
 local shareColors = { listed = "gold", toPost = "text", toVendor = "sellVendor", toDisenchant = "sellDisenchant", keptCarry = "faint", keptProfession = "faint", kept = "faint" }
@@ -202,14 +200,14 @@ end
 local actionButtonPadding = 36
 local function actionChipOf(row)
 	if not row then return nil end
-	if not row.isHidden and row.rowAction == "post" and row.postCount > 0 then
+	if row.rowAction == "post" and row.postCount > 0 then
 		-- Override post count: the item's own count, an arrow and the new count.
 		if row.ownPostCount and row.ownPostCount ~= row.postCount then return "gold", overrideNextText(row), "auction", "gold" end
 		return "gold", "Post " .. row.postCount, "auction", "gold"
 	end
-	if not row.isHidden and row.rowAction == "check" then return "neutral", "Check", "search", "textDim" end
-	if not row.isHidden and row.rowAction == "price" then return "neutral", "Set price", "coin", "gold" end
-	if not row.isHidden and row.rowAction == "cancel" then return row.isAheadCancel and "neutral" or "amber", "Cancel " .. row.cancelAuction.count, "close", row.isAheadCancel and "textDim" or "redHi" end
+	if row.rowAction == "check" then return "neutral", "Check", "search", "textDim" end
+	if row.rowAction == "price" then return "neutral", "Set price", "coin", "gold" end
+	if row.rowAction == "cancel" then return row.isAheadCancel and "neutral" or "amber", "Cancel " .. row.cancelAuction.count, "close", row.isAheadCancel and "textDim" or "redHi" end
 end
 
 -- AH loses money on a row that goes to AH: its rest way pays more than AH less the deposits lost per sale.
@@ -226,18 +224,18 @@ local function showRowTooltip(frame, row)
 		GameTooltip:AddLine(text, rgb[1], rgb[2], rgb[3], true)
 	end
 	GameTooltip:AddLine(" ")
-	local blocker = (row.rowAction and not row.isHidden and not row.isPending) and (InCombatLockdown() and "Not in combat" or Planner.SellingBlocker()) or nil
+	local blocker = (row.rowAction and not row.isPending) and (InCombatLockdown() and "Not in combat" or Planner.SellingBlocker()) or nil
 	if blocker then
 		add(blocker, "amber")
-	elseif not row.isHidden and not row.isPending and row.rowAction == "post" and row.postCount > 0 then
+	elseif not row.isPending and row.rowAction == "post" and row.postCount > 0 then
 		add("Post " .. row.postCount .. " at " .. Style.GoldText(row.postPrice, "plain"), "text")
 		add(Planner.SellingPostReceipt(row))
-	elseif not row.isHidden and not row.isPending and row.rowAction == "cancel" then
+	elseif not row.isPending and row.rowAction == "cancel" then
 		local lost = Planner.CancelDepositLost(row.itemID, row.cancelAuction.count)
 		add("Cancel " .. row.cancelAuction.count .. ". Its deposit" .. (lost and (", " .. Style.GoldText(lost, "plain") .. ",") or "") .. " is lost.", "text")
 	end
-	if not row.isHidden and not blocker and row.rowAction == "check" then add("Not checked this visit: a click gets its price now", "text") end
-	if not row.isHidden and not blocker and row.rowAction == "price" then add("None listed and no known price: set your own", "text") end
+	if not blocker and row.rowAction == "check" then add("Not checked this visit: a click gets its price now", "text") end
+	if not blocker and row.rowAction == "price" then add("None listed and no known price: set your own", "text") end
 	if row.consumable then add(Planner.SellWhyText(row.consumable)) end
 	if row.planReason then add("Keep: " .. row.planReason) end
 	if row.carryKeep > 0 then add(row.carryKeep .. " stay in your bags: in your consumables") end
@@ -330,177 +328,212 @@ local rowGlowSeconds, glowShown = 2, {}
 -- A change not drawn this soon (the tab was hidden) does not glow later.
 local glowWindowSeconds = 10
 
--- The bag tray under the table (To sell only): closed, the bag items AH pays most for that have no row (Sell at AH, like the
--- group in Auctionator's bag list); open, every bag item by kind. Left-click adds the item and picks it; right-click hides
--- it or shows it again.
-local function buildBagTray(list, actions, measures)
-	local tray = CreateFrame("Frame", nil, list)
-	tray:SetPoint("BOTTOMLEFT")
-	tray:SetPoint("BOTTOMRIGHT")
-	tray.line = Style.Hairline(tray, Style.tableLine.head)
-	tray.line:SetPoint("TOPLEFT")
-	tray.line:SetPoint("TOPRIGHT")
-	tray.head = CreateFrame("Button", nil, tray)
-	tray.head:SetHeight(bagHeadHeight)
-	tray.head:SetPoint("TOPLEFT", 0, -bagTopSpace)
-	tray.head:SetPoint("TOPRIGHT", 0, -bagTopSpace)
-	Style.AddHighlight(tray.head, 0.04)
-	tray.head:SetScript("OnClick", function()
-		ForeverPlannerDB.settings.isSellingBagsOpen = not ForeverPlannerDB.settings.isSellingBagsOpen or nil
-		actions.Refresh()
-	end)
-	-- Bag items that are not in Selling: a click on one adds it. Dim, so the table's TO POST stays the gold one.
-	tray.title = Style.Text(tray.head, Style.size.caption, "textDim", true)
-	tray.title:SetPoint("LEFT", 8, 0)
-	tray.title:SetText("ADD FROM BAGS")
-	tray.count = Style.Text(tray.head, Style.size.caption, "textDim")
-	tray.count:SetPoint("LEFT", tray.title, "RIGHT", 8, 0)
-	tray.chevron = Style.Glyph(tray.head, "chevron", 12, "textDim")
-	tray.chevron:SetPoint("RIGHT", -8, 0)
-	tray.area = Style.ScrollArea(tray)
-	tray.area:SetPoint("TOPLEFT", 0, -(bagTopSpace + bagHeadHeight + 4))
-	tray.area:SetPoint("BOTTOMRIGHT", -scrollSpace, 0)
-	local content = tray.area.content
-	local groupNames = { sellAtAuction = "SELL AT AH", armor = "ARMOR", weapon = "WEAPONS", consumable = "CONSUMABLES", tradeGoods = "TRADE GOODS",
-		recipe = "RECIPES", other = "OTHER" }
-	local captionWidth = 0
-	for _, name in pairs(groupNames) do captionWidth = math.max(captionWidth, textWidth(measures.captionSemibold, name)) end
-	captionWidth = captionWidth + 8 + 16
-	tray.captions, tray.cells = {}, {}
+-- The Bags view (switch "To sell | Bags | Stats"): every bag item with a tag, by its tag (Planner.BagsView), each icon
+-- with its count and a word under it (its gold, "9/10" of a consumable, why it is kept). A click picks it: the right
+-- card says why and changes its way. Right-click searches AH.
+-- Why a Bags view item has its tag: its kind and the tag's hover line, of a stack with that tag.
+local function bagItemWhy(item)
+	if item.whyText then return "keep", item.whyText end
+	return Planner.TagTexts(item.link, item.isBound, false, item.bag, item.slot)
+end
 
+local function buildBagsView(list, actions, measures, topY)
+	local bags = CreateFrame("Frame", nil, list)
+	bags:SetPoint("TOPLEFT", 0, -topY)
+	bags:SetPoint("BOTTOMRIGHT")
+	bags:Hide()
+	bags.area = Style.ScrollArea(bags)
+	bags.area:SetPoint("TOPLEFT")
+	bags.area:SetPoint("BOTTOMRIGHT", -scrollSpace, 0)
+	local content = bags.area.content
+	bags.empty = Style.Text(bags, Style.size.body, "textDim")
+	bags.empty:SetPoint("TOPLEFT", 8, -12)
+	bags.empty:SetText("Nothing in your bags has a tag")
+	local groupNames = { ah = "AH", vendor = "VENDOR", de = "DISENCHANT", use = "CONSUMABLES", keep = "KEEP" }
+	bags.captions, bags.cells = {}, {}
 	local function captionAt(index)
-		local caption = tray.captions[index]
+		local caption = bags.captions[index]
 		if caption then return caption end
 		caption = { name = Style.Text(content, Style.size.caption, "gold", true), sub = Style.Text(content, Style.size.caption, "textDim") }
-		tray.captions[index] = caption
+		bags.captions[index] = caption
 		return caption
 	end
 	local function showTooltip(cell)
 		local item = cell.item
 		GameTooltip:SetOwner(cell, "ANCHOR_RIGHT")
-		Planner.SetItemTooltip(item.itemID)
-		GameTooltip:AddLine(" ")
-		local dim = Style.color.textDim
-		GameTooltip:AddLine((item.isRow and not item.isHidden) and "Left-click: pick it" or "Left-click: add to Selling", dim[1], dim[2], dim[3])
-		if item.keptText then
-			GameTooltip:AddLine("Not selling: " .. item.keptText, dim[1], dim[2], dim[3])
-		else
-			GameTooltip:AddLine(item.isHidden and "Right-click: show again" or "Right-click: hide", dim[1], dim[2], dim[3])
+		-- The bag copy's own link: random suffix gear shows its stats.
+		GameTooltip:SetHyperlink(item.link)
+		local kind, text = bagItemWhy(item)
+		if text then
+			local rgb = Style.color[Planner.TagColorName(kind)]
+			GameTooltip:AddLine(text, rgb[1], rgb[2], rgb[3], true)
 		end
+		local dim = Style.color.textDim
+		GameTooltip:AddLine("Click: why, and change it", dim[1], dim[2], dim[3])
 		GameTooltip:Show()
 	end
 	local function cellAt(index)
-		local cell = tray.cells[index]
+		local cell = bags.cells[index]
 		if cell then return cell end
 		cell = CreateFrame("Button", nil, content)
-		cell:SetSize(bagIconSize, bagIconSize)
+		cell:SetSize(bagCellWidth, bagIconSize)
 		cell.icon = Style.Icon(cell, bagIconSize)
-		cell.icon:SetPoint("CENTER")
-		-- In Selling: a gold frame and a check on the bottom left corner.
+		cell.icon:SetPoint("TOP")
+		cell.icon:EnableMouse(false)
+		-- The picked one: a gold frame around its icon.
 		cell.ring = CreateFrame("Frame", nil, cell)
-		cell.ring:SetPoint("TOPLEFT", -2, 2)
-		cell.ring:SetPoint("BOTTOMRIGHT", 2, -2)
+		cell.ring:SetPoint("TOPLEFT", cell.icon, "TOPLEFT", -2, 2)
+		cell.ring:SetPoint("BOTTOMRIGHT", cell.icon, "BOTTOMRIGHT", 2, -2)
 		Style.Border(cell.ring, "gold", 1)
-		cell.check = CreateFrame("Frame", nil, cell)
-		cell.check:SetSize(16, 16)
-		cell.check:SetPoint("CENTER", cell, "BOTTOMLEFT", 6, 6)
-		cell.check:SetFrameLevel(cell:GetFrameLevel() + 3)
-		Style.Pill(cell.check, 16, "gold", 1)
-		Style.Glyph(cell.check, "check", 12, "ink"):SetPoint("CENTER")
-		-- Over the icon: the ban glyph of a hidden item (its icon gray), the mark and the bag's own stack count font,
-		-- outlined like a bag slot's.
+		-- The bag's own stack count font, outlined like a bag slot's.
 		cell.overlay = CreateFrame("Frame", nil, cell)
-		cell.overlay:SetAllPoints()
+		cell.overlay:SetAllPoints(cell.icon)
 		cell.overlay:SetFrameLevel(cell:GetFrameLevel() + 2)
-		cell.ban = Style.Glyph(cell.overlay, "ban", 22, "text", "OVERLAY")
-		cell.ban:SetPoint("CENTER")
 		cell.count = cell.overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-		-- Over the V mark's frame (sublevel 4).
-		cell.count:SetDrawLayer("OVERLAY", 7)
 		cell.count:SetPoint("BOTTOMRIGHT", -2, 2)
-		cell:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		cell:SetScript("OnClick", function(self, button)
-			local item = self.item
+		cell.label = Style.Wrap(Style.Text(cell, Style.size.caption, "textDim"), 2)
+		cell.label:SetWidth(bagCellWidth)
+		cell.label:SetJustifyH("CENTER")
+		cell.label:SetPoint("TOP", cell.icon, "BOTTOM", 0, -4)
+		cell:RegisterForClicks("LeftButtonUp")
+		cell:SetScript("OnClick", function(self)
 			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-			if button == "RightButton" then
-				if not item.keptText then Planner.SetSellingHidden(item.itemID, not item.isHidden) end
-				return
-			end
-			if item.isHidden then Planner.SetSellingHidden(item.itemID, false) end
-			if not item.isRow then Planner.SellingTrack(item.itemID, true) end
-			-- With its row, so a pick can search it.
-			Planner.SellingPick(item.itemID)
-			actions.Refresh()
+			actions.PickBagItem(self.item.key)
 		end)
+		Planner.SearchItemOnRightClick(cell, function(self) return self.item.itemID end)
 		cell:SetScript("OnEnter", showTooltip)
 		cell:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		tray.cells[index] = cell
+		bags.cells[index] = cell
 		return cell
 	end
-	local function fillCell(cell, item)
-		cell.item = item
-		cell.icon:SetIcon(C_Item.GetItemIconByID(item.itemID), item.quality)
-		cell.icon:SetDone(item.isHidden)
-		local isIn = item.isRow and not item.isHidden
-		cell.ring:SetShown(isIn)
-		cell.check:SetShown(isIn)
-		cell.ban:SetShown(item.isHidden)
-		cell.count:SetText(item.count > 1 and tostring(item.count) or "")
-		Planner.DrawSellMark(cell, cell.overlay, item.mark, false, true)
-	end
 
-	-- Returns the tray's height. width: the list's; cardHeight: the list's height, the open tray takes at most 45% of it.
-	function tray.Fill(bags, width, cardHeight)
-		local isOpen = ForeverPlannerDB.settings.isSellingBagsOpen == true
-		local last = tray.last
-		if last and last.bags == bags and last.width == width and last.cardHeight == cardHeight and last.isOpen == isOpen then return last.height end
-		local itemCount = 0
-		for _, group in ipairs(bags.all) do itemCount = itemCount + #group.items end
-		tray.count:SetText(itemCount)
-		tray.chevron:SetRotation(isOpen and 0 or math.pi)
-		local groups = isOpen and bags.all or (#bags.sellAtAuction > 0 and { { group = "sellAtAuction", items = bags.sellAtAuction } } or {})
-		local perLine = math.max(1, math.floor((width - scrollSpace - 8 - captionWidth + bagIconGap) / (bagIconSize + bagIconGap)))
+	-- view: Planner.BagsView(); width: the list's; pickedKey: the picked item's key.
+	function bags.Fill(view, width, pickedKey)
+		-- The same view, width and pick: nothing to lay out again.
+		local last = bags.last
+		if last and last.view == view and last.width == width and last.pickedKey == pickedKey then return end
+		bags.last = { view = view, width = width, pickedKey = pickedKey }
+		local perLine = math.max(1, math.floor((width - scrollSpace - 8 + bagIconGap) / (bagCellWidth + bagIconGap)))
 		local y, cellIndex = 0, 0
-		for index, group in ipairs(groups) do
+		for index, group in ipairs(view.groups) do
 			local caption = captionAt(index)
-			caption.name:SetText(groupNames[group.group])
+			caption.name:SetText(groupNames[group.key])
 			caption.name:ClearAllPoints()
 			caption.name:SetPoint("TOPLEFT", content, "TOPLEFT", 8, -(y + 4))
-			caption.sub:SetText(group.group == "sellAtAuction" and ("+" .. Style.GoldText(bags.sellAtAuctionGain)) or #group.items)
+			caption.sub:SetText(group.copper and Style.GoldText(group.copper) or "")
 			caption.sub:ClearAllPoints()
-			caption.sub:SetPoint("TOPLEFT", caption.name, "BOTTOMLEFT", 0, -2)
+			caption.sub:SetPoint("LEFT", caption.name, "RIGHT", 8, 0)
 			caption.name:Show()
 			caption.sub:Show()
+			y = y + 4 + 26
+			-- A line of icons is as high as its most wrapped word.
+			local lineTop, lineLines = y, 1
 			for itemIndex, item in ipairs(group.items) do
+				local column = (itemIndex - 1) % perLine
+				if column == 0 and itemIndex > 1 then
+					lineTop = lineTop + bagIconSize + 4 + lineLines * 18 + bagIconGap
+					lineLines = 1
+				end
 				cellIndex = cellIndex + 1
 				local cell = cellAt(cellIndex)
-				local column, line = (itemIndex - 1) % perLine, math.floor((itemIndex - 1) / perLine)
+				cell.item = item
 				cell:ClearAllPoints()
-				cell:SetPoint("TOPLEFT", content, "TOPLEFT", 8 + captionWidth + column * (bagIconSize + bagIconGap), -(y + 2 + line * (bagIconSize + bagIconGap)))
-				fillCell(cell, item)
+				cell:SetPoint("TOPLEFT", content, "TOPLEFT", 8 + column * (bagCellWidth + bagIconGap), -lineTop)
+				cell.icon:SetIcon(C_Item.GetItemIconByID(item.itemID), item.quality)
+				cell.count:SetText(item.count > 1 and tostring(item.count) or "")
+				cell.ring:SetShown(item.key == pickedKey)
+				cell.label:SetText(item.label or "")
+				Style.SetTextColor(cell.label, item.labelColor or "textDim")
+				lineLines = math.max(lineLines, lineCount(measures.caption, item.label or "", bagCellWidth))
 				cell:Show()
+				if GameTooltip:IsShown() and GameTooltip:GetOwner() == cell then showTooltip(cell) end
 			end
-			local lines = math.ceil(#group.items / perLine)
-			y = y + math.max(bagCaptionHeight, 2 + lines * (bagIconSize + bagIconGap) - bagIconGap + 2) + bagGroupGap
+			y = lineTop + bagIconSize + 4 + lineLines * 18 + bagGroupGap
 		end
-		for index = #groups + 1, #tray.captions do
-			tray.captions[index].name:Hide()
-			tray.captions[index].sub:Hide()
+		for index = #view.groups + 1, #bags.captions do
+			bags.captions[index].name:Hide()
+			bags.captions[index].sub:Hide()
 		end
-		for index = cellIndex + 1, #tray.cells do tray.cells[index]:Hide() end
-		-- Room under the last line for the check that sits over an icon's corner.
-		local contentHeight = #groups > 0 and (y - bagGroupGap + 2) or 0
-		tray.area:SetShown(contentHeight > 0)
-		tray.area:SetContentHeight(contentHeight)
-		-- Closed: at most two lines of icons, the rest scrolls.
-		local maxContent = isOpen and math.max(2 * (bagIconSize + bagIconGap), math.floor(cardHeight * 0.45) - bagTopSpace - bagHeadHeight - 4)
-			or (4 + 2 * (bagIconSize + bagIconGap) - bagIconGap)
-		local height = bagTopSpace + bagHeadHeight + (contentHeight > 0 and (4 + math.min(contentHeight, maxContent)) or 0)
-		tray:SetHeight(height)
-		tray.last = { bags = bags, width = width, cardHeight = cardHeight, isOpen = isOpen, height = height }
-		return height
+		for index = cellIndex + 1, #bags.cells do bags.cells[index]:Hide() end
+		bags.empty:SetShown(#view.groups == 0)
+		bags.area:SetContentHeight(y)
 	end
-	return tray
+	return bags
+end
+
+-- The picked bag item in the Bags view: why it has its tag, and SELL AT to change it (Planner.SetSellingWay).
+local bagWays = { "ah", "vendor", "de", "keep" }
+local bagWayOfTag = { ah = 1, noPrice = 1, vendor = 2, de = 3, use = 4, keep = 4 }
+local function buildBagDetail(card, measures)
+	local panel = CreateFrame("Frame", nil, card)
+	panel:SetPoint("TOPLEFT", 16, -16)
+	panel:SetPoint("BOTTOMRIGHT", -16, 16)
+	panel:Hide()
+	panel.icon = Style.Icon(panel, 44)
+	panel.icon:SetPoint("TOPLEFT")
+	panel.icon:EnableMouse(true)
+	panel.icon:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:SetHyperlink(panel.item.link)
+		GameTooltip:Show()
+	end)
+	panel.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	Planner.SearchItemOnRightClick(panel.icon, function() return panel.item and panel.item.itemID end)
+	panel.name = Style.Wrap(Style.Text(panel, Style.size.title, "text", true), 2)
+	panel.name:SetPoint("LEFT", panel.icon, "RIGHT", 12, 0)
+	panel.why = Style.Wrap(Style.Text(panel, Style.size.body, "text"))
+	panel.why:SetPoint("TOPLEFT", panel.icon, "BOTTOMLEFT", 0, -16)
+	panel.wayCaption = Style.Text(panel, Style.size.caption, "gold", true)
+	panel.wayCaption:SetText("SELL AT")
+	-- A click is drawn now, not after the burst timer.
+	panel.waySwitch = Style.Radios(panel, { "AH", "Vendor", "Disenchant", "Keep" }, function(index)
+		Planner.SetSellingWay(panel.item.itemID, bagWays[index])
+		Planner.RefreshSellMarks()
+		Planner.RefreshWindow()
+	end, 2)
+	panel.wayReset = Style.GlyphButton(panel, "reset", function()
+		Planner.SetSellingWay(panel.item.itemID, nil)
+		Planner.RefreshSellMarks()
+		Planner.RefreshWindow()
+	end)
+	Style.SetTooltip(panel.wayReset, function() return "Back to what the addon picks" end)
+
+	-- item: a Planner.BagsView item; width: the inner width.
+	function panel.Fill(item, width)
+		panel.item = item
+		panel:Show()
+		local itemID = item.itemID
+		panel.icon:SetIcon(C_Item.GetItemIconByID(itemID), item.quality)
+		setQualityName(panel.name, { name = item.name ~= "" and item.name or Planner.ItemName({ itemID = itemID, name = "" }), quality = item.quality })
+		panel.name:SetWidth(width - 44 - 12)
+		local kind, text = bagItemWhy(item)
+		panel.why:SetText(text or "")
+		panel.why:SetWidth(width)
+		Style.SetTextColor(panel.why, kind and Planner.TagColorName(kind) or "textDim")
+		local whyHeight = text and lineCount(measures.body, text, width) * 20 or 0
+		panel.wayCaption:ClearAllPoints()
+		panel.wayCaption:SetPoint("TOPLEFT", panel.icon, "BOTTOMLEFT", 0, -(16 + whyHeight + 20))
+		panel.waySwitch:ClearAllPoints()
+		panel.waySwitch:SetPoint("TOPLEFT", panel.wayCaption, "BOTTOMLEFT", 0, -6)
+		panel.waySwitch:SetWidth(width)
+		-- What a plan, a profession or your consumables keep has no other way; Alt-click on it in the bags unlocks it.
+		local reason = Planner.KeepReason(itemID)
+		local keptText = reason and not reason.isOwn and ("Keep: " .. reason.text) or (kind == "keep" and not reason) and text or nil
+		local isAllBound = Planner.SellingIsBound(itemID)
+		local disenchantOff = not select(2, Planner.DisenchantValue(itemID)) and "Cannot be disenchanted"
+			or not Planner.IsDisenchantCounted() and "Count disenchanting is off in the Professions settings"
+			or not Planner.CanDisenchant(itemID, isAllBound) and "Soulbound: disenchant it on a character with Enchanting" or nil
+		panel.waySwitch:SetOff(1, keptText or isAllBound and "Soulbound: cannot be sold at AH" or nil)
+		panel.waySwitch:SetOff(2, keptText or Planner.VendorSellPrice(itemID) == 0 and "No vendor buys it" or nil)
+		panel.waySwitch:SetOff(3, keptText or disenchantOff)
+		panel.waySwitch:SetOff(4, keptText)
+		local ownWay = not keptText and (Planner.NeverSellIDs()[itemID] and "keep" or Planner.SellingOwnWay(itemID)) or nil
+		panel.waySwitch:Select(ownWay and ({ ah = 1, vendor = 2, de = 3, keep = 4 })[ownWay] or bagWayOfTag[item.tag])
+		panel.wayReset:SetShown(ownWay ~= nil)
+		panel.wayReset:ClearAllPoints()
+		panel.wayReset:SetPoint("RIGHT", panel.wayCaption, "LEFT", width, 0)
+	end
+	return panel
 end
 
 -- A row's Post or Cancel button: a left-click does the row's Next, a right-click searches AH like the row; its hover
@@ -536,7 +569,7 @@ local function buildList(card, actions, measures)
 		Planner.SetSellingListHeld(false)
 		layout.widest = nil
 	end)
-	list.switch = Style.Segment(list, { "To sell", "Stats" }, function(index) actions.ShowSold(index == 2) end)
+	list.switch = Style.Segment(list, { "To sell", "Bags", "Stats" }, function(index) actions.ShowView(({ "sell", "bags", "stats" })[index]) end)
 	list.switch:SetPoint("TOPLEFT")
 	local topY = switchHeight + 8
 
@@ -547,14 +580,12 @@ local function buildList(card, actions, measures)
 	list.scrollArea = CreateFrame("Frame", nil, list)
 	-- The column heads sit over the list, outside its scroll, so they stay while the rows scroll.
 	list.scrollArea:SetPoint("TOPLEFT", 0, -(topY + tableHeadHeight))
-	list.bags = buildBagTray(list, actions, measures)
-	list.scrollArea:SetPoint("BOTTOMRIGHT", list.bags, "TOPRIGHT")
+	list.scrollArea:SetPoint("BOTTOMRIGHT")
+	list.bagsView = buildBagsView(list, actions, measures, topY)
 
 	local cellNames = { "bags", "listed", "next", "price" }
 	local cellHeads = { bags = "Bags", listed = "Listed", next = "Action", price = "Price" }
-	local groupNames = { post = "TO POST", cancel = "TO CANCEL", disenchant = "TO DISENCHANT", listed = "LISTED", offAuction = "NOT AT AH", hidden = "HIDDEN" }
-	-- Folded groups (closed at first): a click on the head opens them; NOT AT AH shows its first icons while closed.
-	local foldable = { offAuction = true, hidden = true }
+	local groupNames = { post = "TO POST", disenchant = "TO DISENCHANT", onAuction = "ON AH" }
 	-- A second after the mouse leaves the table (its heads, rows, gaps and scroll bar), the rows take their new order.
 	-- The scroll bar and the gaps have no OnLeave of ours, so the check looks again while the mouse is still there.
 	local function releaseHold()
@@ -602,17 +633,13 @@ local function buildList(card, actions, measures)
 		row.statusGlyph:SetPoint("LEFT", 9, 0)
 		row.dash = Style.Text(row, Style.size.body, "faint")
 		row.dash:SetText("–")
-		-- A group's head: its name, the count, the note on the right, and the Hidden group's chevron.
+		-- A group's head: its name, the count and the note on the right.
 		row.groupName = Style.Text(row, Style.size.caption, "gold", true)
 		row.groupCount = Style.Text(row, Style.size.caption, "textDim")
 		row.groupNote = Style.Text(row, Style.size.caption, "textDim")
-		row.groupGlyph = Style.Glyph(row, "chevron", 12, "textDim")
-		row.groupIcons = {}
 		row.line = Style.Hairline(row, Style.tableLine.row)
 		row.line:SetPoint("BOTTOMLEFT")
 		row.line:SetPoint("BOTTOMRIGHT")
-		-- A hidden row's way back.
-		row.showAgain = Style.Button(row, "Show again", "quiet", function(self) Planner.SetSellingHidden(self:GetParent().data.row.itemID, false) end, nil, 28)
 		row.stateGlyph = Style.Glyph(row, "check", 14, "green")
 		-- The spinner turns while a post or cancel waits; an animation, no OnUpdate.
 		row.spin = row.stateGlyph:CreateAnimationGroup()
@@ -626,10 +653,7 @@ local function buildList(card, actions, measures)
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 		function row.onClick(self, button)
 			local data = self.data
-			if data.kind == "group" then
-				if foldable[data.group] and button == "LeftButton" then actions.ToggleGroup(data.group) end
-				return
-			end
+			if data.kind == "group" then return end
 			local item = data.row
 			if not item then return end
 			if button == "RightButton" then
@@ -674,15 +698,13 @@ local function buildList(card, actions, measures)
 		local isCalm = item ~= nil and item.nextKind == nil
 		row.wash:SetShown(item ~= nil and item.isPicked)
 		row.wash:SetColor("gold", 0.12)
-		row.tint:SetShown(item ~= nil and not item.isHidden and not item.isPicked and statusOf(item) == "green")
+		row.tint:SetShown(item ~= nil and not item.isPicked and statusOf(item) == "green")
 		row:EnableMouse(not isHeader)
 		row.icon:SetShown(item ~= nil)
-		Planner.DrawSellMark(row, row.icon, item and not item.isHidden and item.mark or nil, false, true)
+		Planner.DrawSellMark(row, row.icon, item and item.mark or nil, false, true)
 		row.line:SetShown(not isGroup)
 		row.line:SetColorTexture(1, 1, 1, isHeader and Style.tableLine.head or Style.tableLine.row)
-		for _, region in ipairs({ row.groupName, row.groupCount, row.groupNote, row.groupGlyph }) do region:SetShown(isGroup) end
-		for _, groupIcon in ipairs(row.groupIcons) do groupIcon:Hide() end
-		row.showAgain:SetShown(item ~= nil and item.isHidden)
+		for _, region in ipairs({ row.groupName, row.groupCount, row.groupNote }) do region:SetShown(isGroup) end
 		-- The glow belongs to its item: a frame that shows another one, or a head, drops it.
 		local itemID = item and item.itemID
 		-- A hidden frame stops its animation without OnFinished: a glow that does not play is hidden.
@@ -698,35 +720,8 @@ local function buildList(card, actions, measures)
 			if row.headGlyph then row.headGlyph:Hide() end
 			row.spin:Stop()
 			local x = 8
-			row.groupGlyph:SetShown(foldable[data.group] == true)
-			if foldable[data.group] then
-				row.groupGlyph:ClearAllPoints()
-				row.groupGlyph:SetPoint("LEFT", row, "BOTTOMLEFT", 8, 13)
-				row.groupGlyph:SetRotation(data.isOpen and 0 or math.pi / 2)
-				x = 26
-			end
 			-- Only TO POST is gold: the rows to act on. The rest wait for you or need nothing.
 			Style.SetTextColor(row.groupName, data.group == "post" and "gold" or "textDim")
-			local iconRight = -rowEdge
-			for index, iconItem in ipairs(data.icons or {}) do
-				local groupIcon = row.groupIcons[index]
-				if not groupIcon then
-					groupIcon = Style.Icon(row, groupIconSize)
-					groupIcon:EnableMouse(true)
-					groupIcon:SetScript("OnEnter", function(self) showItemTooltip(self, self.itemID) end)
-					groupIcon:SetScript("OnLeave", function() GameTooltip:Hide() end)
-					-- Right-click searches AH, a left-click opens the group like its head.
-					Planner.SearchItemOnRightClick(groupIcon)
-					groupIcon:HookScript("OnMouseUp", function(_, button) if button == "LeftButton" then actions.ToggleGroup("offAuction") end end)
-					row.groupIcons[index] = groupIcon
-				end
-				groupIcon.itemID = iconItem.itemID
-				groupIcon:SetIcon(C_Item.GetItemIconByID(iconItem.itemID), iconItem.quality)
-				groupIcon:ClearAllPoints()
-				groupIcon:SetPoint("RIGHT", row, "BOTTOMRIGHT", iconRight, 13)
-				groupIcon:Show()
-				iconRight = iconRight - groupIconSize - 4
-			end
 			row.groupName:SetText(groupNames[data.group])
 			row.groupName:ClearAllPoints()
 			row.groupName:SetPoint("LEFT", row, "BOTTOMLEFT", x, 13)
@@ -753,7 +748,7 @@ local function buildList(card, actions, measures)
 		if item and item.ahCount > 0 and item.endsAt and not layout.isListedShort then listedText = listedText .. Style.Colorize("faint", " · " .. timeLeftText(item.endsAt)) end
 		local nextText = faintDash
 		local actionKind, actionText, actionGlyph, actionColor = actionChipOf(item)
-		if item and not item.isHidden and item.rowAction == "post" and item.postCount == 0 then
+		if item and item.rowAction == "post" and item.postCount == 0 then
 			nextText = Style.Colorize("faint", "None")
 		elseif item and not actionKind and item.nextKind == "disenchant" then
 			nextText = Style.Colorize("sellDisenchant", "Disenchant")
@@ -779,8 +774,7 @@ local function buildList(card, actions, measures)
 			row.actionButton:ClearAllPoints()
 			row.actionButton:SetPoint("RIGHT", row, "TOPRIGHT", columns.next.right, centerY)
 		end
-		if stateText or isChip or (item and item.isHidden) then cells.next:Hide() end
-		if item and item.isHidden then stateText = nil end
+		if stateText or isChip then cells.next:Hide() end
 		row.state:SetShown(stateText ~= nil)
 		row.stateGlyph:SetShown(stateText ~= nil)
 		if stateText then
@@ -799,12 +793,6 @@ local function buildList(card, actions, measures)
 		else
 			row.spin:Stop()
 		end
-		if item and item.isHidden then
-			row.showAgain:SetWidth(textWidth(measures.body, "Show again") + 28)
-			row.showAgain:ClearAllPoints()
-			row.showAgain:SetPoint("RIGHT", row, "TOPRIGHT", -rowEdge, centerY)
-			for _, name in ipairs({ "next", "price" }) do cells[name]:Hide() end
-		end
 		-- Status: a pill with its glyph, the undercut amount inside it, always in its own column.
 		local statusLeft = columns.status.right - columns.status.width
 		local textX = 8 + iconSize + 10
@@ -814,16 +802,16 @@ local function buildList(card, actions, measures)
 			row.statusHead:ClearAllPoints()
 			row.statusHead:SetPoint("LEFT", row, "TOPRIGHT", statusLeft, centerY)
 		end
-		local statusKind = item and not item.isHidden and setStatusPill(row.status, row.statusGlyph, item) or nil
+		local statusKind = item and setStatusPill(row.status, row.statusGlyph, item) or nil
 		row.status:SetShown(statusKind ~= nil)
-		row.dash:SetShown(item ~= nil and not item.isHidden and statusKind == nil)
+		row.dash:SetShown(item ~= nil and statusKind == nil)
 		local function placeStatus(region, x)
 			region:ClearAllPoints()
 			region:SetPoint("LEFT", row, "TOPRIGHT", statusLeft + x, centerY)
 		end
 		if statusKind then
 			placeStatus(row.status, 0)
-		elseif item and not item.isHidden then
+		elseif item then
 			placeStatus(row.dash, 2)
 		end
 		row.name:ClearAllPoints()
@@ -839,7 +827,7 @@ local function buildList(card, actions, measures)
 		end
 		row.name:Show()
 		local changedAt = Planner.sellingChangedAt[item.itemID]
-		if changedAt and not item.isHidden and glowShown[item.itemID] ~= changedAt and GetTime() - changedAt < glowWindowSeconds then
+		if changedAt and glowShown[item.itemID] ~= changedAt and GetTime() - changedAt < glowWindowSeconds then
 			glowShown[item.itemID] = changedAt
 			row.glowFade:Stop()
 			row.glow:Show()
@@ -850,7 +838,6 @@ local function buildList(card, actions, measures)
 		row.icon:SetPoint("LEFT", row, "TOPLEFT", 8, centerY)
 		row.name:SetFontObject(Style.FontObject(tableNameSize))
 		setQualityName(row.name, item)
-		if item.isHidden then Style.SetTextColor(row.name, "textDim") end
 		local isLoss = isLossAtAuction(item)
 		row.name:SetWidth(math.min(data.nameWidth, layout.nameRight - textX - (isLoss and lossGlyphRoom or 0)))
 		row.name:SetPoint("LEFT", row, "TOPLEFT", textX, centerY)
@@ -875,8 +862,8 @@ local function buildList(card, actions, measures)
 	list.tableHead:SetPoint("BOTTOMLEFT", list.scrollBox, "TOPLEFT")
 	list.tableHead:SetPoint("BOTTOMRIGHT", list.scrollBox, "TOPRIGHT")
 
-	-- selling: Planner.SellingRows; width: the list's width; openGroups: the folded groups the player opened.
-	function list.Fill(selling, width, openGroups)
+	-- selling: Planner.SellingRows; width: the list's width.
+	function list.Fill(selling, width)
 		local rowWidth = width - scrollSpace
 		local function columnWidth(head, sample)
 			return math.max(textWidth(measures.caption, head), textWidth(measures.body, sample))
@@ -942,29 +929,22 @@ local function buildList(card, actions, measures)
 		fillRow(list.tableHead, { kind = "header", key = "header", height = tableHeadHeight })
 		local rows, signatureParts = {}, {}
 		-- TO POST counts the rows still to post (a posted row stays in it, green); the others count their rows.
-		local groupCounts, groupIcons, postLeft = {}, {}, 0
+		local groupCounts, postLeft = {}, 0
 		for _, row in ipairs(selling.rows) do
 			groupCounts[row.group] = (groupCounts[row.group] or 0) + 1
 			if row.group == "post" and row.nextKind == "post" then postLeft = postLeft + 1 end
-			groupIcons[row.group] = groupIcons[row.group] or {}
-			if #groupIcons[row.group] < maxGroupIcons then table.insert(groupIcons[row.group], { itemID = row.itemID, quality = row.quality }) end
 		end
 		local lastGroup
 		for _, row in ipairs(selling.rows) do
-			local isOpen = not foldable[row.group] or openGroups[row.group] == true
 			if row.group ~= lastGroup then
 				lastGroup = row.group
 				local countText = row.group == "post" and tostring(postLeft) or tostring(groupCounts[row.group])
-				local icons = row.group == "offAuction" and not isOpen and groupIcons[row.group] or nil
-				rows[#rows + 1] = { kind = "group", key = "group:" .. row.group, group = row.group, countText = countText, height = groupHeight,
-					note = row.group == "hidden" and "not checked" or nil, isOpen = isOpen, icons = icons }
-				signatureParts[#signatureParts + 1] = row.group .. tostring(isOpen)
+				rows[#rows + 1] = { kind = "group", key = "group:" .. row.group, group = row.group, countText = countText, height = groupHeight }
+				signatureParts[#signatureParts + 1] = row.group
 			end
-			if isOpen then
-				-- Every item row has one height: a long name ends in "...", never wraps.
-				rows[#rows + 1] = { kind = "item", key = row.itemID, row = row, nameWidth = textWidth(measures.tableName, row.name), height = itemRowHeight }
-				signatureParts[#signatureParts + 1] = row.itemID
-			end
+			-- Every item row has one height: a long name ends in "...", never wraps.
+			rows[#rows + 1] = { kind = "item", key = row.itemID, row = row, nameWidth = textWidth(measures.tableName, row.name), height = itemRowHeight }
+			signatureParts[#signatureParts + 1] = row.itemID
 		end
 		Style.ShowListData(list.scrollBox, table.concat(signatureParts, ","), rows, function() return CreateDataProvider(rows) end, fillRow)
 	end
@@ -1001,7 +981,7 @@ local function buildList(card, actions, measures)
 		head.arrow = Style.Glyph(head, "arrow", 12, "gold")
 		head:SetScript("OnClick", function()
 			if sortKey == key then isAscending = not isAscending else sortKey, isAscending = key, key == "name" end
-			actions.ShowSold(true)
+			actions.ShowView("stats")
 		end)
 		list.heads[key] = head
 	end
@@ -1188,16 +1168,16 @@ local function buildList(card, actions, measures)
 			.. Planner.auctionResultsVersion, rows, function() return CreateDataProvider(rows) end, fillStatRow)
 	end
 
-	-- isSold: the Stats view instead of your items and the bag tray.
-	function list.ShowView(isSold)
-		if list.isSold == isSold then return end
-		list.isSold = isSold
-		list.switch:Select(isSold and 2 or 1)
-		list.bags:SetShown(not isSold)
-		list.scrollArea:SetShown(not isSold)
-		list.tableHead:SetShown(not isSold)
-		list.soldArea:SetShown(isSold)
-		if not isSold then list.soldEmpty:Hide() end
+	-- mode: "sell" (the table), "bags" (the Bags view) or "stats".
+	function list.ShowView(mode)
+		if list.mode == mode then return end
+		list.mode = mode
+		list.switch:Select(({ sell = 1, bags = 2, stats = 3 })[mode])
+		list.scrollArea:SetShown(mode == "sell")
+		list.tableHead:SetShown(mode == "sell")
+		list.bagsView:SetShown(mode == "bags")
+		list.soldArea:SetShown(mode == "stats")
+		if mode ~= "stats" then list.soldEmpty:Hide() end
 	end
 	return list
 end
@@ -1244,13 +1224,6 @@ local function buildDetail(card, measures)
 	panel.statusGlyph = Style.Glyph(panel.status, "check", 12, "green")
 	panel.statusGlyph:SetPoint("LEFT", 9, 0)
 	panel.checkedAgo = Style.Text(panel, Style.size.caption, "textDim")
-	-- Hide: the item goes to the Hidden group, never checked or posted; its row there shows it again.
-	panel.remove = Style.GlyphButton(panel, "ban", function() Planner.SetSellingHidden(panel.itemID, not (panel.row and panel.row.isHidden)) end)
-	panel.remove:SetPoint("TOPRIGHT", 0, -8)
-	Style.SetTooltip(panel.remove, function()
-		if panel.row and panel.row.isHidden then return "Show again", "Checked and posted again" end
-		return "Hide", "Moves it to Hidden: not checked at AH, not posted"
-	end)
 	panel.area = Style.ScrollArea(panel)
 	panel.area:SetPoint("BOTTOMRIGHT")
 	-- The card moved under the mouse: the count box passes the wheel on for a moment (below).
@@ -1477,11 +1450,10 @@ local function buildDetail(card, measures)
 		panel:Show()
 		panel.icon:SetIcon(C_Item.GetItemIconByID(row.itemID), row.quality)
 		setQualityName(panel.name, row)
-		panel.remove:Show()
-		local nameWidth = width - 44 - 12 - 36
+		local nameWidth = width - 44 - 12
 		local nameHeight = lineCount(measures.title, row.name, nameWidth) > 1 and 2 * 22 + Style.lineSpacing or 22
-		local statusKind = not row.isHidden and setStatusPill(panel.status, panel.statusGlyph, row) or nil
-		local ageText = row.check and not row.isHidden and ("checked " .. checkedAgoText(row.check.at)) or nil
+		local statusKind = setStatusPill(panel.status, panel.statusGlyph, row) or nil
+		local ageText = row.check and ("checked " .. checkedAgoText(row.check.at)) or nil
 		panel.status:SetShown(statusKind ~= nil)
 		panel.checkedAgo:SetShown(ageText ~= nil)
 		panel.checkedAgo:SetText(ageText or "")
@@ -1499,7 +1471,7 @@ local function buildDetail(card, measures)
 				panel.checkedAgo:SetPoint("LEFT", panel.status, "RIGHT", 8, 0)
 				headerHeight = math.max(44, statusTop + 24)
 			else
-				-- Too wide beside the pill (or no pill): the age on its own line, never under the hide glyph.
+				-- Too wide beside the pill (or no pill): the age on its own line.
 				local ageTop = statusTop + (statusKind and 24 + 4 or 4)
 				panel.checkedAgo:SetPoint("TOPLEFT", panel.name, "TOPLEFT", 0, -ageTop)
 				headerHeight = math.max(44, ageTop + 20)
@@ -1673,7 +1645,7 @@ local function buildDetail(card, measures)
 		end
 		-- POST AT, with the price and the count of the next post: every row with a copy AH takes, also one with no price yet
 		-- and one your plans keep.
-		local canPost = not row.isHidden and not row.isPending and (row.rowAction == "post" or (Planner.isAuctionHouseOpen and (row.isOverridden and row.ahShare or row.postable) > 0))
+		local canPost = not row.isPending and (row.rowAction == "post" or (Planner.isAuctionHouseOpen and (row.isOverridden and row.ahShare or row.postable) > 0))
 		-- Override post count sets the count: no count to pick.
 		local canPick = canPost and not row.isOverridden
 		local priceBox = panel.priceBox
@@ -2108,10 +2080,21 @@ end
 
 ----------------------------------------------------------------------------------------------------
 -- Drop an item anywhere on the tab, like a file on a web page: while an item is on the cursor the whole tab says what a
--- drop does. The zone takes the mouse only then, so everything under it stays clickable. A dropped item is added and
--- picked.
+-- drop does. The zone takes the mouse only then, so everything under it stays clickable. A dropped item goes to AH
+-- (your own way, Planner.SetSellingWay) and is picked.
 ----------------------------------------------------------------------------------------------------
-local function buildDropZone(panel)
+-- Why a drop does nothing: "Already in Selling", "Soulbound" or what keeps it ("Keep: in your gear plan", "Keep: Cooking
+-- needs 5"); nil when it goes.
+local function dropOffText(itemID)
+	if Planner.SellingHasRow(itemID) then return "Already in Selling" end
+	if Planner.SellingIsBound(itemID) then return "Soulbound" end
+	local reason = Planner.KeepReason(itemID)
+	if reason and not reason.isOwn then return "Keep: " .. reason.text end
+	local needs, needNames = Planner.SellingProfessionNeeds()
+	if (needs[itemID] or 0) >= (Planner.CountBagItems()[itemID] or 0) and needs[itemID] then return "Keep: " .. needNames[itemID] .. " needs " .. needs[itemID] end
+end
+
+local function buildDropZone(panel, actions)
 	local zone = CreateFrame("Button", nil, panel)
 	zone:SetAllPoints(panel)
 	zone:SetFrameLevel(panel:GetFrameLevel() + 60)
@@ -2127,10 +2110,10 @@ local function buildDropZone(panel)
 		local isOn = kind == "item" and itemID ~= nil and not InCombatLockdown() and panel:IsVisible()
 		zone:SetShown(isOn)
 		if not isOn then return end
-		local hasRow, isBound = Planner.SellingHasRow(itemID), Planner.SellingIsBound(itemID)
-		zone.text:SetText(hasRow and "Already in Selling" or isBound and "Soulbound" or ("Drop to add " .. (Planner.LinkName(itemLink) or Planner.ItemName({ itemID = itemID, name = "" }))))
-		Style.SetTextColor(zone.text, (hasRow or isBound) and "textDim" or "gold")
-		zone.plus:SetShown(not (hasRow or isBound))
+		local offText = dropOffText(itemID)
+		zone.text:SetText(offText or ("Drop to sell " .. (Planner.LinkName(itemLink) or Planner.ItemName({ itemID = itemID, name = "" })) .. " at AH"))
+		Style.SetTextColor(zone.text, offText and "textDim" or "gold")
+		zone.plus:SetShown(offText == nil)
 	end
 	-- The cursor is watched only while the tab is on screen.
 	panel:HookScript("OnShow", function() zone:RegisterEvent("CURSOR_CHANGED") end)
@@ -2144,11 +2127,12 @@ local function buildDropZone(panel)
 		local kind, itemID = GetCursorInfo()
 		ClearCursor()
 		zone:Hide()
-		if kind ~= "item" or not itemID or Planner.SellingHasRow(itemID) or Planner.SellingIsBound(itemID) then return end
-		Planner.SellingTrack(itemID, true)
-		-- With its row, so a pick can search it.
+		if kind ~= "item" or not itemID or dropOffText(itemID) then return end
+		Planner.SetSellingWay(itemID, "ah")
+		Planner.RefreshSellMarks()
+		-- With its row, so a pick can search it; the table shows it, also when the drop came on Bags or Stats.
 		Planner.SellingPick(itemID)
-		Planner.RefreshWindow()
+		actions.ShowView("sell")
 	end
 	zone:SetScript("OnReceiveDrag", drop)
 	zone:SetScript("OnMouseUp", drop)
@@ -2166,14 +2150,16 @@ function Planner.BuildSellingTab(panel)
 		measures[name]:Hide()
 	end
 	local actions = {}
-	local isSoldView, openGroups = false, {}
+	-- The left card's view, for this visit of the tab, and the item picked in the Bags view.
+	local listMode, bagPickKey, bagPick = "sell", nil, nil
 	local listCard, detailCard = Style.Card(panel), Style.Card(panel)
 	listCard:SetPoint("TOPLEFT")
 	detailCard:SetPoint("TOPLEFT", listCard, "TOPRIGHT", gap, 0)
 	detailCard:SetPoint("TOPRIGHT")
 	local list = buildList(listCard, actions, measures)
 	local detail = buildDetail(detailCard, measures)
-	local message = Style.Text(detailCard, Style.size.body, "textDim")
+	local bagDetail = buildBagDetail(detailCard, measures)
+	local message = Style.Wrap(Style.Text(detailCard, Style.size.body, "textDim"))
 	message:SetPoint("TOPLEFT", 16, -16)
 	message:SetText("Nothing to sell")
 
@@ -2336,7 +2322,8 @@ function Planner.BuildSellingTab(panel)
 		-- At an open vendor the right card shows what goes, while any bag item has a V.
 		local sale = Planner.isMerchantOpen and Planner.VendorSale()
 		local isVendor = sale and (#sale.toVendor > 0 or #sale.gear > 0)
-		local hasFooter = isVendor or #selling.rows > 0
+		-- The Bags view has no footer: its buttons act on what the view does not show.
+		local hasFooter = listMode ~= "bags" and (isVendor or #selling.rows > 0)
 		local isOverrideFooter = hasFooter and not isVendor and Planner.isAuctionHouseOpen and Planner.SellingPostOverride()
 		local footerNow = isOverrideFooter and overrideFooterHeight or footerHeight
 		footer:SetHeight(footerNow)
@@ -2344,17 +2331,38 @@ function Planner.BuildSellingTab(panel)
 		listCard:SetWidth(listWidth)
 		listCard:SetPoint("BOTTOMLEFT", 0, inset)
 		detailCard:SetPoint("BOTTOMRIGHT", 0, inset)
-		list.ShowView(isSoldView)
-		if isSoldView then
+		list.ShowView(listMode)
+		-- The Bags view's pick: its item, while it is still in the bags.
+		local bagItem
+		if listMode == "stats" then
 			list.FillSold(listWidth - 16)
+		elseif listMode == "bags" then
+			-- Its way changed, so it moved to another group: the pick follows the item.
+			local bagsView, sameItem = Planner.BagsView(), nil
+			for _, group in ipairs(bagsView.groups) do
+				for _, item in ipairs(group.items) do
+					if item.key == bagPickKey and not bagItem then bagItem = item end
+					if bagPick and item.itemKey == bagPick.itemKey and not sameItem then sameItem = item end
+				end
+			end
+			bagItem = bagItem or sameItem
+			if bagItem then bagPickKey, bagPick = bagItem.key, bagItem end
+			list.bagsView.Fill(bagsView, listWidth - 16, bagItem and bagPickKey)
 		else
-			list.bags.Fill(selling.BagItems(), listWidth - 16, panel:GetHeight() - inset - 16)
-			list.Fill(selling, listWidth - 16, openGroups)
+			list.Fill(selling, listWidth - 16)
 		end
 		list.watch:SetShown(Planner.isAuctionHouseOpen)
 		if Planner.isAuctionHouseOpen then list.watch:Fill() end
-		message:SetShown(not isVendor and selling.picked == nil)
-		if isVendor then
+		local isBagCard = listMode == "bags"
+		message:SetText(isBagCard and "Pick an item to see why it has its tag, and to change it" or "Nothing to sell")
+		message:SetWidth(detailWidth - 32)
+		message:SetShown(isBagCard and bagItem == nil or not isBagCard and not isVendor and selling.picked == nil)
+		bagDetail:SetShown(bagItem ~= nil)
+		if bagItem then bagDetail.Fill(bagItem, detailWidth - 32) end
+		if isBagCard then
+			detail:Hide()
+			vendorList:Hide()
+		elseif isVendor then
 			detail:Hide()
 			vendorList.Fill(sale, detailWidth - 32)
 		else
@@ -2378,20 +2386,20 @@ function Planner.BuildSellingTab(panel)
 		actions.PickRow(row)
 		detail.priceBox:SetFocus()
 	end
-	-- A folded group opens or closes for this visit of the tab.
-	function actions.ToggleGroup(group)
-		openGroups[group] = not openGroups[group]
-		refresh()
-	end
 	actions.Refresh = function() refresh() end
-	function actions.ShowSold(isSold)
-		isSoldView = isSold
+	function actions.ShowView(mode)
+		listMode = mode
 		refresh()
 	end
-	buildDropZone(panel)
+	-- A pick in the Bags view redraws only this tab, now.
+	function actions.PickBagItem(key)
+		bagPickKey, bagPick = key, nil
+		refresh()
+	end
+	buildDropZone(panel, actions)
 	-- The switch lasts one visit of the tab (spec/selling.md).
 	panel:HookScript("OnHide", function()
-		isSoldView, openGroups = false, {}
+		listMode, bagPickKey, bagPick = "sell", nil, nil
 	end)
 
 	return function()

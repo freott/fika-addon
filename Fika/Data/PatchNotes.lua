@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.280.0", date = "2026-12-26", entries = {
+		{ title = "One AH list", author = "Fredrik", text = "Selling shows every AH item from your bags in one list, and a new Bags view shows every bag item by its tag.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.279.0", date = "2026-12-26", entries = {
 		{ title = "Unlock bag items", author = "Fredrik", text = "Consumable and Keep tags in the bags show their color clearly, and Alt-click on a lock now unlocks the item, also one a plan keeps.", addons = { "Fika Planner" } },
 		{ title = "New vendor window", author = "Fredrik", text = "At a vendor every item with a V shows as an icon; click to skip one, Alt-click to keep it, and one button sells the rest.", addons = { "Fika Planner" } },
@@ -98,8 +101,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.261.0", date = "2026-12-23", entries = {
 		{ title = "Warcraft Logs link", author = "Fredrik", text = "Right-click a player's name or your own portrait and pick Copy Warcraft Logs link to copy their logs page.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.260.0", date = "2026-12-23", entries = {
-		{ title = "Upgrades per slot", author = "Fredrik", text = "Upgrades lists your gear slots too, a new sim result is added to the saved ones, and pasting is faster.", addons = { "Fika Planner" } },
 	} },
 }
