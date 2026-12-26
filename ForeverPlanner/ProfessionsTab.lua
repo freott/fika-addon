@@ -73,7 +73,7 @@ local function pathSignature(context, planKey, isStockLeftOut)
 		tostring(settings.includeDropPatterns), tostring(settings.onlyCityTrainers), tostring(settings.skipPriceSpikes), tostring(Planner.DisenchantState()), Planner.WorkingOvertimeRank(), "log:" .. context.skillUpLog,
 		Planner.gameReagentsVersion }
 	parts[#parts + 1] = "goal:" .. (context.goal or "")
-	parts[#parts + 1] = "speed:" .. context.secondCost
+	parts[#parts + 1] = "speed:" .. context.secondCost .. "bought:" .. addCounts(0, context.boughtForPath or {})
 	for name, other in pairs(context.professions or {}) do parts[#parts + 1] = name .. ":" .. other.rank .. ":" .. other.max end
 	for _, locked in ipairs(context.lockedSteps or {}) do parts[#parts + 1] = locked.spellID .. (locked.makesKey or "") .. ":" .. locked.from .. ":" .. locked.to end
 	-- Every path sees the variants your path makes (keptMakes), also the best path.
@@ -212,6 +212,17 @@ function speedPaths.Read(pathContext, planKey, pathSpeed, isOpening)
 		end
 	end
 	return speedSteps, isAllPlanned
+end
+
+-- Your path as Switch to better path compares it: what you bought for it is paid, as in the best path (planContext).
+-- Kept while your path is the same.
+function speedPaths.ToCompare(planContext, pathSteps, steps, bestSteps, isOwn)
+	local compared, crafts = speedPaths.compared, steps[1] and steps[1].plannedCrafts
+	if not (compared and compared.steps == steps and compared.bestSteps == bestSteps and compared.crafts == crafts) then
+		compared = { steps = steps, bestSteps = bestSteps, crafts = crafts, yours = speedPaths.AtPricesNow(planContext, pathSteps, isOwn) }
+		speedPaths.compared = compared
+	end
+	return compared.yours
 end
 
 -- Takes a speed's path as yours, as its button shows it. The one you leave (yourSteps) stays on its button, unless a
@@ -7454,7 +7465,21 @@ function Planner.BuildProfessionsTab(panel)
 		pathContext.boughtReagents = routePlan.boughtReagents
 		Planner.DropDoneSwaps(routePlan, skill)
 		pathContext.lockedSteps = routePlan.swaps
-		local bestSteps = bestPath(pathContext, routePlanKey, "best")
+		local recipeBySpell = {}
+		for _, recipe in ipairs(recipes) do recipeBySpell[recipe.spellID] = recipe end
+		-- The best path is planned with what you bought for yours as paid; your path's own money still counts it.
+		local planContext = pathContext
+		local function readBought()
+			local boughtForPath = Planner.BoughtForPath(routePlan.pathSteps, recipeBySpell, ownership)
+			planContext = pathContext
+			if boughtForPath then
+				planContext = {}
+				for key, value in pairs(pathContext) do planContext[key] = value end
+				planContext.boughtForPath, planContext.pathReads = boughtForPath, {}
+			end
+		end
+		readBought()
+		local bestSteps = bestPath(planContext, routePlanKey, "best")
 		if #routePlan.pathSteps == 0 then
 			Planner.SavePath(routePlan, bestSteps)
 			routePlan.isNewPath = not routePlan.speed or nil
@@ -7474,21 +7499,21 @@ function Planner.BuildProfessionsTab(panel)
 				if better then
 					speedPaths.Pick(routePlan, better, bestSteps, true, routePlanKey .. routeData.name)
 					readRoutePlan()
-					bestSteps = bestPath(pathContext, routePlanKey, "best")
+					readBought()
+					bestSteps = bestPath(planContext, routePlanKey, "best")
 				end
 				speedSteps = speedPaths.Read(pathContext, routePlanKey, pathSpeed, false)
 			end
 		end
 		-- Each swap in the foot's menu: what it costs against the path with only the other swaps.
-		local swaps, recipeBySpell = {}, {}
-		for _, recipe in ipairs(recipes) do recipeBySpell[recipe.spellID] = recipe end
+		local swaps = {}
 		for index, swap in ipairs(routePlan.swaps or {}) do
 			local otherSwaps = {}
 			for otherIndex, other in ipairs(routePlan.swaps) do
 				if otherIndex ~= index then otherSwaps[#otherSwaps + 1] = other end
 			end
-			pathContext.lockedSteps = otherSwaps
-			local withoutSteps = bestPath(pathContext, routePlanKey, "without swap " .. index)
+			planContext.lockedSteps = otherSwaps
+			local withoutSteps = bestPath(planContext, routePlanKey, "without swap " .. index)
 			swaps[#swaps + 1] = { swap = swap, recipe = recipeBySpell[swap.spellID], replaced = recipeBySpell[swap.replacedSpellID],
 				cost = Planner.PathCost(bestSteps, skill) - Planner.PathCost(withoutSteps, skill) }
 		end
@@ -7698,16 +7723,20 @@ function Planner.BuildProfessionsTab(panel)
 			unpaidMakes = Planner.UnpaidMakes(pathContext, openStep)
 		end
 		local bestChanges, changesGain = Planner.PathChanges(steps, bestSteps, skill), 0
+		local comparedSteps = steps
+		if planContext ~= pathContext and #bestChanges > 0 then
+			comparedSteps = speedPaths.ToCompare(planContext, routePlan.pathSteps, steps, bestSteps, routePlanKey == "self")
+			bestChanges = Planner.PathChanges(comparedSteps, bestSteps, skill)
+		end
 		local hasUnpricedChange = false
 		for _, change in ipairs(bestChanges) do
 			changesGain = changesGain + (change.gain or 0)
 			hasUnpricedChange = hasUnpricedChange or change.best.money.unpriced ~= nil
 		end
-		-- Switch to better path: shows when the planner's score is at least 1s better, and it saves a minute or gold. Not
-		-- to a step without a price: its gold is not known.
-		local minGain = 100
-		local bestGain = #bestChanges > 0 and not hasUnpricedChange and bestSteps.score + minGain <= steps.score
-			and Planner.PathGainText(steps.seconds - bestSteps.seconds, steps.cost - bestSteps.cost) or nil
+		-- Switch to better path: shows when the planner's score is better by an amount to choose by, and it earns that much
+		-- more or saves a minute. Not to a step without a price: its gold is not known.
+		local bestGain = #bestChanges > 0 and not hasUnpricedChange and bestSteps.score + Planner.smallGold <= comparedSteps.score
+			and Planner.PathGainText(comparedSteps.seconds - bestSteps.seconds, comparedSteps.cost - bestSteps.cost) or nil
 		-- Settings never change your path: where it uses a recipe they leave out, Update path shows, whatever it costs.
 		local followGain
 		for _, change in ipairs(bestChanges) do
@@ -7715,7 +7744,7 @@ function Planner.BuildProfessionsTab(panel)
 			change.reason = broken and settingsBreakText(broken)
 			if broken then followGain = changesGain end
 		end
-		current.isYoursKept = not followGain and steps.score <= bestSteps.score + minGain
+		current.isYoursKept = not followGain and not bestGain
 
 		local blacklistedRecipes, changedRecipes = {}, {}
 		for _, recipe in ipairs(recipes or {}) do

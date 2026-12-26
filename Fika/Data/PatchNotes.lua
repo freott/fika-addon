@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.283.1", date = "2026-12-26", entries = {
+		{ title = "Better path after buying", author = "Fredrik", text = "Switch to better path no longer asks you to drop recipes and materials you already bought, or for less than 0.20g.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.283.0", date = "2026-12-26", entries = {
 		{ title = "Paths chosen by profit", author = "Fredrik", text = "Skill up now picks the path with the most profit, AH sales counted, its buttons show that profit, and a button that is no better than another is hidden.", addons = { "Fika Planner" } },
 	} },
@@ -98,8 +101,5 @@ fika.patchNotes = {
 	{ version = "3.263.0", date = "2026-12-24", entries = {
 		{ title = "Post any item", author = "Fredrik", text = "In Selling you can post any item at once: check it with a click, type your own price, and see which plan keeps copies.", addons = { "Fika Planner" } },
 		{ title = "None on AH fix", author = "Fredrik", text = "Listed gear crafts no longer show \"None on AH\" after an AH scan.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.262.1", date = "2026-12-23", entries = {
-		{ title = "Goal change freeze", author = "Fredrik", text = "Changing the goal or buying at AH no longer freezes the game, and bags count as single items in the AH counts.", addons = { "Fika Planner" } },
 	} },
 }

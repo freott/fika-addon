@@ -16,10 +16,11 @@ function Planner.CraftTimeChangeText(seconds)
 	return seconds < 0 and Style.Colorize("green", "-" .. Planner.CraftTimeText(-seconds)) or Style.Colorize("amber", "+" .. Planner.CraftTimeText(seconds))
 end
 
--- What a better path gives: gold from 0.10g on, else craft time from a minute on, else gold; nil when it gives neither.
+-- What a better path gives: gold from 0.20g on, else craft time from a minute on; nil for less, too little to choose by.
+Planner.smallGold = 2000
 function Planner.PathGainText(seconds, cost)
-	if seconds >= 60 and cost < 1000 then return Planner.CraftTimeText(seconds) .. " faster" end
-	return cost >= 100 and Style.GoldText(cost, "plain") .. " more profit" or nil
+	if cost >= Planner.smallGold then return Style.GoldText(cost, "plain") .. " more profit" end
+	return seconds >= 60 and Planner.CraftTimeText(seconds) .. " faster" or nil
 end
 
 -- A path's numbers for its button: { seconds, cost, isUnpriced }. ranksCost: what the ranks cost, the same for every path.
@@ -30,7 +31,7 @@ end
 -- Whether a path is as good as another: not slower and not less profit, but for a difference too small to choose by (a
 -- minute or 5% of the time, 0.20g). One that lacks a price never is as good as one that has them all.
 local function isAsGood(path, other)
-	return (other.isUnpriced or not path.isUnpriced) and path.seconds <= other.seconds + math.max(60, other.seconds * 0.05) and path.cost <= other.cost + 2000
+	return (other.isUnpriced or not path.isUnpriced) and path.seconds <= other.seconds + math.max(60, other.seconds * 0.05) and path.cost <= other.cost + Planner.smallGold
 end
 -- As good, and the other is not, or it is behind in one and ahead in none.
 local function isBetter(path, other)

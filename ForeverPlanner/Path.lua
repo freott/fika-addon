@@ -161,8 +161,10 @@ end
 
 -- What one owned item counts at: the ones you bought at what you paid, so a buy at the planned price leaves the plan's
 -- money as it was; the rest at saleEach.
-local function ownedValue(itemID, have, saleEach)
+-- Bought ones count as nothing when they are paid for your path (context.boughtForPath, see Planner.BoughtForPath).
+local function ownedValue(itemID, have, saleEach, context)
 	local paid, found = Planner.BoughtPaid(itemID, have)
+	if context.boughtForPath and context.boughtForPath[itemID] then paid = 0 end
 	return (paid + (have - found) * saleEach) / have
 end
 
@@ -171,8 +173,35 @@ end
 local function toolCost(recipe, context)
 	local tool = Planner.CampTool(recipe)
 	if not tool then return 0 end
+	if context.boughtForPath and context.boughtForPath[tool.itemID] then return 0 end
 	if Planner.HaveCount(context.stock, tool.itemID) > 0 then return (Planner.SaleValue(tool.itemID)) end
 	return (Planner.ItemAuctionPrice(tool.itemID))
+end
+
+-- What you hold and paid for that your saved path uses, as a set of item ids: its patterns, reagents (also of what it
+-- makes for itself) and camp tools. Nil for nothing. As context.boughtForPath they cost nothing, so no other path looks
+-- better for dropping them.
+function Planner.BoughtForPath(pathSteps, recipeBySpell, stock)
+	local bought
+	local function add(itemID, isTool)
+		local have = itemID and Planner.HaveCount(stock, itemID) or 0
+		if have > 0 and (isTool or select(2, Planner.BoughtPaid(itemID, have)) > 0) then
+			bought = bought or {}
+			bought[itemID] = 1
+		end
+	end
+	local function addRecipe(recipe)
+		if not recipe then return end
+		add(recipe.patternItemID)
+		for _, reagent in ipairs(recipe.reagents) do add(reagent.itemID) end
+		local tool = Planner.CampTool(recipe)
+		if tool then add(tool.itemID, true) end
+	end
+	for _, saved in ipairs(pathSteps) do
+		addRecipe(recipeBySpell[saved.spellID])
+		for makerSpellID in (saved.makesKey or ""):gmatch("%d+") do addRecipe(recipeBySpell[tonumber(makerSpellID)]) end
+	end
+	return bought
 end
 
 -- What learning a recipe still costs: nothing when you know it, what you paid for a pattern you hold (nothing for a
@@ -181,6 +210,7 @@ end
 local function learnCost(recipe, context)
 	if isRecipeKnown(recipe, context) then return 0 end
 	if recipe.patternItemID and Planner.HaveCount(context.stock, recipe.patternItemID) > 0 then
+		if context.boughtForPath and context.boughtForPath[recipe.patternItemID] then return 0 end
 		return (Planner.BoughtPaid(recipe.patternItemID, 1))
 	end
 	if recipe.learn == "ah" then return (Planner.ItemAuctionPrice(recipe.patternItemID)) end
@@ -229,7 +259,7 @@ local function reagentRead(reagent, context, reads)
 	if not read then
 		local have = Planner.HaveCount(context.stock, reagent.itemID)
 		read = { have = have, buyPrice = Planner.BuyPrice(reagent.itemID, reagent.vendor, reagent.vendorPrice) or false,
-			ownValue = have > 0 and ownedValue(reagent.itemID, have, Planner.SaleValue(reagent.itemID) or 0) or 0 }
+			ownValue = have > 0 and ownedValue(reagent.itemID, have, Planner.SaleValue(reagent.itemID) or 0, context) or 0 }
 		reads.reagents[reagent.itemID] = read
 	end
 	return read
