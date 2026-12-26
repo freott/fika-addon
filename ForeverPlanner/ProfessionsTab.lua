@@ -214,15 +214,16 @@ function speedPaths.Read(pathContext, planKey, pathSpeed, isOpening)
 	return speedSteps, isAllPlanned
 end
 
--- Your path as Switch to better path compares it: what you bought for it is paid, as in the best path (planContext).
--- Kept while your path is the same.
-function speedPaths.ToCompare(planContext, pathSteps, steps, bestSteps, isOwn)
-	local compared, crafts = speedPaths.compared, steps[1] and steps[1].plannedCrafts
-	if not (compared and compared.steps == steps and compared.bestSteps == bestSteps and compared.crafts == crafts) then
-		compared = { steps = steps, bestSteps = bestSteps, crafts = crafts, yours = speedPaths.AtPricesNow(planContext, pathSteps, isOwn) }
-		speedPaths.compared = compared
+-- A path as Switch to better path and the hidden speed buttons compare it: what you bought for yours is paid, as in the
+-- best path (planContext). Kept per saved path (pathSteps) while its shown steps are the same.
+function speedPaths.ToCompare(planContext, pathSteps, steps, isOwn)
+	speedPaths.compared = speedPaths.compared or setmetatable({}, { __mode = "k" })
+	local compared, crafts, bought = speedPaths.compared[steps], steps[1] and steps[1].plannedCrafts, addCounts(0, planContext.boughtForPath)
+	if not (compared and compared.crafts == crafts and compared.bought == bought) then
+		compared = { crafts = crafts, bought = bought, steps = speedPaths.AtPricesNow(planContext, pathSteps, isOwn) }
+		speedPaths.compared[steps] = compared
 	end
-	return compared.yours
+	return compared.steps
 end
 
 -- Takes a speed's path as yours, as its button shows it. The one you leave (yourSteps) stays on its button, unless a
@@ -7725,7 +7726,7 @@ function Planner.BuildProfessionsTab(panel)
 		local bestChanges, changesGain = Planner.PathChanges(steps, bestSteps, skill), 0
 		local comparedSteps = steps
 		if planContext ~= pathContext and #bestChanges > 0 then
-			comparedSteps = speedPaths.ToCompare(planContext, routePlan.pathSteps, steps, bestSteps, routePlanKey == "self")
+			comparedSteps = speedPaths.ToCompare(planContext, routePlan.pathSteps, steps, routePlanKey == "self")
 			bestChanges = Planner.PathChanges(comparedSteps, bestSteps, skill)
 		end
 		local hasUnpricedChange = false
@@ -7781,13 +7782,17 @@ function Planner.BuildProfessionsTab(panel)
 		if not isMaxed and not isHistory and currentStep then
 			-- The ranks' own costs are the same for every path.
 			local ranksCost = planTotal - Planner.PathCost(steps, skill)
-			speeds = {}
+			speeds = { skill = skill, ranksCost = ranksCost }
 			for index, speed in ipairs(Planner.pathSpeeds) do
 				local isPicked = speed == pathSpeed
 				-- Not planned yet: no numbers for a frame.
 				local path = isPicked and steps or speedSteps[speed.key]
 				speeds[index] = path and Planner.SpeedNumbers(path, skill, ranksCost) or {}
-				speeds[index].key, speeds[index].isPicked = speed.key, isPicked
+				speeds[index].key, speeds[index].isPicked, speeds[index].steps = speed.key, isPicked, path
+				local pathSteps = isPicked and routePlan.pathSteps or path and cachedPaths["speed " .. speed.key].pathSteps
+				if path and planContext ~= pathContext and pathSteps then
+					speeds[index].comparedCost = Planner.PathCost(speedPaths.ToCompare(planContext, pathSteps, path, routePlanKey == "self"), skill) + ranksCost
+				end
 			end
 			Planner.HideWorseSpeeds(speeds)
 		end

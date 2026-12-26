@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.285.0", date = "2026-12-26", entries = {
+		{ title = "Compare paths on hover", author = "Fredrik", text = "Hover Cheapest, Balanced or Fastest to see which recipes differ from your path, with cast time, crafts, time and profit.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.284.0", date = "2026-12-26", entries = {
 		{ title = "Copied log links marked", author = "Fredrik", text = "After Copy Warcraft Logs link, the player's name has a green check in chat for 24 hours, so you see whose logs you opened.", addons = { "Fika Planner" } },
 	} },
@@ -97,8 +100,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.264.1", date = "2026-12-24", entries = {
 		{ title = "Craft notice skill", author = "Fredrik", text = "The notice after crafting shows your own skill and next step, also when the planner shows another character.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.264.0", date = "2026-12-24", entries = {
-		{ title = "Prices that last", author = "Fredrik", text = "The planner now plans with the AH price that will still be there when you buy, not with the few cheap ones up right now.", addons = { "Fika Planner" } },
 	} },
 }
