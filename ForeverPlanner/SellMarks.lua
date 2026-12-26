@@ -138,15 +138,23 @@ end
 
 -- The consumables of your level range with what you carry of them: item id to its carry row. Read once per plan and bags.
 local carryRows = {}
-function Planner.CarryRowOf(itemID)
+local function readCarryRows()
 	local key = Planner.planVersion .. ":" .. Planner.bagsVersion
 	if carryRows.key ~= key then
-		carryRows = { key = key }
-		for _, row in ipairs(Planner.CarryRowsNow()) do
-			for _, rowItemID in ipairs(row.pick and row.pick.itemIDs or { row.camp.itemID }) do carryRows[rowItemID] = row end
+		carryRows = { key = key, rows = Planner.CarryRowsNow(), byItemID = {} }
+		for _, row in ipairs(carryRows.rows) do
+			for _, rowItemID in ipairs(row.pick and row.pick.itemIDs or { row.camp.itemID }) do carryRows.byItemID[rowItemID] = row end
 		end
 	end
-	return carryRows[itemID]
+	return carryRows
+end
+function Planner.CarryRowOf(itemID)
+	return readCarryRows().byItemID[itemID]
+end
+
+-- Planner.CarryRowsNow, read once per plan and bags: the mini planner's Vendor view reads it on every redraw.
+function Planner.CachedCarryRowsNow()
+	return readCarryRows().rows
 end
 
 -- Why the logged-in character's plans keep an item, every copy of it: item id to { kind, text }. kind "use": a

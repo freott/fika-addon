@@ -1346,6 +1346,28 @@ function Planner.RefillRowsNow()
 	return Planner.RefillRows(Planner.CarryRowsNow())
 end
 
+-- What the open vendor sells of the logged-in character's short consumables, its own plan at its level like the refill
+-- notice: Planner.MerchantOffers, also when AH is cheaper, like the Consumables tab at a vendor. Also returns item id
+-- to { have, need }.
+function Planner.RestockOffers()
+	local wanted, countsByItemID = {}, {}
+	-- Ammo: only what the ammo slot holds, so a gun never gets the plan's arrows. An empty slot buys none.
+	local slottedAmmoID = GetInventoryItemID("player", INVSLOT_AMMO or 0)
+	for _, row in ipairs(Planner.CachedCarryRowsNow()) do
+		local itemID = row.pick and row.pick.itemIDs[1]
+		if itemID and row.group == "ammo" then
+			local isSlotted = false
+			for _, ammoID in ipairs(row.pick.itemIDs) do isSlotted = isSlotted or ammoID == slottedAmmoID end
+			itemID = isSlotted and slottedAmmoID or nil
+		end
+		if itemID and not row.isBlocked and row.need > row.have then
+			wanted[#wanted + 1] = { section = "vendor", buy = row.need - row.have, itemID = itemID, name = Planner.ConsumableName(itemID, row.pick) }
+			countsByItemID[itemID] = { have = row.have, need = row.need }
+		end
+	end
+	return Planner.MerchantOffers(wanted), countsByItemID
+end
+
 -- The items of the logged-in character's carry rows at its level: the plan's picks not removed, and the added items. A
 -- set of item ids, for Fika HUD's buff reminder, which shows these first. Both stones: the reminder checks the weapon.
 -- Cached until the plan or the level changes.

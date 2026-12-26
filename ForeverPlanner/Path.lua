@@ -2450,13 +2450,34 @@ function Planner.MerchantOffers(rows)
 	return offers
 end
 
+-- Free slots per bag family: 0 for plain bags, else a quiver's or a pouch's family (C_Container.GetContainerNumFreeSlots).
 local function freeBagSlots()
-	local free = 0
+	local free = { [0] = 0 }
 	for bag = 0, NUM_BAG_SLOTS do
 		local slots, bagFamily = C_Container.GetContainerNumFreeSlots(bag)
-		if (bagFamily or 0) == 0 then free = free + (slots or 0) end
+		free[bagFamily or 0] = (free[bagFamily or 0] or 0) + (slots or 0)
 	end
 	return free
+end
+
+-- Takes count slots for an item: a special bag its family fits first (arrows in a quiver), then plain bags. False
+-- when they do not hold it, nothing taken.
+local function takeBagSlots(free, itemID, count)
+	local getFamily = C_Item.GetItemFamily or GetItemFamily
+	local itemFamily = getFamily and getFamily(itemID) or 0
+	local fitting = {}
+	for bagFamily, slots in pairs(free) do
+		if bagFamily ~= 0 and itemFamily and bit.band(itemFamily, bagFamily) ~= 0 then fitting[#fitting + 1] = bagFamily end
+	end
+	local room = free[0]
+	for _, bagFamily in ipairs(fitting) do room = room + free[bagFamily] end
+	if count > room then return false end
+	for _, bagFamily in ipairs(fitting) do
+		local taken = math.min(count, free[bagFamily])
+		free[bagFamily], count = free[bagFamily] - taken, count - taken
+	end
+	free[0] = free[0] - count
+	return true
 end
 
 -- Buys each offer in as many clicks as it takes, the most per click (BuyMerchantItem). Stops before a click your money
@@ -2475,10 +2496,10 @@ function Planner.BuyFromMerchant(offers)
 			local cost = count / offer.stackCount * offer.bundlePrice
 			local slotsNeeded = math.max(0, math.ceil((count - room) / stackSize))
 			if cost > moneyLeft then stopReason = "money" end
-			if slotsNeeded > freeSlots then stopReason = stopReason or "bags" end
+			if not stopReason and not takeBagSlots(freeSlots, offer.itemID, slotsNeeded) then stopReason = "bags" end
 			if stopReason then break end
 			BuyMerchantItem(offer.index, count)
-			moneyLeft, freeSlots, left, boughtCount = moneyLeft - cost, freeSlots - slotsNeeded, left - count, boughtCount + count
+			moneyLeft, left, boughtCount = moneyLeft - cost, left - count, boughtCount + count
 			room = room + slotsNeeded * stackSize - count
 		end
 		if boughtCount > 0 then bought[#bought + 1] = { name = offer.name, count = boughtCount } end
@@ -2906,18 +2927,21 @@ local function bagCraftState(context)
 	return state
 end
 
+-- The button that buys these offers at the open vendor (Planner.MerchantOffers).
+function Planner.VendorBuyState(offers)
+	local total = 0
+	for _, offer in ipairs(offers) do total = total + offer.total end
+	return { mode = "vendor", label = "Buy " .. itemsText(offers), price = total,
+		shortLabel = #offers == 1 and ("Buy " .. offers[1].count) or ("Buy " .. #offers .. " items"), isEnabled = not InCombatLockdown(),
+		highlight = "vendor", glyph = "vendor", offers = offers }
+end
+
 -- Buy: at a vendor or AH what it sells, else the off button with where to buy (away, its rank line kept for the craft
 -- notice). Nil with nothing to buy.
 local function buyState(rows, auctionSection, vendorSection, away)
 	if Planner.isMerchantOpen then
 		local offers = Planner.MerchantOffers(rows)
-		if #offers > 0 then
-			local total = 0
-			for _, offer in ipairs(offers) do total = total + offer.total end
-			return { mode = "vendor", label = "Buy " .. itemsText(offers), price = total,
-				shortLabel = #offers == 1 and ("Buy " .. offers[1].count) or ("Buy " .. #offers .. " items"), isEnabled = not InCombatLockdown(),
-				highlight = "vendor", glyph = "vendor", offers = offers }
-		end
+		if #offers > 0 then return Planner.VendorBuyState(offers) end
 	end
 	local auctionRows = {}
 	for _, row in ipairs(auctionSection.rows) do

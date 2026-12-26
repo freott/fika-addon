@@ -9,7 +9,7 @@ local settingsCategory, fishKeyCategory
 local openWithKeys = {
 	{ "openWithProfessionWindow", "With the profession window", "On that profession." },
 	{ "openWithAuctionHouse", "With AH", "The mini planner, or the full window on your last tab once you expand it there." },
-	{ "openWithVendor", "With a vendor", "The mini planner on Selling." },
+	{ "openWithVendor", "With a vendor", "The mini planner on its Vendor view." },
 	{ "openWithTrainer", "With a trainer", "A trainer of one of your professions, on that profession." },
 	{ "openWhileFishing", "While fishing", "The mini planner at your first cast." },
 }

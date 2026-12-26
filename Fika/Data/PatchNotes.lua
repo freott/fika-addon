@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.282.0", date = "2026-12-26", entries = {
+		{ title = "Restock at vendors", author = "Fredrik", text = "At a vendor the mini planner lists the consumables you are short of next to your profession reagents and buys them with one click.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.281.0", date = "2026-12-26", entries = {
 		{ title = "Alt-right-click vendor", author = "Fredrik", text = "Alt-right-click an item in your bags to sell it to a vendor, and again to undo it, without opening the Selling tab.", addons = { "Fika Planner" } },
 	} },
@@ -98,8 +101,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.261.2", date = "2026-12-23", entries = {
 		{ title = "Double buys, bolts first", author = "Fredrik", text = "Buying at AH no longer buys the same item twice, and the Craft button makes bolts and other needed reagents first while they give skill points.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.261.1", date = "2026-12-23", entries = {
-		{ title = "Trainer button", author = "Fredrik", text = "The planner button and auto open now also work at the trainer of a profession you only planned.", addons = { "Fika Planner" } },
 	} },
 }

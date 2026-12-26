@@ -531,6 +531,8 @@ local function createFooter(parent)
 			if state and state.mode == "ah" then Planner.StartPurchase(state.purchase) end
 		elseif footer.isVendorSell then
 			Planner.SellVendorItems()
+		elseif footer.isVendorBuy then
+			Planner.BuyFromMerchant(footer.shownState.offers)
 		elseif footer.isSelling then
 			Planner.DoSellingNext()
 		elseif Planner.ProfessionsNextAction(true) then
@@ -575,6 +577,7 @@ local function createFooter(parent)
 		if not (state and (state.label or state.second)) then return false end
 		self.isSelling = state.isSelling or false
 		self.isVendorSell = state.isVendorSell or false
+		self.isVendorBuy = state.isVendorBuy or false
 		self.isGear = state.isGear or false
 		self.shownState = state
 		local lineState = state.second and state.second.mode == "away" and state.second or state
@@ -621,7 +624,7 @@ local function createFooter(parent)
 			self.secondTooltipTitle = self.secondTooltipTitle or (self.secondTooltip and secondLabel) or nil
 		end
 		local label, priceText = fit(state, primaryWidth, "plain")
-		self.craftBar:SetButtonWanted(state.label ~= nil, not self.isSelling and not self.isGear)
+		self.craftBar:SetButtonWanted(state.label ~= nil, not self.isSelling and not self.isGear and not self.isVendorBuy)
 		self.button:SetLabel(label, priceText)
 		self.button:SetWidth(primaryWidth)
 		self.button:SetEnabled(state.isEnabled)
@@ -678,18 +681,38 @@ local function auctionList(state)
 		watchedItemIDs = watchedItemIDs }
 end
 
--- What this vendor sells of the reagents still to buy.
-local function vendorBuyList(state)
-	local offers = state.barState and state.barState.mode == "vendor" and state.barState.offers
-	if not offers then return nil end
-	local rowByItemID, rows, total = {}, {}, 0
-	for _, row in ipairs(state.rows) do rowByItemID[row.itemID] = row end
-	for _, offer in ipairs(offers) do
-		local row = rowByItemID[offer.itemID]
-		rows[#rows + 1] = { itemID = offer.itemID, name = offer.name, mid = row and haveNeedText(row.have, row.need) or nil, right = Style.GoldText(offer.total) }
-		total = total + offer.total
+-- What this vendor sells of your short consumables (Restock) and of the path's reagents still to buy ("Cooking
+-- reagents"), each its own list so a row says what it is for, and the footer's button for both. A reagent that is also
+-- a consumable to restock is bought once, for the carry count.
+local function vendorBuyLists(state)
+	local restockOffers, countsByItemID = Planner.RestockOffers()
+	local offers, offeredIDs, reagentOffers = {}, {}, {}
+	for _, offer in ipairs(restockOffers) do
+		offers[#offers + 1], offeredIDs[offer.itemID] = offer, true
 	end
-	return { glyph = "vendor", caption = "Buy here", captionRight = Style.GoldText(total), rows = rows }
+	local rowByItemID = {}
+	for _, row in ipairs(state and state.rows or {}) do rowByItemID[row.itemID] = row end
+	for _, offer in ipairs(state and state.barState and state.barState.mode == "vendor" and state.barState.offers or {}) do
+		if not offeredIDs[offer.itemID] then
+			offers[#offers + 1] = offer
+			reagentOffers[#reagentOffers + 1] = offer
+		end
+	end
+	if #offers == 0 then return nil, nil, nil end
+	local function list(caption, listOffers, countsOf)
+		if #listOffers == 0 then return nil end
+		local rows, total = {}, 0
+		for _, offer in ipairs(listOffers) do
+			local counts = countsOf[offer.itemID]
+			rows[#rows + 1] = { itemID = offer.itemID, name = offer.name, mid = counts and haveNeedText(counts.have, counts.need) or nil, right = Style.GoldText(offer.total) }
+			total = total + offer.total
+		end
+		return { glyph = "vendor", caption = caption, captionRight = Style.GoldText(total), rows = rows }
+	end
+	-- The path's Craft keeps its place beside Buy.
+	local buyState = Planner.VendorBuyState(offers)
+	buyState.second = state and state.barState and state.barState.mode == "vendor" and state.barState.second or nil
+	return list("Restock", restockOffers, countsByItemID), list(state and (state.profession.name .. " reagents") or "Reagents", reagentOffers, rowByItemID), buyState
 end
 
 local function trainerList(state)
@@ -799,7 +822,7 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The window
 ----------------------------------------------------------------------------------------------------
-local stepCard, nextCard, messageCard, listCard, sellingCard, vendorCard, switchByKey, footerCard, footer, sessionCard, castCard, watchRow, gearCard
+local stepCard, nextCard, messageCard, listCard, restockCard, sellingCard, vendorCard, switchByKey, footerCard, footer, sessionCard, castCard, watchRow, gearCard
 
 local function savePosition()
 	local point, _, relativePoint, x, y = mini:GetPoint()
@@ -891,6 +914,7 @@ local function createMini()
 	nextCard = createListCard(body)
 	messageCard = createMessageCard(body)
 	listCard = createListCard(body)
+	restockCard = createListCard(body)
 	sellingCard = createListCard(body)
 	-- At the head of the AH view: Quick Buy (QuickBuy.lua) on the left, the AH watch (AuctionWatch.lua) on the right.
 	watchRow = CreateFrame("Frame", nil, body)
@@ -931,7 +955,7 @@ local function switchFor(views)
 	return switchByKey[key]
 end
 
--- At a vendor the mini is Selling, in the Gear view it is Gear: no profession in the header.
+-- At a vendor the mini is Vendor, in the Gear view it is Gear: no profession in the header.
 local function fillPlainHeader(title)
 	header.openButton:Hide()
 	header.appIcon:Show()
@@ -1011,13 +1035,13 @@ local function drawMini()
 	if gearShopping then
 		fillPlainHeader("Gear")
 	elseif view == "vendor" and not fishing then
-		fillPlainHeader("Selling")
+		fillPlainHeader("Vendor")
 	else
 		profession = fillHeader(fishing and fishingProfession and { profession = fishingProfession } or state,
 			fishing and fishingProfession and fishingProfession.max or nil)
 	end
 	-- The switch, the vendor rows and the footer take clicks, drags and typing: hidden only when this draw does not show them.
-	local shownSegment, isVendorCardShown, isFooterShown, isListCardShown
+	local shownSegment, isVendorCardShown, isFooterShown, isListCardShown, isRestockCardShown
 	if sessionCard then sessionCard:Hide() end
 	if castCard then castCard:Hide() end
 	stepCard:Hide()
@@ -1028,7 +1052,7 @@ local function drawMini()
 	-- Its rows take clicks: hidden only when this draw does not show them.
 	if gearCard and not gearShopping then gearCard:Hide() end
 	local isAuctionListShown = false
-	local selling, sale
+	local selling, sale, vendorBuyState
 	local y = 0
 	local function place(frame, height)
 		frame:ClearAllPoints()
@@ -1121,8 +1145,10 @@ local function drawMini()
 			Planner.SetWatchedShoppingItems(listCard, buyList and buyList.watchedItemIDs or {})
 			placeList(buyList)
 		elseif view == "vendor" then
-			-- What to sell first, like the Selling tab at a vendor; then what this vendor sells for the path.
+			-- What to sell first, like the Selling tab at a vendor; then what this vendor sells to restock and for the path.
 			sale = Planner.VendorSale()
+			local restockList, reagentList
+			restockList, reagentList, vendorBuyState = vendorBuyLists(state)
 			local rowsHeight = vendorCard.Fill(sale, cardWidth - 2 * cardPadding)
 			if rowsHeight > 0 then
 				vendorCard.content:SetHeight(rowsHeight)
@@ -1130,10 +1156,14 @@ local function drawMini()
 				vendorCard:SetHeight(rowsHeight + 26 + 2 * cardPadding)
 				vendorCard:Show()
 				place(vendorCard, rowsHeight + 26 + 2 * cardPadding)
-			else
+			elseif not vendorBuyState then
 				place(messageCard, messageCard:Fill("Nothing to sell"))
 			end
-			if state then placeList(vendorBuyList(state)) end
+			if restockList then
+				isRestockCardShown = true
+				place(restockCard, restockCard:Fill(restockList))
+			end
+			placeList(reagentList)
 		elseif view == "trainer" then
 			if trainerCount > 0 then placeList(trainerView) else place(messageCard, messageCard:Fill("Nothing to train for " .. state.profession.name)) end
 		end
@@ -1147,7 +1177,10 @@ local function drawMini()
 			if sale.count > 0 then
 				footerState = { label = Planner.VendorSellLabel(sale), shortLabel = "Sell " .. sale.count, price = sale.copper, isEnabled = not InCombatLockdown() and not Planner.IsVendorSaleRunning(),
 					isSelling = true, isVendorSell = true }
-			elseif not (footerState and footerState.mode == "vendor") then
+			elseif vendorBuyState then
+				footerState = vendorBuyState
+				footerState.isVendorBuy = true
+			else
 				footerState = nil
 			end
 		end
@@ -1161,6 +1194,7 @@ local function drawMini()
 	end
 	if not isVendorCardShown then vendorCard:Hide() end
 	if not isListCardShown then listCard:Hide() end
+	if not isRestockCardShown then restockCard:Hide() end
 	if not isAuctionListShown then Planner.SetWatchedShoppingItems(listCard, {}) end
 	if not isFooterShown then footer:Hide() end
 	mini:SetHeight(Planner.windowHeight)
@@ -1179,7 +1213,7 @@ Planner.RefreshMini = Planner.Measured("redraw:mini", Planner.RefreshMini)
 
 -- The mini shows that profession's action button (or the craft bar in its place), not Selling's.
 function Planner.IsMiniButtonShown(professionName)
-	return footer ~= nil and footer:IsVisible() and not footer.isSelling and not footer.isGear and Planner.WindowState().professionName == professionName
+	return footer ~= nil and footer:IsVisible() and not footer.isSelling and not footer.isGear and not footer.isVendorBuy and Planner.WindowState().professionName == professionName
 		and (footer.button:IsVisible() or footer.secondButton:IsVisible() or footer.craftBar:IsVisible())
 end
 
