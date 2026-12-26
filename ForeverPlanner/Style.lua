@@ -18,6 +18,9 @@ color.goldDeep = { 0.831, 0.651, 0.290 } -- #D4A64A
 color.sellAuction = { 0.047, 0.824, 0.624 } -- #0CD29F
 -- The V mark in the bags and on V items: bright, so it stands out on any item icon.
 color.sellVendorMark = { 1.000, 0.651, 0.251 } -- #FFA640
+-- The tags of what stays in the bags: a consumable you use, and Keep.
+color.tagConsumable = { 0.424, 0.722, 1.000 } -- #6CB8FF
+color.tagKeep = { 0.835, 0.847, 0.871 } -- #D5D8DE
 -- The game's recipe skill-up colors.
 color.orange = { 1.000, 0.502, 0.251 } -- #FF8040
 color.yellow = { 1.000, 1.000, 0.000 }

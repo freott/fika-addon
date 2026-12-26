@@ -240,7 +240,8 @@ local function showRowTooltip(frame, row)
 	if not row.isHidden and not blocker and row.rowAction == "check" then add("Not checked this visit: a click gets its price now", "text") end
 	if not row.isHidden and not blocker and row.rowAction == "price" then add("None listed and no known price: set your own", "text") end
 	if row.consumable then add(Planner.SellWhyText(row.consumable)) end
-	if row.carryKeep > 0 then add(row.carryKeep .. " stay in your bags for your consumables plan") end
+	if row.planReason then add("Keep: " .. row.planReason) end
+	if row.carryKeep > 0 then add(row.carryKeep .. " stay in your bags: in your consumables") end
 	if row.professionKeep > 0 then add(row.professionKeep .. " stay in your bags for your Professions plan") end
 	if isLossAtAuction(row) then
 		for _, line in ipairs(Planner.SellingWorthLines(row.worth)) do add(line) end
@@ -382,8 +383,8 @@ local function buildBagTray(list, actions, measures)
 		GameTooltip:AddLine(" ")
 		local dim = Style.color.textDim
 		GameTooltip:AddLine((item.isRow and not item.isHidden) and "Left-click: pick it" or "Left-click: add to Selling", dim[1], dim[2], dim[3])
-		if item.isPlanned then
-			GameTooltip:AddLine("Not selling: in your consumables plan", dim[1], dim[2], dim[3])
+		if item.keptText then
+			GameTooltip:AddLine("Not selling: " .. item.keptText, dim[1], dim[2], dim[3])
 		else
 			GameTooltip:AddLine(item.isHidden and "Right-click: show again" or "Right-click: hide", dim[1], dim[2], dim[3])
 		end
@@ -423,7 +424,7 @@ local function buildBagTray(list, actions, measures)
 			local item = self.item
 			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 			if button == "RightButton" then
-				if not item.isPlanned then Planner.SetSellingHidden(item.itemID, not item.isHidden) end
+				if not item.keptText then Planner.SetSellingHidden(item.itemID, not item.isHidden) end
 				return
 			end
 			if item.isHidden then Planner.SetSellingHidden(item.itemID, false) end
@@ -446,7 +447,7 @@ local function buildBagTray(list, actions, measures)
 		cell.check:SetShown(isIn)
 		cell.ban:SetShown(item.isHidden)
 		cell.count:SetText(item.count > 1 and tostring(item.count) or "")
-		Planner.DrawSellMark(cell, cell.overlay, not item.isHidden and item.markLabel or nil, false, true)
+		Planner.DrawSellMark(cell, cell.overlay, item.mark, false, true)
 	end
 
 	-- Returns the tray's height. width: the list's; cardHeight: the list's height, the open tray takes at most 45% of it.
@@ -677,7 +678,7 @@ local function buildList(card, actions, measures)
 		row.tint:SetShown(item ~= nil and not item.isHidden and not item.isPicked and statusOf(item) == "green")
 		row:EnableMouse(not isHeader)
 		row.icon:SetShown(item ~= nil)
-		Planner.DrawSellMark(row, row.icon, item and not item.isHidden and item.markLabel or nil, false, true)
+		Planner.DrawSellMark(row, row.icon, item and not item.isHidden and item.mark or nil, false, true)
 		row.line:SetShown(not isGroup)
 		row.line:SetColorTexture(1, 1, 1, isHeader and Style.tableLine.head or Style.tableLine.row)
 		for _, region in ipairs({ row.groupName, row.groupCount, row.groupNote, row.groupGlyph }) do region:SetShown(isGroup) end
@@ -1618,7 +1619,7 @@ local function buildDetail(card, measures)
 			y = y + 14
 			hideShareBar()
 			local parts = { { "listed", row.ahCount, "listed" }, { "toPost", row.ahShare, "to post" }, { "toVendor", row.vendorCount, "to vendor" },
-				{ "toDisenchant", row.disenchantCount, "to disenchant" }, { "keptCarry", row.carryKeep, "kept for consumables plan" },
+				{ "toDisenchant", row.disenchantCount, "to disenchant" }, { "keptCarry", row.carryKeep, "kept, in your consumables" },
 				{ "keptProfession", row.professionKeep, "kept for Professions plan" }, { "kept", row.keepCount - row.carryKeep - row.professionKeep, "stay in bags" } }
 			local total = row.ahCount + row.ahShare + row.vendorCount + row.disenchantCount + row.keepCount
 			panel.shareBar:SetShown(total > 0)
@@ -1767,8 +1768,11 @@ local function buildDetail(card, measures)
 		panel.wayReset:SetShown(row.isOwnWay)
 		panel.wayReset:ClearAllPoints()
 		panel.wayReset:SetPoint("RIGHT", panel.wayCaption, "LEFT", width, 0)
-		panel.waySwitch:SetOff(1, row.isAllBound and "Soulbound: cannot be sold at AH" or nil)
-		panel.waySwitch:SetOff(3, disenchantOffReason(row))
+		-- What a plan keeps has no other way.
+		local keptText = row.planReason and ("Keep: " .. row.planReason) or nil
+		panel.waySwitch:SetOff(1, keptText or row.isAllBound and "Soulbound: cannot be sold at AH" or nil)
+		panel.waySwitch:SetOff(2, keptText)
+		panel.waySwitch:SetOff(3, keptText or disenchantOffReason(row))
 		panel.waySwitch:Select(wayIndex[row.way])
 		panel.waySwitch:ClearAllPoints()
 		panel.waySwitch:SetPoint("TOPLEFT", 0, -(y - 6))
@@ -2223,7 +2227,7 @@ local function markedRow(parent)
 	row.name = Style.Wrap(Style.Text(row, Style.size.body), 2)
 	row.count = Style.Text(row, Style.size.caption, "textDim")
 	row.count:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -1)
-	row.sell = Style.Button(row, "Sell", "secondary", function() Planner.SellToVendor({ [row.itemID] = true }) end, nil, 30)
+	row.sell = Style.Button(row, "Sell", "secondary", function() Planner.SellToVendor({ [row.itemID] = true }, { [row.itemID] = row.saleCount }) end, nil, 30)
 	row.sell:SetPoint("RIGHT")
 	row.kept = Style.Text(row, Style.size.caption, "textDim")
 	row.kept:SetPoint("RIGHT")
@@ -2244,7 +2248,7 @@ local function markedRow(parent)
 	end)
 	-- Returns its height: a name on two lines pushes "in bags" down.
 	function row:Fill(item, width, measure)
-		self.itemID, self.link, self.isKept = item.itemID, item.link, item.isKept
+		self.itemID, self.link, self.isKept, self.saleCount = item.itemID, item.link, item.isKept, item.count
 		self.icon:SetIcon(C_Item.GetItemIconByID(item.itemID), item.quality)
 		self.badge:SetShown(not item.isKept)
 		setQualityName(self.name, item)

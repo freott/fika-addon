@@ -1464,16 +1464,9 @@ end
 -- Never sold: Swiftness Potion, Cozy Sleeping Bag, Camp Tent, and the Salt Shaker, a Leatherworking tool with a cooldown.
 Planner.neverSoldIDs = { [2459] = true, [211527] = true, [279978] = true, [15846] = true }
 
--- The items the player marked "never sell" (right-click in the Sell view), for the whole account. A set of item ids.
+-- The items the player marked Keep (Planner.SetKept, Keep in Selling), for the whole account. A set of item ids.
 function Planner.NeverSellIDs()
 	return ForeverPlannerDB.settings.neverSellItemIDs
-end
-
-function Planner.ToggleNeverSell(itemID)
-	local neverSell = Planner.NeverSellIDs()
-	neverSell[itemID] = not neverSell[itemID] or nil
-	Planner.SellMarksKeepChanged()
-	Planner.RequestRefresh()
 end
 
 -- Whether the player removed a pick's row: its category, or the stone row of its weapon type.
@@ -1482,18 +1475,28 @@ local function isPickRemoved(pick, removed, bandMinLevel)
 		or pick.weapon ~= nil and isRemovedAt(removed, pick.category .. ":" .. pick.weapon, bandMinLevel)
 end
 
--- The consumables the plan keeps at this level: picks not outleveled and not removed, added items, camp objects not
--- removed, and the never sold ones. A set of item ids.
+-- The plan up to the level range the level is in (30 to 39 at 34): what a later range brings does not stay in the bags.
+local function planToNow(consumablePlan, level)
+	local bands = {}
+	for index, band in ipairs(consumablePlan.bands) do
+		if index == 1 or band.minLevel <= level then bands[index] = band end
+	end
+	return { categories = consumablePlan.categories, bands = bands }
+end
+
+-- The consumables the plan keeps in the level range of this level: picks not outleveled and not removed, added items and
+-- camp objects not removed. A set of item ids.
 function Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChanges, professions)
+	local planNow = planToNow(consumablePlan, level)
 	local removed, kept = carryChanges.removed, {}
-	-- A bandage goes by First Aid skill, not level: the one the Carry view asks for is not for sale.
+	-- A bandage goes by First Aid skill, not level: the one the Carry view asks for, from any level range, is not for sale.
 	for _, category in ipairs(consumablePlan.categories) do
 		local skill = category.needs and not isRemovedAt(removed, category.name, level) and Planner.ProfessionRank(professions, category.needs)
 		local skillPick = skill and pickForSkill(consumablePlan, category.name, skill, level)
 		for _, itemID in ipairs(skillPick and skillPick.itemIDs or {}) do kept[itemID] = true end
 	end
-	local outleveled = Planner.OutleveledItems(consumablePlan, level, weaponKind)
-	for _, band in ipairs(consumablePlan.bands) do
+	local outleveled = Planner.OutleveledItems(planNow, level, weaponKind)
+	for _, band in ipairs(planNow.bands) do
 		for _, pick in ipairs(band.picks) do
 			if not isPickRemoved(pick, removed, band.minLevel) then
 				for _, itemID in ipairs(pick.itemIDs) do
@@ -1515,29 +1518,20 @@ function Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChang
 	for _, camp in ipairs(Planner.camps) do
 		if not removed["camp:" .. camp.name] then kept[camp.itemID] = true end
 	end
-	for itemID in pairs(Planner.neverSoldIDs) do kept[itemID] = true end
 	return kept
 end
 
 -- The Auction House keeps 5% of a sale.
 Planner.auctionCut = 0.05
 
--- "vendor", "ah", "noPrice" (no AH price yet: your own elixirs are worth more than vendor copper) or "none". A vendor
--- sold item needs no AH price: it goes back to a vendor. AH only when it pays enough more for all count of them, by the
--- Professions tab's rule (Planner.SellWay). Returns the AH price after the cut too.
-function Planner.SellAdvice(auctionPrice, vendorPrice, isVendorItem, count)
-	local auctionNet = auctionPrice and math.floor(auctionPrice * (1 - Planner.auctionCut))
-	local vendorPays = vendorPrice and vendorPrice > 0
-	if not auctionNet and not isVendorItem then return vendorPays and "noPrice" or "none", nil end
-	if not auctionNet or auctionNet <= 0 then return vendorPays and "vendor" or "none", auctionNet end
-	return Planner.SellWay(auctionNet, vendorPays and vendorPrice or nil, count or 1), auctionNet
-end
-
--- One row per bag consumable the plan does not keep: outleveled picks, removed picks ("removed"), and game-file
--- consumables the plan never names ("notInPlan", only when someone buys them). Every one can be sold at once.
+-- One row per bag consumable the plan does not keep: outleveled picks, removed picks ("removed"), picks of a later
+-- level range ("later") and game-file consumables the plan never names ("notInPlan", only when someone buys them).
+-- Every one can be sold at once.
 function Planner.SellRows(consumablePlan, level, ownership, priceOf, vendorPriceOf, weaponKind, carryChanges, professions)
 	local kept = Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChanges, professions)
-	local outleveled = Planner.OutleveledItems(consumablePlan, level, weaponKind)
+	local planNow = planToNow(consumablePlan, level)
+	local lastBand = planNow.bands[#planNow.bands]
+	local outleveled = Planner.OutleveledItems(planNow, level, weaponKind)
 	local planPicks = {}
 	for _, band in ipairs(consumablePlan.bands) do
 		for _, pick in ipairs(band.picks) do
@@ -1548,20 +1542,16 @@ function Planner.SellRows(consumablePlan, level, ownership, priceOf, vendorPrice
 	for itemID, count in pairs(ownership.bags) do
 		local entry = consumableEntry(itemID)
 		-- A reagent this plan does not name is not for sale: the game files mark no class on Maple Seed, Holy Candle or Soul Shard.
-		if count > 0 and not kept[itemID] and (outleveled[itemID] or planPicks[itemID] or entry and entry[4] ~= "reagent") then
+		if count > 0 and not kept[itemID] and not Planner.neverSoldIDs[itemID] and (outleveled[itemID] or planPicks[itemID] or entry and entry[4] ~= "reagent") then
 			local row = { itemID = itemID, count = count }
 			if outleveled[itemID] then
 				row.pick, row.replacedBy, row.isOtherWeapon = outleveled[itemID].pick, outleveled[itemID].replacedBy, outleveled[itemID].isOtherWeapon
 			elseif planPicks[itemID] then
-				row.pick, row.reason = planPicks[itemID], "removed"
+				row.pick, row.reason = planPicks[itemID], planPicks[itemID].level > lastBand.maxLevel and "later" or "removed"
 			else
 				row.pick, row.reason = { itemIDs = { itemID }, name = entry[2], level = entry[3] }, "notInPlan"
 			end
-			row.vendorPrice = vendorPriceOf(itemID)
-			row.auctionPrice, row.priceSource = priceOf(itemID)
-			row.best, row.auctionNet = Planner.SellAdvice(row.auctionPrice, row.vendorPrice, row.pick.source == "vendor", count)
-			row.isNeverSold = Planner.NeverSellIDs()[itemID] or false
-			if row.isNeverSold or not row.reason or row.best ~= "none" then rows[#rows + 1] = row end
+			if not row.reason or Planner.NeverSellIDs()[itemID] or (vendorPriceOf(itemID) or 0) > 0 or priceOf(itemID) then rows[#rows + 1] = row end
 		end
 	end
 	table.sort(rows, function(left, right)
@@ -1571,12 +1561,31 @@ function Planner.SellRows(consumablePlan, level, ownership, priceOf, vendorPrice
 	return rows
 end
 
+-- A vendor's reagent that no class's plan names (Holy Candle): the game files mark no class on it, so it may be yours.
+local namedByPlans
+function Planner.IsUnnamedReagent(itemID)
+	local entry = consumableEntry(itemID)
+	if not (entry and entry[4] == "reagent" and (Planner.VendorPrice(itemID) or 0) > 0) then return false end
+	if not namedByPlans then
+		namedByPlans = {}
+		for _, plan in pairs(Planner.consumablePlans) do
+			for _, band in ipairs(plan.bands or {}) do
+				for _, pick in ipairs(band.picks) do
+					for _, pickID in ipairs(pick.itemIDs) do namedByPlans[pickID] = true end
+				end
+			end
+		end
+	end
+	return not namedByPlans[itemID]
+end
+
 -- Why a consumable your plan does not keep is for sale (a SellRows row).
 function Planner.SellWhyText(row)
 	if row.isOtherWeapon then
 		return "For " .. row.pick.weapon .. " weapons, yours is " .. (row.pick.weapon == "sharp" and "blunt" or "sharp")
 	end
 	if row.reason == "removed" then return "You removed it from your consumables" end
+	if row.reason == "later" then return "For level " .. row.pick.level .. " and up" end
 	if row.reason == "notInPlan" or not row.replacedBy then return "Not in your consumables plan" end
 	return "Outdated: you use " .. Planner.ConsumableName(row.replacedBy.itemIDs[1], row.replacedBy) .. " from " .. row.replacedBy.level
 end
@@ -1688,7 +1697,12 @@ function Planner.SellToVendor(itemIDs, counts)
 	for index = #slots, 1, -1 do
 		if not slots[index].isBound then table.insert(unboundSlots, 1, table.remove(slots, index)) end
 	end
-	for _, slot in ipairs(unboundSlots) do slots[#slots + 1] = slot end
+	-- The stacks a profession needs last, so the ones with a V go.
+	for _, isNeeded in ipairs({ false, true }) do
+		for _, slot in ipairs(unboundSlots) do
+			if Planner.IsNeededStack(slot.itemID, slot.bag, slot.slot) == isNeeded then slots[#slots + 1] = slot end
+		end
+	end
 	local left = {}
 	for itemID, count in pairs(counts or {}) do left[itemID] = count end
 	local index = 0

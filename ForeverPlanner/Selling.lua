@@ -128,6 +128,14 @@ local function changed()
 	Planner.RequestRefresh("selling")
 end
 
+-- Your auctions changed: the bags' tags weigh them too (Planner.SellingListedCount).
+Planner.sellingListedVersion = 0
+local function listedChanged()
+	Planner.sellingListedVersion = Planner.sellingListedVersion + 1
+	changed()
+	Planner.RequestRefresh("marks")
+end
+
 -- One item's row changed (a check answer, a post's wait ended): the next view builds only its row again.
 local dirtyItems = {}
 local function changedItem(itemID)
@@ -193,35 +201,24 @@ local function trackedItems()
 	return items, costs
 end
 
--- The logged-in character's consumables: what its plan does not keep (Consumables.lua SellRows: itemID to its row,
--- with best, the AH or vendor way) and what its carry plan of the current band keeps in the bags (itemID to count).
+-- The logged-in character's consumables: what its plan does not keep (Consumables.lua SellRows: itemID to its row) and
+-- what it keeps, every copy (Planner.KeptConsumableIDs).
 local consumableCache = {}
 local function consumableState()
-	-- Prices change the AH or vendor pick only, and ruleWay reads that again: not part of the key.
 	local key = Planner.planVersion .. ":" .. Planner.bagsVersion
-	if consumableCache.key == key then return consumableCache.sells, consumableCache.carry, consumableCache.planned end
-	local sells, carry, planned = {}, {}, {}
+	if consumableCache.key == key then return consumableCache.sells, consumableCache.planned end
+	local sells, planned = {}, {}
 	local plan = Planner.ResolvePlan(true)
 	local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
 	if consumablePlan then
-		local ownership = Planner.CollectOwnership(plan)
 		local weaponKind, carryChanges, professions = Planner.MainHandWeaponKind(plan), Planner.CarryChanges(plan.classFile), Planner.ReadProfessions()
 		planned = Planner.KeptConsumableIDs(consumablePlan, plan.level, weaponKind, carryChanges, professions)
-		for _, row in ipairs(Planner.SellRows(consumablePlan, plan.level, ownership, Planner.SellPrice, vendorSellPrice, weaponKind, carryChanges, professions)) do
+		for _, row in ipairs(Planner.SellRows(consumablePlan, plan.level, Planner.CollectOwnership(plan), Planner.AuctionPrice, vendorSellPrice, weaponKind, carryChanges, professions)) do
 			sells[row.itemID] = row
 		end
-		local band
-		for _, candidate in ipairs(consumablePlan.bands) do
-			if candidate.minLevel <= plan.level then band = candidate end
-		end
-		if band then
-			for _, row in ipairs((Planner.BandRows(plan, consumablePlan, band, ownership, professions, weaponKind))) do
-				for _, itemID in ipairs(row.pick and row.pick.itemIDs or {}) do carry[itemID] = math.max(carry[itemID] or 0, row.need or 0) end
-			end
-		end
 	end
-	consumableCache = { key = key, sells = sells, carry = carry, planned = planned }
-	return sells, carry, planned
+	consumableCache = { key = key, sells = sells, planned = planned }
+	return sells, planned
 end
 
 -- Whether the item has a row when you hold it: a craft, a catch, an added item or a consumable your plan does not
@@ -231,13 +228,27 @@ local function isSellingItem(itemID)
 end
 Planner.SellingIsTracked = isSellingItem
 
--- The count the way rule weighs (Planner.SaleValue): a craft's recipe AH count from Professions, else All
--- (math.huge). Also whether a vendor buys the item.
-local function ruleCountOf(itemID)
-	local canVendor = vendorSellPrice(itemID) ~= nil
-	local recipe = Planner.RecipeOfItem(itemID)
-	if recipe and canVendor then return Planner.AuctionSalesCount(recipe), true end
-	return math.huge, canVendor
+-- An item a vendor sells: worth no more than the vendor's copper without an AH price.
+function Planner.IsVendorSold(itemID)
+	local row = consumableState()[itemID]
+	return (Planner.VendorPrice(itemID) or 0) > 0 or row ~= nil and row.pick.source == "vendor"
+end
+
+-- A craft's average reagent cost, nil for anything else.
+function Planner.SellingCraftCost(itemID)
+	return (select(2, trackedItems()))[itemID]
+end
+
+-- The way you picked for an item in Selling: "ah", "vendor" or "de" (only while it can be disenchanted), or nil.
+function Planner.SellingOwnWay(itemID)
+	local way = saved().ways[itemID]
+	if way == "de" and not Planner.CanDisenchant(itemID, false) then return nil end
+	return way
+end
+
+-- The items hidden in Selling: never checked, posted or sold. A set of item ids.
+function Planner.SellingHiddenIDs()
+	return saved().hidden
 end
 
 -- An item that does not stack (gear, bags). Before its info loads, weapons, armor, bags and quivers count as not
@@ -396,7 +407,7 @@ local function dropCancelled(auctionID)
 			if list[index].auctionID == auctionID then table.remove(list, index) end
 		end
 	end
-	changed()
+	listedChanged()
 end
 
 -- A search answer replaces the list Blizzard's buy and sell views show, so the checks wait while one shows.
@@ -676,18 +687,34 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The state of each row
 ----------------------------------------------------------------------------------------------------
--- Your auctions of the item: this visit's list, else the saved one of the logged-in character.
+-- Your auctions of the item: this visit's list, else the saved one of the logged-in character, read once per change.
+local savedByItem = {}
 local function ownAuctions(itemID)
 	if ownedByItem then return ownedByItem[itemID] end
-	local auctions, guid = nil, UnitGUID("player")
-	for auctionID, auction in pairs(saved().auctions) do
-		if auction[1] == itemID and auction[5] == guid then
-			auctions = auctions or {}
-			auctions[#auctions + 1] = { auctionID = auctionID, price = auction[2], count = auction[3], endsAt = auction[4], name = auction[6] }
+	local guid = UnitGUID("player")
+	if savedByItem.version ~= Planner.sellingListedVersion or savedByItem.guid ~= guid or savedByItem.source ~= saved().auctions then
+		local byItem = {}
+		for auctionID, auction in pairs(saved().auctions) do
+			if auction[5] == guid then
+				byItem[auction[1]] = byItem[auction[1]] or {}
+				table.insert(byItem[auction[1]], { auctionID = auctionID, price = auction[2], count = auction[3], endsAt = auction[4], name = auction[6] })
+			end
 		end
+		for _, auctions in pairs(byItem) do table.sort(auctions, function(first, second) return first.price < second.price end) end
+		savedByItem = { version = Planner.sellingListedVersion, guid = guid, source = saved().auctions, byItem = byItem }
 	end
-	if auctions then table.sort(auctions, function(first, second) return first.price < second.price end) end
-	return auctions
+	return savedByItem.byItem[itemID]
+end
+
+-- How many of an item (of this suffix copy) you have at AH. An auction past its end came back or sold while you were
+-- away.
+function Planner.SellingListedCount(itemID, copyName)
+	local count = 0
+	for _, auction in ipairs(ownAuctions(itemID) or {}) do
+		local isEnded = not ownedByItem and auction.endsAt and auction.endsAt < time()
+		if not isEnded and (not copyName or auction.name == nil or auction.name == copyName) then count = count + auction.count end
+	end
+	return count
 end
 
 -- The name of the row's own copy when it has a random suffix ("Merciless Greaves of the Bandit"), else nil: the bag
@@ -730,50 +757,13 @@ local function chipFor(row)
 	if row.kind == "notListed" or (row.kind == nil and row.ahCount == 0) then return "neutral", "Not at AH" end
 end
 
--- The way the rule picks: disenchant when its worth pays the AH margin over the vendor and AH does not pay more; an
--- item no vendor buys goes to AH; a consumable as the Consumables rule says; else AH when it pays enough more than the
--- rest way, by the Professions tab's rule (Planner.SaleValue, a craft with its AH count). An
--- item with no AH price yet goes to AH, so it gets checked, unless disenchanting wins over the vendor. Returns the way,
--- the never-listed guess (the craft's cost plus the markup, before the cut) when the AH has no price for it, and the
--- rest way ("vendor" or "de": where a soulbound copy goes).
--- itemID to { way, guess, restWay, ruleCount, costEach, canVendor, priceVersion, searchCount, disenchantVersion }: an AH answer changes one
--- item's price, so the others keep theirs (Planner.PriceChangedItems); a disenchantable item's way also drops with the
--- disenchant version (material prices, the enchanter state).
-local wayCache = {}
-local function computeWay(itemID, source, ruleCount, canVendor, copyName)
-	local _, sellsTo, auctionNet, _, isGuess, _, restWay = Planner.SaleValue(itemID, source.costEach, source.kind == "craft" and ruleCount or nil, copyName)
-	local guess = isGuess and auctionNet and math.floor(auctionNet / (1 - Planner.auctionCut) + 0.5) or nil
-	if source.consumable and canVendor then
-		local consumable = source.consumable
-		local best = Planner.SellAdvice(Planner.SellPrice(itemID), vendorSellPrice(itemID), consumable.pick.source == "vendor", consumable.count)
-		return best == "vendor" and "vendor" or "ah", guess, restWay
-	end
-	-- A random-suffix copy has no price before its item's first search (Auctionator has none per suffix): AH, so it is
-	-- searched, never disenchanted or sold to a vendor unpriced.
-	if copyName and not auctionNet and not Planner.IsSuffixSearched(itemID) then return "ah", guess, restWay end
-	if restWay == "de" and sellsTo ~= "ah" then return "de", guess, restWay end
-	if not canVendor or not auctionNet then return "ah", guess, restWay end
-	return sellsTo, guess, restWay
-end
-
-local function ruleWay(itemID, source, ruleCount, canVendor, copyName)
-	local cached = wayCache[itemID]
-	if cached and cached.ruleCount == ruleCount and cached.source == source.kind and cached.costEach == source.costEach and cached.canVendor == canVendor
-		and cached.copyName == copyName
-		and (not cached.disenchantVersion or cached.disenchantVersion == Planner.DisenchantVersion()) then
-		local changedItems = Planner.PriceChangedItems(cached.priceVersion, cached.searchCount)
-		if cached.priceVersion == Planner.priceVersion and cached.searchCount == Planner.priceSearchCount or (changedItems and not changedItems[itemID]) then
-			cached.priceVersion, cached.searchCount = Planner.priceVersion, Planner.priceSearchCount
-			return cached.way, cached.guess, cached.restWay
-		end
-	end
-	local way, guess, restWay = computeWay(itemID, source, ruleCount, canVendor, copyName)
-	local isDisenchantable = select(2, Planner.DisenchantValue(itemID)) ~= nil
-	wayCache[itemID] = { way = way, guess = guess, restWay = restWay, ruleCount = ruleCount, source = source.kind, costEach = source.costEach, canVendor = canVendor,
-		copyName = copyName,
-		priceVersion = Planner.priceVersion,
-		searchCount = Planner.priceSearchCount, disenchantVersion = isDisenchantable and Planner.DisenchantVersion() or nil }
-	return way, guess, restWay
+-- The way the rule picks (Planner.BagSellWay, the same as the bags' tag). An item with no AH price yet goes to AH, so it
+-- gets checked. Returns the way, the never-listed guess (the craft's cost plus the markup, before the cut) when the AH
+-- has no price for it, the rest way ("vendor" or "de": where a soulbound copy goes) and whether it has no price.
+local function ruleWay(itemID, copyName)
+	local way, auctionNet, _, restWay, _, isGuess = Planner.BagSellWay(itemID, copyName)
+	local guess = isGuess and math.floor(auctionNet / (1 - Planner.auctionCut) + 0.5) or nil
+	return (way == nil or way == "noPrice") and "ah" or way, guess, restWay, auctionNet == nil
 end
 
 -- Whether AH is worth it, from your own ended auctions of all time (Planner.AuctionStats). A post is every auction of
@@ -836,7 +826,7 @@ end
 -- "kept" or nil (not checked). nextKind: "post", "cancel", "disenchant" (only on a character that knows Disenchant) or
 -- nil. way: "ah", "vendor", "de" or "keep". At AH every copy that can be posted is the AH share; a soulbound one goes
 -- the rest way (to a vendor, or disenchanted). What the carry plan needs stays in the bags.
--- source: { kind = "craft", "catch", "added" or "consumable", costEach, consumable (its Consumables sell row), carry,
+-- source: { kind = "craft", "catch", "added" or "consumable", consumable (its Consumables sell row), isPlanned,
 -- professionNeed (what the logged-in character's Professions plans take, Planner.ProfessionNeeds) }.
 local function rowState(itemID, bags, boundCount, source)
 	-- While a post or cancel waits, the row shows what it showed at the click: the bags, your auctions and the line
@@ -883,20 +873,22 @@ local function rowState(itemID, bags, boundCount, source)
 		if not highest or auction.price > highest.price then highest = auction end
 		if auction.endsAt and (not endsAt or auction.endsAt < endsAt) then endsAt = auction.endsAt end
 	end
-	local ruleCount, canVendor = ruleCountOf(itemID)
-	local defaultWay, guessPrice, restWay = ruleWay(itemID, source, ruleCount, canVendor, copyName)
+	local canVendor = vendorSellPrice(itemID) ~= nil
+	local defaultWay, guessPrice, restWay, isUnpriced = ruleWay(itemID, copyName)
 	local isOverridden = isPostOverride and Planner.isAuctionHouseOpen
-	local ownWay = Planner.NeverSellIDs()[itemID] and "keep" or data.ways[itemID]
-	-- Your Disenchant holds only while the item can be disenchanted (only with Count disenchanting).
-	if ownWay == "de" and not Planner.CanDisenchant(itemID, false) then ownWay = nil end
+	local ownWay = Planner.NeverSellIDs()[itemID] and "keep" or Planner.SellingOwnWay(itemID)
+	-- A set, the gear plan or an enchant keeps it, before your own way: the bags' tag says why. A consumable keeps every copy
+	-- below (planned), a hidden item has its own group.
+	local reason = Planner.KeepReason(itemID)
+	local planReason = reason and reason.kind == "keep" and not reason.isOwn and reason.text or nil
 	-- Every copy soulbound and none listed: AH cannot take it, so the rest way (your AH does not hold).
 	local isAllBound = bags > 0 and boundCount >= bags and ahCount == 0
 	if isAllBound and ownWay == "ah" then ownWay = nil end
 	if isAllBound and defaultWay == "ah" then defaultWay = restWay end
-	local way = ownWay or defaultWay
-	-- The carry plan and the Professions plan keep their counts first, soulbound copies first: they can be used, never
-	-- posted.
-	local carryKeep = way == "keep" and bags or math.min(bags, source.carry or 0)
+	local way = planReason and "keep" or ownWay or defaultWay
+	-- A consumable of your level range stays, every copy; the Professions plan keeps its count, soulbound copies first:
+	-- they can be used, never posted.
+	local carryKeep = (way == "keep" or source.isPlanned) and bags or 0
 	local professionKeep = way == "keep" and 0 or math.min(bags - carryKeep, source.professionNeed or 0)
 	local free = bags - carryKeep - professionKeep
 	local freeBound = math.max(0, boundCount - carryKeep - professionKeep)
@@ -926,7 +918,7 @@ local function rowState(itemID, bags, boundCount, source)
 		freeShare = freeShare, postable = postable, takenCarry = takenCarry, takenProfession = takenProfession,
 		disenchantCount = disenchantCount, disenchantWorth = disenchantWorth, isDisenchantable = disenchantBand ~= nil, restWay = restWay,
 		carryKeep = way == "keep" and 0 or carryKeep, professionKeep = professionKeep, isAdded = data.added[itemID] ~= nil, source = source.kind, consumable = source.consumable,
-		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil, isAllBound = isAllBound, perPost = perPostOf(itemID), endsAt = endsAt, auctions = auctions,
+		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil and not planReason, planReason = planReason, isAllBound = isAllBound, perPost = perPostOf(itemID), endsAt = endsAt, auctions = auctions,
 		firstValue = not copyName and data.firstValues[itemID] or nil }
 	row.isSearched = ahShare > 0 or ahCount > 0
 	local lowest = check and check.listings[1] and check.listings[1].price
@@ -998,10 +990,8 @@ local function rowState(itemID, bags, boundCount, source)
 		row.worth = auctionWorth(itemID, postPrice or row.valueNow, canVendor and vendorSellPrice(itemID) or nil,
 			Planner.CanDisenchant(itemID, isBagsAllBound) and disenchantWorth or nil, restWay)
 	end
-	-- The icon's sell mark, like the bags': AH with its gain over the rest way, V or DE; none when kept.
-	local restValue, markPrice = restWay == "de" and disenchantWorth or vendorSellPrice(itemID), postPrice or row.valueNow
-	local gainPercent = way == "ah" and markPrice and restValue and math.floor((markPrice * (1 - Planner.auctionCut) / restValue - 1) * 100)
-	row.markLabel = way ~= "keep" and Planner.SellMarkLabel(way, gainPercent and gainPercent > 0 and gainPercent or nil) or nil
+	-- The icon's tag, like the bags'; none on a kept row and on a consumable you use.
+	row.mark = way ~= "keep" and row.kind ~= "kept" and not source.isPlanned and (way == "ah" and isUnpriced and row.valueNow == nil and "noPrice" or way) or nil
 	-- A post count of None: the row waits for you, nothing to do now (also no cancel: it would lose the deposit).
 	local isNoneToPost = row.perPost == 0 and not isOverridden
 	-- Ahead with only a cancel: it buys a place in the line for a deposit, so it needs nothing; its Action button still does it.
@@ -1026,29 +1016,32 @@ local function rowState(itemID, bags, boundCount, source)
 	return row
 end
 
--- What the logged-in character's Professions plans still take from the bags, bank and mail: item id to count. Only
+-- What the logged-in character's Professions plans still take from the bags, bank and mail: item id to count, and to the
+-- names of the professions ("Cooking and First Aid"). Only
 -- professions it has below 300: the Professions tab saves no needs at 300 (Gold making), so a maxed or dropped
 -- profession keeps its last ones. Read once per needs version, plan version and character.
 local professionNeedsCache = {}
 function Planner.SellingProfessionNeeds()
 	local cache, guid = professionNeedsCache, UnitGUID("player")
-	if cache.needsVersion == Planner.professionNeedsVersion and cache.planVersion == Planner.planVersion and cache.guid == guid then return cache.total end
-	local total, byRoute = {}, Planner.ProfessionNeeds(guid).byRoute
+	if cache.needsVersion == Planner.professionNeedsVersion and cache.planVersion == Planner.planVersion and cache.guid == guid then return cache.total, cache.names end
+	local total, names, byRoute = {}, {}, Planner.ProfessionNeeds(guid).byRoute
 	for _, profession in ipairs(Planner.ResolvePlan(true).professions) do
 		local route = profession.routeKey and Planner.routes[profession.routeKey]
 		local needs = route and profession.rank < 300 and byRoute[route.name] or profession.isPoisons and byRoute[profession.name]
-		for itemID, count in pairs(needs or {}) do total[itemID] = (total[itemID] or 0) + count end
+		for itemID, count in pairs(needs or {}) do
+			total[itemID] = (total[itemID] or 0) + count
+			names[itemID] = (names[itemID] and names[itemID] .. " and " or "") .. profession.name
+		end
 	end
-	professionNeedsCache = { needsVersion = Planner.professionNeedsVersion, planVersion = Planner.planVersion, guid = guid, total = total }
-	return total
+	professionNeedsCache = { needsVersion = Planner.professionNeedsVersion, planVersion = Planner.planVersion, guid = guid, total = total, names = names }
+	return total, names
 end
 
--- What rowState needs to know of an item: where it comes from, its craft cost, its consumables row and carry count,
+-- What rowState needs to know of an item: where it comes from, its consumables row, whether your consumables keep it,
 -- and what the Professions plans need of it.
 local function sourceOf(itemID, kind)
-	local items, costs = trackedItems()
-	local consumableSells, carry = consumableState()
-	return { kind = kind or items[itemID] or "consumable", costEach = costs[itemID], consumable = consumableSells[itemID], carry = carry[itemID],
+	local consumableSells, planned = consumableState()
+	return { kind = kind or trackedItems()[itemID] or "consumable", consumable = consumableSells[itemID], isPlanned = planned[itemID] == true,
 		professionNeed = Planner.SellingProfessionNeeds()[itemID] }
 end
 
@@ -1078,24 +1071,25 @@ local bagGroupOfClass = { [4] = "armor", [2] = "weapon", [0] = "consumable", [7]
 -- The bag tray: every bag item a vendor or AH pays for that is not soulbound or in an equipment manager set (a row item
 -- always), with its sell mark
 -- (Planner.SellMark on the bag copy's link). { all = { group, items }, sellAtAuction = items, sellAtAuctionGain }; each
--- item { itemID, name, quality, count, isRow, isHidden, isPlanned, mark (way), markLabel, gain, group }. An item the
--- consumables plan keeps (Planner.KeptConsumableIDs) is not for sale: it shows like a hidden one, with no row. Sell at AH: AH marks with no
+-- item { itemID, name, quality, count, isRow, isHidden, keptText, mark (its tag), gain, group }. An item a
+-- plan keeps (Planner.KeepReason) is not for sale: it shows like a hidden one, with no row. Sell at AH: AH marks with no
 -- row that are not hidden, most gold first, like the group in Auctionator's bag list. Read once per rows and mark version.
 local bagCache = {}
 local function bagItems(rowsKey, bagCounts, rowItems)
 	local key = rowsKey .. ":" .. Planner.SellMarkVersion()
 	if bagCache.key == key then return bagCache.result end
 	local hidden, byGroup, sellAtAuction, sellAtAuctionGain = saved().hidden, {}, {}, 0
-	local planned = select(3, consumableState())
 	for itemID, count in pairs(bagCounts) do
 		local isRow = rowItems[itemID] == true
 		local link = (isRow or not (Planner.SellingIsBound(itemID) or Planner.EquipmentSetNames(itemID))) and Planner.BagItemLink(itemID)
 		if link and (vendorSellPrice(itemID) or Planner.ItemAuctionPrice(itemID)) then
-			local way, _, gainPercent, gain = Planner.SellMark(link, false, false)
-			local isPlanned = not isRow and planned[itemID] == true
+			local way, _, gain = Planner.BagTag(link, Planner.SellingIsBound(itemID), false)
+			-- What a plan keeps: not for sale, and the hover says why.
+			local reason = Planner.KeepReason(itemID)
+			local keptText = not isRow and reason and not reason.isOwn and reason.text or nil
 			local item = { itemID = itemID, name = Planner.LinkName(link) or Planner.ItemName({ itemID = itemID, name = "" }), quality = select(3, C_Item.GetItemInfo(itemID)),
-				count = count, isRow = isRow, isHidden = hidden[itemID] == true or isPlanned, isPlanned = isPlanned, mark = way, markLabel = Planner.SellMarkLabel(way, gainPercent),
-				gain = gain or 0, group = bagGroupOfClass[select(6, C_Item.GetItemInfoInstant(itemID))] or "other" }
+				count = count, isRow = isRow, isHidden = hidden[itemID] == true or keptText ~= nil, keptText = keptText,
+				mark = way, gain = gain or 0, group = bagGroupOfClass[select(6, C_Item.GetItemInfoInstant(itemID))] or "other" }
 			byGroup[item.group] = byGroup[item.group] or {}
 			table.insert(byGroup[item.group], item)
 			if way == "ah" and not isRow and not item.isHidden then
@@ -1120,7 +1114,7 @@ local function bagItems(rowsKey, bagCounts, rowItems)
 	local parts = { sellAtAuctionGain }
 	for _, group in ipairs(all) do
 		for _, item in ipairs(group.items) do
-			parts[#parts + 1] = table.concat({ item.itemID, item.count, tostring(item.markLabel), tostring(item.isRow), tostring(item.isHidden), item.name }, "/")
+			parts[#parts + 1] = table.concat({ item.itemID, item.count, tostring(item.mark), tostring(item.isRow), tostring(item.isHidden), item.name }, "/")
 		end
 	end
 	local signature = table.concat(parts, ",")
@@ -1135,12 +1129,12 @@ end
 -- bags and rows version.
 local junkCache = {}
 local function junkItems(bagCounts, isRowItem)
-	local key = Planner.bagsVersion .. ":" .. ForeverPlannerDB.craftHistory.version .. ":" .. addedVersion .. ":" .. Planner.planVersion .. ":" .. version
+	local key = Planner.bagsVersion .. ":" .. ForeverPlannerDB.craftHistory.version .. ":" .. addedVersion .. ":" .. Planner.planVersion .. ":" .. version .. ":" .. Planner.keepVersion
 	if junkCache.key == key then return junkCache.list end
 	local list = {}
 	for itemID, count in pairs(bagCounts) do
 		local vendorPrice = vendorSellPrice(itemID)
-		if vendorPrice and not isRowItem[itemID] and select(3, C_Item.GetItemInfo(itemID)) == 0 and not Planner.NeverSellIDs()[itemID] then
+		if vendorPrice and not isRowItem[itemID] and select(3, C_Item.GetItemInfo(itemID)) == 0 and not Planner.KeepReason(itemID) then
 			list[#list + 1] = { itemID = itemID, count = count, copper = count * vendorPrice }
 		end
 	end
@@ -1162,7 +1156,7 @@ function Planner.SellingRows()
 	local pickedItemID = windowState.sellingPick
 	if not Planner.isMerchantOpen and next(vendorPicks) then vendorPicks = {} end
 	local rowsKey = table.concat({ version, ForeverPlannerDB.craftHistory.version, Planner.bagsVersion, Planner.planVersion,
-		tostring(Planner.isAuctionHouseOpen), tostring(Planner.isMerchantOpen), tostring(isPostOverride), ForeverPlannerDB.auctionCountsVersion or 0, Planner.itemDataVersion or 0, visit, Planner.auctionResultsVersion, Planner.professionNeedsVersion }, ":")
+		tostring(Planner.isAuctionHouseOpen), tostring(Planner.isMerchantOpen), tostring(isPostOverride), ForeverPlannerDB.auctionCountsVersion or 0, Planner.itemDataVersion or 0, visit, Planner.auctionResultsVersion, Planner.professionNeedsVersion, Planner.keepVersion }, ":")
 	-- New Professions needs can move a row out of TO POST: the rows take their group again once.
 	if lastNeedsVersion ~= Planner.professionNeedsVersion then
 		if lastNeedsVersion then frozenOrder, frozenGroup = nil, {} end
@@ -1202,8 +1196,8 @@ function Planner.SellingRows()
 	local rowCache = {}
 	dropOld()
 	local data = saved()
-	local items, costs = trackedItems()
-	local consumableSells, carry = consumableState()
+	local items = trackedItems()
+	local consumableSells = consumableState()
 	local bagCounts, boundCounts = Planner.CountBagItems(), Planner.CountBoundBagItems()
 	local rows, actionRows, counts, searchedItemIDs, vendorRows = {}, {}, { first = 0, notFirst = 0, notListed = 0 }, {}, {}
 	local soldInMail, vendorCount, vendorCopper = 0, 0, 0
@@ -1224,8 +1218,8 @@ function Planner.SellingRows()
 		-- Items on other characters, in the bank or the mail, or sold and gone, have nothing to do here. Soulbound ones
 		-- never sell at AH: only soulbound gear to disenchant stays, on the character that can disenchant it.
 		local isBound = Planner.SellingIsBound(itemID)
-		-- Copies the Professions plan keeps are not for sale: with only those, no row.
-		local saleBags = row.bags - row.professionKeep
+		-- Copies your consumables or the Professions plan keep are not for sale: with only those, no row.
+		local saleBags = row.bags - row.professionKeep - row.carryKeep
 		-- One you added keeps its row, so you can still post those copies.
 		local isKeptShown = row.isAdded and row.bags > row.boundCount
 		if row.ahCount > 0 or isKeptShown or (saleBags > 0 and (not isBound or row.disenchantCount > 0)) then
@@ -1240,7 +1234,7 @@ function Planner.SellingRows()
 			elseif row.kind == "ahead" or row.kind == "undercut" then counts.notFirst = counts.notFirst + 1
 			elseif row.kind == "notListed" then counts.notListed = counts.notListed + 1 end
 			-- At a vendor: the vendor share, or the count you set this visit (0 greys the item, it stays in the list).
-			if row.canVendor and saleBags > 0 and row.way ~= "keep" then
+			if row.canVendor and saleBags > 0 and row.way ~= "keep" and not row.isHidden then
 				local count = math.min(saleBags, vendorPicks[itemID] or row.vendorCount)
 				-- A waiting row keeps its old canVendor while the item's info can be gone from the cache.
 				local price = vendorSellPrice(itemID) or 0
@@ -1399,11 +1393,14 @@ function Planner.SellingRows()
 	-- a V item sells on its own click, never with the Sell button. Read only by the vendor views.
 	function view.VendorMarked()
 		local marked, kept = Planner.VendorMarkedItems()
+		-- A soulbound craft has no row: it is listed here.
+		local hasVendorRow = {}
+		for _, vendorRow in ipairs(vendorRows) do hasVendorRow[vendorRow.itemID] = true end
 		if view.vendorMarked and view.vendorMarked.from == marked then return view.vendorMarked end
 		local result = { marked = {}, kept = {}, copper = 0, from = marked }
 		for key, list in pairs({ marked = marked, kept = kept }) do
 			for _, item in ipairs(list) do
-				if key == "kept" or not rowItems[item.itemID] then
+				if key == "kept" or not hasVendorRow[item.itemID] then
 					table.insert(result[key], { itemID = item.itemID, link = item.link, count = item.count, copper = item.copper, isKept = key == "kept",
 						name = item.link and Planner.LinkName(item.link) or Planner.ItemName({ itemID = item.itemID, name = "" }),
 						quality = select(3, C_Item.GetItemInfo(item.itemID)) })
@@ -1447,6 +1444,8 @@ end
 function Planner.SetSellingHidden(itemID, isHidden)
 	regroup(itemID)
 	saved().hidden[itemID] = isHidden or nil
+	Planner.SellMarksKeepChanged()
+	Planner.RequestRefresh("marks")
 	-- Shown again: its line is old, it waits for a new check before a post.
 	if not isHidden then checks[itemID] = nil end
 	changedNow()
@@ -1460,6 +1459,12 @@ function Planner.SetSellingWay(itemID, way)
 	regroup(itemID)
 	changed()
 	Planner.RequestRefresh("all")
+end
+
+-- Keep, from a bag slot's Alt-click: the item is never for sale. Taken back, it is not hidden either.
+function Planner.SetKept(itemID, isKept)
+	if not isKept and saved().hidden[itemID] then Planner.SetSellingHidden(itemID, false) end
+	Planner.SetSellingWay(itemID, isKept and "keep" or nil)
 end
 
 -- count: how many one post takes, -1 for all of To post, 0 for none, nil for the default. Drawn now: it is a click or a wheel step.
@@ -2187,7 +2192,7 @@ local function readOwned()
 			settlePending(itemID)
 		end
 	end
-	changed()
+	listedChanged()
 end
 
 -- Override post count: every item posts the same count per click until AH closes (overridePostOf).
@@ -2330,7 +2335,7 @@ function Planner.HandleSellingEvent(event, ...)
 			if kind == soldNotice then noteSold(auctionID, auction[1], auction[2] * auction[3], auction[3], auction[6]) end
 			auctions[auctionID] = nil
 			if ownedByItem then queryOwned() end
-			changed()
+			listedChanged()
 		end
 	end
 end

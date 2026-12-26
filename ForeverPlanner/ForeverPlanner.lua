@@ -239,7 +239,7 @@ end
 
 -- Events come in bursts (a bag sort fires dozens); one redraw a moment later covers them. Each request names what
 -- changed ("bags", "prices", "plan", ...); a tab, the sell marks and the snapshot act only on the reasons they read.
-local markReasons = { all = true, bags = true, prices = true, plan = true, items = true, vendor = true, auctionHouse = true }
+local markReasons = { all = true, marks = true, bags = true, prices = true, plan = true, items = true, vendor = true, auctionHouse = true }
 local snapshotReasons = { all = true, bags = true, plan = true, money = true, xp = true, mail = true, cooldowns = true }
 -- The shown ready toast follows its row's step: an AH, mailbox or bank opening or closing, the bags (a buy too) and
 -- mail, item names. Not "buy": it fires on every AH event.

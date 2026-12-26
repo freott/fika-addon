@@ -2355,8 +2355,9 @@ function Planner.SaveProfessionNeeds(guid, routeName, rows)
 	for itemID in pairs(old) do
 		if not needs[itemID] then isSame = false end
 	end
-	if isSame then return end
-	planSettings.professionNeeds[routeName] = next(needs) and needs or nil
+	-- Worked out and nothing needed is saved too (empty): without it the route's own reagents stay (SellMarks.lua).
+	if isSame and planSettings.professionNeeds[routeName] then return end
+	planSettings.professionNeeds[routeName] = needs
 	Planner.professionNeedsVersion = Planner.professionNeedsVersion + 1
 end
 

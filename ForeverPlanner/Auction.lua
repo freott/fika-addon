@@ -119,19 +119,17 @@ function Planner.PriceChangedItems(priceVersion, searchCount)
 	return items
 end
 
-local priceCache = { byItemID = {}, byLink = {}, linksByItemID = {}, ageByItemID = {}, bindUnknownVersion = {} }
+local priceCache = { byItemID = {}, ageByItemID = {}, bindUnknownVersion = {} }
 local function currentPriceCache()
 	if priceCache.priceVersion ~= Planner.priceVersion or priceCache.searchCount ~= Planner.priceSearchCount then
 		local changedItems = Planner.PriceChangedItems(priceCache.priceVersion, priceCache.searchCount)
 		if changedItems then
 			for itemID in pairs(changedItems) do
 				priceCache.byItemID[itemID], priceCache.ageByItemID[itemID], priceCache.bindUnknownVersion[itemID] = nil, nil, nil
-				for link in pairs(priceCache.linksByItemID[itemID] or {}) do priceCache.byLink[link] = nil end
-				priceCache.linksByItemID[itemID] = nil
 			end
 			priceCache.priceVersion, priceCache.searchCount = Planner.priceVersion, Planner.priceSearchCount
 		else
-			priceCache = { priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount, byItemID = {}, byLink = {}, linksByItemID = {},
+			priceCache = { priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount, byItemID = {},
 				ageByItemID = {}, bindUnknownVersion = {} }
 		end
 	end
@@ -935,7 +933,7 @@ end
 -- Auctionator saves the price of an item its own search found, so an item the planner read since the last price
 -- change may have changed.
 local function isPriceRead(itemID)
-	return priceCache.byItemID[itemID] ~= nil or priceCache.linksByItemID[itemID] ~= nil
+	return priceCache.byItemID[itemID] ~= nil
 end
 
 function Planner.HandleSellEvent(event, ...)
@@ -1322,29 +1320,6 @@ end
 -- True once a gear search of the item answered this session: a suffix it did not list is then not for sale.
 function Planner.IsSuffixSearched(itemID)
 	return lowestByLinkName[itemID] ~= nil
-end
-
--- By link: a random-suffix copy by its own suffix only (Planner.SuffixAuctionPrice), anything else this visit's lowest
--- listing, else Auctionator's price.
-function Planner.ItemLinkAuctionPrice(itemLink, itemID)
-	if Planner.IsSuffixLink(itemLink, itemID) then return Planner.SuffixAuctionPrice(itemID, Planner.LinkName(itemLink)) end
-	if lowestListings[itemID] then return lowestListings[itemID] end
-	local api = auctionatorApi()
-	if not (api and api.GetAuctionPriceByItemLink) then return nil end
-	local cache = currentPriceCache()
-	local price = cache.byLink[itemLink]
-	if price == nil then
-		local isRead, readPrice = pcall(api.GetAuctionPriceByItemLink, Planner.addonName, itemLink)
-		price = isRead and readPrice or false
-		cache.byLink[itemLink] = price
-		local links = cache.linksByItemID[itemID]
-		if not links then
-			links = {}
-			cache.linksByItemID[itemID] = links
-		end
-		links[itemLink] = true
-	end
-	return price or nil
 end
 
 function Planner.VendorPrice(itemID)

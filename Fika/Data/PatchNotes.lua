@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.278.0", date = "2026-12-26", entries = {
+		{ title = "One tag per item", author = "Fredrik", text = "Every item in your bags has a tag: AH, V, a flask for consumables you use or a lock for kept items, and Alt-click keeps an item.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.277.0", date = "2026-12-26", entries = {
 		{ title = "Quick Buy buttons", author = "Viktor", text = "Quick Buy now opens from a button in the mini planner at AH and from Tools, not only with /fp buy.", addons = { "Fika Planner" } },
 	} },
@@ -97,8 +100,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.259.0", date = "2026-12-23", entries = {
 		{ title = "Gear upgrades from wowsims", author = "Fredrik", text = "The Gear tab has an Upgrades view: sim your gear on wowsims, paste the result, and see which raids and dungeons give you upgrades and what to soft reserve.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.258.0", date = "2026-12-21", entries = {
-		{ title = "Enchant shop", author = "Fredrik", text = "The Gear tab has an Enchant shop: pick any enchants and buy their reagents at AH.", addons = { "Fika Planner" } },
 	} },
 }

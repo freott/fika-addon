@@ -1,11 +1,12 @@
--- Sell marks ("+60%", "V" or "DE") and set marks ("Be", an equipment manager set) in EllesmereUI Bags
--- (EUI_Bags.RegisterItemOverlayIcon) and Auctionator's Selling tab (AuctionatorGroupsViewItemMixin:SetItemInfo). Either
--- addon may be missing.
+-- One tag per bag item, always shown: "AH", "AH?" (no price yet), "V" or "DE" for what goes, a flask (a consumable you
+-- use) or a lock (Keep) for what stays, two letters ("Be") for an equipment manager set. In EllesmereUI Bags
+-- (EUI_Bags.RegisterItemOverlayIcon) and Auctionator's Selling tab (AuctionatorGroupsViewItemMixin:SetItemInfo); either
+-- addon may be missing. Selling and the vendor list read the same answers. Rules: spec/auction.md.
 
 local _, Planner = ...
 local Style = Planner.Style
 
-local markColors = { ah = "sellAuction", vendor = "sellVendorMark", de = "sellDisenchant", set = "green" }
+local markColors = { ah = "sellAuction", noPrice = "sellAuction", vendor = "sellVendorMark", de = "sellDisenchant", use = "tagConsumable", keep = "tagKeep", set = "green" }
 
 -- Item id to the names of the equipment manager sets it is in, in the game's set order. Built again only after a set
 -- changed (Planner.equipmentSetsVersion, EQUIPMENT_SETS_CHANGED).
@@ -43,39 +44,59 @@ function Planner.EquipmentSetLabel(name)
 	return letters[1]:upper() .. (letters[2] or "")
 end
 
--- The AH must pay at least 5s more than a vendor for all you have of an item, or posting it is not worth it.
-local minimumAuctionGain = 500
+-- The AH must pay at least this much more than a vendor (or a disenchant) for every copy that is for sale, or posting it
+-- is not worth it.
+local minimumAuctionGain = 1000
 local sellGroupName = "Sell at AH"
 
 -- Kept until what they read changes (syncCaches, keyed on planVersion, bagsVersion and markVersion). When only some
 -- prices changed, only those marks go, and repaintItemIDs keeps them for the next refresh (nil: repaint all).
-local neededIDs, keptFoodIDs, hiddenIDs, markByLink = nil, nil, nil, {}
+local neededReasons, neededSlots, hiddenReasons, markByLink = nil, nil, nil, {}
 -- Soulbound gear that can be disenchanted: its mark is not in markByLink, so a disenchant change repaints it by id.
 local boundGearIDs = {}
 local markVersion, hiddenVersion = 0, 0
+-- Moves with every item kept, hidden or taken back, for the Selling rows.
+Planner.keepVersion = 0
 local cacheKeys = {}
 local repaintItemIDs
 -- "wellFed", "drink" or "food" by item id, false for anything else; from the use text, so it never changes.
 local foodKinds = {}
 
+-- What the professions need (Planner.SellingProfessionNeeds), read once per sync. isSyncHeld: a repaint of every slot
+-- syncs once, before the first. waitingItemIDs: items without a tag because their data still loads.
+local professionNeeds
+local isSyncHeld = false
+local waitingItemIDs = {}
+
+local saleCount
 local function syncCaches()
-	-- A set change bumps bagsVersion too.
-	local isStockChanged = cacheKeys.planVersion ~= Planner.planVersion or cacheKeys.bagsVersion ~= Planner.bagsVersion
-		or cacheKeys.professionNeedsVersion ~= Planner.professionNeedsVersion
+	if isSyncHeld then return end
+	-- auctionCountsVersion: the AH margin and the never-listed markup of the Professions settings.
+	local isPlanChanged = cacheKeys.planVersion ~= Planner.planVersion or cacheKeys.professionNeedsVersion ~= Planner.professionNeedsVersion
+		or cacheKeys.auctionCountsVersion ~= ForeverPlannerDB.auctionCountsVersion
+	-- A set change bumps bagsVersion too. listedVersion: your auctions, which count with the bags (saleCount).
+	local isStockChanged = isPlanChanged or cacheKeys.bagsVersion ~= Planner.bagsVersion or cacheKeys.listedVersion ~= Planner.sellingListedVersion
 	if isStockChanged then
-		neededIDs, keptFoodIDs = nil, nil
+		neededReasons, neededSlots, professionNeeds = nil, nil, Planner.SellingProfessionNeeds()
 		cacheKeys.planVersion, cacheKeys.bagsVersion, cacheKeys.professionNeedsVersion = Planner.planVersion, Planner.bagsVersion, Planner.professionNeedsVersion
+		cacheKeys.auctionCountsVersion, cacheKeys.listedVersion = ForeverPlannerDB.auctionCountsVersion, Planner.sellingListedVersion
 		syncSetNames()
 	end
 	local isPriceChanged = cacheKeys.priceVersion ~= Planner.priceVersion or cacheKeys.priceSearchCount ~= Planner.priceSearchCount
 	if isStockChanged or isPriceChanged or cacheKeys.hiddenVersion ~= hiddenVersion then
-		local changedItems = not isStockChanged and cacheKeys.hiddenVersion == hiddenVersion
-			and Planner.PriceChangedItems(cacheKeys.priceVersion, cacheKeys.priceSearchCount)
+		local changedItems = not isPlanChanged and cacheKeys.hiddenVersion == hiddenVersion
+			and (isPriceChanged and Planner.PriceChangedItems(cacheKeys.priceVersion, cacheKeys.priceSearchCount) or not isPriceChanged and {})
 		if changedItems then
+			-- New bags: a mark holds while its count for sale is the same; one without a price is looked at again (a vendor may
+			-- have shown that he sells it).
 			for link, mark in pairs(markByLink) do
-				if changedItems[mark.itemID] then markByLink[link] = nil end
+				if changedItems[mark.itemID] or isStockChanged and (mark.way == "noPrice" or mark.count ~= saleCount(mark.itemID, mark.copyName)) then
+					markByLink[link] = nil
+				end
 			end
-			if repaintItemIDs then
+			if isStockChanged then
+				repaintItemIDs = nil
+			elseif repaintItemIDs then
 				for itemID in pairs(changedItems) do repaintItemIDs[itemID] = true end
 			end
 		else
@@ -83,6 +104,16 @@ local function syncCaches()
 		end
 		markVersion = markVersion + 1
 		cacheKeys.priceVersion, cacheKeys.priceSearchCount, cacheKeys.hiddenVersion = Planner.priceVersion, Planner.priceSearchCount, hiddenVersion
+	end
+	-- Item data arrived: the slots that waited for it get their tag.
+	if cacheKeys.itemDataVersion ~= Planner.itemDataVersion then
+		cacheKeys.itemDataVersion = Planner.itemDataVersion
+		if next(waitingItemIDs) then
+			if repaintItemIDs then
+				for itemID in pairs(waitingItemIDs) do repaintItemIDs[itemID] = true end
+			end
+			waitingItemIDs, markVersion = {}, markVersion + 1
+		end
 	end
 	-- A material price or the enchanter state changed: only the marks of gear that can be disenchanted go. It reads only
 	-- prices and the plan (Count disenchanting bumps planVersion too).
@@ -102,80 +133,187 @@ local function syncCaches()
 	end
 end
 
--- Item ids the logged-in character's plans still need: reagents of route steps not done and what the Professions
--- plans take (Planner.SellingProfessionNeeds: the best path uses recipes outside the steps), kept consumables
--- (Planner.KeptConsumableIDs), gear of its current and later bands, and the reagents (or kits) of its Gear enchant
--- choices and Enchant shop picks.
-local buildNeededItemIDs = Planner.Measured("marks:needed-items", function()
-	neededIDs = {}
+-- The consumables of your level range with what you carry of them: item id to its carry row. Read once per plan and bags.
+local carryRows = {}
+function Planner.CarryRowOf(itemID)
+	local key = Planner.planVersion .. ":" .. Planner.bagsVersion
+	if carryRows.key ~= key then
+		carryRows = { key = key }
+		for _, row in ipairs(Planner.CarryRowsNow()) do
+			for _, rowItemID in ipairs(row.pick and row.pick.itemIDs or { row.camp.itemID }) do carryRows[rowItemID] = row end
+		end
+	end
+	return carryRows[itemID]
+end
+
+-- Why the logged-in character's plans keep an item, every copy of it: item id to { kind, text }. kind "use": a
+-- consumable of its level range (Planner.KeptConsumableIDs); "keep": gear of its current and later bands, and the
+-- reagents (or kits) of its Gear enchant choices and Enchant shop picks. What its professions need is a count
+-- (Planner.SellingProfessionNeeds), here only the reagents of a route the Professions tab has not worked out yet.
+local useReason = { kind = "use", text = "in your consumables" }
+local gearReason, enchantReason = { kind = "keep", text = "in your gear plan" }, { kind = "keep", text = "for your enchants" }
+local neverSoldReason, reagentReason = { kind = "keep", text = "never for sale" }, { kind = "keep", text = "a class reagent" }
+-- The items of the plan's current and later gear bands: named picks, each slot's chosen option and the piece that makes it
+-- done, and what the player picked or added. The costly part, so it is kept while your gear is the same: most bag
+-- changes bring no gear.
+local gearPlanCache = {}
+local function gearPlanItemIDs(plan, planSettings)
+	local bands = Planner.GearBands(plan.classFile, plan.specName)
+	if not bands then return {} end
+	local ownership = Planner.CollectOwnership(plan)
+	local parts = { Planner.planVersion, Planner.itemDataVersion, UnitGUID("player") }
+	for _, piece in ipairs(ownership.pieces) do parts[#parts + 1] = piece.status .. (piece.link or piece.itemID) end
+	local key = table.concat(parts, ";")
+	if gearPlanCache.key == key then return gearPlanCache.itemIDs end
+	local itemIDs = {}
+	for _, band in ipairs(bands) do
+		if band.maxLevel >= plan.level then
+			local slots = Planner.BandSlots(band, ownership)
+			for _, item in ipairs(band.items) do
+				if not Planner.IsSuffixPick(item) then itemIDs[item.itemID] = true end
+				local slot = slots[item]
+				if slot.chosen.kind ~= "any" then itemIDs[slot.chosen.itemID] = true end
+				if slot.isDone and slot.shown.kind ~= "any" then itemIDs[slot.shown.itemID] = true end
+			end
+		end
+	end
+	-- The gear you picked or added, also bought ahead for a later level: its item, whatever its suffix.
+	for _, rowTicks in pairs(planSettings.gearTicks or {}) do
+		for entryKey, isTicked in pairs(rowTicks) do
+			local itemID = isTicked and tonumber(entryKey:match("^item:(%d+)$") or entryKey:match("^listing:(%d+):"))
+			if itemID then itemIDs[itemID] = true end
+		end
+	end
+	for _, added in pairs(planSettings.gearAdded or {}) do
+		for itemID in pairs(added) do itemIDs[itemID] = true end
+	end
+	gearPlanCache = { key = key, itemIDs = itemIDs }
+	return itemIDs
+end
+
+local buildNeededReasons = Planner.Measured("marks:needed-items", function()
+	local needed = {}
+	neededReasons = needed
 	local plan = Planner.ResolvePlan(true)
+	local needsByRoute = Planner.ProfessionNeeds(UnitGUID("player")).byRoute
 	for _, profession in ipairs(plan.professions) do
 		local route = profession.routeKey and Planner.routes[profession.routeKey]
-		local stepIndex = route and Planner.FindStepIndex(route, profession.rank)
+		local stepIndex = route and not needsByRoute[route.name] and Planner.FindStepIndex(route, profession.rank)
 		if stepIndex then
+			local reason = { kind = "keep", text = profession.name .. " needs it" }
 			for index = stepIndex, #route.steps do
-				for _, reagent in ipairs(route.steps[index].reagents) do neededIDs[reagent.itemID] = true end
+				for _, reagent in ipairs(route.steps[index].reagents) do needed[reagent.itemID] = reason end
 			end
 		end
 	end
-	for itemID in pairs(Planner.SellingProfessionNeeds()) do neededIDs[itemID] = true end
-	local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
-	if consumablePlan then
-		for itemID in pairs(Planner.KeptConsumableIDs(consumablePlan, plan.level, Planner.MainHandWeaponKind(plan), Planner.CarryChanges(plan.classFile),
-			plan.character and plan.character.professions or Planner.ReadProfessions())) do
-			neededIDs[itemID] = true
-		end
-	end
-	local bands = Planner.GearBands(plan.classFile, plan.specName)
-	if bands then
-		local ownership = Planner.CollectOwnership(plan)
-		for _, band in ipairs(bands) do
-			if band.maxLevel >= plan.level then
-				local slots = Planner.BandSlots(band, ownership)
-				for _, item in ipairs(band.items) do
-					if not Planner.IsSuffixPick(item) then neededIDs[item.itemID] = true end
-					local slot = slots[item]
-					if slot.chosen.kind ~= "any" then neededIDs[slot.chosen.itemID] = true end
-					if slot.isDone and slot.shown.kind ~= "any" then neededIDs[slot.shown.itemID] = true end
-				end
-			end
-		end
-		-- The gear you picked or added, also bought ahead for a later level: its item, whatever its suffix.
-		local settings = Planner.PlanSettings(plan.characterGUID)
-		for _, rowTicks in pairs(settings.gearTicks or {}) do
-			for entryKey, isTicked in pairs(rowTicks) do
-				local itemID = isTicked and tonumber(entryKey:match("^item:(%d+)$") or entryKey:match("^listing:(%d+):"))
-				if itemID then neededIDs[itemID] = true end
-			end
-		end
-		for _, added in pairs(settings.gearAdded or {}) do
-			for itemID in pairs(added) do neededIDs[itemID] = true end
-		end
-	end
-	-- A Gear enchant choice is a spell id, or "kit:<item id>" (the kit is what you buy).
+	-- A choice or listing the player made for the gear plan: its enchants first, then the pieces.
 	local planSettings = Planner.PlanSettings(plan.characterGUID)
+	-- A Gear enchant choice is a spell id, or "kit:<item id>" (the kit is what you buy).
 	local chosenSpellIDs = {}
 	for _, choice in pairs(planSettings.gearEnchants or {}) do
 		local kitID = tonumber(tostring(choice):match("^kit:(%d+)$"))
-		if kitID then neededIDs[kitID] = true else chosenSpellIDs[choice] = true end
+		if kitID then needed[kitID] = enchantReason else chosenSpellIDs[choice] = true end
 	end
 	if next(chosenSpellIDs) then
 		for _, enchant in pairs(Planner.gearEnchants or {}) do
 			if chosenSpellIDs[enchant.spellID] then
-				for _, reagent in ipairs(enchant.reagents) do neededIDs[reagent.itemID] = true end
+				for _, reagent in ipairs(enchant.reagents) do needed[reagent.itemID] = enchantReason end
 			end
 		end
 	end
 	-- Only a character with picks builds the shop's entries.
 	if planSettings.enchantShopPicks then
 		for _, pick in ipairs(Planner.EnchantShopPicks(planSettings)) do
-			for _, reagent in ipairs(pick.entry.option.reagents) do neededIDs[reagent.itemID] = true end
+			for _, reagent in ipairs(pick.entry.option.reagents) do needed[reagent.itemID] = enchantReason end
 		end
 	end
+	for itemID in pairs(gearPlanItemIDs(plan, planSettings)) do needed[itemID] = gearReason end
+	for itemID in pairs(Planner.neverSoldIDs) do needed[itemID] = neverSoldReason end
+	local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
+	if consumablePlan then
+		local kept = Planner.KeptConsumableIDs(consumablePlan, plan.level, Planner.MainHandWeaponKind(plan), Planner.CarryChanges(plan.classFile),
+			plan.character and plan.character.professions or Planner.ReadProfessions())
+		for itemID in pairs(kept) do needed[itemID] = useReason end
+	end
 end)
-local function neededItemIDs()
-	if not neededIDs then buildNeededItemIDs() end
-	return neededIDs
+
+-- Items hidden in Auctionator's Selling tab (its right-click Hide), hidden in Selling or marked Keep are never sold, on
+-- every character: item id to { kind, text, isOwn (Alt-click takes it back) }. By item id: a link carries the level of
+-- the character that saw it.
+local ownKeepReason, ownHiddenReason = { kind = "keep", text = "marked by you", isOwn = true }, { kind = "keep", text = "hidden in Selling", isOwn = true }
+local auctionatorReason = { kind = "keep", text = "hidden in Auctionator" }
+local function hiddenItemReasons()
+	if hiddenReasons then return hiddenReasons end
+	hiddenReasons = {}
+	local groups = Auctionator and Auctionator.Groups
+	for _, link in ipairs(groups and groups.GetHiddenItemLinks and groups.GetHiddenItemLinks() or {}) do
+		local itemID = tonumber(link:match("item:(%d+)"))
+		if itemID then hiddenReasons[itemID] = auctionatorReason end
+	end
+	for itemID in pairs(Planner.SellingHiddenIDs()) do hiddenReasons[itemID] = ownHiddenReason end
+	for itemID in pairs(Planner.NeverSellIDs()) do hiddenReasons[itemID] = ownKeepReason end
+	return hiddenReasons
+end
+
+-- Why no copy of an item is for sale: { kind = "keep" or "use", text, isOwn }, or nil. A reason in a set names the set.
+local setReasons = {}
+local function keepReason(itemID)
+	local own = hiddenItemReasons()[itemID]
+	if own then return own end
+	local setNames = setNamesByItemID[itemID]
+	if setNames then
+		local name = setNames[1]
+		setReasons[name] = setReasons[name] or { kind = "keep", text = "in your " .. name .. " set" }
+		return setReasons[name]
+	end
+	if not neededReasons then buildNeededReasons() end
+	return neededReasons[itemID] or Planner.IsUnnamedReagent(itemID) and reagentReason or nil
+end
+function Planner.KeepReason(itemID)
+	syncCaches()
+	return keepReason(itemID)
+end
+
+local function isCarried(bag) return bag >= 0 and bag <= NUM_BAG_SLOTS + 1 end
+
+-- Whether this stack stays for a profession. The smallest stacks stay first, so of 6 and 20 with 6 needed the 20 goes; a
+-- stack that holds more than what is still needed goes (its surplus is for sale). bag nil: the item as a whole.
+local function isNeededStack(itemID, bag, slot)
+	local need = professionNeeds[itemID]
+	if not need then return false end
+	local count = Planner.CountBagItems()[itemID] or 0
+	if bag and not isCarried(bag) then return need > count end
+	if need >= count then return true end
+	if not bag then return false end
+	if not neededSlots then
+		neededSlots = {}
+		local stacks, counts, needs = {}, Planner.CountBagItems(), professionNeeds
+		for bagIndex = 0, NUM_BAG_SLOTS + 1 do
+			for slotIndex = 1, C_Container.GetContainerNumSlots(bagIndex) do
+				local info = C_Container.GetContainerItemInfo(bagIndex, slotIndex)
+				if info and needs[info.itemID] and needs[info.itemID] < (counts[info.itemID] or 0) then
+					stacks[#stacks + 1] = { key = bagIndex * 1000 + slotIndex, itemID = info.itemID, count = info.stackCount }
+				end
+			end
+		end
+		table.sort(stacks, function(first, second)
+			if first.count ~= second.count then return first.count < second.count end
+			return first.key < second.key
+		end)
+		local left = {}
+		for _, stack in ipairs(stacks) do
+			local rest = left[stack.itemID] or needs[stack.itemID]
+			if stack.count <= rest then
+				neededSlots[stack.key], rest = true, rest - stack.count
+			end
+			left[stack.itemID] = rest
+		end
+	end
+	return neededSlots[bag * 1000 + slot] == true
+end
+Planner.IsNeededStack = function(itemID, bag, slot)
+	syncCaches()
+	return isNeededStack(itemID, bag, slot)
 end
 
 local function foodKind(itemID)
@@ -197,98 +335,103 @@ local function foodKind(itemID)
 	return foodKinds[itemID]
 end
 
--- Of the bag food and drink at most 10 levels below you, one per kind (plain, Well Fed, drink) is kept: the one the
--- plans need, else the one with the most in the bags. The rest gets a mark.
-local function keptFood()
-	if keptFoodIDs then return keptFoodIDs end
-	local level = Planner.ResolvePlan(true).level
-	local counts = {}
-	for bag = 0, NUM_BAG_SLOTS + 1 do
-		for slot = 1, C_Container.GetContainerNumSlots(bag) do
-			local info = C_Container.GetContainerItemInfo(bag, slot)
-			if info and foodKind(info.itemID) then counts[info.itemID] = (counts[info.itemID] or 0) + info.stackCount end
-		end
-	end
-	local bestByKind = {}
-	for itemID, count in pairs(counts) do
-		local requiredLevel = select(5, C_Item.GetItemInfo(itemID)) or 0
-		if requiredLevel >= level - 10 and requiredLevel <= level then
-			local score = neededItemIDs()[itemID] and math.huge or count
-			local kind = foodKind(itemID)
-			if not bestByKind[kind] or score > bestByKind[kind].score then bestByKind[kind] = { itemID = itemID, score = score } end
-		end
-	end
-	keptFoodIDs = {}
-	for _, best in pairs(bestByKind) do keptFoodIDs[best.itemID] = true end
-	return keptFoodIDs
-end
-
--- Items hidden in Auctionator's Selling tab (its right-click Hide) are never sold, on every character. By item id:
--- a link carries the level of the character that saw it.
-local function hiddenItemIDs()
-	if hiddenIDs then return hiddenIDs end
-	hiddenIDs = {}
-	local groups = Auctionator and Auctionator.Groups
-	for _, link in ipairs(groups and groups.GetHiddenItemLinks and groups.GetHiddenItemLinks() or {}) do
-		local itemID = tonumber(link:match("item:(%d+)"))
-		if itemID then hiddenIDs[itemID] = true end
-	end
-	for itemID in pairs(Planner.NeverSellIDs()) do hiddenIDs[itemID] = true end
-	return hiddenIDs
-end
-
 -- Moves whenever any sell mark can have changed (prices, plan, bags, hidden and kept items).
 function Planner.SellMarkVersion()
 	syncCaches()
 	return markVersion
 end
 
--- "ah", "vendor" or "de", the AH price, the AH gain in percent of the rest (the vendor price, or the disenchant worth when
--- it wins; nil when neither), and that gain in copper for all you have; "noPrice" when the AH could list it but has no
--- price; nil when it gets no mark. An item in an equipment manager set never gets one.
+-- How many copies the AH rule weighs: every copy in the bags that is for sale (not one stack), plus the ones you have at
+-- AH, so a post changes no answer. With none for sale in the bags, the bank's.
+function saleCount(itemID, copyName)
+	local listed, count, boundCount = Planner.SellingListedCount(itemID, copyName), nil, nil
+	if copyName then
+		count, boundCount = Planner.BagCopyCounts(itemID, copyName)
+		return math.max(1, count - boundCount + listed)
+	end
+	local need = professionNeeds[itemID] or 0
+	count, boundCount = Planner.CountBagItems()[itemID] or 0, Planner.CountBoundBagItems()[itemID] or 0
+	-- Soulbound copies stay for a profession first.
+	local free = count - math.max(need, boundCount)
+	if free <= 0 then free = C_Item.GetItemCount(itemID, true) - math.max(need, boundCount) end
+	return math.max(1, math.max(0, free) + listed)
+end
+
+-- The one rule for where a copy that is not soulbound sells, by its price: "ah", "noPrice" (AH, once it has a price),
+-- "vendor", "de", or nil when nobody buys it. AH when it pays the margin over the rest way (Planner.SellWay) and
+-- minimumAuctionGain more for all copies. Without a price: a gray item, food and what a vendor sells go to a vendor, gear
+-- to disenchant when that is its rest way, all else to AH, so it gets checked. copyName: a random-suffix copy. Also the
+-- AH price after the cut, the rest value and way, the count, and whether the price is a craft's never-listed guess.
+function Planner.BagSellWay(itemID, copyName)
+	syncCaches()
+	local count = saleCount(itemID, copyName)
+	local _, _, auctionNet, vendorPrice, isGuess, restValue, restWay = Planner.SaleValue(itemID, Planner.SellingCraftCost(itemID), nil, copyName)
+	local way
+	if vendorPrice and select(3, C_Item.GetItemInfo(itemID)) == 0 then
+		way = "vendor"
+	elseif restWay == "de" and (isGuess or not auctionNet) and not (copyName and not Planner.IsSuffixSearched(itemID)) then
+		way = "de"
+	elseif not auctionNet then
+		local isVendorItem = restValue and restWay == "vendor" and (foodKind(itemID) or Planner.IsVendorSold(itemID))
+		way = isVendorItem and "vendor" or restValue and "noPrice" or nil
+	elseif Planner.SellWay(auctionNet, restValue, nil, restWay) == "ah" and (not restValue or (auctionNet - restValue) * count >= minimumAuctionGain) then
+		way = "ah"
+	else
+		way = restWay
+	end
+	return way, auctionNet, restValue, restWay, count, isGuess
+end
+
+-- Where a bag copy sells: "ah", "noPrice" (AH, no price yet), "vendor" or "de"; nil for a quest item, one that stays
+-- (Planner.KeepReason) and one nobody buys. Then the AH price, and what AH brings more than the rest way for all copies.
+-- Your own pick in Selling comes before the rule; a soulbound copy always goes the rest way.
+local function sellMark(itemLink, itemID, isBound)
+	local known = not isBound and markByLink[itemLink]
+	if known then return known.way or nil, known.auctionPrice, known.gain end
+	local name, _, _, _, _, _, _, _, _, _, sellPrice, _, _, bindType = C_Item.GetItemInfo(itemLink)
+	if not name then
+		waitingItemIDs[itemID] = true
+		Planner.RequestItemData(itemID)
+		return nil
+	end
+	-- Bind type 1 binds on pickup, 4 is a quest item: the AH cannot sell either.
+	local isSoulbound = isBound or bindType == 1 or bindType == 4
+	if isSoulbound then
+		local restValue, restWay, disenchantBand = Planner.RestWay(itemID, (sellPrice or 0) > 0 and sellPrice or nil, true)
+		if disenchantBand then boundGearIDs[itemID] = true end
+		return restValue and restWay or nil
+	end
+	local copyName = Planner.IsSuffixLink(itemLink, itemID) and Planner.LinkName(itemLink) or nil
+	local way, auctionNet, restValue, _, count = Planner.BagSellWay(itemID, copyName)
+	local ownWay = Planner.SellingOwnWay(itemID)
+	if ownWay == "ah" then way = auctionNet and "ah" or "noPrice" elseif ownWay then way = ownWay end
+	local mark = { way = way or false, auctionPrice = auctionNet and math.floor(auctionNet / (1 - Planner.auctionCut) + 0.5),
+		gain = auctionNet and math.floor((auctionNet - (restValue or 0)) * count), itemID = itemID, count = count, copyName = copyName,
+		isDisenchantable = select(2, Planner.DisenchantValue(itemID)) ~= nil }
+	markByLink[itemLink] = mark
+	return mark.way or nil, mark.auctionPrice, mark.gain
+end
 function Planner.SellMark(itemLink, isBound, isQuestItem)
 	syncCaches()
 	local itemID = tonumber(itemLink:match("item:(%d+)"))
-	if isQuestItem or not itemID or setNamesByItemID[itemID] or neededItemIDs()[itemID] or Planner.neverSoldIDs[itemID] or hiddenItemIDs()[itemID] or keptFood()[itemID] then
-		return nil
-	end
-	local name, _, _, _, _, _, _, _, _, _, sellPrice, _, _, bindType = C_Item.GetItemInfo(itemLink)
-	if not name then return nil end
-	local vendorSellPrice = (sellPrice or 0) > 0 and sellPrice or nil
-	-- Bind type 1 binds on pickup, 4 is a quest item: the AH cannot sell either.
-	local isSoulbound = isBound or bindType == 1 or bindType == 4
-	local mark = not isSoulbound and markByLink[itemLink]
-	if not mark then
-		local restValue, restWay, disenchantBand = Planner.RestWay(itemID, vendorSellPrice, isSoulbound)
-		if isSoulbound then
-			if disenchantBand then boundGearIDs[itemID] = true end
-			return restValue and restWay or nil
-		end
-		local auctionPrice = Planner.ItemLinkAuctionPrice(itemLink, itemID)
-		local auctionNet = auctionPrice and auctionPrice * (1 - Planner.auctionCut)
-		local way = auctionPrice and Planner.SellWay(auctionNet, restValue, nil, restWay) or restValue and (foodKind(itemID) and "vendor" or "noPrice")
-		if way == "vendor" then way = restWay end
-		local gainPercent = auctionPrice and restValue and math.floor((auctionNet / restValue - 1) * 100)
-		local gain = auctionNet and math.floor((auctionNet - (restValue or 0)) * math.max(C_Item.GetItemCount(itemID, true), 1))
-		if way == "ah" and restValue and gain < minimumAuctionGain then way = restWay end
-		mark = { way = way or false, auctionPrice = auctionPrice, gainPercent = gainPercent, gain = gain, itemID = itemID,
-			isDisenchantable = disenchantBand ~= nil }
-		markByLink[itemLink] = mark
-	end
-	return mark.way or nil, mark.auctionPrice, mark.gainPercent, mark.gain
+	if isQuestItem or not itemID or keepReason(itemID) then return nil end
+	return sellMark(itemLink, itemID, isBound)
 end
 
--- The mark: "V", "DE", "+60%" ("+1.2k%" and "+12k%" from 1000, to fit the slot), or "AH" when no vendor buys it; nil
--- for no mark.
-function Planner.SellMarkLabel(way, gainPercent)
-	if way == "vendor" then return "V" end
-	if way == "de" then return "DE" end
-	if way ~= "ah" then return nil end
-	if not gainPercent then return "AH" end
-	if gainPercent < 1000 then return "+" .. gainPercent .. "%" end
-	if gainPercent < 10000 then return "+" .. (string.format("%.1f", math.floor(gainPercent / 100) / 10):gsub("%.0$", "")) .. "k%" end
-	return "+" .. math.floor(gainPercent / 1000) .. "k%"
+-- The tag of a bag slot's copy: "ah", "noPrice", "vendor", "de", "use" (a consumable you use), "keep", or nil, then
+-- SellMark's price and gain. Without bag and slot, of the item as a whole.
+function Planner.BagTag(itemLink, isBound, isQuestItem, bag, slot)
+	local itemID = tonumber(itemLink:match("item:(%d+)"))
+	if isQuestItem or not itemID then return nil end
+	syncCaches()
+	local reason = keepReason(itemID)
+	if reason then return reason.kind end
+	if isNeededStack(itemID, bag, slot) then return "keep" end
+	return sellMark(itemLink, itemID, isBound)
 end
+
+local tagLabels = { ah = "AH", noPrice = "AH?", vendor = "V", de = "DE" }
+local tagGlyphs = { use = "flask", keep = "lock" }
 
 ----------------------------------------------------------------------------------------------------
 -- The marks. Painted buttons are kept with their item, so a refresh repaints only them, not the whole bag.
@@ -296,18 +439,17 @@ end
 local marks, paintedItems = {}, {}
 -- Buttons a refresh skipped while hidden: repainted when their host shows.
 local staleButtons, hookedHosts = {}, {}
+-- A slot was painted in a fight: the refresh when it ends paints it.
+local isPaintDue = false
 
 local function setMarkShown(mark, isShown)
 	if mark.isShown == isShown then return end
 	mark.isShown = isShown
 	mark.outline:SetShown(isShown)
 	mark.fill:SetShown(isShown)
-	mark.label:SetShown(isShown)
+	mark.label:SetShown(isShown and not tagGlyphs[mark.kind])
+	if mark.glyph then mark.glyph:SetShown(isShown and tagGlyphs[mark.kind] ~= nil) end
 	for _, side in ipairs(mark.frame) do side:SetShown(isShown and mark.kind == "vendor") end
-end
-
-local function areMarksShown()
-	return Planner.isMerchantOpen or Planner.isAuctionHouseOpen or ForeverPlannerDB.settings.isSellMarksAlwaysShown
 end
 
 local function markFor(button, host, store)
@@ -345,25 +487,31 @@ local function markFor(button, host, store)
 	return mark
 end
 
--- Draws the mark label ("V", "DE", "+60%", nil for none) on host, top right or bottom right; isSet: label is a set mark
--- ("Be"). The Selling tab's bag tray keeps its marks in its own store: marks turned off hide only the bags' sell marks.
+-- Draws a tag (Planner.BagTag's kinds, "set" with its letters as setLabel, nil for none) on host, top right or bottom
+-- right. The Selling tab's bag tray and rows keep theirs in their own store.
 local trayMarks = {}
-function Planner.DrawSellMark(button, host, label, isBottomRight, isTray, isSet)
+function Planner.DrawSellMark(button, host, kind, isBottomRight, isTray, setLabel)
 	local store = isTray and trayMarks or marks
-	if not label then
+	if not kind then
 		if store[button] then setMarkShown(store[button], false) end
 		return
 	end
 	local mark = markFor(button, host, store)
-	-- One kind field, not two flags: a mark table keeps at most 8 fields (500 marks at AH).
-	local kind = isSet and "set" or label == "V" and "vendor" or "tag"
-	if mark.text ~= label or mark.isBottomRight ~= isBottomRight or mark.kind ~= kind then
+	local label = setLabel or tagLabels[kind] or ""
+	if mark.kind ~= kind or mark.text ~= label or mark.isBottomRight ~= isBottomRight then
 		mark.text, mark.isBottomRight, mark.kind = label, isBottomRight, kind
-		local isVendor = kind == "vendor"
-		-- Every mark: 10 px bold on a 12 px tag, 1 px in from the corner, so it covers little of the icon.
+		-- Every mark: 10 px bold (or a 10 px glyph) on a 12 px tag, 1 px in from the corner, so it covers little of the icon.
 		mark.label:SetFontObject(Style.FontObject(10, true))
 		mark.label:SetText(label)
-		local rgb = Style.color[isSet and markColors.set or isVendor and markColors.vendor or label == "DE" and markColors.de or markColors.ah]
+		if tagGlyphs[kind] then
+			if not mark.glyph then
+				mark.glyph = Style.Glyph(host, tagGlyphs[kind], 10, "ink", "OVERLAY")
+				mark.glyph:SetDrawLayer("OVERLAY", 7)
+				mark.glyph:SetPoint("CENTER", mark.fill, "CENTER")
+			end
+			Style.SetGlyph(mark.glyph, tagGlyphs[kind], "ink")
+		end
+		local rgb = Style.color[markColors[kind]]
 		mark.fill:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
 		mark.outline:SetSize(math.max(12, math.ceil(mark.label:GetStringWidth()) + 4), 12)
 		mark.outline:ClearAllPoints()
@@ -373,7 +521,8 @@ function Planner.DrawSellMark(button, host, label, isBottomRight, isTray, isSet)
 		else
 			mark.outline:SetPoint("TOPRIGHT", host, "TOPRIGHT", -inset, -inset)
 		end
-		for _, side in ipairs(mark.frame) do side:SetShown(mark.isShown == true and isVendor) end
+		-- Drawn again below: another kind shows other parts.
+		mark.isShown = nil
 	end
 	setMarkShown(mark, true)
 end
@@ -385,29 +534,98 @@ local function isGear(itemLink)
 end
 
 -- painted: { host, link, isBound, bag, slot, isQuestItem, isBottomRight }, one table per button; link nil for an empty
--- slot. A bag slot's quest flag and gear place are read only when a mark shows. An item in an equipment manager set gets
--- the set mark at all times, never a sell mark.
+-- slot. A bag slot's quest flag and gear place are read once. An item in an equipment manager set shows its letters.
+local clickHooked, onSlotClick = {}, nil
 local function paint(button, painted)
-	local label, isSet
-	if hasSetItems and painted.link then
-		if not painted.itemID then painted.itemID = tonumber(painted.link:match("item:(%d+)")) end
-		local setNames = setNamesByItemID[painted.itemID]
-		if setNames then
-			setNames.label = setNames.label or Planner.EquipmentSetLabel(setNames[1])
-			label, isSet = setNames.label, true
-		end
+	-- A bag slot takes the Alt-click. Here, not where the bags paint: that can be in a fight.
+	if painted.bag and not clickHooked[button] and button.HookScript then
+		clickHooked[button] = true
+		button:HookScript("PostClick", onSlotClick)
 	end
-	if not isSet and painted.link and areMarksShown() then
+	local kind, setLabel
+	if painted.link then
+		if not painted.itemID then painted.itemID = tonumber(painted.link:match("item:(%d+)")) end
 		if painted.isQuestItem == nil then
 			painted.isQuestItem = painted.bag ~= nil and C_Container.GetContainerItemQuestInfo(painted.bag, painted.slot).isQuestItem or false
 		end
-		local way, _, gainPercent = Planner.SellMark(painted.link, painted.isBound, painted.isQuestItem)
-		label = Planner.SellMarkLabel(way, gainPercent)
+		kind = Planner.BagTag(painted.link, painted.isBound, painted.isQuestItem, painted.bag, painted.slot)
+		local setNames = hasSetItems and setNamesByItemID[painted.itemID]
+		if setNames and not painted.isQuestItem then
+			setNames.label = setNames.label or Planner.EquipmentSetLabel(setNames[1])
+			if setNames.label then kind, setLabel = "set", setNames.label end
+		end
 	end
-	if label and painted.isBottomRight == nil then painted.isBottomRight = painted.bag ~= nil and isGear(painted.link) end
-	Planner.DrawSellMark(button, painted.host, label, painted.isBottomRight, false, isSet)
+	if kind and painted.isBottomRight == nil then painted.isBottomRight = painted.bag ~= nil and isGear(painted.link) end
+	painted.shownLink = painted.link
+	Planner.DrawSellMark(button, painted.host, kind, painted.isBottomRight, false, setLabel)
 end
 
+----------------------------------------------------------------------------------------------------
+-- The bag slot's own hover line and its Alt-click.
+----------------------------------------------------------------------------------------------------
+-- What a tag means for this copy, in a line, and what Alt-click does with it: "Keep: Cooking needs 3", "Consumable: 9 of
+-- 10", "AH pays 0.33g for 7, a vendor 0.0007g". nil without a tag.
+function Planner.TagTexts(itemLink, isBound, isQuestItem, bag, slot)
+	local kind = Planner.BagTag(itemLink, isBound, isQuestItem, bag, slot)
+	if not kind then return nil end
+	local itemID = tonumber(itemLink:match("item:(%d+)"))
+	local reason = Planner.KeepReason(itemID)
+	if kind == "use" then
+		local row = Planner.CarryRowOf(itemID)
+		return kind, "Consumable: " .. (row and (row.have .. " of " .. row.need) or reason.text)
+	end
+	if reason then return kind, "Keep: " .. reason.text, reason.isOwn and "Alt-click: stop keeping" or nil end
+	local needs, needNames = Planner.SellingProfessionNeeds()
+	local needText = needs[itemID] and (needNames[itemID] .. " needs " .. needs[itemID])
+	if kind == "keep" then return kind, "Keep: " .. needText end
+	local copyName = Planner.IsSuffixLink(itemLink, itemID) and Planner.LinkName(itemLink) or nil
+	local _, auctionNet, restValue, restWay, count = Planner.BagSellWay(itemID, copyName)
+	local vendorPrice = Planner.VendorSellPrice(itemID)
+	local bindType = select(14, C_Item.GetItemInfo(itemLink))
+	local isSoulbound = isBound or bindType == 1 or bindType == 4
+	local forCount = count > 1 and (" for " .. count) or ""
+	local auctionText = auctionNet and not isSoulbound and Style.GoldText(auctionNet * count, "plain")
+	local text
+	if kind == "noPrice" then
+		text = "AH: no price yet"
+	elseif kind == "de" then
+		text = "Disenchant: " .. Style.GoldText((Planner.DisenchantValue(itemID)) or 0, "plain") .. " each"
+	elseif kind == "ah" then
+		text = "AH pays " .. auctionText .. forCount .. (restValue and ((restWay == "de" and ", disenchant " or ", a vendor ") .. Style.GoldText(restValue * count, "plain")) or "")
+	elseif isSoulbound then
+		text = "Vendor pays " .. Style.GoldText(vendorPrice, "plain") .. " each"
+	else
+		text = "Vendor pays " .. Style.GoldText(vendorPrice * count, "plain") .. forCount .. (auctionText and (", AH " .. auctionText) or "")
+	end
+	if needText then text = text .. ". " .. needText end
+	return kind, text, "Alt-click: keep"
+end
+
+local function addTagLine(tooltip)
+	if tooltip ~= GameTooltip or InCombatLockdown() then return end
+	local owner = tooltip:GetOwner()
+	local painted = owner and paintedItems[owner]
+	if not (painted and painted.link) then return end
+	local kind, text, hint = Planner.TagTexts(painted.link, painted.isBound, painted.isQuestItem, painted.bag, painted.slot)
+	if not kind then return end
+	local rgb, dim = Style.color[markColors[kind]], Style.color.textDim
+	tooltip:AddLine(text, rgb[1], rgb[2], rgb[3], true)
+	-- Only a bag slot takes the Alt-click.
+	if hint and painted.bag then tooltip:AddLine(hint, dim[1], dim[2], dim[3]) end
+end
+
+-- Alt-click on a bag slot: Keep, and back. An item a plan keeps, a quest item and one with no tag do nothing.
+function onSlotClick(button, mouseButton)
+	if mouseButton ~= "LeftButton" or not IsAltKeyDown() or IsShiftKeyDown() or IsControlKeyDown() or InCombatLockdown() or CursorHasItem() then return end
+	local painted = paintedItems[button]
+	if not (painted and painted.link and painted.itemID) then return end
+	local kind = Planner.BagTag(painted.link, painted.isBound, painted.isQuestItem, painted.bag, painted.slot)
+	local reason = Planner.KeepReason(painted.itemID)
+	if not kind or (kind == "keep" or kind == "use") and not (reason and reason.isOwn) then return end
+	PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+	Planner.SetKept(painted.itemID, reason == nil)
+	Planner.RefreshSellMarks()
+end
 local function paintedFor(button, host)
 	local painted = paintedItems[button]
 	if not painted then
@@ -424,6 +642,13 @@ local function paintBagSlot(button, data)
 	local hasItem = data.itemLink and data.info and data.bag
 	painted.link, painted.isBound, painted.itemID = hasItem and data.itemLink or nil, hasItem and data.info.isBound or nil, nil
 	painted.bag, painted.slot, painted.isQuestItem, painted.isBottomRight = data.bag, data.slot, nil, nil
+	-- Nothing is worked out in a fight: a slot whose item changed shows no tag until it ends.
+	if InCombatLockdown() then
+		if painted.shownLink ~= painted.link then Planner.DrawSellMark(button, painted.host, nil) end
+		staleButtons[button], isPaintDue = true, true
+		Planner.RequestRefresh("marks")
+		return
+	end
 	staleButtons[button] = nil
 	paint(button, painted)
 end
@@ -456,20 +681,26 @@ end
 -- { info, gain } per bag item to sell at the AH, most gold first, the total gain and the keys in order. Kept until the
 -- marks or Auctionator's bag items change, or while changed prices still give the same gain.
 local cachedEntries = {}
+-- Not an item a profession needs some of: Auctionator would post those copies too.
+local function auctionGain(info)
+	local kind, _, gain = Planner.BagTag(info.itemLink, false, false)
+	if kind ~= "ah" or Planner.SellingProfessionNeeds()[info.itemID] then return nil end
+	return kind, gain
+end
 local function isSameEntries(view, rawItems)
 	if not (cachedEntries.rawItems == rawItems and cachedEntries.itemCount == #rawItems and cachedEntries.hiddenItems == view.hiddenItems) then
 		return false
 	end
 	if cachedEntries.markVersion == markVersion then return true end
 	if cachedEntries.planVersion ~= Planner.planVersion or cachedEntries.bagsVersion ~= Planner.bagsVersion
-		or cachedEntries.hiddenVersion ~= hiddenVersion or cachedEntries.disenchantVersion ~= Planner.DisenchantVersion() then
+		or cachedEntries.needsVersion ~= Planner.professionNeedsVersion or cachedEntries.hiddenVersion ~= hiddenVersion or cachedEntries.disenchantVersion ~= Planner.DisenchantVersion() then
 		return false
 	end
 	local changedItems = Planner.PriceChangedItems(cachedEntries.priceVersion, cachedEntries.priceSearchCount)
 	if not changedItems then return false end
 	for itemID in pairs(changedItems) do
 		for _, info in ipairs(cachedEntries.infosByItemID[itemID] or {}) do
-			local way, _, _, gain = Planner.SellMark(info.itemLink, false, false)
+			local way, gain = auctionGain(info)
 			if (way == "ah" and gain) ~= cachedEntries.gainByInfo[info] then return false end
 		end
 	end
@@ -483,7 +714,7 @@ local function sellGroupEntries(view)
 	local entries, totalGain, infosByItemID, gainByInfo = {}, 0, {}, {}
 	for _, info in ipairs(view.rawItems or {}) do
 		if info.auctionable and #info.locations > 0 and not (view.hiddenItems and view.hiddenItems[info.sortKey]) then
-			local way, _, _, gain = Planner.SellMark(info.itemLink, false, false)
+			local way, gain = auctionGain(info)
 			if way == "ah" then
 				entries[#entries + 1] = { info = info, gain = gain }
 				totalGain = totalGain + gain
@@ -503,7 +734,7 @@ local function sellGroupEntries(view)
 	for index, entry in ipairs(entries) do keys[index] = entry.info.sortKey end
 	cachedEntries = { markVersion = markVersion, rawItems = rawItems, itemCount = #rawItems, hiddenItems = view.hiddenItems,
 		entries = entries, totalGain = totalGain, keys = table.concat(keys, ";"), infosByItemID = infosByItemID, gainByInfo = gainByInfo,
-		planVersion = Planner.planVersion, bagsVersion = Planner.bagsVersion, hiddenVersion = hiddenVersion, priceVersion = Planner.priceVersion,
+		planVersion = Planner.planVersion, needsVersion = Planner.professionNeedsVersion, bagsVersion = Planner.bagsVersion, hiddenVersion = hiddenVersion, priceVersion = Planner.priceVersion,
 		priceSearchCount = Planner.priceSearchCount, disenchantVersion = Planner.DisenchantVersion() }
 	return entries, totalGain, cachedEntries.keys
 end
@@ -563,76 +794,16 @@ local function hookSellingView()
 	addSellGroup(view)
 end
 
-----------------------------------------------------------------------------------------------------
--- The toggle in EllesmereUI Bags' header, placed again whenever Bags places its icons (EUI_Bags:SyncHeaderIcons).
-----------------------------------------------------------------------------------------------------
-local marksToggle
-
-local function showToggleLook()
-	local isOn = ForeverPlannerDB.settings.isSellMarksAlwaysShown
-	local rgb = isOn and Style.color.sellAuction or Style.color.white
-	marksToggle.icon:SetVertexColor(rgb[1], rgb[2], rgb[3])
-	marksToggle.icon:SetDesaturated(not isOn)
-end
-
-local function showToggleTooltip(toggle)
-	GameTooltip:SetOwner(toggle, "ANCHOR_BOTTOM")
-	GameTooltip:SetText("Sell marks")
-	local rgb = Style.color.textDim
-	GameTooltip:AddLine(ForeverPlannerDB.settings.isSellMarksAlwaysShown and "Always shown" or "At a vendor or AH", rgb[1], rgb[2], rgb[3])
-	Style.ShowTooltip()
-end
-
-local function placeMarksToggle()
-	local bagsButton = EUI_Bags._bagsBtn
-	if not bagsButton then return end
-	if not marksToggle then
-		marksToggle = CreateFrame("Button", nil, bagsButton:GetParent())
-		marksToggle:SetSize(22, 22)
-		marksToggle.icon = marksToggle:CreateTexture(nil, "OVERLAY")
-		marksToggle.icon:SetSize(18, 18)
-		marksToggle.icon:SetPoint("CENTER")
-		marksToggle.icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_02")
-		marksToggle.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-		marksToggle:SetScript("OnClick", function(self)
-			local settings = ForeverPlannerDB.settings
-			settings.isSellMarksAlwaysShown = not settings.isSellMarksAlwaysShown
-			showToggleLook()
-			Planner.RefreshSellMarks()
-			showToggleTooltip(self)
-		end)
-		marksToggle:SetScript("OnEnter", showToggleTooltip)
-		marksToggle:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		showToggleLook()
-	end
-	local edge
-	for _, iconKey in ipairs({ "_keyringBtn", "_sellJunkBtn", "_junkBtn", "_quickBtn", "_bagsBtn", "_sortBtn" }) do
-		local icon = EUI_Bags[iconKey]
-		if icon and icon:IsShown() then
-			edge = icon
-			break
-		end
-	end
-	marksToggle:ClearAllPoints()
-	marksToggle:SetPoint("RIGHT", edge or EUI_Bags._searchBox, "LEFT", -6, 0)
-	-- The leftmost icon bounds the title (EllesmereUI's look) or the search box (WoW Forever's look).
-	if EUI_Bags._hdrEdge then
-		EUI_Bags._hdrEdge = marksToggle
-		if EUI_Bags.FitHeaderText then EUI_Bags:FitHeaderText() end
-	elseif EUI_Bags._searchBox then
-		EUI_Bags._searchBox:SetPoint("RIGHT", marksToggle, "LEFT", -6, 0)
-	end
-end
-
 -- Auctionator hid or unhid an item in its Selling tab.
 local function onHiddenChanged()
-	hiddenIDs, hiddenVersion = nil, hiddenVersion + 1
+	Planner.SellMarksKeepChanged()
 	Planner.RequestRefresh()
 end
 
--- The player kept an item, or stopped keeping it (Planner.NeverSellIDs): its mark changes at the next refresh.
+-- The player kept or hid an item, stopped keeping it, or picked its way: its mark changes at the next refresh.
 function Planner.SellMarksKeepChanged()
-	hiddenIDs, hiddenVersion = nil, hiddenVersion + 1
+	hiddenReasons, hiddenVersion = nil, hiddenVersion + 1
+	Planner.keepVersion = Planner.keepVersion + 1
 end
 
 -- The bag items with a V mark, and the kept ones a vendor buys: two lists of { itemID, link, count, copper }, most gold
@@ -641,15 +812,15 @@ local markedCache = {}
 function Planner.VendorMarkedItems()
 	syncCaches()
 	if markedCache.version == markVersion then return markedCache.marked, markedCache.kept end
-	-- itemID to its list, or false. Its Sell button sells every copy, so a V item is listed only when every copy has a V
-	-- (a soulbound copy beside a BoE one for AH, two random suffixes).
+	-- itemID to its list, or false. Its Sell button sells every copy that does not stay for a profession, so a V item is
+	-- listed only when each of them has a V (not a soulbound copy beside a BoE one for AH, two random suffixes).
 	local listOf, firstLinks, order, marked, kept = {}, {}, {}, {}, {}
 	local neverSell = Planner.NeverSellIDs()
 	for bag = 0, NUM_BAG_SLOTS + 1 do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			local itemID = info and info.hyperlink and info.quality ~= 0 and info.itemID
-			if itemID and listOf[itemID] ~= false and not (neverSell[itemID] and listOf[itemID]) then
+			if itemID and listOf[itemID] ~= false and not (neverSell[itemID] and listOf[itemID]) and (neverSell[itemID] or not isNeededStack(itemID, bag, slot)) then
 				local sellPrice = select(11, C_Item.GetItemInfo(itemID)) or 0
 				local list
 				if neverSell[itemID] then
@@ -670,7 +841,7 @@ function Planner.VendorMarkedItems()
 	for _, itemID in ipairs(order) do
 		local list = listOf[itemID]
 		if list then
-			local count = C_Item.GetItemCount(itemID)
+			local count = (Planner.CountBagItems()[itemID] or 0) - (list == marked and Planner.SellingProfessionNeeds()[itemID] or 0)
 			list[#list + 1] = { itemID = itemID, link = firstLinks[itemID], count = count, copper = count * (select(11, C_Item.GetItemInfo(itemID)) or 0) }
 		end
 	end
@@ -687,9 +858,8 @@ end
 -- At login, when every addon has loaded.
 function Planner.HookSellMarks()
 	if EUI_Bags and EUI_Bags.RegisterItemOverlayIcon then EUI_Bags.RegisterItemOverlayIcon("ForeverPlanner", Planner.Measured("hook:bags-slot", paintBagSlot)) end
-	if EUI_Bags and EUI_Bags.SyncHeaderIcons then
-		hooksecurefunc(EUI_Bags, "SyncHeaderIcons", placeMarksToggle)
-		placeMarksToggle()
+	if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum.TooltipDataType.Item then
+		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, Planner.Measured("hook:tag tooltip", addTagLine))
 	end
 	if AuctionatorGroupsViewItemMixin then hooksecurefunc(AuctionatorGroupsViewItemMixin, "SetItemInfo", Planner.Measured("hook:auctionator-item", paintAuctionatorItem)) end
 	if AuctionatorGroupsViewMixin and Auctionator and Auctionator.Groups and Auctionator.Groups.Constants then
@@ -708,6 +878,12 @@ local function paintWhenShown(button, painted)
 	if hookedHosts[host] or not host.HookScript then return end
 	hookedHosts[host] = true
 	host:HookScript("OnShow", function()
+		-- In a fight the refresh when it ends paints them.
+		if InCombatLockdown() then
+			isPaintDue = true
+			Planner.RequestRefresh("marks")
+			return
+		end
 		for staleButton in pairs(staleButtons) do
 			local stalePainted = paintedItems[staleButton]
 			if stalePainted and stalePainted.host == host then
@@ -718,37 +894,27 @@ local function paintWhenShown(button, painted)
 	end)
 end
 
--- After each burst of events (Planner.RequestRefresh). Off, it repaints only when the marks were on or a set changed,
--- and then only the set marks stay; on, it repaints only when a mark can have changed, and only the buttons that show.
+-- After each burst of events (Planner.RequestRefresh): it repaints only when a mark can have changed, and only the
+-- buttons that show.
 local lastPaint = {}
 local rebuildSellingView = Planner.Measured("marks:auctionator-rebuild", function(view) view:UpdateFromExisting() end)
 function Planner.RefreshSellMarks()
 	syncSetNames()
-	if not areMarksShown() then
-		local setsVersion = Planner.equipmentSetsVersion
-		if lastPaint.isOn ~= false or lastPaint.setsVersion ~= setsVersion then
-			staleButtons, lastPaint = {}, { isOn = false, setsVersion = setsVersion }
-			for button, painted in pairs(paintedItems) do
-				if painted.host:IsVisible() then paint(button, painted) else paintWhenShown(button, painted) end
-			end
-		end
-		return
-	end
 	syncCaches()
-	local isMerchantOpen, isAuctionHouseOpen = Planner.isMerchantOpen, Planner.isAuctionHouseOpen
-	if lastPaint.markVersion ~= markVersion or lastPaint.isMerchantOpen ~= isMerchantOpen or lastPaint.isAuctionHouseOpen ~= isAuctionHouseOpen then
-		local itemIDs = lastPaint.isOn and lastPaint.isMerchantOpen == isMerchantOpen and lastPaint.isAuctionHouseOpen == isAuctionHouseOpen
-			and repaintItemIDs
-		lastPaint = { isOn = true, markVersion = markVersion, isMerchantOpen = isMerchantOpen, isAuctionHouseOpen = isAuctionHouseOpen }
+	if lastPaint.markVersion ~= markVersion or isPaintDue then
+		local itemIDs = lastPaint.markVersion and not isPaintDue and repaintItemIDs
+		lastPaint, isPaintDue = { markVersion = markVersion }, false
+		isSyncHeld = true
 		for button, painted in pairs(paintedItems) do
 			if itemIDs and painted.link and not painted.itemID then painted.itemID = tonumber(painted.link:match("item:(%d+)")) end
 			if not itemIDs or itemIDs[painted.itemID] then
 				if painted.host:IsVisible() then paint(button, painted) else paintWhenShown(button, painted) end
 			end
 		end
+		isSyncHeld = false
 	end
 	repaintItemIDs = {}
-	if not (isAuctionHouseOpen and AuctionatorGroupsViewMixin and Auctionator and Auctionator.Groups and Auctionator.Groups.Constants) then return end
+	if not (Planner.isAuctionHouseOpen and AuctionatorGroupsViewMixin and Auctionator and Auctionator.Groups and Auctionator.Groups.Constants) then return end
 	hookSellingView()
 	-- A rebuild releases every item button, so only a changed group rebuilds.
 	local view = sellingView()
