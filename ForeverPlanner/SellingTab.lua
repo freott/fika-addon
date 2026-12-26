@@ -24,7 +24,6 @@ local overrideFooterHeight = 104
 local switchHeight = 32
 -- The share bar: listed, to post, to vendor, to disenchant, and what stays in the bags.
 local shareColors = { listed = "gold", toPost = "text", toVendor = "sellVendor", toDisenchant = "sellDisenchant", keptCarry = "faint", keptProfession = "faint", kept = "faint" }
-local vendorRowHeight = 72
 -- The right card's RESULTS tiles and auction blocks, and its PRICE chart.
 local resultTileHeight, maxStripBlocks = 58, 30
 local chartDays, chartHeight, chartLabelWidth = 15, 80, 60
@@ -1991,173 +1990,101 @@ local function buildDetail(card, measures)
 end
 
 ----------------------------------------------------------------------------------------------------
--- At an open vendor: the count of each item to sell on this visit
+-- At an open vendor: an icon for every bag item with a V
 ----------------------------------------------------------------------------------------------------
--- Each row: icon, name, its vendor gold; then "None", a slider, "All" and the count you can type. Then the V items and
--- KEPT. Returns fill(selling, width), which draws them in content from the top and returns their height. The mini
--- planner's vendor view uses it too.
-function Planner.CreateVendorRows(content)
-	local measures = { body = Style.Text(content, Style.size.body) }
-	measures.body:Hide()
-	local pool = { rows = {}, marked = {} }
-	local function rowAt(index)
-		local row = pool.rows[index]
-		if row then return row end
-		row = CreateFrame("Frame", nil, content)
-		row:SetHeight(vendorRowHeight)
-		row.icon = Style.Icon(row, iconSize)
-		row.icon:SetPoint("TOPLEFT", 0, -8)
-		row.icon:EnableMouse(true)
-		-- The Junk row: the gray items, each in the tooltip with its count and gold.
-		-- A right-click keeps the item, like on the V rows: it moves to KEPT below, where a right-click sells it again.
-		-- Not a gray item: KEPT lists none.
-		local function keepOnRightClick(_, button)
-			if button == "RightButton" and row.canKeep then Planner.SetSellingWay(row.itemID, "keep") end
-		end
-		row:EnableMouse(true)
-		row:SetScript("OnMouseUp", keepOnRightClick)
-		row.icon:HookScript("OnMouseUp", keepOnRightClick)
-		row.icon:SetScript("OnEnter", function(self)
-			if not row.junk then
-				showItemTooltip(self, row.itemID)
-				if row.canKeep then
-					local dim = Style.color.textDim
-					GameTooltip:AddLine("Right-click: keep, no V", dim[1], dim[2], dim[3])
-					GameTooltip:Show()
-				end
-				return
-			end
-			GameTooltip_SetDefaultAnchor(GameTooltip, self)
-			GameTooltip:SetText("Junk", 1, 1, 1)
-			local dim = Style.color.textDim
-			for _, item in ipairs(row.junk) do
-				GameTooltip:AddDoubleLine(item.count .. " " .. Planner.ItemName({ itemID = item.itemID, name = "" }), Style.GoldText(item.copper, "plain"),
-					dim[1], dim[2], dim[3], dim[1], dim[2], dim[3])
-			end
-			Style.ShowTooltip()
-		end)
-		row.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		row:SetScript("OnEnter", function(self) row.icon:GetScript("OnEnter")(self) end)
-		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		row.stack = {}
-		for index = 1, 2 do
-			row.stack[index] = Style.Icon(row, iconSize)
-			row.stack[index]:SetFrameLevel(row:GetFrameLevel() + 1)
-			row.stack[index]:SetPoint("TOPLEFT", row.icon, "TOPLEFT", index * 8, 0)
-			row.stack[index]:EnableMouse(false)
-		end
-		row.name = Style.Wrap(Style.Text(row, Style.size.body), 2)
-		row.name:SetPoint("TOPLEFT", iconSize + 10, -12)
-		row.money = Style.Text(row, Style.size.body, "textDim")
-		row.money:SetPoint("TOPRIGHT", 0, -12)
-		row.money:SetJustifyH("RIGHT")
-		row.none = Style.Button(row, "None", "quiet", function()
-			if row.junk then Planner.SetVendorJunk(false) else Planner.SetVendorCount(row.itemID, 0) end
-		end, nil, 24)
-		row.all = Style.Button(row, "All", "quiet", function()
-			if row.junk then Planner.SetVendorJunk(true) else Planner.SetVendorCount(row.itemID, row.bags) end
-		end, nil, 24)
-		row.slider = Style.Slider(row)
-		row.slider:SetValueStep(1)
-		row.slider.track:SetFillColor("sellVendor")
-		row.slider:SetScript("OnValueChanged", function(self, value)
-			value = math.floor(value + 0.5)
-			self.track:SetProgress(row.bags > 0 and value / row.bags or 0)
-			if not row.isFilling and value ~= row.count.value then Planner.SetVendorCount(row.itemID, value) end
-		end)
-		row.count = Style.EditBox(row, "")
-		row.count:SetNumeric(true)
-		row.count:SetJustifyH("CENTER")
-		row.count:SetTextInsets(4, 4, 0, 0)
-		row.count:SetSize(56, 32)
-		row.count:SetScript("OnEscapePressed", function(self)
-			self:SetText(tostring(row.count.value or 0))
-			self:ClearFocus()
-		end)
-		row.count:HookScript("OnEditFocusLost", function(self)
-			local typed = tonumber(self:GetText())
-			if typed and typed ~= row.count.value then Planner.SetVendorCount(row.itemID, math.min(row.bags, typed)) end
-		end)
-		row.line = Style.Hairline(row, Style.tableLine.row)
-		row.line:SetPoint("BOTTOMLEFT")
-		row.line:SetPoint("BOTTOMRIGHT")
-		pool.rows[index] = row
-		return row
+-- The items that sell (Planner.VendorSale), then GEAR: green and better gear, dim until a click picks it. A click skips
+-- an item for this visit or brings it back, Alt-click keeps it for good (no V). Returns fill(sale, width), which draws
+-- them in content from the top and returns their height. The mini planner's vendor view uses it too.
+local vendorIconSize, vendorIconGap, vendorSkippedAlpha = 40, 6, 0.4
+-- anchor: where the hover opens, away from the window's edge.
+function Planner.CreateVendorCard(content, anchor)
+	local cells, used = {}, 0
+	local gearCaption = Style.Text(content, Style.size.caption, "gold", true)
+	gearCaption:SetText("GEAR")
+	local function showTooltip(cell)
+		local item = cell.item
+		GameTooltip:SetOwner(cell, anchor)
+		-- The bag copy's own link: random suffix gear shows its stats.
+		GameTooltip:SetHyperlink(item.link)
+		local vendorColor, dim = Style.color.sellVendor, Style.color.textDim
+		GameTooltip:AddLine("Vendor pays " .. Style.GoldText(item.copper, "plain") .. (item.count > 1 and (" for " .. item.count) or ""),
+			vendorColor[1], vendorColor[2], vendorColor[3])
+		GameTooltip:AddLine(item.isSold and "Click: skip this time" or "Click: sell it", dim[1], dim[2], dim[3])
+		GameTooltip:AddLine("Alt-click: keep, no V", dim[1], dim[2], dim[3])
+		GameTooltip:Show()
 	end
-	return function(selling, width)
-		local y = 0
-		for index, vendorRow in ipairs(selling.vendorRows) do
-			local row = rowAt(index)
-			row.itemID, row.bags, row.junk = vendorRow.itemID, vendorRow.bags, nil
-			row.canKeep = not vendorRow.isJunk and vendorRow.quality ~= 0
-			row:ClearAllPoints()
-			row:SetPoint("TOPLEFT", 0, -y)
-			row:SetWidth(width)
-			-- Junk: up to 3 icons stacked, "Junk 9 items", All or None.
-			local stackIDs = vendorRow.isJunk and vendorRow.icons or {}
-			local iconRight = iconSize + 8 * math.max(0, #stackIDs - 1)
-			row.icon:SetIcon(C_Item.GetItemIconByID(stackIDs[#stackIDs] or vendorRow.itemID), vendorRow.quality)
-			for stackIndex, stackIcon in ipairs(row.stack) do
-				local stackItemID = stackIDs[#stackIDs - stackIndex]
-				stackIcon:SetShown(stackItemID ~= nil)
-				if stackItemID then stackIcon:SetIcon(C_Item.GetItemIconByID(stackItemID), 0) end
-			end
-			if vendorRow.isJunk then
-				row.junk = {}
-				for _, item in ipairs(Planner.SellingJunk()) do row.junk[#row.junk + 1] = item end
-				row.name:SetText("Junk " .. Style.Colorize("textDim", vendorRow.kinds .. (vendorRow.kinds == 1 and " item" or " items")))
-				Style.SetTextColor(row.name, "text")
+	local function cellAt(index)
+		if cells[index] then return cells[index] end
+		local cell = CreateFrame("Button", nil, content)
+		cell:SetSize(vendorIconSize, vendorIconSize)
+		cell.icon = Style.Icon(cell, vendorIconSize)
+		cell.icon:SetPoint("CENTER")
+		cell.icon:EnableMouse(false)
+		cell.overlay = CreateFrame("Frame", nil, cell)
+		cell.overlay:SetAllPoints()
+		cell.overlay:SetFrameLevel(cell:GetFrameLevel() + 2)
+		-- The bag's own stack count font, outlined like a bag slot's.
+		cell.count = cell.overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+		cell.count:SetPoint("BOTTOMRIGHT", -2, 2)
+		cell:RegisterForClicks("LeftButtonUp")
+		-- Shift and Ctrl are the game's (a link, the dressing room). While a sale runs the icons move: no click lands.
+		cell:SetScript("OnClick", function(self)
+			if InCombatLockdown() or IsShiftKeyDown() or IsControlKeyDown() or CursorHasItem() or Planner.IsVendorSaleRunning() then return end
+			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+			if IsAltKeyDown() then
+				Planner.SetKept(self.item.itemID, true)
+				Planner.RefreshSellMarks()
+				Planner.RefreshWindow()
 			else
-				setQualityName(row.name, vendorRow)
+				Planner.ToggleVendorItem(self.item.key)
 			end
-			row.name:ClearAllPoints()
-			row.name:SetPoint("TOPLEFT", iconRight + 10, -12)
-			-- What the count brings; at None (greyed) one item's price, or for Junk every gray item's.
-			local isOff = vendorRow.count == 0
-			local moneyText = not isOff and Style.GoldText(vendorRow.copper)
-				or vendorRow.isJunk and Style.GoldText(vendorRow.allCopper) or Style.GoldText(vendorRow.price) .. " each"
-			row.money:SetText(moneyText)
-			local nameWidth = width - iconRight - 10 - textWidth(measures.body, moneyText) - 12
-			row.name:SetWidth(nameWidth)
-			-- A name on two lines (the mini planner's narrow card) pushes the controls down.
-			local rowHeight = vendorRowHeight + (not vendorRow.isJunk and lineCount(measures.body, vendorRow.name or "", nameWidth) > 1 and 20 or 0)
-			row:SetHeight(rowHeight)
-			-- None greys the row; it stays, so you can bring it back.
-			for _, region in ipairs({ row.icon, row.name, row.money, row.stack[1], row.stack[2] }) do region:SetAlpha(isOff and 0.45 or 1) end
-			local controlY = -(rowHeight - 22)
-			row.none:ClearAllPoints()
-			row.none:SetPoint("LEFT", row, "TOPLEFT", iconSize + 4, controlY)
-			row.count:ClearAllPoints()
-			row.count:SetPoint("RIGHT", row, "TOPRIGHT", 0, controlY)
-			row.all:ClearAllPoints()
-			row.all:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
-			row.slider:ClearAllPoints()
-			row.slider:SetPoint("LEFT", row.none, "RIGHT", 10, 0)
-			row.slider:SetPoint("RIGHT", row.all, "LEFT", -10, 0)
-			row.isFilling = true
-			row.count.value = vendorRow.count
-			row.slider:SetMinMaxValues(0, vendorRow.bags)
-			row.slider:SetValue(vendorRow.count)
-			row.slider.track:SetProgress(vendorRow.bags > 0 and vendorRow.count / vendorRow.bags or 0)
-			row.isFilling = false
-			row.none:SetEnabled(not isOff)
-			row.all:SetEnabled(vendorRow.count < vendorRow.bags)
-			if not row.count:HasFocus() then row.count:SetText(tostring(vendorRow.count)) end
-			-- Junk is all or none: no slider, no count.
-			row.slider:SetShown(not vendorRow.isJunk)
-			row.count:SetShown(not vendorRow.isJunk)
-			if vendorRow.isJunk then
-				row.all:ClearAllPoints()
-				row.all:SetPoint("RIGHT", row, "TOPRIGHT", 0, controlY)
-			end
-			row:Show()
-			y = y + rowHeight
-		end
-		for index = #selling.vendorRows + 1, #pool.rows do pool.rows[index]:Hide() end
-		local vendorMarked = selling.VendorMarked()
-		local hasMarked = #vendorMarked.marked > 0 or #vendorMarked.kept > 0
-		return Planner.FillVendorMarked(content, pool.marked, vendorMarked, y + (y > 0 and hasMarked and 16 or 0), width)
+		end)
+		Planner.SearchItemOnRightClick(cell, function(self) return self.item.itemID end)
+		cell:SetScript("OnEnter", showTooltip)
+		cell:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		cells[index] = cell
+		return cell
 	end
+	-- Lays out items in lines of icons from y down; returns the y under them.
+	local function place(items, y, width)
+		local perLine = math.max(1, math.floor((width + vendorIconGap) / (vendorIconSize + vendorIconGap)))
+		for index, item in ipairs(items) do
+			used = used + 1
+			local cell = cellAt(used)
+			cell.item = item
+			cell.icon:SetIcon(C_Item.GetItemIconByID(item.itemID), item.quality)
+			cell.count:SetText(item.count > 1 and tostring(item.count) or "")
+			cell:SetAlpha(item.isSold and 1 or vendorSkippedAlpha)
+			cell:ClearAllPoints()
+			cell:SetPoint("TOPLEFT", ((index - 1) % perLine) * (vendorIconSize + vendorIconGap), -(y + math.floor((index - 1) / perLine) * (vendorIconSize + vendorIconGap)))
+			cell:Show()
+			-- A click changed what the hover says.
+			if GameTooltip:IsShown() and GameTooltip:GetOwner() == cell then showTooltip(cell) end
+		end
+		if #items == 0 then return y end
+		return y + math.ceil(#items / perLine) * (vendorIconSize + vendorIconGap) - vendorIconGap
+	end
+	return function(sale, width)
+		used = 0
+		local y = place(sale.toVendor, 0, width)
+		gearCaption:SetShown(#sale.gear > 0)
+		if #sale.gear > 0 then
+			if y > 0 then y = y + 20 end
+			gearCaption:ClearAllPoints()
+			gearCaption:SetPoint("TOPLEFT", 0, -y)
+			y = place(sale.gear, y + 26, width)
+		end
+		for index = used + 1, #cells do
+			if cells[index]:IsShown() and GameTooltip:GetOwner() == cells[index] then GameTooltip:Hide() end
+			cells[index]:Hide()
+		end
+		return y
+	end
+end
+
+-- The Sell button's label at a vendor: "Sell 13 items", "Sell 1 item".
+function Planner.VendorSellLabel(sale)
+	return "Sell " .. sale.count .. (sale.count == 1 and " item" or " items")
 end
 
 local function buildVendorList(card)
@@ -2171,162 +2098,12 @@ local function buildVendorList(card)
 	panel.area = Style.ScrollArea(panel)
 	panel.area:SetPoint("TOPLEFT", 0, -26)
 	panel.area:SetPoint("BOTTOMRIGHT")
-	local fillRows = Planner.CreateVendorRows(panel.area.content)
-	function panel.Fill(selling, width)
+	local fillCard = Planner.CreateVendorCard(panel.area.content, "ANCHOR_LEFT")
+	function panel.Fill(sale, width)
 		panel:Show()
-		panel.area:SetContentHeight(fillRows(selling, width))
+		panel.area:SetContentHeight(fillCard(sale, width))
 	end
 	return panel
-end
-
--- Sells the counts of the vendor rows: the Sell button here and in the mini planner.
-function Planner.SellVendorRows()
-	if InCombatLockdown() then return end
-	local itemIDs, counts = {}, {}
-	for _, vendorRow in ipairs(Planner.SellingRows().vendorRows) do
-		for _, item in ipairs(vendorRow.items) do
-			if item.count > 0 then itemIDs[item.itemID], counts[item.itemID] = true, item.count end
-		end
-	end
-	Planner.SellToVendor(itemIDs, counts)
-end
-
-----------------------------------------------------------------------------------------------------
--- V items at a vendor: each sells on its own click, never with the Sell button. Right-click keeps one: no V again.
-----------------------------------------------------------------------------------------------------
-local markedRowHeight, markedIconSize = 48, 28
-
--- A V like the bags' mark: dark edge, bright fill.
-local function vendorBadge(parent, size)
-	local badge = CreateFrame("Frame", nil, parent)
-	badge:SetSize(size, size)
-	Style.Fill(badge, "BACKGROUND", "ink"):SetAllPoints()
-	local fill = Style.Fill(badge, "ARTWORK", "sellVendorMark")
-	fill:SetPoint("TOPLEFT", 1, -1)
-	fill:SetPoint("BOTTOMRIGHT", -1, 1)
-	local label = badge:CreateFontString(nil, "OVERLAY")
-	label:SetFontObject(Style.FontObject(size - 4, true))
-	Style.SetTextColor(label, "ink")
-	label:SetPoint("CENTER", 0, 0)
-	label:SetText("V")
-	return badge
-end
-
-local function markedRow(parent)
-	local row = CreateFrame("Button", nil, parent)
-	row:SetHeight(markedRowHeight)
-	row:RegisterForClicks("RightButtonUp")
-	row.hover = Style.Fill(row, "BACKGROUND", "white", 0.06)
-	row.hover:SetAllPoints()
-	row.hover:Hide()
-	row.icon = Style.Icon(row, markedIconSize)
-	row.icon:SetPoint("LEFT", 0, 0)
-	row.badge = vendorBadge(row, 14)
-	row.badge:SetFrameLevel(row.icon:GetFrameLevel() + 2)
-	row.badge:SetPoint("CENTER", row.icon, "TOPRIGHT", -1, -1)
-	row.name = Style.Wrap(Style.Text(row, Style.size.body), 2)
-	row.count = Style.Text(row, Style.size.caption, "textDim")
-	row.count:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -1)
-	row.sell = Style.Button(row, "Sell", "secondary", function() Planner.SellToVendor({ [row.itemID] = true }, { [row.itemID] = row.saleCount }) end, nil, 30)
-	row.sell:SetPoint("RIGHT")
-	row.kept = Style.Text(row, Style.size.caption, "textDim")
-	row.kept:SetPoint("RIGHT")
-	row.kept:SetText("Kept")
-	row:SetScript("OnClick", function() Planner.SetSellingWay(row.itemID, not row.isKept and "keep" or nil) end)
-	row:SetScript("OnEnter", function(self)
-		self.hover:Show()
-		GameTooltip_SetDefaultAnchor(GameTooltip, self)
-		-- The bag item's own link: random suffix gear ("of the Owl") shows its real stats.
-		GameTooltip:SetHyperlink(self.link)
-		local dim = Style.color.textDim
-		GameTooltip:AddLine(self.isKept and "Right-click: sell again" or "Right-click: keep, no V", dim[1], dim[2], dim[3])
-		GameTooltip:Show()
-	end)
-	row:SetScript("OnLeave", function(self)
-		self.hover:Hide()
-		GameTooltip:Hide()
-	end)
-	-- Returns its height: a name on two lines pushes "in bags" down.
-	function row:Fill(item, width, measure)
-		self.itemID, self.link, self.isKept, self.saleCount = item.itemID, item.link, item.isKept, item.count
-		self.icon:SetIcon(C_Item.GetItemIconByID(item.itemID), item.quality)
-		self.badge:SetShown(not item.isKept)
-		setQualityName(self.name, item)
-		self.count:SetText(item.count .. " in bags")
-		self.sell:SetShown(not item.isKept)
-		self.kept:SetShown(item.isKept)
-		local rightWidth
-		if item.isKept then
-			rightWidth = self.kept:GetStringWidth()
-		else
-			self.sell:SetLabel("Sell", Style.GoldText(item.copper, "plain"))
-			self.sell:SetEnabled(not InCombatLockdown())
-			rightWidth = self.sell:GetWidth()
-		end
-		self.name:ClearAllPoints()
-		self.name:SetPoint("TOPLEFT", markedIconSize + 10, -5)
-		local nameWidth = width - markedIconSize - 10 - math.ceil(rightWidth) - 12
-		self.name:SetWidth(nameWidth)
-		local height = markedRowHeight + (lineCount(measure, item.name, nameWidth) > 1 and 20 or 0)
-		for _, region in ipairs({ self.icon, self.name, self.count }) do region:SetAlpha(item.isKept and 0.55 or 1) end
-		self:SetWidth(width)
-		self:SetHeight(height)
-		self:Show()
-		return height
-	end
-	return row
-end
-
--- Fills the view's V items (view.VendorMarked()) into parent from y down: "V IN YOUR BAGS" with their gold, a row
--- each, then KEPT and the kept ones, dim. pool keeps the frames between fills. Returns the y under the last row.
-function Planner.FillVendorMarked(parent, pool, vendorMarked, y, width)
-	if not pool.caption then
-		pool.badge = vendorBadge(parent, 16)
-		pool.caption = Style.Text(parent, Style.size.caption, "gold", true)
-		pool.caption:SetText("IN YOUR BAGS")
-		pool.money = Style.Text(parent, Style.size.body)
-		pool.keptCaption = Style.Text(parent, Style.size.caption, "faint", true)
-		pool.keptCaption:SetText("KEPT")
-		pool.measure = Style.Text(parent, Style.size.body)
-		pool.measure:Hide()
-		pool.rows = {}
-	end
-	local used = 0
-	local function place(items)
-		for _, item in ipairs(items) do
-			used = used + 1
-			pool.rows[used] = pool.rows[used] or markedRow(parent)
-			local row = pool.rows[used]
-			row:ClearAllPoints()
-			row:SetPoint("TOPLEFT", 0, -y)
-			y = y + row:Fill(item, width, pool.measure)
-		end
-	end
-	local hasMarked, hasKept = #vendorMarked.marked > 0, #vendorMarked.kept > 0
-	pool.badge:SetShown(hasMarked)
-	pool.caption:SetShown(hasMarked)
-	pool.money:SetShown(hasMarked)
-	if hasMarked then
-		pool.badge:ClearAllPoints()
-		pool.badge:SetPoint("TOPLEFT", 0, -y)
-		pool.caption:ClearAllPoints()
-		pool.caption:SetPoint("LEFT", pool.badge, "RIGHT", 8, 0)
-		pool.money:ClearAllPoints()
-		pool.money:SetPoint("RIGHT", pool.badge, "LEFT", width, 0)
-		pool.money:SetText(Style.GoldText(vendorMarked.copper))
-		y = y + 24
-		place(vendorMarked.marked)
-	end
-	pool.keptCaption:SetShown(hasKept)
-	if hasKept then
-		if hasMarked then y = y + 12 end
-		pool.keptCaption:ClearAllPoints()
-		pool.keptCaption:SetPoint("TOPLEFT", 0, -y)
-		y = y + 22
-		place(vendorMarked.kept)
-	end
-	for index = used + 1, #pool.rows do pool.rows[index]:Hide() end
-	return y
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -2477,15 +2254,15 @@ function Planner.BuildSellingTab(panel)
 	local vendorPart = CreateFrame("Frame", nil, footer)
 	vendorPart:SetPoint("TOPLEFT", 16, 0)
 	vendorPart:SetPoint("BOTTOMRIGHT", -12, 0)
-	vendorPart.button = Style.Button(vendorPart, "", "primary", Planner.SellVendorRows, nil, footerButtonHeight)
+	vendorPart.button = Style.Button(vendorPart, "", "primary", Planner.SellVendorItems, nil, footerButtonHeight)
 	vendorPart.button:SetPoint("RIGHT")
 	Style.SetTooltip(vendorPart.button, function() return vendorPart.tooltip and Style.ButtonText(vendorPart.button), vendorPart.tooltip end)
 
-	local function fillVendorFooter(selling, buttonWidth)
-		vendorPart.button:SetLabel("Sell " .. selling.vendorCount .. " to vendor", Style.GoldText(selling.vendorCopper, "plain"))
+	local function fillVendorFooter(sale, buttonWidth)
+		vendorPart.button:SetLabel(Planner.VendorSellLabel(sale), Style.GoldText(sale.copper, "plain"))
 		vendorPart.button:SetWidth(buttonWidth)
-		vendorPart.button:SetEnabled(not InCombatLockdown() and selling.vendorCount > 0)
-		vendorPart.tooltip = InCombatLockdown() and "Not in combat" or nil
+		vendorPart.button:SetEnabled(not InCombatLockdown() and sale.count > 0 and not Planner.IsVendorSaleRunning())
+		vendorPart.tooltip = InCombatLockdown() and "Not in combat" or Planner.IsVendorSaleRunning() and "Selling" or nil
 	end
 
 	local function fillAuctionFooter(selling, bodyWidth)
@@ -2556,9 +2333,9 @@ function Planner.BuildSellingTab(panel)
 		local detailWidth = math.max(340, math.floor(bodyWidth * 0.28), 32 + detail.waySwitch.minWidth)
 		local listWidth = bodyWidth - gap - detailWidth
 		local selling = Planner.SellingRows()
-		-- At an open vendor the right card lists what to sell, while there is anything a vendor buys in the bags.
-		local vendorMarked = Planner.isMerchantOpen and selling.VendorMarked()
-		local isVendor = Planner.isMerchantOpen and (#selling.vendorRows > 0 or #vendorMarked.marked > 0 or #vendorMarked.kept > 0)
+		-- At an open vendor the right card shows what goes, while any bag item has a V.
+		local sale = Planner.isMerchantOpen and Planner.VendorSale()
+		local isVendor = sale and (#sale.toVendor > 0 or #sale.gear > 0)
 		local hasFooter = isVendor or #selling.rows > 0
 		local isOverrideFooter = hasFooter and not isVendor and Planner.isAuctionHouseOpen and Planner.SellingPostOverride()
 		local footerNow = isOverrideFooter and overrideFooterHeight or footerHeight
@@ -2579,7 +2356,7 @@ function Planner.BuildSellingTab(panel)
 		message:SetShown(not isVendor and selling.picked == nil)
 		if isVendor then
 			detail:Hide()
-			vendorList.Fill(selling, detailWidth - 32)
+			vendorList.Fill(sale, detailWidth - 32)
 		else
 			vendorList:Hide()
 			if selling.picked then detail.Fill(selling, detailWidth - 32) else detail:Hide() end
@@ -2588,7 +2365,7 @@ function Planner.BuildSellingTab(panel)
 		auctionPart:SetShown(hasFooter and not isVendor)
 		if not (hasFooter and not isVendor) then Planner.SetDisenchantTarget(auctionPart.disenchant, nil) end
 		vendorPart:SetShown(isVendor)
-		if isVendor then fillVendorFooter(selling, detailWidth - 28) elseif hasFooter then fillAuctionFooter(selling, bodyWidth) end
+		if isVendor then fillVendorFooter(sale, detailWidth - 28) elseif hasFooter then fillAuctionFooter(selling, bodyWidth) end
 	end
 
 	-- A pick redraws only this tab, now.

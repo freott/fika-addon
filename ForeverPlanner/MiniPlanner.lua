@@ -530,7 +530,7 @@ local function createFooter(parent)
 			local state = footer.heldState or footer.shownState
 			if state and state.mode == "ah" then Planner.StartPurchase(state.purchase) end
 		elseif footer.isVendorSell then
-			Planner.SellVendorRows()
+			Planner.SellVendorItems()
 		elseif footer.isSelling then
 			Planner.DoSellingNext()
 		elseif Planner.ProfessionsNextAction(true) then
@@ -900,7 +900,7 @@ local function createMini()
 	watchRow.quickBuy = Style.Button(watchRow, "Quick Buy", "quiet", function() Planner.ShowQuickBuy() end, "coin", 24)
 	watchRow.quickBuy:SetPoint("LEFT")
 	Style.SetTooltip(watchRow.quickBuy, function() return "Buy one item under your price, one press at a time" end)
-	-- At a vendor: the Selling tab's counts to sell, V items and KEPT (Planner.CreateVendorRows).
+	-- At a vendor: the Selling tab's icons of the items with a V (Planner.CreateVendorCard).
 	vendorCard = Style.Card(body)
 	vendorCard:SetWidth(cardWidth)
 	vendorCard.caption = Style.Text(vendorCard, Style.size.caption, "gold", true)
@@ -909,7 +909,7 @@ local function createMini()
 	vendorCard.content = CreateFrame("Frame", nil, vendorCard)
 	vendorCard.content:SetPoint("TOPLEFT", cardPadding, -cardPadding - 26)
 	vendorCard.content:SetSize(cardWidth - 2 * cardPadding, 1)
-	vendorCard.Fill = Planner.CreateVendorRows(vendorCard.content)
+	vendorCard.Fill = Planner.CreateVendorCard(vendorCard.content, "ANCHOR_RIGHT")
 	switchByKey = {}
 
 	mini:SetScript("OnShow", function() Planner.RefreshMini() end)
@@ -1028,7 +1028,7 @@ local function drawMini()
 	-- Its rows take clicks: hidden only when this draw does not show them.
 	if gearCard and not gearShopping then gearCard:Hide() end
 	local isAuctionListShown = false
-	local selling
+	local selling, sale
 	local y = 0
 	local function place(frame, height)
 		frame:ClearAllPoints()
@@ -1122,9 +1122,10 @@ local function drawMini()
 			placeList(buyList)
 		elseif view == "vendor" then
 			-- What to sell first, like the Selling tab at a vendor; then what this vendor sells for the path.
-			selling = Planner.SellingRows()
-			local rowsHeight = vendorCard.Fill(selling, cardWidth - 2 * cardPadding)
+			sale = Planner.VendorSale()
+			local rowsHeight = vendorCard.Fill(sale, cardWidth - 2 * cardPadding)
 			if rowsHeight > 0 then
+				vendorCard.content:SetHeight(rowsHeight)
 				isVendorCardShown = true
 				vendorCard:SetHeight(rowsHeight + 26 + 2 * cardPadding)
 				vendorCard:Show()
@@ -1143,8 +1144,8 @@ local function drawMini()
 			blocker = blocker, isSelling = true, disenchantRow = button.isDisenchant and button.row or nil } or state and state.barState
 		if view == "vendor" then
 			-- At a vendor the footer sells first, then buys here: never the next step at another place.
-			if selling.vendorCount > 0 then
-				footerState = { label = "Sell " .. selling.vendorCount .. " to vendor", shortLabel = "Sell " .. selling.vendorCount, price = selling.vendorCopper, isEnabled = not InCombatLockdown(),
+			if sale.count > 0 then
+				footerState = { label = Planner.VendorSellLabel(sale), shortLabel = "Sell " .. sale.count, price = sale.copper, isEnabled = not InCombatLockdown() and not Planner.IsVendorSaleRunning(),
 					isSelling = true, isVendorSell = true }
 			elseif not (footerState and footerState.mode == "vendor") then
 				footerState = nil

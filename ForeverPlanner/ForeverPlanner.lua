@@ -156,6 +156,8 @@ local function loadSavedData()
 	-- item searches.
 	settings.announcedCooldowns = settings.announcedCooldowns or {}
 	settings.neverSellItemIDs = settings.neverSellItemIDs or {}
+	-- Items a character's plans keep that the player unlocked in the bags (Planner.SetUnlocked), by character GUID.
+	settings.unlockedItemIDs = settings.unlockedItemIDs or {}
 	-- The window types the player expanded the mini planner for: these open the full window ("profession", ...).
 	settings.openFullWith = settings.openFullWith or {}
 	-- Gear mailed to a saved character, by its GUID, until its mailbox is read (Planner.SentMailCounts).

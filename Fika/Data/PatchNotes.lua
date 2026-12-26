@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.279.0", date = "2026-12-26", entries = {
+		{ title = "Unlock bag items", author = "Fredrik", text = "Consumable and Keep tags in the bags show their color clearly, and Alt-click on a lock now unlocks the item, also one a plan keeps.", addons = { "Fika Planner" } },
+		{ title = "New vendor window", author = "Fredrik", text = "At a vendor every item with a V shows as an icon; click to skip one, Alt-click to keep it, and one button sells the rest.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.278.0", date = "2026-12-26", entries = {
 		{ title = "One tag per item", author = "Fredrik", text = "Every item in your bags has a tag: AH, V, a flask for consumables you use or a lock for kept items, and Alt-click keeps an item.", addons = { "Fika Planner" } },
 	} },
@@ -97,8 +101,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.260.0", date = "2026-12-23", entries = {
 		{ title = "Upgrades per slot", author = "Fredrik", text = "Upgrades lists your gear slots too, a new sim result is added to the saved ones, and pasting is faster.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.259.0", date = "2026-12-23", entries = {
-		{ title = "Gear upgrades from wowsims", author = "Fredrik", text = "The Gear tab has an Upgrades view: sim your gear on wowsims, paste the result, and see which raids and dungeons give you upgrades and what to soft reserve.", addons = { "Fika Planner" } },
 	} },
 }

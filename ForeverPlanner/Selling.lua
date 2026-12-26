@@ -72,8 +72,8 @@ local visit = 0
 local version, addedVersion = 0, 0
 -- Override post count (spec/selling.md): true while on, for this AH visit only. Its counts are in the settings.
 local isPostOverride = false
--- This vendor visit's counts you changed: itemID to count. Cleared when the vendor closes.
-local vendorPicks = {}
+-- This vendor visit's clicks: item ids turned from their default (skipped, or gear picked). Cleared at each vendor.
+local vendorPicks, vendorPicksVersion = {}, 0
 local viewCache = {}
 -- "live" while the checks run, "paused" while you browse listings or fight, "off" when you turned them off; nil away
 -- from AH.
@@ -205,7 +205,8 @@ end
 -- what it keeps, every copy (Planner.KeptConsumableIDs).
 local consumableCache = {}
 local function consumableState()
-	local key = Planner.planVersion .. ":" .. Planner.bagsVersion
+	-- keepVersion: an unlocked never-sold item or class reagent is for sale.
+	local key = Planner.planVersion .. ":" .. Planner.bagsVersion .. ":" .. Planner.keepVersion
 	if consumableCache.key == key then return consumableCache.sells, consumableCache.planned end
 	local sells, planned = {}, {}
 	local plan = Planner.ResolvePlan(true)
@@ -1023,17 +1024,23 @@ end
 local professionNeedsCache = {}
 function Planner.SellingProfessionNeeds()
 	local cache, guid = professionNeedsCache, UnitGUID("player")
-	if cache.needsVersion == Planner.professionNeedsVersion and cache.planVersion == Planner.planVersion and cache.guid == guid then return cache.total, cache.names end
-	local total, names, byRoute = {}, {}, Planner.ProfessionNeeds(guid).byRoute
+	if cache.needsVersion == Planner.professionNeedsVersion and cache.planVersion == Planner.planVersion and cache.keepVersion == Planner.keepVersion
+		and cache.guid == guid then
+		return cache.total, cache.names
+	end
+	local total, names, byRoute, unlocked = {}, {}, Planner.ProfessionNeeds(guid).byRoute, Planner.UnlockedIDs()
 	for _, profession in ipairs(Planner.ResolvePlan(true).professions) do
 		local route = profession.routeKey and Planner.routes[profession.routeKey]
 		local needs = route and profession.rank < 300 and byRoute[route.name] or profession.isPoisons and byRoute[profession.name]
 		for itemID, count in pairs(needs or {}) do
-			total[itemID] = (total[itemID] or 0) + count
-			names[itemID] = (names[itemID] and names[itemID] .. " and " or "") .. profession.name
+			if not unlocked[itemID] then
+				total[itemID] = (total[itemID] or 0) + count
+				names[itemID] = (names[itemID] and names[itemID] .. " and " or "") .. profession.name
+			end
 		end
 	end
-	professionNeedsCache = { needsVersion = Planner.professionNeedsVersion, planVersion = Planner.planVersion, guid = guid, total = total, names = names }
+	professionNeedsCache = { needsVersion = Planner.professionNeedsVersion, planVersion = Planner.planVersion, keepVersion = Planner.keepVersion, guid = guid,
+		total = total, names = names }
 	return total, names
 end
 
@@ -1125,36 +1132,12 @@ local function bagItems(rowsKey, bagCounts, rowItems)
 	return bagCache.result
 end
 
--- Gray items in the bags a vendor buys that have no row of their own: { itemID, count, copper } each. Read once per
--- bags and rows version.
-local junkCache = {}
-local function junkItems(bagCounts, isRowItem)
-	local key = Planner.bagsVersion .. ":" .. ForeverPlannerDB.craftHistory.version .. ":" .. addedVersion .. ":" .. Planner.planVersion .. ":" .. version .. ":" .. Planner.keepVersion
-	if junkCache.key == key then return junkCache.list end
-	local list = {}
-	for itemID, count in pairs(bagCounts) do
-		local vendorPrice = vendorSellPrice(itemID)
-		if vendorPrice and not isRowItem[itemID] and select(3, C_Item.GetItemInfo(itemID)) == 0 and not Planner.KeepReason(itemID) then
-			list[#list + 1] = { itemID = itemID, count = count, copper = count * vendorPrice }
-		end
-	end
-	table.sort(list, function(first, second)
-		if first.copper ~= second.copper then return first.copper > second.copper end
-		return first.itemID < second.itemID
-	end)
-	junkCache = { key = key, list = list }
-	return list
-end
-
 -- The Selling view: { rows (actions first, or in their frozen order), counts = { first, notFirst, notListed },
 -- soldInMail (the gold of open sales), picked, target (the row the button acts on), actionRows, actionCount, button,
--- searchedItemIDs (the items the checks search), vendorRows (this vendor visit's count of each item: { itemID, name,
--- quality, count, bags, copper, price (one item's; Junk: allCopper, every gray item's), items = { { itemID, count } } }, every row item in the bags a vendor buys, the vendor
--- share first, and one Junk row for the gray items), vendorCount, vendorCopper, BagItems() }.
+-- searchedItemIDs (the items the checks search), BagItems() }.
 function Planner.SellingRows()
 	local windowState = Planner.WindowState()
 	local pickedItemID = windowState.sellingPick
-	if not Planner.isMerchantOpen and next(vendorPicks) then vendorPicks = {} end
 	local rowsKey = table.concat({ version, ForeverPlannerDB.craftHistory.version, Planner.bagsVersion, Planner.planVersion,
 		tostring(Planner.isAuctionHouseOpen), tostring(Planner.isMerchantOpen), tostring(isPostOverride), ForeverPlannerDB.auctionCountsVersion or 0, Planner.itemDataVersion or 0, visit, Planner.auctionResultsVersion, Planner.professionNeedsVersion, Planner.keepVersion }, ":")
 	-- New Professions needs can move a row out of TO POST: the rows take their group again once.
@@ -1199,8 +1182,8 @@ function Planner.SellingRows()
 	local items = trackedItems()
 	local consumableSells = consumableState()
 	local bagCounts, boundCounts = Planner.CountBagItems(), Planner.CountBoundBagItems()
-	local rows, actionRows, counts, searchedItemIDs, vendorRows = {}, {}, { first = 0, notFirst = 0, notListed = 0 }, {}, {}
-	local soldInMail, vendorCount, vendorCopper = 0, 0, 0
+	local rows, actionRows, counts, searchedItemIDs = {}, {}, { first = 0, notFirst = 0, notListed = 0 }, {}
+	local soldInMail = 0
 	for _, sale in ipairs(data.sold) do soldInMail = soldInMail + sale.copper end
 	local rowItems, isListed = {}, {}
 	for itemID, kind in pairs(items) do rowItems[itemID] = kind end
@@ -1233,16 +1216,6 @@ function Planner.SellingRows()
 			if row.kind == "first" then counts.first = counts.first + 1
 			elseif row.kind == "ahead" or row.kind == "undercut" then counts.notFirst = counts.notFirst + 1
 			elseif row.kind == "notListed" then counts.notListed = counts.notListed + 1 end
-			-- At a vendor: the vendor share, or the count you set this visit (0 greys the item, it stays in the list).
-			if row.canVendor and saleBags > 0 and row.way ~= "keep" and not row.isHidden then
-				local count = math.min(saleBags, vendorPicks[itemID] or row.vendorCount)
-				-- A waiting row keeps its old canVendor while the item's info can be gone from the cache.
-				local price = vendorSellPrice(itemID) or 0
-				local copper = count * price
-				vendorRows[#vendorRows + 1] = { itemID = itemID, name = row.name, quality = row.quality, count = count, bags = saleBags, copper = copper,
-					price = price, hasShare = row.vendorCount > 0, items = { { itemID = itemID, count = count } } }
-				vendorCount, vendorCopper = vendorCount + count, vendorCopper + copper
-			end
 		end
 	end
 	-- Groups: TO POST, TO CANCEL, TO DISENCHANT, LISTED (at AH, nothing to do), NOT AT AH (vendor, disenchant elsewhere,
@@ -1332,28 +1305,6 @@ function Planner.SellingRows()
 		shownPlaces = {}
 		for index, row in ipairs(rows) do shownPlaces[row.itemID] = { index = index, group = row.group } end
 	end
-	-- By the vendor share, not the count, so a row stays put while you drag its slider.
-	table.sort(vendorRows, function(first, second)
-		if first.hasShare ~= second.hasShare then return first.hasShare end
-		return first.name < second.name
-	end)
-	local junk = junkItems(bagCounts, rowItems)
-	if #junk > 0 then
-		local junkRow = { isJunk = true, itemID = junk[1].itemID, name = "Junk", quality = 0, count = 0, bags = 0, copper = 0, allCopper = 0, hasShare = true,
-			items = {}, kinds = #junk }
-		local isOff = vendorPicks.junk == 0
-		for _, item in ipairs(junk) do
-			junkRow.bags, junkRow.allCopper = junkRow.bags + item.count, junkRow.allCopper + item.copper
-			if not isOff then
-				junkRow.count, junkRow.copper = junkRow.count + item.count, junkRow.copper + item.copper
-				junkRow.items[#junkRow.items + 1] = { itemID = item.itemID, count = item.count }
-			end
-		end
-		junkRow.icons = {}
-		for index = 1, math.min(3, #junk) do junkRow.icons[index] = junk[index].itemID end
-		table.insert(vendorRows, 1, junkRow)
-		vendorCount, vendorCopper = vendorCount + junkRow.count, vendorCopper + junkRow.copper
-	end
 	local picked
 	-- The footer button, the key and the badge go through posts and disenchants: a cancel loses its deposit, so only its
 	-- own row button does it.
@@ -1387,30 +1338,7 @@ function Planner.SellingRows()
 			isEnabled = blocker == nil, blocker = blocker, index = target.actionIndex, count = #actionRows, row = target, isDisenchant = isDisenchant }
 	end
 	local view = { rows = rows, actionRows = actionRows, counts = counts, soldInMail = soldInMail, picked = picked, target = target,
-		actionCount = #actionRows, button = button, searchedItemIDs = searchedItemIDs, vendorRows = vendorRows,
-		vendorCount = vendorCount, vendorCopper = vendorCopper, junk = junk, isListed = isListed }
-	-- At a vendor, the bag items with a V mark that have no row, and every kept one (Planner.VendorMarkedItems), rows too:
-	-- a V item sells on its own click, never with the Sell button. Read only by the vendor views.
-	function view.VendorMarked()
-		local marked, kept = Planner.VendorMarkedItems()
-		-- A soulbound craft has no row: it is listed here.
-		local hasVendorRow = {}
-		for _, vendorRow in ipairs(vendorRows) do hasVendorRow[vendorRow.itemID] = true end
-		if view.vendorMarked and view.vendorMarked.from == marked then return view.vendorMarked end
-		local result = { marked = {}, kept = {}, copper = 0, from = marked }
-		for key, list in pairs({ marked = marked, kept = kept }) do
-			for _, item in ipairs(list) do
-				if key == "kept" or not hasVendorRow[item.itemID] then
-					table.insert(result[key], { itemID = item.itemID, link = item.link, count = item.count, copper = item.copper, isKept = key == "kept",
-						name = item.link and Planner.LinkName(item.link) or Planner.ItemName({ itemID = item.itemID, name = "" }),
-						quality = select(3, C_Item.GetItemInfo(item.itemID)) })
-					if key == "marked" then result.copper = result.copper + item.copper end
-				end
-			end
-		end
-		view.vendorMarked = result
-		return result
-	end
+		actionCount = #actionRows, button = button, searchedItemIDs = searchedItemIDs, isListed = isListed }
 	-- Read only by the Selling tab's bag tray: the badge on other tabs builds the rows without it.
 	function view.BagItems()
 		local hasRow = {}
@@ -1467,6 +1395,16 @@ function Planner.SetKept(itemID, isKept)
 	Planner.SetSellingWay(itemID, isKept and "keep" or nil)
 end
 
+-- Unlock, from a bag slot's Alt-click: what a plan keeps (gear, enchants, a profession's reagents) is for sale after all.
+-- The profession needs and the keep reasons leave unlocked items out, read again on the new keepVersion.
+function Planner.SetUnlocked(itemID, isUnlocked)
+	Planner.UnlockedIDs()[itemID] = isUnlocked or nil
+	Planner.SellMarksKeepChanged()
+	regroup(itemID)
+	changed()
+	Planner.RequestRefresh("all")
+end
+
 -- count: how many one post takes, -1 for all of To post, 0 for none, nil for the default. Drawn now: it is a click or a wheel step.
 function Planner.SetSellingPerPost(itemID, count)
 	saved().perPost[itemID], ownCounts[itemID] = count, nil
@@ -1508,23 +1446,46 @@ function Planner.SetSellingPrice(row, copper)
 	changedNow()
 end
 
--- At an open vendor: how many of the item to sell on this visit (0 to none).
-function Planner.SetVendorCount(itemID, count)
-	vendorPicks[itemID] = math.max(0, count)
-	changed()
+-- At an open vendor: every bag item with a V (Planner.VendorItems), split in toVendor and gear (green and better armor
+-- and weapons). An item sells unless you skipped it on this visit; gear only once you clicked it. { toVendor, gear (each
+-- item with isSold), count (items that sell), copper, items (the ones that sell, for Planner.SellToVendor) }. Read once
+-- per sell mark version and click.
+local vendorSale = {}
+function Planner.VendorSale()
+	if not Planner.isMerchantOpen and next(vendorPicks) then vendorPicks, vendorPicksVersion = {}, vendorPicksVersion + 1 end
+	local key = Planner.SellMarkVersion() .. ":" .. vendorPicksVersion
+	if vendorSale.key == key then return vendorSale.sale end
+	local sale = { toVendor = {}, gear = {}, count = 0, copper = 0, items = {} }
+	for _, item in ipairs(Planner.VendorItems()) do
+		local entry = setmetatable({ isSold = (not item.isGear) ~= (vendorPicks[item.key] == true) }, { __index = item })
+		table.insert(item.isGear and sale.gear or sale.toVendor, entry)
+		if entry.isSold then
+			sale.count, sale.copper = sale.count + 1, sale.copper + item.copper
+			sale.items[#sale.items + 1] = item
+		end
+	end
+	vendorSale = { key = key, sale = sale }
+	return sale
 end
 
--- A new vendor visit starts from the default counts.
+-- A click on a vendor icon: skip the item on this visit, or sell it after all (gear: sell it, or not). key: the
+-- entry's (Planner.VendorItems), an item id or a random-suffix copy.
+function Planner.ToggleVendorItem(key)
+	vendorPicks[key] = not vendorPicks[key] or nil
+	vendorPicksVersion = vendorPicksVersion + 1
+	Planner.RefreshWindow()
+end
+
+-- A new vendor visit starts from the defaults.
 function Planner.ResetVendorPicks()
 	if not next(vendorPicks) then return end
-	vendorPicks = {}
-	version = version + 1
+	vendorPicks, vendorPicksVersion = {}, vendorPicksVersion + 1
 end
 
--- At an open vendor: the gray items, all or none.
-function Planner.SetVendorJunk(isSold)
-	vendorPicks.junk = not isSold and 0 or nil
-	changed()
+-- The Sell button at a vendor, here and in the mini planner: every item that sells (Planner.VendorSale).
+function Planner.SellVendorItems()
+	if InCombatLockdown() then return end
+	Planner.SellToVendor(Planner.VendorSale().items)
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -1891,10 +1852,6 @@ function Planner.SellingPostReceipt(row)
 	return table.concat(lines, "\n")
 end
 
--- The gray items the vendor list's Junk row sells: { itemID, count, copper } each.
-function Planner.SellingJunk()
-	return Planner.SellingRows().junk or {}
-end
 
 
 ----------------------------------------------------------------------------------------------------

@@ -1469,6 +1469,14 @@ function Planner.NeverSellIDs()
 	return ForeverPlannerDB.settings.neverSellItemIDs
 end
 
+-- The items the player unlocked on the logged-in character (Planner.SetUnlocked): its plans keep none of them, since
+-- plans are per character. A set of item ids.
+function Planner.UnlockedIDs()
+	local byCharacter, guid = ForeverPlannerDB.settings.unlockedItemIDs, UnitGUID("player")
+	byCharacter[guid] = byCharacter[guid] or {}
+	return byCharacter[guid]
+end
+
 -- Whether the player removed a pick's row: its category, or the stone row of its weapon type.
 local function isPickRemoved(pick, removed, bandMinLevel)
 	return isRemovedAt(removed, pick.category, bandMinLevel)
@@ -1541,8 +1549,9 @@ function Planner.SellRows(consumablePlan, level, ownership, priceOf, vendorPrice
 	local rows = {}
 	for itemID, count in pairs(ownership.bags) do
 		local entry = consumableEntry(itemID)
-		-- A reagent this plan does not name is not for sale: the game files mark no class on Maple Seed, Holy Candle or Soul Shard.
-		if count > 0 and not kept[itemID] and not Planner.neverSoldIDs[itemID] and (outleveled[itemID] or planPicks[itemID] or entry and entry[4] ~= "reagent") then
+		-- A reagent this plan does not name is not for sale unless unlocked: the game files mark no class on Maple Seed, Holy Candle or Soul Shard.
+		local isUnlocked = Planner.UnlockedIDs()[itemID]
+		if count > 0 and not kept[itemID] and (isUnlocked or not Planner.neverSoldIDs[itemID]) and (outleveled[itemID] or planPicks[itemID] or entry and (entry[4] ~= "reagent" or isUnlocked)) then
 			local row = { itemID = itemID, count = count }
 			if outleveled[itemID] then
 				row.pick, row.replacedBy, row.isOtherWeapon = outleveled[itemID].pick, outleveled[itemID].replacedBy, outleveled[itemID].isOtherWeapon
@@ -1687,44 +1696,44 @@ function Planner.SetItemTooltip(itemID)
 	if link then GameTooltip:SetHyperlink(link) else GameTooltip:SetItemByID(itemID) end
 end
 
--- Sells the bag stacks of these item ids to the open vendor, one stack at a time. counts (item id to a count, optional)
--- sells at most that many: the last stack is split and only its share sold.
-function Planner.SellToVendor(itemIDs, counts)
-	if InCombatLockdown() then return 0 end
-	local slots = bagSlots(itemIDs)
-	-- Soulbound copies first: they cannot go to AH, so the vendor share takes them before the others.
-	local unboundSlots = {}
-	for index = #slots, 1, -1 do
-		if not slots[index].isBound then table.insert(unboundSlots, 1, table.remove(slots, index)) end
+-- Sells to the open vendor, one stack at a time: of each item (Planner.VendorItems' entries) its slots in their order,
+-- at most its count, so the last stack is split and only its share sold. A slot that holds another item now is skipped.
+-- One sale at a time: a second click while one runs would sell the stacks a profession keeps.
+local isVendorSaleRunning = false
+function Planner.IsVendorSaleRunning() return isVendorSaleRunning end
+function Planner.SellToVendor(items)
+	if InCombatLockdown() or isVendorSaleRunning then return 0 end
+	local slots, left = {}, {}
+	for index, item in ipairs(items) do
+		left[index] = item.count
+		for _, slot in ipairs(item.slots) do slots[#slots + 1] = { bag = slot.bag, slot = slot.slot, itemID = item.itemID, item = index } end
 	end
-	-- The stacks a profession needs last, so the ones with a V go.
-	for _, isNeeded in ipairs({ false, true }) do
-		for _, slot in ipairs(unboundSlots) do
-			if Planner.IsNeededStack(slot.itemID, slot.bag, slot.slot) == isNeeded then slots[#slots + 1] = slot end
-		end
-	end
-	local left = {}
-	for itemID, count in pairs(counts or {}) do left[itemID] = count end
 	local index = 0
 	local function sellNext()
 		index = index + 1
 		local entry = slots[index]
 		-- Never use an item away from the vendor: with no vendor open it would drink the potion. A fight stops the sale.
-		if not entry or not Planner.isMerchantOpen or (MerchantFrame and not MerchantFrame:IsShown()) or InCombatLockdown() then return end
+		if not entry or not Planner.isMerchantOpen or (MerchantFrame and not MerchantFrame:IsShown()) or InCombatLockdown() then
+			isVendorSaleRunning = false
+			Planner.RefreshWindow()
+			return
+		end
 		local info = C_Container.GetContainerItemInfo(entry.bag, entry.slot)
-		local share = left[entry.itemID]
-		if info and info.itemID == entry.itemID and share ~= 0 then
-			if share and share < info.stackCount then
+		local share = left[entry.item]
+		-- An item on the cursor would be the one SellCursorItem sells.
+		if info and info.itemID == entry.itemID and not info.isLocked and share > 0 and not CursorHasItem() then
+			if share < info.stackCount then
 				C_Container.SplitContainerItem(entry.bag, entry.slot, share)
 				SellCursorItem()
-				left[entry.itemID] = 0
+				left[entry.item] = 0
 			else
 				C_Container.UseContainerItem(entry.bag, entry.slot)
-				if share then left[entry.itemID] = share - info.stackCount end
+				left[entry.item] = share - info.stackCount
 			end
 		end
 		C_Timer.After(0.2, sellNext)
 	end
+	isVendorSaleRunning = true
 	sellNext()
 	return #slots
 end

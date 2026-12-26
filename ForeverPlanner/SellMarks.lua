@@ -72,13 +72,16 @@ local saleCount
 local function syncCaches()
 	if isSyncHeld then return end
 	-- auctionCountsVersion: the AH margin and the never-listed markup of the Professions settings.
+	-- keepVersion: an unlock changes what the plans keep.
 	local isPlanChanged = cacheKeys.planVersion ~= Planner.planVersion or cacheKeys.professionNeedsVersion ~= Planner.professionNeedsVersion
+		or cacheKeys.keepVersion ~= Planner.keepVersion
 		or cacheKeys.auctionCountsVersion ~= ForeverPlannerDB.auctionCountsVersion
 	-- A set change bumps bagsVersion too. listedVersion: your auctions, which count with the bags (saleCount).
 	local isStockChanged = isPlanChanged or cacheKeys.bagsVersion ~= Planner.bagsVersion or cacheKeys.listedVersion ~= Planner.sellingListedVersion
 	if isStockChanged then
 		neededReasons, neededSlots, professionNeeds = nil, nil, Planner.SellingProfessionNeeds()
 		cacheKeys.planVersion, cacheKeys.bagsVersion, cacheKeys.professionNeedsVersion = Planner.planVersion, Planner.bagsVersion, Planner.professionNeedsVersion
+		cacheKeys.keepVersion = Planner.keepVersion
 		cacheKeys.auctionCountsVersion, cacheKeys.listedVersion = ForeverPlannerDB.auctionCountsVersion, Planner.sellingListedVersion
 		syncSetNames()
 	end
@@ -150,9 +153,12 @@ end
 -- consumable of its level range (Planner.KeptConsumableIDs); "keep": gear of its current and later bands, and the
 -- reagents (or kits) of its Gear enchant choices and Enchant shop picks. What its professions need is a count
 -- (Planner.SellingProfessionNeeds), here only the reagents of a route the Professions tab has not worked out yet.
+-- isUnlockable: Alt-click unlocks it (Planner.SetUnlocked).
 local useReason = { kind = "use", text = "in your consumables" }
-local gearReason, enchantReason = { kind = "keep", text = "in your gear plan" }, { kind = "keep", text = "for your enchants" }
-local neverSoldReason, reagentReason = { kind = "keep", text = "never for sale" }, { kind = "keep", text = "a class reagent" }
+local gearReason = { kind = "keep", text = "in your gear plan", isUnlockable = true }
+local enchantReason = { kind = "keep", text = "for your enchants", isUnlockable = true }
+local neverSoldReason = { kind = "keep", text = "never for sale", isUnlockable = true }
+local reagentReason = { kind = "keep", text = "a class reagent", isUnlockable = true }
 -- The items of the plan's current and later gear bands: named picks, each slot's chosen option and the piece that makes it
 -- done, and what the player picked or added. The costly part, so it is kept while your gear is the same: most bag
 -- changes bring no gear.
@@ -200,7 +206,7 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 		local route = profession.routeKey and Planner.routes[profession.routeKey]
 		local stepIndex = route and not needsByRoute[route.name] and Planner.FindStepIndex(route, profession.rank)
 		if stepIndex then
-			local reason = { kind = "keep", text = profession.name .. " needs it" }
+			local reason = { kind = "keep", text = profession.name .. " needs it", isUnlockable = true }
 			for index = stepIndex, #route.steps do
 				for _, reagent in ipairs(route.steps[index].reagents) do needed[reagent.itemID] = reason end
 			end
@@ -235,6 +241,9 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 			plan.character and plan.character.professions or Planner.ReadProfessions())
 		for itemID in pairs(kept) do needed[itemID] = useReason end
 	end
+	for itemID in pairs(Planner.UnlockedIDs()) do
+		if needed[itemID] and needed[itemID].isUnlockable then needed[itemID] = nil end
+	end
 end)
 
 -- Items hidden in Auctionator's Selling tab (its right-click Hide), hidden in Selling or marked Keep are never sold, on
@@ -267,7 +276,7 @@ local function keepReason(itemID)
 		return setReasons[name]
 	end
 	if not neededReasons then buildNeededReasons() end
-	return neededReasons[itemID] or Planner.IsUnnamedReagent(itemID) and reagentReason or nil
+	return neededReasons[itemID] or Planner.IsUnnamedReagent(itemID) and not Planner.UnlockedIDs()[itemID] and reagentReason or nil
 end
 function Planner.KeepReason(itemID)
 	syncCaches()
@@ -310,10 +319,6 @@ local function isNeededStack(itemID, bag, slot)
 		end
 	end
 	return neededSlots[bag * 1000 + slot] == true
-end
-Planner.IsNeededStack = function(itemID, bag, slot)
-	syncCaches()
-	return isNeededStack(itemID, bag, slot)
 end
 
 local function foodKind(itemID)
@@ -500,12 +505,13 @@ function Planner.DrawSellMark(button, host, kind, isBottomRight, isTray, setLabe
 	local label = setLabel or tagLabels[kind] or ""
 	if mark.kind ~= kind or mark.text ~= label or mark.isBottomRight ~= isBottomRight then
 		mark.text, mark.isBottomRight, mark.kind = label, isBottomRight, kind
-		-- Every mark: 10 px bold (or a 10 px glyph) on a 12 px tag, 1 px in from the corner, so it covers little of the icon.
+		-- Every mark is 12 px high, 1 px in from the corner, so it covers little of the icon: 10 px bold text, or an 8 px
+		-- glyph on a 14 px wide tag, so its color shows around the dark glyph also on a dark icon.
 		mark.label:SetFontObject(Style.FontObject(10, true))
 		mark.label:SetText(label)
 		if tagGlyphs[kind] then
 			if not mark.glyph then
-				mark.glyph = Style.Glyph(host, tagGlyphs[kind], 10, "ink", "OVERLAY")
+				mark.glyph = Style.Glyph(host, tagGlyphs[kind], 8, "ink", "OVERLAY")
 				mark.glyph:SetDrawLayer("OVERLAY", 7)
 				mark.glyph:SetPoint("CENTER", mark.fill, "CENTER")
 			end
@@ -513,7 +519,7 @@ function Planner.DrawSellMark(button, host, kind, isBottomRight, isTray, setLabe
 		end
 		local rgb = Style.color[markColors[kind]]
 		mark.fill:SetColorTexture(rgb[1], rgb[2], rgb[3], 1)
-		mark.outline:SetSize(math.max(12, math.ceil(mark.label:GetStringWidth()) + 4), 12)
+		mark.outline:SetSize(tagGlyphs[kind] and 14 or math.max(12, math.ceil(mark.label:GetStringWidth()) + 4), 12)
 		mark.outline:ClearAllPoints()
 		local inset = 1
 		if isBottomRight then
@@ -574,10 +580,10 @@ function Planner.TagTexts(itemLink, isBound, isQuestItem, bag, slot)
 		local row = Planner.CarryRowOf(itemID)
 		return kind, "Consumable: " .. (row and (row.have .. " of " .. row.need) or reason.text)
 	end
-	if reason then return kind, "Keep: " .. reason.text, reason.isOwn and "Alt-click: stop keeping" or nil end
+	if reason then return kind, "Keep: " .. reason.text, (reason.isOwn or reason.isUnlockable) and "Alt-click: unlock" or nil end
 	local needs, needNames = Planner.SellingProfessionNeeds()
 	local needText = needs[itemID] and (needNames[itemID] .. " needs " .. needs[itemID])
-	if kind == "keep" then return kind, "Keep: " .. needText end
+	if kind == "keep" then return kind, "Keep: " .. needText, "Alt-click: unlock" end
 	local copyName = Planner.IsSuffixLink(itemLink, itemID) and Planner.LinkName(itemLink) or nil
 	local _, auctionNet, restValue, restWay, count = Planner.BagSellWay(itemID, copyName)
 	local vendorPrice = Planner.VendorSellPrice(itemID)
@@ -598,6 +604,7 @@ function Planner.TagTexts(itemLink, isBound, isQuestItem, bag, slot)
 		text = "Vendor pays " .. Style.GoldText(vendorPrice * count, "plain") .. forCount .. (auctionText and (", AH " .. auctionText) or "")
 	end
 	if needText then text = text .. ". " .. needText end
+	if Planner.UnlockedIDs()[itemID] then text = text .. ". Unlocked by you" end
 	return kind, text, "Alt-click: keep"
 end
 
@@ -614,16 +621,31 @@ local function addTagLine(tooltip)
 	if hint and painted.bag then tooltip:AddLine(hint, dim[1], dim[2], dim[3]) end
 end
 
--- Alt-click on a bag slot: Keep, and back. An item a plan keeps, a quest item and one with no tag do nothing.
+-- Alt-click on a bag slot: a lock unlocks, a sell tag locks (Keep, or the plan's lock again on an unlocked item). A
+-- consumable, an item in a set or hidden in Auctionator, a quest item and one with no tag do nothing.
 function onSlotClick(button, mouseButton)
 	if mouseButton ~= "LeftButton" or not IsAltKeyDown() or IsShiftKeyDown() or IsControlKeyDown() or InCombatLockdown() or CursorHasItem() then return end
 	local painted = paintedItems[button]
 	if not (painted and painted.link and painted.itemID) then return end
+	local itemID = painted.itemID
 	local kind = Planner.BagTag(painted.link, painted.isBound, painted.isQuestItem, painted.bag, painted.slot)
-	local reason = Planner.KeepReason(painted.itemID)
-	if not kind or (kind == "keep" or kind == "use") and not (reason and reason.isOwn) then return end
+	if not kind then return end
+	local reason = Planner.KeepReason(itemID)
+	if kind == "keep" and reason and reason.isOwn then
+		Planner.SetKept(itemID, false)
+	elseif kind == "keep" and (not reason or reason.isUnlockable) then
+		Planner.SetUnlocked(itemID, true)
+	elseif kind == "keep" or kind == "use" then
+		return
+	elseif Planner.UnlockedIDs()[itemID] then
+		Planner.SetUnlocked(itemID, false)
+		-- No plan keeps any copy any more: Keep it. By the item, not this slot: a spare stack of a profession's reagent is
+		-- for sale while the plan still keeps the rest.
+		if not Planner.KeepReason(itemID) and not Planner.SellingProfessionNeeds()[itemID] then Planner.SetKept(itemID, true) end
+	else
+		Planner.SetKept(itemID, true)
+	end
 	PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-	Planner.SetKept(painted.itemID, reason == nil)
 	Planner.RefreshSellMarks()
 end
 local function paintedFor(button, host)
@@ -806,53 +828,60 @@ function Planner.SellMarksKeepChanged()
 	Planner.keepVersion = Planner.keepVersion + 1
 end
 
--- The bag items with a V mark, and the kept ones a vendor buys: two lists of { itemID, link, count, copper }, most gold
--- first. Gray items are left out: they are Junk. Read once per mark version.
-local markedCache = {}
-function Planner.VendorMarkedItems()
+-- The bag stacks with a V (Planner.BagTag), gray ones too, one entry per item, a random-suffix copy its own: { key,
+-- itemID, link, quality, count, copper, isGear (green or better armor or weapon), slots = { { bag, slot } } (soulbound
+-- ones first) }, most gold first. count
+-- leaves what a profession still needs: a stack that holds more than that has the V of its surplus. Read once per mark
+-- version.
+local vendorCache = {}
+function Planner.VendorItems()
 	syncCaches()
-	if markedCache.version == markVersion then return markedCache.marked, markedCache.kept end
-	-- itemID to its list, or false. Its Sell button sells every copy that does not stay for a profession, so a V item is
-	-- listed only when each of them has a V (not a soulbound copy beside a BoE one for AH, two random suffixes).
-	local listOf, firstLinks, order, marked, kept = {}, {}, {}, {}, {}
-	local neverSell = Planner.NeverSellIDs()
+	if vendorCache.version == markVersion then return vendorCache.items end
+	local byKey = {}
 	for bag = 0, NUM_BAG_SLOTS + 1 do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
-			local itemID = info and info.hyperlink and info.quality ~= 0 and info.itemID
-			if itemID and listOf[itemID] ~= false and not (neverSell[itemID] and listOf[itemID]) and (neverSell[itemID] or not isNeededStack(itemID, bag, slot)) then
-				local sellPrice = select(11, C_Item.GetItemInfo(itemID)) or 0
-				local list
-				if neverSell[itemID] then
-					list = sellPrice > 0 and not C_Container.GetContainerItemQuestInfo(bag, slot).isQuestItem and kept or false
-				elseif Planner.SellMark(info.hyperlink, info.isBound, C_Container.GetContainerItemQuestInfo(bag, slot).isQuestItem) == "vendor" then
-					list = marked
-				else
-					list = false
+			if info and info.hyperlink
+				and Planner.BagTag(info.hyperlink, info.isBound, C_Container.GetContainerItemQuestInfo(bag, slot).isQuestItem, bag, slot) == "vendor" then
+				local isSuffix = Planner.IsSuffixLink(info.hyperlink, info.itemID)
+				local key = isSuffix and (info.itemID .. ":" .. Planner.LinkName(info.hyperlink)) or info.itemID
+				local item = byKey[key]
+				if not item then
+					local _, _, quality, _, _, _, _, _, _, _, sellPrice = C_Item.GetItemInfo(info.itemID)
+					-- The game can drop a loaded item from its cache: ask again, the window shows it when it loads.
+					if not sellPrice then
+						waitingItemIDs[info.itemID] = true
+						Planner.RequestItemData(info.itemID)
+					end
+					quality = quality or info.quality or 1
+					item = { key = key, itemID = info.itemID, link = info.hyperlink, quality = quality, price = sellPrice or 0, count = 0, slots = {},
+						isGear = quality >= 2 and isGear(info.hyperlink), isSuffix = isSuffix }
+					byKey[key] = item
 				end
-				if listOf[itemID] == nil then
-					order[#order + 1] = itemID
-					firstLinks[itemID] = info.hyperlink
-				end
-				listOf[itemID] = list
+				item.count = item.count + (info.stackCount or 1)
+				item.slots[#item.slots + 1] = { bag = bag, slot = slot, isBound = info.isBound == true }
 			end
 		end
 	end
-	for _, itemID in ipairs(order) do
-		local list = listOf[itemID]
-		if list then
-			local count = (Planner.CountBagItems()[itemID] or 0) - (list == marked and Planner.SellingProfessionNeeds()[itemID] or 0)
-			list[#list + 1] = { itemID = itemID, link = firstLinks[itemID], count = count, copper = count * (select(11, C_Item.GetItemInfo(itemID)) or 0) }
+	local result = {}
+	for _, item in pairs(byKey) do
+		if not item.isSuffix then item.count = math.min(item.count, (Planner.CountBagItems()[item.itemID] or 0) - (professionNeeds[item.itemID] or 0)) end
+		item.copper = item.count * item.price
+		if item.count > 0 and item.price > 0 then
+			table.sort(item.slots, function(first, second)
+				if first.isBound ~= second.isBound then return first.isBound end
+				if first.bag ~= second.bag then return first.bag < second.bag end
+				return first.slot < second.slot
+			end)
+			result[#result + 1] = item
 		end
 	end
-	for _, list in ipairs({ marked, kept }) do
-		table.sort(list, function(first, second)
-			if first.copper ~= second.copper then return first.copper > second.copper end
-			return first.itemID < second.itemID
-		end)
-	end
-	markedCache = { version = markVersion, marked = marked, kept = kept }
-	return marked, kept
+	table.sort(result, function(first, second)
+		if first.copper ~= second.copper then return first.copper > second.copper end
+		return tostring(first.key) < tostring(second.key)
+	end)
+	vendorCache = { version = markVersion, items = result }
+	return result
 end
 
 -- At login, when every addon has loaded.
