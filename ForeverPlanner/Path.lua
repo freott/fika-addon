@@ -200,12 +200,12 @@ function Planner.CraftSeconds(recipe)
 	return seconds
 end
 
--- The Skill up buttons, in their order: what a second of crafting counts in the choice of path, in copper. Cheapest
--- counts a hair, so of two paths that cost the same the faster one wins; Balanced is 10g an hour, Fastest 360g.
+-- The Skill up buttons, in their order: what a second of crafting and one more step count in the choice of path, in
+-- copper. Cheapest is about profit alone (a second is a tie break); Balanced is 10g an hour, Fastest 360g.
 Planner.pathSpeeds = {
-	{ key = "cheapest", label = "Cheapest", secondCost = 0.1 },
-	{ key = "balanced", label = "Balanced", secondCost = 28 },
-	{ key = "fastest", label = "Fastest", secondCost = 1000 },
+	{ key = "cheapest", label = "Cheapest", secondCost = 0.1, stepCost = 100 },
+	{ key = "balanced", label = "Balanced", secondCost = 28, stepCost = 1700 },
+	{ key = "fastest", label = "Fastest", secondCost = 1000, stepCost = 10000 },
 }
 function Planner.PathSpeed(routePlan)
 	for _, speed in ipairs(Planner.pathSpeeds) do
@@ -597,15 +597,14 @@ end
 
 local noReagents, noneUsable, huge = {}, {}, math.huge
 
--- What one craft counts in the choice of path: the gold it loses plus its time, with the reagents it makes for itself.
--- Only what a vendor or disenchanting pays is counted back: an AH sale may never come, so it is a bonus. A craft never
--- earns, so no profit pulls a recipe in. Returns the score, then its gold and its seconds.
-local function craftScores(planner, recipe, money, makes)
+-- What one craft sells for past its AH count: a vendor or disenchanting, or its one price when it does not go to AH.
+local function restSale(money) return money.sellsTo == "ah" and money.restValue or money.sellsTo ~= "ah" and money.sale or 0 end
+
+-- One craft's time in seconds, with the reagents it makes for itself.
+local function secondsPerCraft(recipe, makes)
 	local seconds = Planner.CraftSeconds(recipe)
 	for _, make in ipairs(makes or noReagents) do seconds = seconds + make.count * Planner.CraftSeconds(make.recipe) end
-	local sure = money.sellsTo == "ah" and money.restValue or money.sellsTo ~= "ah" and money.sale or 0
-	local gold = math.max(0, money.reagents - sure)
-	return gold + planner.secondCost * seconds, gold, seconds
+	return seconds
 end
 
 -- The candidates of a pass by number: { recipe, reagents, key, group, money, learnCost, baseLearn, isKnown, isPriced,
@@ -674,7 +673,8 @@ function candidatesFor(planner, usage, craftsBySpell)
 		local makerPoints, recipePoints = Planner.PointsPerCraft(make.recipe.colors, first), Planner.PointsPerCraft(recipe.colors, first)
 		if not (makerPoints and recipePoints) then return false end
 		local makeTime = planner.secondCost * Planner.CraftSeconds(make.recipe)
-		return (makeCost - buyCost + makeTime) / makerPoints < craftScores(planner, recipe, money) / recipePoints
+		return (makeCost - buyCost + makeTime) / makerPoints
+			< (money.reagents - restSale(money) + planner.secondCost * secondsPerCraft(recipe)) / recipePoints
 	end
 	local function add(candidate, group)
 		candidates[#candidates + 1] = candidate
@@ -805,20 +805,25 @@ local function trackOf(planner, candidate, point)
 	return track
 end
 
--- A run of one candidate: the points in a row it can make. It costs its learn cost and stepCost once, perCraft for each
--- craft a later step needs, perLaterCraft after that (craftScores). Its first points wait in a cheapest-first queue.
+-- A run of one candidate: the points in a row it can make. It costs its learn cost and stepCost once, perCraft for its
+-- first firstCount crafts (sold at AH, or needed by a later step), perLaterCraft after that. Its first points wait in a
+-- cheapest-first queue.
 local function newRun(planner, candidate, point)
 	local run = { candidate = candidate, track = trackOf(planner, candidate, point), head = 1, tail = 0, starts = {}, befores = {},
-		values = {}, nextLater = point, laterBest = math.huge, perCraft = 0, perLaterCraft = 0, needCount = math.huge, learn = 0 }
+		values = {}, nextLater = point, laterBest = math.huge, perCraft = 0, perLaterCraft = 0, firstCount = math.huge, learn = 0 }
 	if candidate.isPriced then
-		run.perLaterCraft = craftScores(planner, candidate.recipe, candidate.money, candidate.makes)
-		run.perCraft, run.learn = run.perLaterCraft, candidate.learnCost + planner.stepCost
-		-- The first crafts a later step uses (laterNeeds): what it would make itself is made anyway, for free here.
+		local money = candidate.money
+		local spent = money.reagents + planner.secondCost * secondsPerCraft(candidate.recipe, candidate.makes)
+		run.perLaterCraft, run.learn = spent - restSale(money), candidate.learnCost + planner.stepCost
+		run.perCraft = run.perLaterCraft
+		if money.sellsTo == "ah" then run.perCraft, run.firstCount = spent - money.auctionNet, money.auctionCount end
+		-- The first crafts a later step uses (laterNeeds): what it would make itself is made anyway, for free here. The walk
+		-- knows one price change per run, so the crafts past the need count at the rest value, not at AH.
 		local need = candidate.need
 		if need then
-			run.needCount, run.learn = need.crafts, need.madeShare > 0 and 0 or candidate.learnCost
+			run.firstCount, run.learn = need.crafts, need.madeShare > 0 and 0 or candidate.learnCost
 			-- One it buys: what making costs more than buying, plus its time.
-			run.perCraft = (1 - need.madeShare) * (candidate.money.reagents - need.buyPrice + planner.secondCost * Planner.CraftSeconds(candidate.recipe))
+			run.perCraft = (1 - need.madeShare) * (money.reagents - need.buyPrice + planner.secondCost * Planner.CraftSeconds(candidate.recipe))
 		end
 	end
 	return run
@@ -949,12 +954,12 @@ local function walk(planner, walkState, candidates, lockAt, walkEnd, snapshotAt)
 				tail = tail + 1
 				starts[tail], befores[tail], values[tail] = point, prior, value
 			end
-			-- First points from which the crafts up to here pass what later steps need: their later crafts count in full.
-			-- Without a need (math.huge) none does; at later = point + 1 the difference is 0.
+			-- First points from which the crafts up to here pass firstCount: their later crafts count at perLaterCraft.
+			-- Without a limit (math.huge) none does; at later = point + 1 the difference is 0.
 			local craftsEnd, later = crafts[point + 1], run.nextLater
-			if craftsEnd - crafts[later] > run.needCount then
-				local needCount, perLaterCraft = run.needCount, run.perLaterCraft
-				while later <= point and craftsEnd - crafts[later] > needCount do
+			if craftsEnd - crafts[later] > run.firstCount then
+				local firstCount, perLaterCraft = run.firstCount, run.perLaterCraft
+				while later <= point and craftsEnd - crafts[later] > firstCount do
 					local laterPrior = plansAt[later][1]
 					local isForcedLater = kinds[later]
 					if isForcedLater and laterPrior.index == index or not isForcedLater and laterPrior.used[group] then laterPrior = before(index, group, later) end
@@ -972,7 +977,7 @@ local function walk(planner, walkState, candidates, lockAt, walkEnd, snapshotAt)
 			if head <= tail then cost, isQueued = values[head] + perCraft * craftsEnd + tieEnd, true end
 			local laterStart = run.laterStart
 			if laterStart then
-				local laterCost = run.laterBest + run.perLaterCraft * craftsEnd + (perCraft - run.perLaterCraft) * run.needCount + tieEnd
+				local laterCost = run.laterBest + run.perLaterCraft * craftsEnd + (perCraft - run.perLaterCraft) * run.firstCount + tieEnd
 				if laterCost < cost then cost, isQueued = laterCost, false end
 			end
 			-- Kept when among the cheapest; points are looked at in candidate order, so a tie keeps the first candidate.
@@ -1301,17 +1306,20 @@ local function linkSteps(planner, steps, usage)
 	end
 end
 
--- What the choice of path counts a path at, lowest best (craftScores, learning, tools and stepCost), then of it its gold
--- and its craft time. A step without a price counts its time only. Crafts a later step uses are a step only in name:
+-- What the choice of path counts a path at, lowest best (its gold, craft time and stepCost), then of it its gold (what
+-- PathCost says, below 0 a profit) and its craft time. A step without a price counts its time only. Crafts a later step uses are a step only in name:
 -- made anyway, so no stepCost.
 local function scorePath(planner, steps)
 	local score, cost, seconds = 0, 0, 0
 	for _, step in ipairs(steps) do
 		local once, crafts = (step.learnCost or 0) + (step.toolCost or 0), (step.plannedCrafts or step.crafts) - step.neededCrafts
-		local craftScore, craftGold, craftSeconds = craftScores(planner, step.source, step.money, step.makes)
-		if step.money.unpriced then craftScore, craftGold = craftScore - craftGold, 0 end
-		score = score + once + (step.neededCrafts > 0 and 0 or planner.stepCost) + step.neededScore + crafts * craftScore
-		cost = cost + once + step.neededGold + crafts * craftGold
+		local money, craftSeconds, gold = step.money, secondsPerCraft(step.source, step.makes), 0
+		if not money.unpriced then
+			local atAuction = math.min(step.auctionCrafts or 0, crafts)
+			gold = crafts * money.reagents - atAuction * (money.auctionNet or 0) - (crafts - atAuction) * restSale(money)
+		end
+		score = score + once + (step.neededCrafts > 0 and 0 or planner.stepCost) + step.neededScore + gold + crafts * planner.secondCost * craftSeconds
+		cost = cost + once + step.neededGold + gold
 		seconds = seconds + step.neededSeconds + crafts * craftSeconds
 		-- What it makes for itself and you own takes no time: madeBefore less what earlier steps made (counted there).
 		for _, make in ipairs(step.makes or noReagents) do
@@ -1320,18 +1328,17 @@ local function scorePath(planner, steps)
 			score = score - owned * planner.secondCost * Planner.CraftSeconds(make.recipe)
 		end
 	end
-	-- Bolts cheaper to make than to buy can bring a path that vendors well under 0: it costs nothing.
-	return score, math.max(0, cost), seconds
+	return score, cost, seconds
 end
 
 -- Your path once its current step has other crafts than planned (plannedCrafts: what is left, or added): linked again,
--- with leftSeconds and leftCost for its speed button, the sum of its rows. score stays the plan's, to compare paths by.
+-- with leftSeconds for its speed button, the sum of its rows. score stays the plan's, to compare paths by.
 function Planner.LinkPlannedCrafts(context, steps)
 	local current = steps[1]
 	if not current or (current.plannedCrafts or current.crafts) == current.linkedCrafts then return end
 	local planner = { reads = pathReadsOf(context), context = context, secondCost = context.secondCost or 0, stepCost = context.stepCost or 0 }
 	linkSteps(planner, steps, steps.usage)
-	steps.leftCost, steps.leftSeconds = select(2, scorePath(planner, steps))
+	steps.leftSeconds = select(3, scorePath(planner, steps))
 end
 
 -- How often a path is planned again with the needs of the one before: a step that needed bolts can leave the path.
@@ -1475,6 +1482,13 @@ function Planner.PathCost(steps, skill)
 	local total = 0
 	for _, step in ipairs(steps) do total = total + (Planner.StepCost(step, skill) or 0) end
 	return total
+end
+
+function Planner.HasUnpricedStep(steps, skill)
+	for _, step in ipairs(steps) do
+		if not Planner.StepCost(step, skill) then return true end
+	end
+	return false
 end
 
 -- Where the best path uses another recipe than yours: { from, to, yours, best, gain, seconds (craft time saved) } each, in skill order. A recipe

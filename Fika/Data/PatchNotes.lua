@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.283.0", date = "2026-12-26", entries = {
+		{ title = "Paths chosen by profit", author = "Fredrik", text = "Skill up now picks the path with the most profit, AH sales counted, its buttons show that profit, and a button that is no better than another is hidden.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.282.1", date = "2026-12-26", entries = {
 		{ title = "Unlock hidden items", author = "Fredrik", text = "Items hidden in Auctionator no longer get a lock in your bags: they have a normal tag and Alt-click works on them.", addons = { "Fika Planner" } },
 	} },
@@ -98,8 +101,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.262.1", date = "2026-12-23", entries = {
 		{ title = "Goal change freeze", author = "Fredrik", text = "Changing the goal or buying at AH no longer freezes the game, and bags count as single items in the AH counts.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.262.0", date = "2026-12-23", entries = {
-		{ title = "Real AH prices", author = "Fredrik", text = "Costs at AH now count what the listings really cost for the number you need, so a few cheap ones no longer make the whole list look cheap.", addons = { "Fika Planner" } },
 	} },
 }

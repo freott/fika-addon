@@ -82,9 +82,18 @@ local function pathSignature(context, planKey, isStockLeftOut)
 	end
 	return table.concat(parts, "|")
 end
+-- speedPaths.Pick leaves an entry with pickedFor: "yours" is the button's path as it showed, so the click changes no number;
+-- "best" is planned anew. Both keep the age of the prices from before, so the next price redraw comes for all.
 local function bestPath(context, planKey, cacheName)
 	local signature, now = pathSignature(context, planKey), GetTime()
 	local cachedPath = cachedPaths[cacheName]
+	local pickedPrices
+	if cachedPath and cachedPath.pickedFor then
+		if cachedPath.pickedFor == planKey .. context.route.name then
+			pickedPrices, cachedPath.signature = cachedPath, cachedPath.steps and signature
+		end
+		cachedPath.pickedFor = nil
+	end
 	if cachedPath and cachedPath.signature == signature then
 		-- An AH search answer moves a price too, without a new price version.
 		if cachedPath.priceVersion == Planner.priceVersion and cachedPath.searchCount == Planner.priceSearchCount then return cachedPath.steps end
@@ -101,14 +110,25 @@ local function bestPath(context, planKey, cacheName)
 			return cachedPath.steps
 		end
 	end
-	local steps = measuredBestPath(context)
-	cachedPaths[cacheName] = { signature = signature, steps = steps, computedAt = now, priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount }
+	local steps, prices = measuredBestPath(context), pickedPrices or { computedAt = now, priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount }
+	cachedPaths[cacheName] = { signature = signature, steps = steps, computedAt = prices.computedAt, priceVersion = prices.priceVersion, searchCount = prices.searchCount }
 	return steps
+end
+
+-- The paths of the speed buttons that are not picked.
+local speedPaths = { measuredPriced = Planner.Measured("path:priced", function(context) return Planner.BestPath(context) end), replanSeconds = 30 }
+-- Which prices a cached path was planned with.
+function speedPaths.PricesOf(cachedPath) return cachedPath.priceVersion .. ":" .. tostring(cachedPath.searchCount) end
+
+-- Your own character's current step counts its planned crafts, on every button like on yours.
+function speedPaths.CountCrafts(context, pathSteps, steps, isOwn)
+	if not isOwn or not steps[1] then return end
+	Planner.PlanStepCrafts({ pathSteps = pathSteps }, steps[1], context.skill, context.stock)
+	Planner.LinkPlannedCrafts(context, steps)
 end
 
 -- The best paths of the speed buttons that are not picked, planned after the redraw, one a frame; the window redraws once
 -- with all of them. By cache name, so a newer context takes the place of a waiting one.
-local planSpeedLater
 do
 	local waitingPlans = {}
 	local function planNext()
@@ -120,18 +140,99 @@ do
 			return
 		end
 		local context, planKey = waiting.context, waiting.planKey
-		cachedPaths[cacheName] = { steps = measuredBestPath(context), speedSignature = pathSignature(context, planKey, true),
+		local speedPlan, steps = {}, measuredBestPath(context)
+		Planner.SavePath(speedPlan, steps)
+		speedPaths.CountCrafts(context, speedPlan.pathSteps, steps, planKey == "self")
+		cachedPaths[cacheName] = { pathSteps = speedPlan.pathSteps, pricedSteps = steps, speedSignature = pathSignature(context, planKey, true),
 			signature = pathSignature(context, planKey), priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount,
 			computedAt = GetTime(), owner = planKey .. context.route.name }
+		cachedPaths[cacheName].pricedAt = speedPaths.PricesOf(cachedPaths[cacheName])
 		if next(waitingPlans) then C_Timer.After(0, planNext) else Planner.RequestRefresh("path") end
 	end
-	function planSpeedLater(context, planKey, cacheName)
+	function speedPaths.PlanLater(context, planKey, cacheName)
 		local isIdle = next(waitingPlans) == nil
 		local speedContext = {}
 		for key, value in pairs(context) do speedContext[key] = value end
 		waitingPlans[cacheName] = { context = speedContext, planKey = planKey }
 		if isIdle then C_Timer.After(0, planNext) end
 	end
+end
+
+-- A speed button's saved path (pathSteps) at the prices now, counted like yours: its steps locked, with only their
+-- recipes, so it costs little.
+function speedPaths.AtPricesNow(context, pathSteps, isOwn)
+	local isInPath, recipes, pricedContext = {}, {}, {}
+	for _, saved in ipairs(pathSteps) do isInPath[saved.spellID] = true end
+	for _, recipe in ipairs(context.recipes) do
+		if isInPath[recipe.spellID] then recipes[#recipes + 1] = recipe end
+	end
+	for key, value in pairs(context) do pricedContext[key] = value end
+	pricedContext.lockedSteps, pricedContext.recipes, pricedContext.keptSpells = pathSteps, recipes, isInPath
+	pricedContext.keptMakes = Planner.KeptMakes(pathSteps)
+	pricedContext.pathReads = { reagents = context.pathReads.reagents, recipes = context.pathReads.recipes }
+	local steps = speedPaths.measuredPriced(pricedContext)
+	speedPaths.CountCrafts(pricedContext, pathSteps, steps, isOwn)
+	return steps
+end
+
+-- The paths of the buttons that are not picked: { [speed key] = steps }, and whether all are planned. One new path a
+-- frame, after this redraw; until then a button keeps its last one of this route. New prices plan them again when the tab
+-- opens, else every 30 s; in between their money follows the prices together with your best path's.
+function speedPaths.Read(pathContext, planKey, pathSpeed, isOpening)
+	local speedSteps, isAllPlanned, owner = {}, true, planKey .. pathContext.route.name
+	for _, speed in ipairs(Planner.pathSpeeds) do
+		if speed ~= pathSpeed then
+			local cacheName, speedContext = "speed " .. speed.key, {}
+			for key, value in pairs(pathContext) do speedContext[key] = value end
+			speedContext.secondCost, speedContext.stepCost = speed.secondCost, speed.stepCost
+			-- Your swaps are in theirs too, the rest of your path never changes them.
+			local swaps = pathContext.lockedSteps or {}
+			speedContext.keptSpells, speedContext.keptMakes = {}, Planner.KeptMakes(swaps)
+			for _, swap in ipairs(swaps) do speedContext.keptSpells[swap.spellID] = true end
+			local cachedPath = cachedPaths[cacheName]
+			if cachedPath and cachedPath.owner ~= owner then cachedPath = nil end
+			if cachedPath and cachedPath.isLeft then
+				cachedPath.speedSignature, cachedPath.isLeft = pathSignature(speedContext, planKey, true), nil
+			end
+			local isPlanned = cachedPath and cachedPath.speedSignature == pathSignature(speedContext, planKey, true)
+			local isNewPrice = isPlanned and (cachedPath.priceVersion ~= Planner.priceVersion or cachedPath.searchCount ~= Planner.priceSearchCount)
+			if not isPlanned or isNewPrice and (isOpening or GetTime() - cachedPath.computedAt >= speedPaths.replanSeconds)
+				or isOpening and cachedPath.signature ~= pathSignature(speedContext, planKey) then
+				speedPaths.PlanLater(speedContext, planKey, cacheName)
+			end
+			-- One planned for another goal or blacklist keeps its last numbers until its new plan is in.
+			-- New stock is no reason: what you buy counts at what you paid.
+			if isPlanned and cachedPath.pricedAt ~= speedPaths.PricesOf(cachedPaths.best) then
+				cachedPath.pricedSteps = speedPaths.AtPricesNow(speedContext, cachedPath.pathSteps, planKey == "self")
+				cachedPath.pricedAt = speedPaths.PricesOf(cachedPaths.best)
+			end
+			if cachedPath then cachedPath.isPlanned = isPlanned end
+			isAllPlanned = isAllPlanned and isPlanned
+			speedSteps[speed.key] = cachedPath and cachedPath.pricedSteps
+		end
+	end
+	return speedSteps, isAllPlanned
+end
+
+-- Takes a speed's path as yours, as its button shows it. The one you leave (yourSteps) stays on its button, unless a
+-- better one waits for it or it breaks your settings (isYoursKept false): then it is planned anew. So is the picked one
+-- when its button waits for a plan.
+function speedPaths.Pick(routePlan, speedKey, yourSteps, isYoursKept, owner)
+	local best, picked = cachedPaths.best, cachedPaths["speed " .. speedKey]
+	local left = { owner = owner, pathSteps = routePlan.pathSteps, pricedSteps = yourSteps, computedAt = GetTime() }
+	if isYoursKept then
+		left.isLeft, left.pricedAt = true, speedPaths.PricesOf(best)
+		left.signature, left.priceVersion, left.searchCount = best.signature, best.priceVersion, best.searchCount
+	end
+	cachedPaths["speed " .. Planner.PathSpeed(routePlan).key] = left
+	local function atPricesBefore(steps)
+		return { pickedFor = owner, steps = steps, computedAt = best.computedAt, priceVersion = best.priceVersion, searchCount = best.searchCount }
+	end
+	routePlan.speed, routePlan.pathSteps = speedKey, {}
+	if picked and picked.owner == owner and picked.isPlanned then
+		routePlan.pathSteps, cachedPaths.yours = picked.pathSteps, atPricesBefore(picked.pricedSteps)
+	end
+	cachedPaths.best = atPricesBefore(nil)
 end
 
 -- Each option plans the whole route again, so they are worked out only for the open step, once per path.
@@ -6055,9 +6156,9 @@ function Planner.BuildProfessionsTab(panel)
 		Planner.SavePath(current.routePlan, current.bestSteps)
 		Planner.RefreshWindow()
 	end
-	-- A speed button: your path is planned anew at that speed (the redraw saves the best path when there is none).
+	-- A speed button: its path becomes yours.
 	function actions.PickSpeed(speedKey)
-		current.routePlan.speed, current.routePlan.pathSteps = speedKey, {}
+		speedPaths.Pick(current.routePlan, speedKey, current.steps, current.isYoursKept, current.pathOwner)
 		Planner.RefreshWindow()
 	end
 	function actions.SetGoal(goal)
@@ -7337,41 +7438,46 @@ function Planner.BuildProfessionsTab(panel)
 		local routeEnd = routeData.steps[#routeData.steps].to
 		local goal = routePlan.goal and routePlan.goal < routeEnd and routePlan.goal or nil
 		local pathContext = { route = routeData, recipes = recipes, skill = skill, professionMax = profession.max, professions = professions, goal = goal,
-			knownRecipes = ownership.knownRecipes, stock = ownership, pathReads = {}, stepCost = 10000, skillUpLog = skillUpLog }
+			knownRecipes = ownership.knownRecipes, stock = ownership, pathReads = {}, skillUpLog = skillUpLog }
 		-- The speed button picked for this route: how much craft time weighs against gold.
-		local pathSpeed = Planner.PathSpeed(routePlan)
-		pathContext.secondCost = pathSpeed.secondCost
+		local pathSpeed
 		-- Your path keeps its recipes until your own click changes it; the best path follows the prices, for the button,
 		-- and keeps your swaps. A blacklisted recipe's steps and swaps wait until it is off the blacklist.
 		Planner.FollowBlacklist(routePlan)
-		pathContext.keptSpells, pathContext.keptMakes = {}, Planner.KeptMakes(routePlan.pathSteps)
-		for _, saved in ipairs(routePlan.pathSteps) do pathContext.keptSpells[saved.spellID] = true end
+		local function readRoutePlan()
+			pathSpeed = Planner.PathSpeed(routePlan)
+			pathContext.secondCost, pathContext.stepCost = pathSpeed.secondCost, pathSpeed.stepCost
+			pathContext.keptSpells, pathContext.keptMakes = {}, Planner.KeptMakes(routePlan.pathSteps)
+			for _, saved in ipairs(routePlan.pathSteps) do pathContext.keptSpells[saved.spellID] = true end
+		end
+		readRoutePlan()
 		pathContext.boughtReagents = routePlan.boughtReagents
 		Planner.DropDoneSwaps(routePlan, skill)
 		pathContext.lockedSteps = routePlan.swaps
 		local bestSteps = bestPath(pathContext, routePlanKey, "best")
-		if #routePlan.pathSteps == 0 then Planner.SavePath(routePlan, bestSteps) end
-		-- The best path of each speed, for its button.
-		local speedSteps = { [pathSpeed.key] = bestSteps }
+		if #routePlan.pathSteps == 0 then
+			Planner.SavePath(routePlan, bestSteps)
+			routePlan.isNewPath = not routePlan.speed or nil
+		end
+		-- The path of each speed's button; yours is on the picked one.
+		local speedSteps = {}
 		if not isStateOnly and not isMaxed then
-			-- One new path a frame, after this redraw; until then the button keeps its last one of this route. New prices and
-			-- stock plan them again when the tab opens: only their time and gold show, and those follow the prices.
-			for _, speed in ipairs(Planner.pathSpeeds) do
-				if speed ~= pathSpeed then
-					local cacheName = "speed " .. speed.key
-					local cachedPath = cachedPaths[cacheName]
-					pathContext.secondCost = speed.secondCost
-					if cachedPath and cachedPath.speedSignature == pathSignature(pathContext, routePlanKey, true)
-						and (not isOpening or cachedPath.priceVersion == Planner.priceVersion and cachedPath.searchCount == Planner.priceSearchCount
-							and cachedPath.signature == pathSignature(pathContext, routePlanKey)) then
-						speedSteps[speed.key] = cachedPath.steps
-					else
-						if cachedPath and cachedPath.owner == routePlanKey .. routeData.name then speedSteps[speed.key] = cachedPath.steps end
-						planSpeedLater(pathContext, routePlanKey, cacheName)
-					end
+			local isAllPlanned
+			speedSteps, isAllPlanned = speedPaths.Read(pathContext, routePlanKey, pathSpeed, isOpening)
+			-- A new path starts as Balanced. Once all three are planned, one that beats it takes its place; a path you had
+			-- before changes only by your click.
+			if isAllPlanned and routePlan.isNewPath then
+				routePlan.isNewPath = nil
+				speedPaths.CountCrafts(pathContext, routePlan.pathSteps, bestSteps, routePlanKey == "self")
+				speedSteps[pathSpeed.key] = bestSteps
+				local better = not routePlan.speed and Planner.BetterSpeed(speedSteps, skill)
+				if better then
+					speedPaths.Pick(routePlan, better, bestSteps, true, routePlanKey .. routeData.name)
+					readRoutePlan()
+					bestSteps = bestPath(pathContext, routePlanKey, "best")
 				end
+				speedSteps = speedPaths.Read(pathContext, routePlanKey, pathSpeed, false)
 			end
-			pathContext.secondCost = pathSpeed.secondCost
 		end
 		-- Each swap in the foot's menu: what it costs against the path with only the other swaps.
 		local swaps, recipeBySpell = {}, {}
@@ -7440,7 +7546,7 @@ function Planner.BuildProfessionsTab(panel)
 		end
 		current = { route = routeData, profession = profession, skill = skill, routePlan = routePlan, currentStep = currentStep,
 			isOwnPlan = isOwnPlan, bestSteps = bestSteps, goalSkill = goal or routeEnd, barState = barState,
-			ownership = ownership, steps = steps, rows = shoppingRows }
+			ownership = ownership, steps = steps, rows = shoppingRows, pathOwner = routePlanKey .. routeData.name }
 		if isStateOnly then return end
 
 		-- The open step: the one clicked last, else the current one; "none" after a click closed it.
@@ -7609,6 +7715,7 @@ function Planner.BuildProfessionsTab(panel)
 			change.reason = broken and settingsBreakText(broken)
 			if broken then followGain = changesGain end
 		end
+		current.isYoursKept = not followGain and steps.score <= bestSteps.score + minGain
 
 		local blacklistedRecipes, changedRecipes = {}, {}
 		for _, recipe in ipairs(recipes or {}) do
@@ -7643,13 +7750,17 @@ function Planner.BuildProfessionsTab(panel)
 		-- The picked button shows your own path, so its numbers are those of the steps under it.
 		local speeds
 		if not isMaxed and not isHistory and currentStep then
+			-- The ranks' own costs are the same for every path.
+			local ranksCost = planTotal - Planner.PathCost(steps, skill)
 			speeds = {}
 			for index, speed in ipairs(Planner.pathSpeeds) do
 				local isPicked = speed == pathSpeed
 				-- Not planned yet: no numbers for a frame.
-				local path = isPicked and steps or speedSteps[speed.key] or {}
-				speeds[index] = { seconds = isPicked and path.leftSeconds or path.seconds, cost = isPicked and path.leftCost or path.cost, isPicked = isPicked }
+				local path = isPicked and steps or speedSteps[speed.key]
+				speeds[index] = path and Planner.SpeedNumbers(path, skill, ranksCost) or {}
+				speeds[index].key, speeds[index].isPicked = speed.key, isPicked
 			end
+			Planner.HideWorseSpeeds(speeds)
 		end
 		if isHistory then
 			refreshHistory(plan, profession, routeData, { leftWidth, rightWidth }, false)
