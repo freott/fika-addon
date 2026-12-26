@@ -517,6 +517,13 @@ function Planner.WarcraftLogsLink(name)
 		zoneID > 0 and "?zone=" .. zoneID or "")
 end
 
+function Planner.AddCopyLinkButton(rootDescription, name)
+	rootDescription:CreateButton("Copy Warcraft Logs link", function()
+		Planner.ShowCopyText(Planner.WarcraftLogsLink(name), "Warcraft Logs link")
+		Planner.MarkCopiedLink(name)
+	end)
+end
+
 -- Unit menus (chat names, target, party, raid, guild): "Save to People", or "Edit in People" for a saved player, and
 -- "Copy Warcraft Logs link", also on yourself.
 local menuTags = { "MENU_UNIT_FRIEND", "MENU_UNIT_PLAYER", "MENU_UNIT_TARGET", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER",
@@ -534,10 +541,7 @@ local function addMenuEntry(_, rootDescription, contextData)
 			Planner.ShowPeopleEditor(saved and saved.id, person)
 		end)
 	end
-	rootDescription:CreateButton("Copy Warcraft Logs link", function()
-		Planner.ShowCopyText(Planner.WarcraftLogsLink(person.name), "Warcraft Logs link")
-		Planner.MarkCopiedLink(person.name)
-	end)
+	Planner.AddCopyLinkButton(rootDescription, person.name)
 end
 
 -- A post call cannot be removed: turned off, it returns at once, and after a /reload it is not added at all.
@@ -553,6 +557,7 @@ end
 function Planner.HookPeople()
 	Planner.HookPeopleTooltip()
 	Planner.HookChatNames()
+	Planner.HookGroupFinders()
 	if Menu and Menu.ModifyMenu then
 		local measuredMenu = Planner.Measured("hook:people menu", addMenuEntry)
 		for _, tag in ipairs(menuTags) do pcall(Menu.ModifyMenu, tag, measuredMenu) end

@@ -1,5 +1,6 @@
--- A green check in front of a player's name in chat for a day after "Copy Warcraft Logs link" on them: on the lines
--- already in chat and on every new line they write.
+-- A green check in front of a player's name for a day after "Copy Warcraft Logs link" on them: in chat, on the lines
+-- already there and on every new line they write, and in the lists of the game's Looking For Group window and of the
+-- LFG Forever addon. The right-click menu of those lists gets the button too.
 local _, Planner = ...
 
 -- After a day the logs can be new, so the check goes.
@@ -51,8 +52,90 @@ local function markSavedLines()
 	for _, line in ipairs(savedLines) do line.message = withMark(line.message) end
 end
 
+----------------------------------------------------------------------------------------------------
+-- The lists of Looking For Group and LFG Forever
+----------------------------------------------------------------------------------------------------
+local markText = Planner.Measured("hook:group finder name", function(nameText, name)
+	if type(name) ~= "string" or (issecretvalue and issecretvalue(name)) then return end
+	if isCopied(name) then nameText:SetText(mark .. name) end
+end)
+
+-- Both windows write the plain name again on every update of a row, so the check follows each write. The hook's own write
+-- starts with the check, which is no copied name.
+local hookedNames = {}
+local function followRow(row)
+	local nameText = row.Name
+	if not nameText then return end
+	if not hookedNames[nameText] then
+		hookedNames[nameText] = true
+		hooksecurefunc(nameText, "SetText", markText)
+	end
+	markText(nameText, nameText:GetText())
+end
+
+local followedLists = {}
+local function followList(list)
+	local scrollBox = list and list.ScrollBox
+	if not scrollBox or followedLists[scrollBox] then return end
+	followedLists[scrollBox] = true
+	ScrollUtil.AddInitializedFrameCallback(scrollBox, function(_, row) followRow(row) end, followedLists)
+	scrollBox:ForEachFrame(function(row) followRow(row) end)
+end
+
+-- Both windows are made when they first open, so they are looked for at each search result, at each copy and when LFG
+-- Forever fills its first dropdown (addRowMenuButton).
+local function followLists()
+	followList(LFGBrowseFrame)
+	local content = LFGForeverFrame and LFGForeverFrame.Content
+	if not content then return end
+	followList(content.ListPanel)
+	local filterPanel = content.FilterPanel
+	followList(filterPanel and filterPanel.WhisperLog)
+	followList(filterPanel and filterPanel.PlayerRatings)
+end
+
+local function markShownRows()
+	followLists()
+	for scrollBox in pairs(followedLists) do scrollBox:ForEachFrame(function(row) followRow(row) end) end
+end
+
+-- The right-click menu of a row in either list has no tag for Menu.ModifyMenu. It is known by the row under the mouse and
+-- by its title, the row's player. The mouse can be on the guild icon inside the row.
+local isForeverWindowSeen = false
+local addRowMenuButton = Planner.Measured("hook:group finder menu", function(_, _, rootDescription)
+	if LFGForeverFrame and not isForeverWindowSeen then
+		isForeverWindowSeen = true
+		C_Timer.After(0, followLists)
+	end
+	local focus = GetMouseFoci()[1]
+	if not focus or focus:IsForbidden() then return end
+	local parent = focus:GetParent()
+	local resultID = focus.resultID or parent and not parent:IsForbidden() and parent.resultID
+	if not resultID then return end
+	local result = C_LFGList.GetSearchResultInfo(resultID)
+	local name = result and result.leaderName
+	if type(name) ~= "string" or (issecretvalue and issecretvalue(name)) then return end
+	local isRowMenu = false
+	for _, title in rootDescription:EnumerateElementDescriptions() do
+		isRowMenu = MenuUtil.GetElementText(title) == name
+		break
+	end
+	if not isRowMenu then return end
+	rootDescription:CreateDivider()
+	Planner.AddCopyLinkButton(rootDescription, name)
+end)
+
+function Planner.HookGroupFinders()
+	if not (Menu and Menu.PopulateDescription and ScrollUtil and GetMouseFoci) then return end
+	hooksecurefunc(Menu, "PopulateDescription", addRowMenuButton)
+	local searchFrame = CreateFrame("Frame")
+	searchFrame:SetScript("OnEvent", Planner.MeasuredEvents(followLists))
+	searchFrame:RegisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+end
+
 function Planner.MarkCopiedLink(name)
 	ForeverPlannerDB.people.linkCopiedAt[nameKey(name)] = time()
+	markShownRows()
 	if not (ChatFrameUtil and ChatFrameUtil.AddSenderNameFilter) then return end
 	-- EllesmereUI hides the game's chat text and shows its own copy of the lines.
 	local ellesmereChat = EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIChat
