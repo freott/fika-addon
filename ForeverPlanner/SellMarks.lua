@@ -255,21 +255,14 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 	end
 end)
 
--- Items hidden in Auctionator's Selling tab (its right-click Hide) or marked Keep are never sold, on every character:
--- item id to { kind, text, label, isOwn (Alt-click takes it back) }. By item id: a link carries the level of the
--- character that saw it.
+-- Items marked Keep are never sold, on every character: item id to { kind, text, label, isOwn (Alt-click takes it back) }.
+-- Auctionator's own Hide is no reason: it only tidies Auctionator's list.
 local ownKeepReason = { kind = "keep", text = "marked by you", label = "By you", isOwn = true }
-local auctionatorReason = { kind = "keep", text = "hidden in Auctionator", label = "Auctionator" }
 local function hiddenItemReasons()
 	if hiddenReasons then return hiddenReasons end
 	-- An item hidden in Selling by an older version becomes Keep first (it resets these reasons).
 	Planner.SellingMigrate()
 	hiddenReasons = {}
-	local groups = Auctionator and Auctionator.Groups
-	for _, link in ipairs(groups and groups.GetHiddenItemLinks and groups.GetHiddenItemLinks() or {}) do
-		local itemID = tonumber(link:match("item:(%d+)"))
-		if itemID then hiddenReasons[itemID] = auctionatorReason end
-	end
 	for itemID in pairs(Planner.NeverSellIDs()) do hiddenReasons[itemID] = ownKeepReason end
 	return hiddenReasons
 end
@@ -649,7 +642,7 @@ local function addTagLine(tooltip)
 end
 
 -- Alt-click on a bag slot: a lock unlocks, a sell tag locks (Keep, or the plan's lock again on an unlocked item). A
--- consumable, an item in a set or hidden in Auctionator, a quest item and one with no tag do nothing. Alt-right-click
+-- consumable, an item in a set, a quest item and one with no tag do nothing. Alt-right-click
 -- makes a sell tag V and back (vendorToggle). With Alt held the game's own right-click does nothing.
 function onSlotClick(button, mouseButton)
 	local isRight = mouseButton == "RightButton"
@@ -852,10 +845,10 @@ local function hookSellingView()
 	addSellGroup(view)
 end
 
--- Auctionator hid or unhid an item in its Selling tab.
+-- Auctionator hid or unhid an item in its Selling tab: only the Sell at AH group there follows it.
 local function onHiddenChanged()
-	Planner.SellMarksKeepChanged()
-	Planner.RequestRefresh()
+	cachedEntries = {}
+	Planner.RequestRefresh("marks")
 end
 
 -- The player kept or hid an item, stopped keeping it, or picked its way: its mark changes at the next refresh.

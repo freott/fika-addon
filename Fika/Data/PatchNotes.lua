@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.282.1", date = "2026-12-26", entries = {
+		{ title = "Unlock hidden items", author = "Fredrik", text = "Items hidden in Auctionator no longer get a lock in your bags: they have a normal tag and Alt-click works on them.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.282.0", date = "2026-12-26", entries = {
 		{ title = "Restock at vendors", author = "Fredrik", text = "At a vendor the mini planner lists the consumables you are short of next to your profession reagents and buys them with one click.", addons = { "Fika Planner" } },
 	} },
@@ -98,8 +101,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.262.0", date = "2026-12-23", entries = {
 		{ title = "Real AH prices", author = "Fredrik", text = "Costs at AH now count what the listings really cost for the number you need, so a few cheap ones no longer make the whole list look cheap.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.261.2", date = "2026-12-23", entries = {
-		{ title = "Double buys, bolts first", author = "Fredrik", text = "Buying at AH no longer buys the same item twice, and the Craft button makes bolts and other needed reagents first while they give skill points.", addons = { "Fika Planner" } },
 	} },
 }
