@@ -892,11 +892,14 @@ local function createMini()
 	messageCard = createMessageCard(body)
 	listCard = createListCard(body)
 	sellingCard = createListCard(body)
-	-- At the head of the AH view: the AH watch (AuctionWatch.lua), on the right.
+	-- At the head of the AH view: Quick Buy (QuickBuy.lua) on the left, the AH watch (AuctionWatch.lua) on the right.
 	watchRow = CreateFrame("Frame", nil, body)
 	watchRow:SetSize(cardWidth, 28)
 	watchRow.control = Planner.CreateAuctionWatch(watchRow)
 	watchRow.control:SetPoint("RIGHT", -4, 0)
+	watchRow.quickBuy = Style.Button(watchRow, "Quick Buy", "quiet", function() Planner.ShowQuickBuy() end, "coin", 24)
+	watchRow.quickBuy:SetPoint("LEFT")
+	Style.SetTooltip(watchRow.quickBuy, function() return "Buy one item under your price, one press at a time" end)
 	-- At a vendor: the Selling tab's counts to sell, V items and KEPT (Planner.CreateVendorRows).
 	vendorCard = Style.Card(body)
 	vendorCard:SetWidth(cardWidth)
@@ -1108,7 +1111,7 @@ local function drawMini()
 		elseif view == "ah" then
 			watchRow:Show()
 			place(watchRow, watchRow:GetHeight())
-			watchRow.control:Fill(cardWidth - 8)
+			watchRow.control:Fill(cardWidth - 8 - watchRow.quickBuy:GetWidth() - 12)
 			selling = Planner.SellingRows()
 			local list = sellingList(selling)
 			if list then place(sellingCard, sellingCard:Fill(list)) end

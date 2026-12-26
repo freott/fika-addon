@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.277.0", date = "2026-12-26", entries = {
+		{ title = "Quick Buy buttons", author = "Viktor", text = "Quick Buy now opens from a button in the mini planner at AH and from Tools, not only with /fp buy.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.276.0", date = "2026-12-25", entries = {
 		{ title = "Warcraft Logs link", author = "Fredrik", text = "The copied Warcraft Logs link works again, and the General settings page lets you pick which raid it opens on.", addons = { "Fika Planner" } },
 	} },
@@ -97,8 +100,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.258.0", date = "2026-12-21", entries = {
 		{ title = "Enchant shop", author = "Fredrik", text = "The Gear tab has an Enchant shop: pick any enchants and buy their reagents at AH.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.257.1", date = "2026-12-21", entries = {
-		{ title = "Amber steps say why", author = "Fredrik", text = "An opened amber step now shows a warning with the item, its AH price, the usual price and how much higher it is.", addons = { "Fika Planner" } },
 	} },
 }

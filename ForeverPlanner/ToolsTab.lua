@@ -571,6 +571,15 @@ function Planner.BuildToolsTab(panel)
 		mailTool:SetHeight(height - 4 + iconsHeight + 32 + 16)
 	end
 
+	local auctionCaption = Style.Caption(bagsCard, "Auction House")
+	local quickTool = createTool(bagsCard, {
+		icon = "Interface\\Icons\\INV_Misc_Coin_02", name = "Quick Buy", command = "/fp buy", buttonText = "Open Quick Buy",
+		description = "Buys one item under your price until you have the number you want. Each press of the button or its key searches AH or buys.",
+		tooltip = "Set its key in Options > Keybindings > Fika. Away from AH the window says to open it.",
+		onClick = function() Planner.ShowQuickBuy() end,
+	})
+	setBlocker(quickTool, nil)
+
 	local function relayout()
 		place(exportTool, aiCard, -40)
 		local exportHeight = layoutTool(exportTool)
@@ -578,6 +587,11 @@ function Planner.BuildToolsTab(panel)
 		place(sortTool, bagsCard, -40)
 		place(mailTool, bagsCard, -40 - layoutTool(sortTool))
 		layoutMailTool()
+		local captionY = -40 - layoutTool(sortTool) - mailTool:GetHeight() - 8
+		auctionCaption:ClearAllPoints()
+		auctionCaption:SetPoint("TOPLEFT", 16, captionY)
+		place(quickTool, bagsCard, captionY - 24)
+		layoutTool(quickTool)
 	end
 	-- Wrapped text gets taller when the window gets narrower.
 	panel:SetScript("OnSizeChanged", relayout)
