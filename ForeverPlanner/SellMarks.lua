@@ -575,7 +575,19 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The bag slot's own hover line and its Alt-click.
 ----------------------------------------------------------------------------------------------------
--- What a tag means for this copy, in a line, and what Alt-click does with it: "Keep: Cooking needs 3", "Consumable: 9 of
+-- What Alt-right-click does on a copy with this tag: "set" makes the item a vendor item (your own Vendor pick, as in
+-- Selling), "undo" takes that pick back; nil when a vendor does not buy it, it is soulbound (it goes its rest way
+-- anyway) or it stays.
+local function vendorToggle(kind, itemID, itemLink, isBound)
+	if kind ~= "ah" and kind ~= "noPrice" and kind ~= "de" and kind ~= "vendor" then return nil end
+	local bindType = select(14, C_Item.GetItemInfo(itemLink))
+	if isBound or bindType == 1 or bindType == 4 then return nil end
+	if kind == "vendor" then return Planner.SellingOwnWay(itemID) == "vendor" and "undo" or nil end
+	return (Planner.VendorSellPrice(itemID) or 0) > 0 and "set" or nil
+end
+local vendorHints = { set = "Alt-right-click: sell to a vendor", undo = "Alt-right-click: undo vendor" }
+
+-- What a tag means for this copy, in a line, and what Alt-click and Alt-right-click do with it: "Keep: Cooking needs 3", "Consumable: 9 of
 -- 10", "AH pays 0.33g for 7, a vendor 0.0007g". nil without a tag.
 function Planner.TagTexts(itemLink, isBound, isQuestItem, bag, slot)
 	local kind = Planner.BagTag(itemLink, isBound, isQuestItem, bag, slot)
@@ -611,7 +623,7 @@ function Planner.TagTexts(itemLink, isBound, isQuestItem, bag, slot)
 	end
 	if needText then text = text .. ". " .. needText end
 	if Planner.UnlockedIDs()[itemID] then text = text .. ". Unlocked by you" end
-	return kind, text, "Alt-click: keep"
+	return kind, text, "Alt-click: keep", vendorHints[vendorToggle(kind, itemID, itemLink, isBound)]
 end
 
 local function addTagLine(tooltip)
@@ -619,25 +631,35 @@ local function addTagLine(tooltip)
 	local owner = tooltip:GetOwner()
 	local painted = owner and paintedItems[owner]
 	if not (painted and painted.link) then return end
-	local kind, text, hint = Planner.TagTexts(painted.link, painted.isBound, painted.isQuestItem, painted.bag, painted.slot)
+	local kind, text, hint, vendorHint = Planner.TagTexts(painted.link, painted.isBound, painted.isQuestItem, painted.bag, painted.slot)
 	if not kind then return end
 	local rgb, dim = Style.color[markColors[kind]], Style.color.textDim
 	tooltip:AddLine(text, rgb[1], rgb[2], rgb[3], true)
-	-- Only a bag slot takes the Alt-click.
+	-- Only a bag slot takes the Alt-clicks.
 	if hint and painted.bag then tooltip:AddLine(hint, dim[1], dim[2], dim[3]) end
+	if vendorHint and painted.bag then tooltip:AddLine(vendorHint, dim[1], dim[2], dim[3]) end
 end
 
 -- Alt-click on a bag slot: a lock unlocks, a sell tag locks (Keep, or the plan's lock again on an unlocked item). A
--- consumable, an item in a set or hidden in Auctionator, a quest item and one with no tag do nothing.
+-- consumable, an item in a set or hidden in Auctionator, a quest item and one with no tag do nothing. Alt-right-click
+-- makes a sell tag V and back (vendorToggle). With Alt held the game's own right-click does nothing.
 function onSlotClick(button, mouseButton)
-	if mouseButton ~= "LeftButton" or not IsAltKeyDown() or IsShiftKeyDown() or IsControlKeyDown() or InCombatLockdown() or CursorHasItem() then return end
+	local isRight = mouseButton == "RightButton"
+	if not (isRight or mouseButton == "LeftButton") or not IsAltKeyDown() or IsShiftKeyDown() or IsControlKeyDown() or InCombatLockdown()
+		or CursorHasItem() then
+		return
+	end
 	local painted = paintedItems[button]
 	if not (painted and painted.link and painted.itemID) then return end
 	local itemID = painted.itemID
 	local kind = Planner.BagTag(painted.link, painted.isBound, painted.isQuestItem, painted.bag, painted.slot)
 	if not kind then return end
 	local reason = Planner.KeepReason(itemID)
-	if kind == "keep" and reason and reason.isOwn then
+	if isRight then
+		local toggle = vendorToggle(kind, itemID, painted.link, painted.isBound)
+		if not toggle then return end
+		Planner.SetSellingWay(itemID, toggle == "set" and "vendor" or nil)
+	elseif kind == "keep" and reason and reason.isOwn then
 		Planner.SetKept(itemID, false)
 	elseif kind == "keep" and (not reason or reason.isUnlockable) then
 		Planner.SetUnlocked(itemID, true)

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.281.0", date = "2026-12-26", entries = {
+		{ title = "Alt-right-click vendor", author = "Fredrik", text = "Alt-right-click an item in your bags to sell it to a vendor, and again to undo it, without opening the Selling tab.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.280.0", date = "2026-12-26", entries = {
 		{ title = "One AH list", author = "Fredrik", text = "Selling shows every AH item from your bags in one list, and a new Bags view shows every bag item by its tag.", addons = { "Fika Planner" } },
 	} },
@@ -98,8 +101,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.261.1", date = "2026-12-23", entries = {
 		{ title = "Trainer button", author = "Fredrik", text = "The planner button and auto open now also work at the trainer of a profession you only planned.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.261.0", date = "2026-12-23", entries = {
-		{ title = "Warcraft Logs link", author = "Fredrik", text = "Right-click a player's name or your own portrait and pick Copy Warcraft Logs link to copy their logs page.", addons = { "Fika Planner" } },
 	} },
 }
