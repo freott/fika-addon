@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.294.2", date = "2026-12-27", entries = {
+		{ title = "Daily settings backup", author = "Fredrik", text = "The update script now keeps a copy of your Fika settings for 14 days, in the FikaBackups folder.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.294.1", date = "2026-12-27", entries = {
 		{ title = "Addon switches work", author = "Fredrik", text = "The switches in the Fika window stay where you put them and show a Reload button. An addon you clicked before this update may be off now: switch it back on there.", addons = { "Fika Planner", "Fika" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.276.0", date = "2026-12-25", entries = {
 		{ title = "Warcraft Logs link", author = "Fredrik", text = "The copied Warcraft Logs link works again, and the General settings page lets you pick which raid it opens on.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.275.2", date = "2026-12-25", entries = {
-		{ title = "Posting no longer fails", author = "Fredrik", text = "Posting several items at AH no longer fails or waits behind price checks, Check goes first, and /fp ah shows what keeps AH busy.", addons = { "Fika Planner" } },
 	} },
 }

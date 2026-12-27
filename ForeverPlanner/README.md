@@ -25,6 +25,14 @@ Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Cooking and 
 - Automatic: run [watch-addon-updates.ps1](https://github.com/freott/fika-addon/releases/latest/download/watch-addon-updates.ps1) once (right-click, Run with PowerShell). From then on each new version installs as soon as it comes out, and a Windows popup says to type /reload (or restart the game when it has new files). If your addon folders are links (junctions) into a git checkout of this repo, it runs `git pull --ff-only` there instead, only on a clean `main`, and links any new addon folder. Run it from the checkout's `tools` folder.
 - Had the old Forever Export addon? Delete its `ForeverExport` folder. `update-addon.ps1` does that too and moves its saved data.
 
+## Get old settings back
+
+`update-addon.ps1` and the automatic updates copy the saved files of the Fika addons once a day, before an update, to `World of Warcraft\_forever_\FikaBackups\<date>`. The last 14 days are kept.
+
+1. Close the game.
+2. In `_forever_\WTF\Account\<your account>\SavedVariables`, move the files that start with `Fika`, `Forever` or `AddonTweaks` to another folder.
+3. Copy the files from the `SavedVariables` folder of the day you want into it. Start the game.
+
 ## Commands
 
 | Command | What it does |

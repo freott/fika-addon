@@ -3,7 +3,7 @@
 # CI posts each new version to the ntfy.sh topic below; this script keeps a connection open to it, so nothing polls.
 # Run it once: it adds itself to the Windows startup folder, starts in the background, and runs at every logon.
 # It runs update-addon.ps1 from its own folder, and downloads it there when missing.
-# A developer whose Fika Planner folder is a link (junction) into a git checkout gets a git pull there instead:
+# A developer whose Fika folder is a link (junction) into a git checkout gets a git pull there instead:
 # update-addon.ps1 never touches linked folders. See Update-LinkedCheckout.
 # Usage: powershell -ExecutionPolicy Bypass -File watch-addon-updates.ps1 [-AddOnsPath "D:\Games\World of Warcraft\_forever_\Interface\AddOns"]
 param(
@@ -89,9 +89,9 @@ function Get-FikaAddonFolders($parent) {
 	} | ForEach-Object { $_.Name }
 }
 
-# The git checkout the Fika Planner folder links to (<checkout>\addon\ForeverPlanner), else $null.
+# The git checkout the Fika folder links to (<checkout>\addon\Fika), else $null.
 function Get-LinkedCheckout {
-	$item = Get-Item -LiteralPath (Join-Path $AddOnsPath "ForeverPlanner") -Force -ErrorAction SilentlyContinue
+	$item = Get-Item -LiteralPath (Join-Path $AddOnsPath "Fika") -Force -ErrorAction SilentlyContinue
 	if (-not ($item -and ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint))) { return $null }
 	$target = @($item.Target)[0]
 	if (-not $target) { return $null }
@@ -126,20 +126,21 @@ function Install-Update {
 	$before = @{}
 	foreach ($folder in Get-FikaAddonFolders $AddOnsPath) { $before[$folder] = Get-TocInfo $folder }
 	$checkout = Get-LinkedCheckout
-	if ($checkout) {
-		Update-LinkedCheckout $checkout
-	} else {
-		if (-not (Test-Path $updateScript)) {
-			Invoke-WebRequest -UseBasicParsing "https://github.com/freott/fika-addon/releases/latest/download/update-addon.ps1" -OutFile $updateScript
-		}
-		# A child process: update-addon.ps1 ends with exit, and its errors must not stop the watcher.
-		Start-Process powershell.exe -Wait -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError "$logFile.errors" `
-			-ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$updateScript`" -AddOnsPath `"$AddOnsPath`""
+	if (-not (Test-Path $updateScript)) {
+		Invoke-WebRequest -UseBasicParsing "https://github.com/freott/fika-addon/releases/latest/download/update-addon.ps1" -OutFile $updateScript
 	}
+	# With linked folders update-addon.ps1 only makes the daily backup of the saved data, and git updates the addons.
+	$backupOnly = if ($checkout) { " -BackupOnly" } else { "" }
+	# A child process: update-addon.ps1 ends with exit, and its errors must not stop the watcher.
+	Start-Process powershell.exe -Wait -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError "$logFile.errors" `
+		-ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$updateScript`" -AddOnsPath `"$AddOnsPath`"$backupOnly"
+	if ($checkout) { Update-LinkedCheckout $checkout }
 	$after = @{}
 	foreach ($folder in Get-FikaAddonFolders $AddOnsPath) { $after[$folder] = Get-TocInfo $folder }
-	$newVersion = $after["ForeverPlanner"].Version
-	if (-not $newVersion -or $newVersion -eq $before["ForeverPlanner"].Version) { return }
+	# Fika Planner's folder was called ForeverPlanner before.
+	$plannerFolder = if ($after.ContainsKey("FikaPlanner")) { "FikaPlanner" } else { "ForeverPlanner" }
+	$newVersion = $after[$plannerFolder].Version
+	if (-not $newVersion -or $newVersion -eq $before[$plannerFolder].Version) { return }
 
 	$hasNewFiles = @($after.Keys | Where-Object { $after[$_].Files -ne $before[$_].Files }).Count -gt 0
 	$action = if ($hasNewFiles) { "Restart the game: new files" } else { "Type /reload" }

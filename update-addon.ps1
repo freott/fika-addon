@@ -4,7 +4,9 @@
 # Run it by hand with the game closed. watch-addon-updates.ps1 runs it with the game open: new files load on /reload.
 # Usage: powershell -ExecutionPolicy Bypass -File update-addon.ps1 [-AddOnsPath "D:\Games\World of Warcraft\_forever_\Interface\AddOns"]
 param(
-	[string]$AddOnsPath = "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns"
+	[string]$AddOnsPath = "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns",
+	# watch-addon-updates.ps1 passes this for linked folders, which git updates.
+	[switch]$BackupOnly
 )
 $ErrorActionPreference = "Stop"
 # Without this Windows PowerShell garbles any non-ASCII text in the release notes.
@@ -17,6 +19,29 @@ if (-not (Test-Path $AddOnsPath)) {
 	Write-Host "Run again with -AddOnsPath and your real folder."
 	exit 1
 }
+
+# A copy of our saved data before anything changes, the first time each day. The last 14 days are kept in
+# _forever_\FikaBackups. How to go back: "Get old settings back" in Fika Planner's README.
+$accountsPath = Join-Path $AddOnsPath "..\..\WTF\Account"
+$backupsPath = Join-Path $AddOnsPath "..\..\FikaBackups"
+$todaysBackup = Join-Path $backupsPath (Get-Date -Format "yyyy-MM-dd")
+if ((Test-Path $accountsPath) -and -not (Test-Path $todaysBackup)) {
+	# Copied under another name first: a copy that stops halfway never counts as today's backup.
+	$unfinishedBackup = Join-Path $backupsPath "unfinished"
+	if (Test-Path $unfinishedBackup) { Remove-Item $unfinishedBackup -Recurse -Force }
+	New-Item -ItemType Directory -Path $unfinishedBackup -Force | Out-Null
+	foreach ($account in Get-ChildItem $accountsPath -Directory) {
+		$savedVariablesPath = Join-Path $account.FullName "SavedVariables"
+		if (-not (Test-Path $savedVariablesPath)) { continue }
+		$accountBackup = New-Item -ItemType Directory -Path (Join-Path $unfinishedBackup "$($account.Name)\SavedVariables")
+		Get-ChildItem $savedVariablesPath -File | Where-Object { $_.Name -match "^(Fika|Forever|AddonTweaks|EUITweaks)\w*\.lua(\.bak)?$" } |
+			ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $accountBackup.FullName }
+	}
+	Move-Item $unfinishedBackup $todaysBackup
+	Get-ChildItem $backupsPath -Directory | Where-Object { $_.Name -match "^\d{4}-\d\d-\d\d$" } | Sort-Object Name -Descending |
+		Select-Object -Skip 14 | Remove-Item -Recurse -Force
+}
+if ($BackupOnly) { exit 0 }
 
 $downloadFolder = Join-Path $env:TEMP "ForeverPlannerUpdate"
 Remove-Item $downloadFolder -Recurse -Force -ErrorAction SilentlyContinue
@@ -60,7 +85,9 @@ $addons = @(Get-ChildItem $unzipFolder -Directory | ForEach-Object {
 	@{ Folder = $_.Name; Name = Get-TocField $unzipFolder $_.Name "Title"; OldVersion = Get-TocField $AddOnsPath $_.Name "Version"
 		IsLinked = Test-IsLinkedFolder (Join-Path $AddOnsPath $_.Name) }
 })
-$oldPlannerVersion = Get-TocField $AddOnsPath "ForeverPlanner" "Version"
+# Fika Planner's folder was called ForeverPlanner before.
+$oldPlannerVersion = Get-TocField $AddOnsPath "FikaPlanner" "Version"
+if (-not $oldPlannerVersion) { $oldPlannerVersion = Get-TocField $AddOnsPath "ForeverPlanner" "Version" }
 Remove-AddonFolder "ForeverExport"
 Remove-AddonFolder "EUITweaks"
 foreach ($addon in $addons) {
@@ -76,7 +103,6 @@ $renamedAddons = @(
 	@{ Old = "ForeverExport"; New = "ForeverPlanner" },
 	@{ Old = "EUITweaks"; New = "ForeverHUD" }
 )
-$accountsPath = Join-Path $AddOnsPath "..\..\WTF\Account"
 if (Test-Path $accountsPath) {
 	foreach ($savedVariablesPath in Get-ChildItem $accountsPath -Directory | ForEach-Object { Join-Path $_.FullName "SavedVariables" }) {
 		foreach ($renamed in $renamedAddons) {
