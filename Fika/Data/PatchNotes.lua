@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.302.0", entries = {
+		{ title = "Combat reminders", author = "Fredrik", text = "Fika HUD: new Combat reminders card on the Buff reminder page shows missing totems and Sunder Armor in raid fights.", time = 1798398084, addons = { "Planner", "HUD" } },
+	} },
 	{ version = "3.301.0", entries = {
 		{ title = "New addon: Fika Media", author = "Fredrik", text = "Restart the game after this update. Fika Media adds the Jedi sound, spoken callouts and other short sounds to the sound menus of addons like EllesmereUI, and you can turn it off in the Fika window.", time = 1798397286, addons = { "Planner", "Media", "Fika" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.285.0", entries = {
 		{ title = "Compare paths on hover", author = "Fredrik", text = "Hover Cheapest, Balanced or Fastest to see which recipes differ from your path, with cast time, crafts, time and profit.", time = 1798321094, addons = { "Planner" } },
-	} },
-	{ version = "3.284.0", entries = {
-		{ title = "Copied log links marked", author = "Fredrik", text = "After Copy Warcraft Logs link, the player's name has a green check in chat for 24 hours, so you see whose logs you opened.", time = 1798319997, addons = { "Planner" } },
 	} },
 }

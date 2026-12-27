@@ -1,4 +1,4 @@
--- The addon's pages: Buff reminder, Combat texts (Pet status, Aspect missing) and Consumable bar. They are
+-- The addon's pages: Buff reminder (with Combat reminders), Combat texts (Pet status, Aspect missing) and Consumable bar. They are
 -- pages in the Fika window, built at their first show.
 local _, hud = ...
 local Style = Fika.Style
@@ -60,6 +60,28 @@ local function ShowSlotTooltip(chip)
     for _, item in ipairs(slotItems) do
         GameTooltip:AddDoubleLine(item.name, item.effect:gsub(", [^,]+$", "") .. ", level " .. item.requiredLevel, 1, 1, 1, 0.65, 0.65, 0.65)
     end
+    GameTooltip:Show()
+end
+
+-- A label with "This character only" at its right, for a row of chips under it.
+local function perCharacterRow(parent, label)
+    local row = CreateFrame("Frame", nil, parent)
+    row.label = Style.Text(row, Style.size.body, "text")
+    row.label:SetPoint("TOPLEFT", 0, -13)
+    row.label:SetText(label)
+    local perCharacter = Style.Text(row, Style.size.caption, "faint")
+    perCharacter:SetPoint("TOPRIGHT", 0, -16)
+    perCharacter:SetText("This character only")
+    function row:Measure() return 44 end
+    function row:SetEnabled(isEnabled) Style.SetTextColor(self.label, isEnabled and "text" or "faint") end
+    return row
+end
+
+local function ShowCombatReminderTooltip(chip)
+    GameTooltip:SetOwner(chip, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(chip.buff.label, 1, 1, 1)
+    GameTooltip:AddLine(hud.CombatReminderRuleText(chip.buff), 0.65, 0.65, 0.65, true)
+    if chip.buff.excludes then GameTooltip:AddLine("Cannot be up together with " .. chip.buff.excludes .. ".", 0.65, 0.65, 0.65, true) end
     GameTooltip:Show()
 end
 
@@ -126,6 +148,44 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
     checkRow(remindAbout, "isReminderStonesOn", "Weapon stones, oils and poisons", "A stone or oil on each weapon. For a rogue also a poison on each hand.")
     checkRow(remindAbout, "isReminderClassBuffsOn", "Your own class buffs", "Buffs you cast on yourself, like Fortitude, Inner Fire, a mage armor or a hunter aspect.")
 
+    local combat = Style.SettingsSection(content, "Combat reminders", "wide", true)
+    combat.page = page
+    local combatShow = combat:Add(Style.CheckRow(content, "Show", function(isChecked)
+        FikaHUDDB.isCombatReminderShown = isChecked
+        hud.ApplyCombatReminders()
+        page:Render()
+    end, "In a raid fight, an icon for each buff you picked that is missing. Nothing shows while they are all up, and nothing in the first 10 seconds of a fight."))
+    local combatParty = combat:Add(Style.CheckRow(content, "Also in a party", function(isChecked)
+        FikaHUDDB.isCombatReminderInParty = isChecked
+        hud.ApplyCombatReminders()
+        page:Render()
+    end, "Without it, only in a raid."), true)
+    local combatAbout = combat:Add(perCharacterRow(content, "Remind me about"), true)
+    local combatChips, combatGroups = {}, {}
+    for _, group in ipairs(hud.combatReminderGroups) do
+        local chips = {}
+        for _, buff in ipairs(hud.combatReminderBuffs) do
+            if buff.group == group.key then
+                local chip = Style.ToggleChip(content, function(self)
+                    hud.SetCombatReminderChosen(self.buff, not hud.IsCombatReminderChosen(FikaHUDDB, self.buff))
+                    page:Render()
+                end)
+                chip.buff = buff
+                chip:SetLabel(buff.label)
+                chip:SetScript("OnEnter", ShowCombatReminderTooltip)
+                chip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+                chips[#chips + 1] = chip
+                combatChips[#combatChips + 1] = chip
+            end
+        end
+        combatGroups[#combatGroups + 1] = { label = group.label, chips = chips }
+    end
+    local combatChipRow = combat:Add(Style.ChipRow(content), true)
+    combatChipRow:SetGroups(combatGroups)
+    local renderCombatPlace = addPlaceRows(combat, content, hud.MoveCombatReminders, hud.ResetCombatReminderPosition,
+        { hud.combatReminderMinSize, hud.combatReminderMaxSize }, function() return FikaHUDDB.combatReminderSize or hud.combatReminderDefaultSize end,
+        hud.SetCombatReminderSize)
+
     local classLeft = Style.SettingsSection(content, "Class", 1, true)
     local classRight = Style.SettingsSection(content, nil, 2, true)
     classRight.isBesideCaption = true
@@ -142,7 +202,7 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
     checkRow(classRight, "isReminderImbuesOn", "Shaman weapon imbues", "Your build's imbue on the main hand.",
         false, "Interface\\Icons\\Spell_Nature_RockBiter")
 
-    local sections = { reminder, remindAbout, classLeft, classRight }
+    local sections = { reminder, remindAbout, combat, classLeft, classRight }
     page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
     function page:Render()
         local isShown = FikaHUDDB.isReminderShown
@@ -157,6 +217,14 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
         for _, chip in ipairs(slotChips) do chip:SetOn(hud.IsReminderSlotChosen(FikaHUDDB, chip.slot)) end
         chipRow:SetEnabled(isShown and FikaHUDDB.isReminderBuffsOn)
         renderPlace(isShown, FikaHUDDB.reminderPosition == nil)
+        local isCombatOn = FikaHUDDB.isCombatReminderShown
+        combatShow:SetChecked(isCombatOn)
+        combatParty:SetChecked(FikaHUDDB.isCombatReminderInParty)
+        combatParty:SetEnabled(isCombatOn)
+        combatAbout:SetEnabled(isCombatOn)
+        for _, chip in ipairs(combatChips) do chip:SetOn(hud.IsCombatReminderChosen(FikaHUDDB, chip.buff)) end
+        combatChipRow:SetEnabled(isCombatOn)
+        renderCombatPlace(isCombatOn, FikaHUDDB.combatReminderPosition == nil)
         Style.LayoutSettings(self, sections)
     end
 end)

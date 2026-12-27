@@ -10,7 +10,9 @@ local AMBER = { 0.95, 0.76, 0.31 }
 hud.combatTextMinSize, hud.combatTextMaxSize, hud.combatTextDefaultSize = 14, 64, 18
 
 -- options: frameName, label (the text), positionKey, sizeKey, anchor (function(frame) for the place it has without
--- a saved one). Returns the frame with ApplyLook, Move, StopMoving, ResetPosition and SetTextSize.
+-- a saved one). For a frame with content of its own instead of the text: layoutContent(size) lays it out and returns its
+-- width and height, onStopMoving() runs when Move ends, and minSize, maxSize and defaultSize. Returns the frame with
+-- ApplyLook, Move, StopMoving, ResetPosition, SetTextSize and isMoving.
 function hud.CreateCombatText(options)
     local frame = CreateFrame("Frame", options.frameName, UIParent, "BackdropTemplate")
     frame:SetSize(1, 1)
@@ -25,13 +27,21 @@ function hud.CreateCombatText(options)
     text:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
     text:SetPoint("CENTER")
     text:SetText(options.label)
-    local isMoving, moveHint, doneButton = false, nil, nil
+    text:SetShown(options.layoutContent == nil)
+    local minSize, maxSize = options.minSize or hud.combatTextMinSize, options.maxSize or hud.combatTextMaxSize
+    local defaultSize = options.defaultSize or hud.combatTextDefaultSize
+    local moveHint, doneButton
+    frame.isMoving = false
 
     -- Size and place, from the saved settings: centered where the player put it, else the default anchor.
     function frame.ApplyLook()
-        local size = (FikaHUDDB and FikaHUDDB[options.sizeKey]) or hud.combatTextDefaultSize
-        text:SetFont(hud.fontFile, size, "OUTLINE")
-        frame:SetSize(text:GetStringWidth() + 24, size + 16)
+        local size = (FikaHUDDB and FikaHUDDB[options.sizeKey]) or defaultSize
+        if options.layoutContent then
+            frame:SetSize(options.layoutContent(size))
+        else
+            text:SetFont(hud.fontFile, size, "OUTLINE")
+            frame:SetSize(text:GetStringWidth() + 24, size + 16)
+        end
         local position = FikaHUDDB and FikaHUDDB[options.positionKey]
         frame:ClearAllPoints()
         if position then
@@ -42,13 +52,14 @@ function hud.CreateCombatText(options)
     end
 
     function frame.StopMoving()
-        if not isMoving then return end
-        isMoving = false
+        if not frame.isMoving then return end
+        frame.isMoving = false
         frame:EnableMouse(false)
         frame:SetBackdrop(nil)
         moveHint:Hide()
         doneButton:Hide()
         frame:Hide()
+        if options.onStopMoving then options.onStopMoving() end
     end
 
     local function createMoveParts()
@@ -83,11 +94,11 @@ function hud.CreateCombatText(options)
 
     function frame.Move()
         if InCombatLockdown() then
-            print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the " .. options.label .. " text after combat.")
+            print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the " .. (options.layoutContent and options.label:lower() or options.label .. " text") .. " after combat.")
             return
         end
         if not moveHint then createMoveParts() end
-        isMoving = true
+        frame.isMoving = true
         frame.ApplyLook()
         frame:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
         frame:SetBackdropColor(ACCENT[1], ACCENT[2], ACCENT[3], 0.10)
@@ -104,7 +115,7 @@ function hud.CreateCombatText(options)
     end
 
     function frame.SetTextSize(size)
-        FikaHUDDB[options.sizeKey] = math.max(hud.combatTextMinSize, math.min(hud.combatTextMaxSize, math.floor(size + 0.5)))
+        FikaHUDDB[options.sizeKey] = math.max(minSize, math.min(maxSize, math.floor(size + 0.5)))
         frame.ApplyLook()
     end
 

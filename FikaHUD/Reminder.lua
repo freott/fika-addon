@@ -26,7 +26,8 @@ local kindSettings = { food = "isReminderFoodOn", scroll = "isReminderBuffsOn", 
 local defaults = { isReminderShown = true, reminderWhere = "notInCities", isReminderFoodOn = true, isReminderBuffsOn = true,
     isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true, isReminderExpiringOn = true,
     isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetStatusOn = true,
-    isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true }
+    isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false,
+    isCombatReminderInParty = false }
 local movedKeys = { "isReminderShown", "reminderWhere", "isReminderFoodOn", "isReminderBuffsOn", "isReminderStonesOn",
     "isReminderExpiringOn", "reminderPosition", "reminderSnoozes" }
 
@@ -41,6 +42,7 @@ function hud.LoadReminderSettings()
     end
     FikaHUDDB.reminderSnoozes = FikaHUDDB.reminderSnoozes or {}
     FikaHUDDB.reminderSlotChoices = FikaHUDDB.reminderSlotChoices or {}
+    FikaHUDDB.combatReminderChoices = FikaHUDDB.combatReminderChoices or {}
     for key, value in pairs(defaults) do
         if FikaHUDDB[key] == nil then FikaHUDDB[key] = value end
     end

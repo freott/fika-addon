@@ -472,7 +472,7 @@ function Planner.RemoveCharacter(guid)
 	Planner.ForgetAuctions(guid)
 	Planner.ResetCharacterCrafts()
 	-- Fika HUD's own choices of the character (Reminder.lua).
-	for _, field in ipairs({ "reminderSlotChoices", "lastSelfBuffs", "reminderPicks" }) do
+	for _, field in ipairs({ "reminderSlotChoices", "lastSelfBuffs", "reminderPicks", "combatReminderChoices" }) do
 		if FikaHUDDB and FikaHUDDB[field] then FikaHUDDB[field][guid] = nil end
 	end
 	Planner.bagsVersion, Planner.planVersion = Planner.bagsVersion + 1, Planner.planVersion + 1
