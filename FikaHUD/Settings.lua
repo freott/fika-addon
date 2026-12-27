@@ -165,7 +165,7 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
     for _, group in ipairs(hud.combatReminderGroups) do
         local chips = {}
         for _, buff in ipairs(hud.combatReminderBuffs) do
-            if buff.group == group.key then
+            if group.groups[buff.group] then
                 local chip = Style.ToggleChip(content, function(self)
                     hud.SetCombatReminderChosen(self.buff, not hud.IsCombatReminderChosen(FikaHUDDB, self.buff))
                     page:Render()

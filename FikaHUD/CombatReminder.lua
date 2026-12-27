@@ -13,7 +13,8 @@ hud.combatReminderDelaySeconds = 10
 hud.combatReminderRosterSeconds = 0.5
 hud.combatReminderMinSize, hud.combatReminderMaxSize, hud.combatReminderDefaultSize = 24, 64, 44
 
-hud.combatReminderGroups = { { key = "raid", label = "Raid" }, { key = "party", label = "Your party" }, { key = "boss", label = "Boss" } }
+-- Chip rows on the settings page. Every totem in one row: where it counts is in each chip's tooltip.
+hud.combatReminderGroups = { { label = "Totems", groups = { raid = true, party = true } }, { label = "Boss", groups = { boss = true } } }
 -- Aura spell ids, every rank: the totem spell's linked aura in the game files (wowsims/forever spells_auto_gen.go,
 -- RefIDs). iconSpellID: the highest rank of the totem, for its icon.
 hud.combatReminderBuffs = {

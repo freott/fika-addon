@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.303.1", entries = {
+		{ title = "One totem row", author = "Fredrik", text = "Fika HUD: the combat reminder totems sit in one row, Totems; each tooltip says when it counts.", time = 1798410719, addons = { "Planner", "HUD" } },
+	} },
 	{ version = "3.303.0", entries = {
 		{ title = "BiS lists", author = "Fredrik", text = "The Gear tab has a BiS list for every DPS build, and Upgrades shows which set pieces are worth wearing together.", time = 1798408295, addons = { "Planner" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.286.2", entries = {
 		{ title = "Rogue raid items", author = "Fredrik", text = "Rogues at 60 get Elemental Sharpening Stone, Goblin Sapper Charge, Dense Dynamite and Winterfall Firewater as suggestions under Add, and gloves now suggest +10 Agility.", time = 1798377786, addons = { "Planner" } },
-	} },
-	{ version = "3.286.1", entries = {
-		{ title = "Craft profit matches", author = "Fredrik", text = "Craft cost and Craft profit on item tooltips use the AH price now, so they match Trends after a scan.", time = 1798377280, addons = { "Planner" } },
 	} },
 }
