@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.304.1", entries = {
+		{ title = "Enhancement BiS list", author = "Fredrik", text = "The Enhancement BiS list no longer names a cloak and belt that lose DPS.", time = 1798414259, addons = { "Planner" } },
+	} },
 	{ version = "3.304.0", entries = {
 		{ title = "Combat reminders page", author = "Fredrik", text = "Fika HUD: combat reminders get their own page with a delay, where they show, more class buffs and debuffs, and your own totems.", time = 1798413753, addons = { "Planner", "HUD", "Fika" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.288.0", entries = {
 		{ title = "Log checks hide", author = "Fredrik", text = "The green checks on copied Warcraft Logs links go 10 minutes after you close the group window or copy a link, and come back when you open it again.", time = 1798378590, addons = { "Planner" } },
-	} },
-	{ version = "3.287.0", entries = {
-		{ title = "Talent bubble hidden", author = "Fredrik", text = "Fika Addon Tweaks hides the \"You have unspent Talent points\" bubble; the talent button still glows.", time = 1798378416, addons = { "Planner", "Addon Tweaks" } },
 	} },
 }
