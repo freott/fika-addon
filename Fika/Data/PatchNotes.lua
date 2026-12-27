@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.304.0", entries = {
+		{ title = "Combat reminders page", author = "Fredrik", text = "Fika HUD: combat reminders get their own page with a delay, where they show, more class buffs and debuffs, and your own totems.", time = 1798413753, addons = { "Planner", "HUD", "Fika" } },
+	} },
 	{ version = "3.303.1", entries = {
 		{ title = "One totem row", author = "Fredrik", text = "Fika HUD: the combat reminder totems sit in one row, Totems; each tooltip says when it counts.", time = 1798410719, addons = { "Planner", "HUD" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.287.0", entries = {
 		{ title = "Talent bubble hidden", author = "Fredrik", text = "Fika Addon Tweaks hides the \"You have unspent Talent points\" bubble; the talent button still glows.", time = 1798378416, addons = { "Planner", "Addon Tweaks" } },
-	} },
-	{ version = "3.286.2", entries = {
-		{ title = "Rogue raid items", author = "Fredrik", text = "Rogues at 60 get Elemental Sharpening Stone, Goblin Sapper Charge, Dense Dynamite and Winterfall Firewater as suggestions under Add, and gloves now suggest +10 Agility.", time = 1798377786, addons = { "Planner" } },
 	} },
 }

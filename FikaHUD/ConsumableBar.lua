@@ -578,7 +578,10 @@ local function createMover()
     doneButton.text:SetPoint("CENTER")
     doneButton.text:SetText("Done")
     doneButton:SetSize(doneButton.text:GetStringWidth() + 24, 28)
-    doneButton:SetScript("OnClick", function() mover:Hide() end)
+    doneButton:SetScript("OnClick", function()
+        mover:Hide()
+        if mover.onDone then mover.onDone() end
+    end)
     doneButton:SetPoint("TOP", mover, "BOTTOM", 0, -8)
     mover:SetScript("OnDragStart", mover.StartMoving)
     mover:SetScript("OnDragStop", function()
@@ -589,7 +592,8 @@ local function createMover()
     end)
 end
 
-function hud.MoveConsumableBar()
+-- onDone: runs on Done, the settings page opening again.
+function hud.MoveConsumableBar(onDone)
     if InCombatLockdown() then
         print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the consumable bar after combat.")
         return
@@ -597,6 +601,7 @@ function hud.MoveConsumableBar()
     if not mover then createMover() end
     refreshNow()
     placeMover()
+    mover.onDone = onDone
     mover:Show()
 end
 

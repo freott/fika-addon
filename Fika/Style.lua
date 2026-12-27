@@ -1321,14 +1321,21 @@ function Style.SegmentRow(parent, label, choices, onSelect)
 end
 
 -- A chip that turns something on or off: solid gold with dark text while on, a faint outline while off. SetLabel(text,
--- count) puts a lighter count after the text.
-function Style.ToggleChip(parent, onClick)
+-- count) puts a lighter count after the text. iconTexture: a 20 px icon before the text.
+function Style.ToggleChip(parent, onClick, iconTexture)
 	local chip = CreateFrame("Button", nil, parent)
 	chip:SetHeight(28)
 	chip.fill = Style.RoundedFill(chip, Style.radius.control)
 	chip.border = Style.RoundedBorder(chip, Style.radius.control)
 	chip.label = pillLabel(chip, Style.size.caption + 1, "text")
 	chip.count = pillLabel(chip, Style.size.caption + 1, "faint")
+	if iconTexture then
+		chip.icon = chip:CreateTexture(nil, "ARTWORK")
+		chip.icon:SetSize(20, 20)
+		chip.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		chip.icon:SetTexture(iconTexture)
+		chip.icon:SetPoint("LEFT", 6, 0)
+	end
 	chip:SetScript("OnClick", function(self)
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 		onClick(self)
@@ -1337,11 +1344,12 @@ function Style.ToggleChip(parent, onClick)
 		local labelWidth = fitLabel(self.label, text)
 		local countWidth = count and fitLabel(self.count, tostring(count)) + 7 or 0
 		self.count:SetShown(count ~= nil)
+		local labelX = self.icon and 33 or 12
 		self.label:ClearAllPoints()
-		self.label:SetPoint("LEFT", 12, 0)
+		self.label:SetPoint("LEFT", labelX, 0)
 		self.count:ClearAllPoints()
 		self.count:SetPoint("LEFT", self.label, "RIGHT", 7, 0)
-		self:SetWidth(labelWidth + countWidth + 24)
+		self:SetWidth(labelWidth + countWidth + labelX + 12)
 	end
 	function chip:SetOn(isOn)
 		self.isOn = isOn and true or false
@@ -1356,11 +1364,13 @@ function Style.ToggleChip(parent, onClick)
 end
 
 -- Toggle chips that wrap, in groups: each group a line (or more) with its label in a column at the left. SetGroups
--- takes { { label = text or nil, chips = { chip, ... } }, ... }.
-function Style.ChipRow(parent)
+-- takes { { label = text or nil, iconAtlas = atlas or nil, chips = { chip, ... } }, ... }. labelWidth: that column, 80 by default.
+function Style.ChipRow(parent, labelWidth)
 	local row = CreateFrame("Frame", nil, parent)
 	row.groups = {}
 	row.groupLabels = {}
+	row.groupIcons = {}
+	row.labelWidth = labelWidth or 80
 	function row:SetGroups(groups)
 		self.groups = groups
 		for index, group in ipairs(groups) do
@@ -1369,18 +1379,28 @@ function Style.ChipRow(parent)
 				self.groupLabels[index] = label
 				label:SetText(group.label)
 			end
+			if group.iconAtlas then
+				local icon = self.groupIcons[index] or self:CreateTexture(nil, "ARTWORK")
+				self.groupIcons[index] = icon
+				icon:SetSize(20, 20)
+				icon:SetAtlas(group.iconAtlas)
+			end
 			for _, chip in ipairs(group.chips) do chip:SetParent(self) end
 		end
 	end
 	function row:Measure(width)
 		local hasLabels = self.groupLabels[1] ~= nil
-		local left = hasLabels and 80 or 0
+		local left = hasLabels and self.labelWidth or 0
 		local y = 4
 		for index, group in ipairs(self.groups) do
-			local label = self.groupLabels[index]
+			local label, icon = self.groupLabels[index], self.groupIcons[index]
+			if icon then
+				icon:ClearAllPoints()
+				icon:SetPoint("TOPLEFT", 0, -y - 4)
+			end
 			if label then
 				label:ClearAllPoints()
-				label:SetPoint("TOPLEFT", 0, -y - 6)
+				label:SetPoint("TOPLEFT", icon and 28 or 0, -y - 6)
 			end
 			local x = left
 			for _, chip in ipairs(group.chips) do

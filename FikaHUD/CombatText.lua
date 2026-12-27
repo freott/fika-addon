@@ -81,7 +81,10 @@ function hud.CreateCombatText(options)
         doneButton.text:SetText("Done")
         doneButton:SetSize(doneButton.text:GetStringWidth() + 24, 28)
         doneButton:SetPoint("TOP", moveHint, "BOTTOM", 0, -6)
-        doneButton:SetScript("OnClick", frame.StopMoving)
+        doneButton:SetScript("OnClick", function()
+            frame.StopMoving()
+            if frame.onDone then frame.onDone() end
+        end)
         frame:RegisterForDrag("LeftButton")
         frame:SetScript("OnDragStart", frame.StartMoving)
         frame:SetScript("OnDragStop", function()
@@ -92,12 +95,14 @@ function hud.CreateCombatText(options)
         end)
     end
 
-    function frame.Move()
+    -- onDone: runs on Done, not when combat ends Move, the settings page opening again.
+    function frame.Move(onDone)
         if InCombatLockdown() then
             print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the " .. (options.layoutContent and options.label:lower() or options.label .. " text") .. " after combat.")
             return
         end
         if not moveHint then createMoveParts() end
+        frame.onDone = onDone
         frame.isMoving = true
         frame.ApplyLook()
         frame:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })

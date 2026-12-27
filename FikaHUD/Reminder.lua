@@ -26,8 +26,7 @@ local kindSettings = { food = "isReminderFoodOn", scroll = "isReminderBuffsOn", 
 local defaults = { isReminderShown = true, reminderWhere = "notInCities", isReminderFoodOn = true, isReminderBuffsOn = true,
     isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true, isReminderExpiringOn = true,
     isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetStatusOn = true,
-    isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false,
-    isCombatReminderInParty = false }
+    isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false }
 local movedKeys = { "isReminderShown", "reminderWhere", "isReminderFoodOn", "isReminderBuffsOn", "isReminderStonesOn",
     "isReminderExpiringOn", "reminderPosition", "reminderSnoozes" }
 
@@ -43,6 +42,12 @@ function hud.LoadReminderSettings()
     FikaHUDDB.reminderSnoozes = FikaHUDDB.reminderSnoozes or {}
     FikaHUDDB.reminderSlotChoices = FikaHUDDB.reminderSlotChoices or {}
     FikaHUDDB.combatReminderChoices = FikaHUDDB.combatReminderChoices or {}
+    -- Old saves had raid only, or also a party with isCombatReminderInParty.
+    if not FikaHUDDB.combatReminderPlaces then
+        local isOldSave = FikaHUDDB.isCombatReminderInParty ~= nil
+        FikaHUDDB.combatReminderPlaces = { raid = true, party = not isOldSave or FikaHUDDB.isCombatReminderInParty }
+        FikaHUDDB.isCombatReminderInParty = nil
+    end
     for key, value in pairs(defaults) do
         if FikaHUDDB[key] == nil then FikaHUDDB[key] = value end
     end

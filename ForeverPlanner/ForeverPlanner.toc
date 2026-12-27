@@ -2,7 +2,7 @@
 ## Title: Old Planner data
 ## Group: Fika
 ## Notes: Fika Planner moved to the folder FikaPlanner. This one only loads the data saved before the move.
-## Version: 3.303.1
+## Version: 3.304.0
 ## Dependencies: Fika
 ## LoadOnDemand: 1
 ## SavedVariables: ForeverPlannerDB, ForeverExportDB

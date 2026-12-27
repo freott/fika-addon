@@ -1,49 +1,93 @@
--- Combat reminders: in a raid fight, an icon for each picked buff that is missing (shaman totems, Sunder Armor on the
--- boss). These auras are secret in a fight, so no addon read works. The game's aura container still shows an aura by
--- spell id: each picked buff gets one with an aura group of at most one button that draws nothing. The game makes the
--- container 1 px wide while the aura is absent and a cell plus 1 px wide while it is up. The missing icon sits in a
--- clipping frame from the container's right edge to the cell's right edge: the whole cell while absent, zero wide while
--- up (EverAuras shows "missing" the same way). We never learn which aura is up.
--- Our code runs out of combat (roster, layout, containers) and at combat start and end. In a fight only the 10 s timer
--- and, for Sunder, the boss encounter events. The containers listen only while the row shows (in a fight).
+-- Combat reminders: in a fight, an icon for each picked buff that is missing (totems, shouts, auras and blessings on
+-- you, debuffs on the boss, and a shaman's own totems). These auras are secret in a fight, so no addon read works. The
+-- game's aura container still shows an aura by spell id: each picked aura gets one with an aura group of at most one
+-- button that draws nothing. The game makes the container 1 px wide while the aura is absent and a cell plus 1 px wide
+-- while it is up. The missing icon sits in a clipping frame from the container's right edge to the cell's right edge:
+-- the whole cell while absent, zero wide while up (EverAuras shows "missing" the same way). We never learn which aura
+-- is up. A shaman's own totems put no aura on the player (Searing, Magma): their cells follow the totem slot instead,
+-- the slot's duration through SetAlphaFromBoolean, which takes a secret value.
+-- Our code runs out of combat (roster, layout, containers) and at combat start and end. In a fight only the delay
+-- timer, the boss encounter events for debuffs and PLAYER_TOTEM_UPDATE for own totems. The containers listen only while
+-- the row shows (in a fight).
 
 local _, hud = ...
 
-hud.combatReminderDelaySeconds = 10
+hud.combatReminderDefaultDelaySeconds, hud.combatReminderMaxDelaySeconds = 10, 30
 hud.combatReminderRosterSeconds = 0.5
 hud.combatReminderMinSize, hud.combatReminderMaxSize, hud.combatReminderDefaultSize = 24, 64, 44
+-- Where it shows, in the order of the Show in chips. The default for a new save: in a party and a raid.
+hud.combatReminderPlaces = { { key = "solo", label = "Solo" }, { key = "party", label = "Party" }, { key = "raid", label = "Raid" },
+    { key = "battleground", label = "Battlegrounds" } }
 
--- Chip rows on the settings page. Every totem in one row: where it counts is in each chip's tooltip.
-hud.combatReminderGroups = { { label = "Totems", groups = { raid = true, party = true } }, { label = "Boss", groups = { boss = true } } }
--- Aura spell ids, every rank: the totem spell's linked aura in the game files (wowsims/forever spells_auto_gen.go,
--- RefIDs). iconSpellID: the highest rank of the totem, for its icon.
+-- unit: "player" (a buff on you) or "boss" (a debuff on boss1, only in a boss encounter). class: who gives it; reach:
+-- "raid" counts while one is anywhere in your group or raid, "party" only in your own party (in a raid your subgroup).
+-- totemSlot: your own totem of that element (the global holds the slot), no aura; it counts only on a player of class. Aura spell ids, every rank:
+-- the spell's linked aura in the game files (wowsims/forever spells_auto_gen.go, RefIDs), else the spell itself.
+-- iconSpellID: the highest rank, for its icon. The order is the order of the chips and of the row.
 hud.combatReminderBuffs = {
-    { key = "windfury", label = "Windfury", group = "raid", iconSpellID = 10614, auraSpellIDs = { 8515, 10609, 10612 },
-        excludes = "Flametongue" },
-    { key = "graceOfAir", label = "Grace of Air", group = "raid", iconSpellID = 25359, auraSpellIDs = { 8836, 10626, 25360 } },
-    { key = "strengthOfEarth", label = "Strength of Earth", group = "raid", iconSpellID = 25361,
+    { key = "ownFire", label = "Fire totem", class = "SHAMAN", unit = "player", totemSlot = "FIRE_TOTEM_SLOT", iconSpellID = 10438, totemExamples = "Searing or Magma" },
+    { key = "ownEarth", label = "Earth totem", class = "SHAMAN", unit = "player", totemSlot = "EARTH_TOTEM_SLOT", iconSpellID = 8143, totemExamples = "Strength of Earth or Tremor" },
+    { key = "ownWater", label = "Water totem", class = "SHAMAN", unit = "player", totemSlot = "WATER_TOTEM_SLOT", iconSpellID = 8166, totemExamples = "Mana Spring or Healing Stream" },
+    { key = "ownAir", label = "Air totem", class = "SHAMAN", unit = "player", totemSlot = "AIR_TOTEM_SLOT", iconSpellID = 8177, totemExamples = "Windfury or Grace of Air" },
+    { key = "windfury", label = "Windfury", class = "SHAMAN", reach = "raid", unit = "player", iconSpellID = 10614,
+        auraSpellIDs = { 8515, 10609, 10612 }, excludes = "Flametongue" },
+    { key = "graceOfAir", label = "Grace of Air", class = "SHAMAN", reach = "raid", unit = "player", iconSpellID = 25359,
+        auraSpellIDs = { 8836, 10626, 25360 } },
+    { key = "strengthOfEarth", label = "Strength of Earth", class = "SHAMAN", reach = "raid", unit = "player", iconSpellID = 25361,
         auraSpellIDs = { 8076, 8162, 8163, 10441, 25362 } },
-    { key = "flametongue", label = "Flametongue", group = "raid", iconSpellID = 16387, auraSpellIDs = { 8230, 8250, 10521, 15036 },
-        excludes = "Windfury" },
-    { key = "fireResistance", label = "Fire resistance", group = "raid", iconSpellID = 10538, auraSpellIDs = { 8185, 10534, 10535 } },
-    { key = "frostResistance", label = "Frost resistance", group = "raid", iconSpellID = 10479, auraSpellIDs = { 8182, 10476, 10477 } },
-    { key = "natureResistance", label = "Nature resistance", group = "raid", iconSpellID = 10601,
+    { key = "flametongue", label = "Flametongue", class = "SHAMAN", reach = "raid", unit = "player", iconSpellID = 16387,
+        auraSpellIDs = { 8230, 8250, 10521, 15036 }, excludes = "Windfury" },
+    { key = "fireResistance", label = "Fire resistance", class = "SHAMAN", reach = "raid", unit = "player", iconSpellID = 10538,
+        auraSpellIDs = { 8185, 10534, 10535 } },
+    { key = "frostResistance", label = "Frost resistance", class = "SHAMAN", reach = "raid", unit = "player", iconSpellID = 10479,
+        auraSpellIDs = { 8182, 10476, 10477 } },
+    { key = "natureResistance", label = "Nature resistance", class = "SHAMAN", reach = "raid", unit = "player", iconSpellID = 10601,
         auraSpellIDs = { 10596, 10598, 10599 } },
-    { key = "stoneskin", label = "Stoneskin", group = "party", iconSpellID = 10408,
+    { key = "stoneskin", label = "Stoneskin", class = "SHAMAN", reach = "party", unit = "player", iconSpellID = 10408,
         auraSpellIDs = { 8072, 8156, 8157, 10403, 10404, 10405 } },
-    { key = "manaSpring", label = "Mana Spring", group = "party", iconSpellID = 10497, auraSpellIDs = { 5677, 10491, 10493, 10494, 24853 } },
-    { key = "healingStream", label = "Healing Stream", group = "party", iconSpellID = 10463,
+    { key = "manaSpring", label = "Mana Spring", class = "SHAMAN", reach = "party", unit = "player", iconSpellID = 10497,
+        auraSpellIDs = { 5677, 10491, 10493, 10494, 24853 } },
+    { key = "healingStream", label = "Healing Stream", class = "SHAMAN", reach = "party", unit = "player", iconSpellID = 10463,
         auraSpellIDs = { 5672, 6371, 6372, 10460, 10461 } },
-    { key = "windwall", label = "Windwall", group = "party", iconSpellID = 15112, auraSpellIDs = { 15108, 15109, 15110 } },
+    { key = "windwall", label = "Windwall", class = "SHAMAN", reach = "party", unit = "player", iconSpellID = 15112,
+        auraSpellIDs = { 15108, 15109, 15110 } },
+    { key = "battleShout", label = "Battle Shout", class = "WARRIOR", reach = "raid", unit = "player", iconSpellID = 25289,
+        auraSpellIDs = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 } },
+    -- The talent (17007) gives the aura 24932. Moonkin Aura (24907) gives the same 3% crit and does not stack, so it counts.
+    { key = "leaderOfThePack", label = "Leader of the Pack", class = "DRUID", reach = "raid", unit = "player", iconSpellID = 24932,
+        auraSpellIDs = { 24932, 24907 }, note = "Moonkin Aura counts too: they do not stack." },
+    { key = "trueshotAura", label = "Trueshot Aura", class = "HUNTER", reach = "raid", unit = "player", iconSpellID = 20906,
+        auraSpellIDs = { 1299346, 1299348, 19506, 20905, 20906 } },
+    { key = "blessingOfMight", label = "Blessing of Might", class = "PALADIN", reach = "raid", unit = "player", iconSpellID = 25291,
+        auraSpellIDs = { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 25782, 25916 }, note = "One Blessing per paladin on you." },
+    { key = "blessingOfKings", label = "Blessing of Kings", class = "PALADIN", reach = "raid", unit = "player", iconSpellID = 20217,
+        auraSpellIDs = { 20217, 25898 }, note = "One Blessing per paladin on you." },
     -- After a game patch Sunder Armor and Expose Armor both leave Sundered Armor, one spell per rank (1334485 to 1334481).
-    { key = "sunderArmor", label = "Sunder Armor", group = "boss", iconSpellID = 11597,
+    { key = "sunderArmor", label = "Sunder Armor", class = "WARRIOR", reach = "raid", unit = "boss", iconSpellID = 11597,
         auraSpellIDs = { 7386, 7405, 8380, 11596, 11597, 1334481, 1334482, 1334483, 1334484, 1334485 } },
+    { key = "faerieFire", label = "Faerie Fire", class = "DRUID", reach = "raid", unit = "boss", iconSpellID = 9907,
+        auraSpellIDs = { 770, 778, 9749, 9907 } },
+    { key = "curseOfRecklessness", label = "Curse of Recklessness", class = "WARLOCK", reach = "raid", unit = "boss", iconSpellID = 11717,
+        auraSpellIDs = { 704, 7658, 7659, 11717 } },
+    { key = "curseOfTheElements", label = "Curse of the Elements", class = "WARLOCK", reach = "raid", unit = "boss", iconSpellID = 1311680,
+        auraSpellIDs = { 440892, 1311676, 1311677, 1311680 } },
 }
 
+-- The giving classes' names, for the settings rows and the tooltips.
+hud.combatReminderClassNames = { SHAMAN = "Shaman", WARRIOR = "Warrior", DRUID = "Druid", HUNTER = "Hunter", PALADIN = "Paladin", WARLOCK = "Warlock" }
+
+-- A chip's tooltip line: when the buff counts. The card it sits in says whether it is on you or on the boss.
 function hud.CombatReminderRuleText(buff)
-    if buff.group == "raid" then return "While a shaman is in the raid." end
-    if buff.group == "party" then return "While a shaman is in your group." end
-    return "In a boss fight with a warrior in the raid, when the boss has no Sunder."
+    if buff.totemSlot then return "Any of your own " .. buff.label:lower() .. "s, like " .. buff.totemExamples .. "." end
+    local who = "a " .. hud.combatReminderClassNames[buff.class]:lower()
+    if buff.unit == "boss" then return "In a boss fight, while " .. who .. " is in your group or raid." end
+    if buff.reach == "party" then return "While " .. who .. " is in your party. In a raid: in your own group." end
+    return "While " .. who .. " is in your group or raid."
+end
+
+-- Own totems only for a player of their class; the rest for anyone.
+function hud.IsCombatReminderForPlayer(buff, playerClass)
+    return not buff.totemSlot or buff.class == playerClass
 end
 
 function hud.IsCombatReminderChosen(settings, buff)
@@ -57,22 +101,41 @@ function hud.SetCombatReminderChosen(buff, isChosen)
     hud.ApplyCombatReminders()
 end
 
--- The picks and the roster decide which buffs count. roster: { hasShaman, hasShamanInGroup, hasWarrior }.
-function hud.CountingCombatReminders(settings, roster, isInRaid, isInGroup)
+function hud.SetCombatReminderPlace(placeKey, isOn)
+    FikaHUDDB.combatReminderPlaces[placeKey] = isOn
+    hud.ApplyCombatReminders()
+end
+
+-- The seconds after combat start before the row is seen; 0 at once.
+function hud.CombatReminderDelaySeconds(settings)
+    return settings.combatReminderDelaySeconds or hud.combatReminderDefaultDelaySeconds
+end
+
+-- Out of combat. The place now: "battleground", "raid", "party" or "solo".
+function hud.CombatReminderPlace()
+    local _, instanceType = IsInInstance()
+    if instanceType == "pvp" then return "battleground" end
+    if IsInRaid() then return "raid" end
+    if IsInGroup() then return "party" end
+    return "solo"
+end
+
+-- The picks, the place and the roster decide which buffs count. roster: { classes = { SHAMAN = true, ... }, partyClasses =
+-- the same for your own party, playerClass }.
+function hud.CountingCombatReminders(settings, roster, place)
     local buffs = {}
-    if not settings.isCombatReminderShown then return buffs end
-    if not (isInRaid or (isInGroup and settings.isCombatReminderInParty)) then return buffs end
+    if not settings.isCombatReminderShown or not (settings.combatReminderPlaces or {})[place] then return buffs end
     for _, buff in ipairs(hud.combatReminderBuffs) do
-        local hasClass = (buff.group == "raid" and roster.hasShaman) or (buff.group == "party" and roster.hasShamanInGroup)
-            or (buff.group == "boss" and roster.hasWarrior)
-        if hasClass and hud.IsCombatReminderChosen(settings, buff) then buffs[#buffs + 1] = buff end
+        -- Your own totems: you are the giver.
+        local hasGiver = buff.totemSlot or (buff.reach == "party" and roster.partyClasses or roster.classes)[buff.class]
+        if hasGiver and hud.IsCombatReminderForPlayer(buff, roster.playerClass) and hud.IsCombatReminderChosen(settings, buff) then buffs[#buffs + 1] = buff end
     end
     return buffs
 end
 
--- Out of combat. In a raid "your group" is your own subgroup; in a party everyone. You count too.
+-- Out of combat. In a raid "your party" is your own subgroup; in a party everyone. You count too.
 local function readRoster()
-    local roster = { hasShaman = false, hasShamanInGroup = false, hasWarrior = false }
+    local roster = { classes = {}, partyClasses = {}, playerClass = select(2, UnitClass("player")) }
     local units, ownSubgroup = {}, nil
     if IsInRaid() then
         for index = 1, GetNumGroupMembers() do
@@ -85,40 +148,36 @@ local function readRoster()
         for index = 1, GetNumSubgroupMembers() do units[#units + 1] = { classFile = select(2, UnitClass("party" .. index)) } end
     end
     for _, unit in ipairs(units) do
-        if unit.classFile == "SHAMAN" then
-            roster.hasShaman = true
-            if unit.subgroup == ownSubgroup then roster.hasShamanInGroup = true end
-        elseif unit.classFile == "WARRIOR" then
-            roster.hasWarrior = true
+        if unit.classFile then
+            roster.classes[unit.classFile] = true
+            if unit.subgroup == ownSubgroup then roster.partyClasses[unit.classFile] = true end
         end
     end
     return roster
 end
 
 local AMBER = Fika.Style.color.amber
-local cells, shownCells, sunderCell = {}, {}, nil
+local cells, shownCells, bossCells, totemCells = {}, {}, {}, {}
 local isInFight, isLayoutWaiting, delayTimer, rosterTimer = false, false, nil, nil
 local frame
 
--- Wide enough for the longest word ("Flametongue") and three lines, so a name is never cut.
+-- Wide enough for the longest word ("Recklessness") and three lines, so a name is never cut.
 local function cellSizeFor(size)
     local fontSize = math.max(14, math.floor(size * 0.32 + 0.5))
-    return math.max(math.floor(size * 2.2 + 0.5), math.floor(fontSize * 6.6 + 0.5)), size + 4 + 3 * (fontSize + 2), fontSize
+    return math.max(math.floor(size * 2.2 + 0.5), math.floor(fontSize * 7 + 0.5)), size + 4 + 3 * (fontSize + 2), fontSize
 end
 
--- A cell for one buff, built out of combat the first time it counts and kept.
-local function buildCell(buff)
+-- An aura's container: shows the clip only while the aura is absent (see the top of the file).
+local function addContainer(cell, buff)
     if not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then C_AddOns.LoadAddOn("Blizzard_AuraContainer") end
-    local cell = CreateFrame("Frame", nil, frame)
-    cell.buff = buff
     local container = CreateFrame("AuraContainer", nil, cell, "CustomAuraContainerTemplate")
     -- TOPLEFT only: the game sizes the container. Nothing of ours reads it.
     container:SetPoint("TOPLEFT", cell, "TOPLEFT")
-    container:SetUnit(buff.group == "boss" and "boss1" or "player")
+    container:SetUnit(buff.unit == "boss" and "boss1" or "player")
     local include = {}
     for _, spellID in ipairs(buff.auraSpellIDs) do include[spellID] = true end
     local width, height = cellSizeFor(hud.combatReminderDefaultSize)
-    local isAdded, addError = pcall(container.AddAuraGroup, container, buff.key, buff.group == "boss" and "HARMFUL" or "HELPFUL", {
+    local isAdded, addError = pcall(container.AddAuraGroup, container, buff.key, buff.unit == "boss" and "HARMFUL" or "HELPFUL", {
         candidateFilters = { includeSpellIDs = include },
         maxFrameCount = 1,
         layout = { elementWidth = width + 1, elementHeight = height },
@@ -136,6 +195,23 @@ local function buildCell(buff)
     clip:SetClipsChildren(true)
     clip:SetPoint("TOPLEFT", container, "TOPRIGHT", -1, 0)
     clip:SetPoint("BOTTOMRIGHT", cell, "BOTTOMRIGHT")
+    cell.container = container
+    return clip
+end
+
+-- A cell for one buff, built out of combat the first time it counts and kept.
+local function buildCell(buff)
+    local cell = CreateFrame("Frame", nil, frame)
+    cell.buff = buff
+    local clip
+    if buff.totemSlot then
+        -- The whole cell; its alpha follows the totem slot in a fight.
+        clip = CreateFrame("Frame", nil, cell)
+        clip:SetAllPoints(cell)
+    else
+        clip = addContainer(cell, buff)
+    end
+    cell.clip = clip
     cell.edge = clip:CreateTexture(nil, "BORDER")
     cell.edge:SetColorTexture(AMBER[1], AMBER[2], AMBER[3], 1)
     cell.icon = clip:CreateTexture(nil, "ARTWORK")
@@ -150,7 +226,6 @@ local function buildCell(buff)
     cell.label:SetJustifyV("TOP")
     cell.label:SetPoint("TOP", cell.edge, "BOTTOM", 0, -4)
     cell.label:SetText(buff.label)
-    cell.container = container
     return cell
 end
 
@@ -164,10 +239,15 @@ local function sizeCell(cell, size)
     cell.edge:SetSize(size, size)
     cell.label:SetFont(hud.fontFile, fontSize, "OUTLINE")
     cell.label:SetWidth(width)
-    if not cell.isBroken then
+    if cell.container and not cell.isBroken then
         pcall(cell.container.SetAuraGroupLayout, cell.container, cell.buff.key, { elementWidth = width + 1, elementHeight = height })
     end
     return width, height
+end
+
+-- Turns a cell's aura group on or off (own totems have none).
+local function setContainerOn(cell, isOn)
+    if cell.container and not cell.isBroken then pcall(cell.container.SetAuraGroupEnabled, cell.container, cell.buff.key, isOn) end
 end
 
 -- Lays out the row out of combat: one spot per counting buff (in Move mode every pick), in the order of the list.
@@ -182,14 +262,15 @@ local function layout(size)
     local buffs
     if frame.isMoving then
         buffs = {}
+        local playerClass = select(2, UnitClass("player"))
         for _, buff in ipairs(hud.combatReminderBuffs) do
-            if hud.IsCombatReminderChosen(FikaHUDDB, buff) then buffs[#buffs + 1] = buff end
+            if hud.IsCombatReminderChosen(FikaHUDDB, buff) and hud.IsCombatReminderForPlayer(buff, playerClass) then buffs[#buffs + 1] = buff end
         end
     else
-        buffs = hud.CountingCombatReminders(FikaHUDDB, readRoster(), IsInRaid(), IsInGroup())
+        buffs = hud.CountingCombatReminders(FikaHUDDB, readRoster(), hud.CombatReminderPlace())
     end
     local isCounting = {}
-    shownCells, sunderCell = {}, nil
+    shownCells, bossCells, totemCells = {}, {}, {}
     for index, buff in ipairs(buffs) do
         isCounting[buff.key] = true
         local cell = cells[buff.key] or buildCell(buff)
@@ -198,17 +279,19 @@ local function layout(size)
         cell:ClearAllPoints()
         cell:SetPoint("TOPLEFT", frame, "TOPLEFT", (index - 1) * width, 0)
         cell:SetAlpha(1)
+        cell.clip:SetAlpha(1)
         cell:Show()
         -- In Move mode every pick shows as missing: without its group the container stays 1 px wide.
-        if not cell.isBroken then pcall(cell.container.SetAuraGroupEnabled, cell.container, buff.key, not frame.isMoving) end
+        setContainerOn(cell, not frame.isMoving)
         shownCells[#shownCells + 1] = cell
-        if buff.group == "boss" then sunderCell = cell end
+        if buff.unit == "boss" then bossCells[#bossCells + 1] = cell end
+        if buff.totemSlot then totemCells[#totemCells + 1] = cell end
     end
     -- A buff that does not count leaves the row, and its container stops.
     for key, cell in pairs(cells) do
         if not isCounting[key] then
             cell:Hide()
-            if not cell.isBroken then pcall(cell.container.SetAuraGroupEnabled, cell.container, key, false) end
+            setContainerOn(cell, false)
         end
     end
     return math.max(1, #buffs) * width, height
@@ -239,19 +322,39 @@ function hud.SetCombatReminderSize(size)
     isLayoutWaiting = true
 end
 
+-- Saved only: the next fight reads it.
+function hud.SetCombatReminderDelay(seconds)
+    FikaHUDDB.combatReminderDelaySeconds = math.max(0, math.min(hud.combatReminderMaxDelaySeconds, math.floor(seconds + 0.5)))
+end
+
 local function isOn()
     return FikaHUDDB and FikaHUDDB.isCombatReminderShown
 end
 
--- Sunder shows only in a boss encounter while boss1 is there: an empty container reads as missing.
-local function showSunderForEncounter(isInEncounter)
-    if not sunderCell then return end
+-- Boss debuffs show only in a boss encounter while boss1 is there: an empty container reads as missing.
+local function showBossCellsForEncounter(isInEncounter)
+    if #bossCells == 0 then return end
     local hasBoss = UnitExists("boss1")
-    -- A secret answer: the boss is likely there; the container shows Sunder by itself.
+    -- A secret answer: the boss is likely there; the container shows the debuff by itself.
     isInEncounter = isInEncounter and (Fika.IsSecret(hasBoss) or hasBoss)
-    sunderCell:SetAlpha(isInEncounter and 1 or 0)
-    -- The container does not follow a new boss1 by itself.
-    if isInEncounter and not sunderCell.isBroken then pcall(sunderCell.container.UpdateAllAuras, sunderCell.container) end
+    for _, cell in ipairs(bossCells) do
+        cell:SetAlpha(isInEncounter and 1 or 0)
+        -- The container does not follow a new boss1 by itself.
+        if isInEncounter and not cell.isBroken then pcall(cell.container.UpdateAllAuras, cell.container) end
+    end
+end
+
+-- Own totems: a totem in the slot hides the missing icon. GetTotemInfo's haveTotem is true for an empty slot too
+-- (Blizzard's TotemFrame also checks the duration), so the slot's duration object says it: zero while empty. Its
+-- answer may be secret, so it goes to SetAlphaFromBoolean unread; when a call fails the icon shows.
+local function readTotemSlot(cell)
+    cell.clip:SetAlphaFromBoolean(GetTotemDuration(_G[cell.buff.totemSlot]):IsZero(), 1, 0)
+end
+
+local function updateTotemCells()
+    for _, cell in ipairs(totemCells) do
+        if not pcall(readTotemSlot, cell) then cell.clip:SetAlpha(1) end
+    end
 end
 
 local function stopTimers()
@@ -264,13 +367,14 @@ local function stopTimers()
     delayTimer, rosterTimer = nil, nil
 end
 
-local function stopEncounterEvents()
+local function stopFightEvents()
     frame:UnregisterEvent("ENCOUNTER_START")
     frame:UnregisterEvent("ENCOUNTER_END")
     frame:UnregisterEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
+    frame:UnregisterEvent("PLAYER_TOTEM_UPDATE")
 end
 
--- The switch, the picks and the party setting: out of combat at once, in a fight at combat end (Show off hides at once).
+-- The switch, the picks and the places: out of combat at once, in a fight at combat end (Show off hides at once).
 function hud.ApplyCombatReminders()
     if not isOn() then
         frame:UnregisterEvent("GROUP_ROSTER_UPDATE")
@@ -279,7 +383,7 @@ function hud.ApplyCombatReminders()
         if isFighting() then
             if delayTimer then delayTimer:Cancel() end
             delayTimer = nil
-            stopEncounterEvents()
+            stopFightEvents()
         end
     else
         frame:RegisterEvent("GROUP_ROSTER_UPDATE")
@@ -305,32 +409,41 @@ frame:SetScript("OnEvent", function(_, event)
         isInFight = true
         stopTimers()
         if not isOn() or #shownCells == 0 then return end
-        -- Shown before the lockdown, see-through until totems and Sunders had time to go up.
-        frame:SetAlpha(0)
+        -- Shown before the lockdown; with a delay see-through until totems and debuffs had time to go up.
+        local delaySeconds = hud.CombatReminderDelaySeconds(FikaHUDDB)
+        frame:SetAlpha(delaySeconds > 0 and 0 or 1)
         frame:Show()
-        if sunderCell then
+        if #bossCells > 0 then
             frame:RegisterEvent("ENCOUNTER_START")
             frame:RegisterEvent("ENCOUNTER_END")
             frame:RegisterEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
-            showSunderForEncounter(C_InstanceEncounter.IsEncounterInProgress())
+            showBossCellsForEncounter(C_InstanceEncounter.IsEncounterInProgress())
         end
-        delayTimer = C_Timer.NewTimer(hud.combatReminderDelaySeconds, function()
-            delayTimer = nil
-            frame:SetAlpha(1)
-        end)
+        if #totemCells > 0 then
+            frame:RegisterEvent("PLAYER_TOTEM_UPDATE")
+            updateTotemCells()
+        end
+        if delaySeconds > 0 then
+            delayTimer = C_Timer.NewTimer(delaySeconds, function()
+                delayTimer = nil
+                frame:SetAlpha(1)
+            end)
+        end
     elseif event == "PLAYER_REGEN_ENABLED" then
         isInFight = false
         stopTimers()
-        stopEncounterEvents()
+        stopFightEvents()
         frame:Hide()
         frame:SetAlpha(1)
         if isLayoutWaiting then frame.ApplyLook() end
+    elseif event == "PLAYER_TOTEM_UPDATE" then
+        updateTotemCells()
     elseif event == "ENCOUNTER_START" then
-        showSunderForEncounter(true)
+        showBossCellsForEncounter(true)
     elseif event == "INSTANCE_ENCOUNTER_ENGAGE_UNIT" then
-        showSunderForEncounter(C_InstanceEncounter.IsEncounterInProgress())
+        showBossCellsForEncounter(C_InstanceEncounter.IsEncounterInProgress())
     elseif event == "ENCOUNTER_END" then
-        showSunderForEncounter(false)
+        showBossCellsForEncounter(false)
     elseif isFighting() then
         -- GROUP_ROSTER_UPDATE or PLAYER_ENTERING_WORLD in a fight: noted, laid out at combat end.
         isLayoutWaiting = true

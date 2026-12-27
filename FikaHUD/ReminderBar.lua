@@ -545,7 +545,10 @@ local function createMover()
     doneButton.text:SetPoint("CENTER")
     doneButton.text:SetText("Done")
     doneButton:SetSize(doneButton.text:GetStringWidth() + 24, 28)
-    doneButton:SetScript("OnClick", function() mover:Hide() end)
+    doneButton:SetScript("OnClick", function()
+        mover:Hide()
+        if mover.onDone then mover.onDone() end
+    end)
     doneButton:SetPoint("TOP", mover, "BOTTOM", 0, -8)
     mover:SetScript("OnDragStart", mover.StartMoving)
     mover:SetScript("OnDragStop", function()
@@ -562,7 +565,8 @@ local function placeMover()
     mover:SetSize(math.max(bar:GetWidth(), 4 * (iconSize + iconGap) - iconGap) + 16, iconSize + 16)
 end
 
-function hud.MoveReminderBar()
+-- onDone: runs on Done, the settings page opening again.
+function hud.MoveReminderBar(onDone)
     if InCombatLockdown() then
         print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the buff reminder after combat.")
         return
@@ -570,6 +574,7 @@ function hud.MoveReminderBar()
     if not mover then createMover() end
     refreshNow()
     placeMover()
+    mover.onDone = onDone
     mover:Show()
 end
 
