@@ -871,7 +871,7 @@ local function createMini()
 	header.openButton:SetPoint("TOPLEFT", padding, -headerTop)
 	header.appIcon = Style.Icon(mini, 40)
 	header.appIcon:SetPoint("TOPLEFT", padding, -headerTop)
-	header.appIcon:SetIcon(Planner.APP_ICON)
+	header.appIcon:SetIcon(Style.appIcon)
 	header.close = Style.GlyphButton(mini, "close", function() mini:Hide() end)
 	-- Where the full window has its close button, so both windows line up when they switch.
 	header.close:SetPoint("TOPRIGHT", -6, -6)
@@ -977,7 +977,7 @@ end
 local function fillPlainHeader(title)
 	header.openButton:Hide()
 	header.appIcon:Show()
-	header.appIcon:SetIcon(Planner.APP_ICON)
+	header.appIcon:SetIcon(Style.appIcon)
 	header.name:SetText(title)
 	header.skill:Hide()
 	header.PlaceName()
@@ -999,7 +999,7 @@ local function fillHeader(state, maxText)
 	header.openButton:SetShown(isOpenable)
 	header.appIcon:SetShown(not isOpenable)
 	if isOpenable then header.openButton:SetProfession(profession) end
-	if profession then header.appIcon:SetIcon(profession.icon) else header.appIcon:SetIcon(Planner.APP_ICON) end
+	if profession then header.appIcon:SetIcon(profession.icon) else header.appIcon:SetIcon(Style.appIcon) end
 	header.name:SetText(profession and profession.name or "Fika Planner")
 	header.skill:SetShown(profession ~= nil and not profession.isPoisons)
 	header.PlaceName()

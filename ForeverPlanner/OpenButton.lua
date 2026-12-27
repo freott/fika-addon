@@ -25,7 +25,7 @@ function Planner.ShowOpenButton(source, frame, professionName)
 		-- Over the window's border frame, which covers the title bar.
 		button:SetFrameLevel((rightNeighbor or frame):GetFrameLevel() + 1)
 		local icon = button:CreateTexture(nil, "ARTWORK")
-		icon:SetTexture(Planner.APP_ICON)
+		icon:SetTexture(Style.appIcon)
 		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		icon:SetAllPoints()
 		button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")

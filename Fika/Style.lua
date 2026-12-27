@@ -7,6 +7,8 @@ fika.Style = Style
 
 local media = "Interface\\AddOns\\Fika\\media\\"
 Style.media = media
+-- The icon of every Fika addon (a semla), also in each .toc.
+Style.appIcon = media .. "icon"
 local white8 = "Interface\\Buttons\\WHITE8X8"
 
 Style.color = {

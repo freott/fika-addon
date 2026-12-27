@@ -144,7 +144,7 @@ local function createPopup()
     popup:Hide()
 
     local appIcon = popup:CreateTexture(nil, "ARTWORK")
-    appIcon:SetTexture("Interface\\Icons\\INV_Drink_04")
+    appIcon:SetTexture(Style.appIcon)
     appIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     appIcon:SetSize(20, 20)
     appIcon:SetPoint("TOPLEFT", gap, -10)

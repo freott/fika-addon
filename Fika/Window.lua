@@ -1,4 +1,4 @@
--- The Fika window (/fika): a sidebar with What's new and a row per installed addon of ours (its icon, name and switch,
+-- The Fika window (/fika): a sidebar with What's new and a row per installed addon of ours (its name and switch,
 -- its pages under it) and the chosen page at the right. The other addons hand their pages over
 -- with Fika.RegisterPage. Built at the first open.
 local _, fika = ...
@@ -46,17 +46,17 @@ local function showPage(page)
 end
 
 -- A row in the sidebar that opens a page: its name, lit while its page shows.
-local function createPageRow(parent, text, page)
+local function createPageRow(parent, text, page, labelX)
     local row = CreateFrame("Button", nil, parent)
     row:SetHeight(PAGE_ROW)
     row.fill = Style.RoundedFill(row, Style.radius.control)
     row.label = Style.Text(row, Style.size.body, "textDim")
-    row.label:SetPoint("LEFT", 52, 0)
+    row.label:SetPoint("LEFT", labelX, 0)
     row.label:SetText(text)
     row.page = page
     function row:Paint()
         local isShown = shownPage == self.page
-        self.fill:SetColor("white", isShown and 0.06 or self.isHovered and 0.03 or 0)
+        self.fill:SetColor("white", isShown and 0.10 or self.isHovered and 0.03 or 0)
         Style.SetTextColor(self.label, (isShown or self.isHovered) and "text" or "textDim")
     end
     row:SetScript("OnEnter", function(self) self.isHovered = true self:Paint() end)
@@ -76,13 +76,8 @@ end
 local function createAddonRow(sidebar, addon)
     local row = CreateFrame("Frame", nil, sidebar)
     row.addon = addon
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(28, 28)
-    row.icon:SetPoint("LEFT", 8, 0)
-    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    row.icon:SetTexture(C_AddOns.GetAddOnMetadata(addon.folder, "IconTexture") or "Interface\\Icons\\INV_Misc_QuestionMark")
     row.switch = Style.Switch(row, function(isOn) setAddonOn(addon.folder, isOn) end, "large")
-    row.switch:SetPoint("RIGHT", -4, 0)
+    row.switch:SetPoint("RIGHT", -8, 0)
     if addon.folder == "ForeverPlanner" then
         -- The planner stands under the window: the window closes first.
         row.openButton = Style.Button(row, "Open", "outline", function()
@@ -91,8 +86,8 @@ local function createAddonRow(sidebar, addon)
         end, nil, 28)
         row.openButton:SetPoint("RIGHT", row.switch, "LEFT", -10, 0)
     end
-    row.name = Style.Wrap(Style.Text(row, Style.size.body, "text", true), 2, 0)
-    row.name:SetPoint("LEFT", row.icon, "RIGHT", 16, 0)
+    row.name = Style.Text(row, Style.size.body, "text", true)
+    row.name:SetPoint("LEFT", 8, 0)
     row.name:SetText(addon.name)
     row.pending = Style.Text(sidebar, Style.size.body, "amber")
     row.pageRows = {}
@@ -136,7 +131,7 @@ local function createWindow()
     sideLine:SetPoint("BOTTOMLEFT", SIDEBAR, 0)
 
     local appIcon = sidebar:CreateTexture(nil, "ARTWORK")
-    appIcon:SetTexture("Interface\\Icons\\INV_Drink_04")
+    appIcon:SetTexture(Style.appIcon)
     appIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     appIcon:SetSize(28, 28)
     appIcon:SetPoint("TOPLEFT", PAD + 8, -18)
@@ -144,7 +139,7 @@ local function createWindow()
     appName:SetPoint("LEFT", appIcon, "RIGHT", 16, 0)
     appName:SetText("Fika")
 
-    whatsNewRow = createPageRow(sidebar, "What's new", whatsNewPage)
+    whatsNewRow = createPageRow(sidebar, "What's new", whatsNewPage, 52)
     whatsNewRow:SetPoint("TOPLEFT", PAD, -64)
     whatsNewRow:SetPoint("TOPRIGHT", -PAD, -64)
     local glyph = Style.Glyph(whatsNewRow, "info", 16, "textDim")
@@ -168,7 +163,7 @@ local function createWindow()
     closeButton:SetPoint("TOPRIGHT", -18, -18)
 end
 
--- The sidebar from the addons' states: an addon that is off is gray, one whose switch differs from what is loaded shows
+-- The sidebar from the addons' states: an addon that is off has a dim name, one whose switch differs from what is loaded shows
 -- "Off after reload" (or On) instead of its pages, and Reload shows while any does.
 render = function()
     if not window then return end
@@ -186,10 +181,8 @@ render = function()
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", PAD, -y)
             row:SetPoint("TOPRIGHT", -PAD, -y)
-            row:SetHeight(52)
+            row:SetHeight(40)
             row.switch:SetOn(isOn)
-            row.icon:SetDesaturated(not isOn)
-            row.icon:SetAlpha(isOn and 1 or 0.6)
             Style.SetTextColor(row.name, isOn and "text" or "faint")
             if row.openButton then
                 row.openButton:SetShown(isLoaded and fika.OpenPlanner ~= nil)
@@ -197,19 +190,19 @@ render = function()
             else
                 row.name:SetPoint("RIGHT", row.switch, "LEFT", -10, 0)
             end
-            y = y + 52
+            y = y + 40
             if isChanged then
                 changes = changes + 1
                 row.pending:SetText(isOn and "On after reload" or "Off after reload")
                 row.pending:ClearAllPoints()
-                row.pending:SetPoint("TOPLEFT", PAD + 52, -y - 4)
+                row.pending:SetPoint("TOPLEFT", PAD + 24, -y - 4)
                 row.pending:Show()
                 y = y + 32
             elseif isLoaded then
                 for index, page in ipairs(pagesByFolder[row.addon.folder] or {}) do
                     local pageRow = row.pageRows[index]
                     if not pageRow then
-                        pageRow = createPageRow(row:GetParent(), page.name, page)
+                        pageRow = createPageRow(row:GetParent(), page.name, page, 24)
                         row.pageRows[index] = pageRow
                     end
                     pageRow.page = page
@@ -223,7 +216,7 @@ render = function()
                     pageRowCount = index
                 end
             end
-            y = y + 12
+            y = y + 16
         end
         for index = pageRowCount + 1, #row.pageRows do row.pageRows[index]:Hide() end
     end

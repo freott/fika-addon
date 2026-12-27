@@ -5,15 +5,15 @@
 local _, fika = ...
 Fika = fika
 
--- Our addons, in the order of the window's sidebar and the change log chips.
+-- Our addons, in the order of the window's sidebar and the change log chips. In here they go without "Fika".
 fika.addons = {
-    { folder = "ForeverPlanner", name = "Fika Planner", chip = "neutral" },
-    { folder = "ForeverHUD", name = "Fika HUD", chip = "vendor" },
-    { folder = "FikaQoL", name = "Fika QoL", chip = "disenchant" },
-    { folder = "AddonTweaks", name = "Fika Addon Tweaks", chip = "gold" },
+    { folder = "ForeverPlanner", name = "Planner", chip = "neutral" },
+    { folder = "ForeverHUD", name = "HUD", chip = "vendor" },
+    { folder = "FikaQoL", name = "QoL", chip = "disenchant" },
+    { folder = "AddonTweaks", name = "Addon Tweaks", chip = "gold" },
 }
--- The chip of each addon a change is in; EUI Tweaks is the old name of Fika HUD.
-fika.chipKinds = { Fika = "green", ["EUI Tweaks"] = "vendor", ["Fika Tweaks"] = "gold" }
+-- The chip of each addon a change is in.
+fika.chipKinds = { Fika = "green" }
 for _, addon in ipairs(fika.addons) do fika.chipKinds[addon.name] = addon.chip end
 
 -- True when the client hides any of these values from addons.
