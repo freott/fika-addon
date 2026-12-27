@@ -20,7 +20,7 @@ jobs:
       - name: Publish the zip
         run: |
           version=${GITHUB_REF_NAME#forever-planner-}
-          python3 -m zipfile -c Fika.zip ForeverPlanner ForeverHUD AddonTweaks Fika
+          python3 -m zipfile -c Fika.zip $(dirname */*.toc)
           # The old name: links already shared and update-addon.ps1 copies on players' PCs still download it.
           cp Fika.zip ForeverPlanner.zip
           git log -1 --format=%b > notes.md

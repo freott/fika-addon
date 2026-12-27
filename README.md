@@ -1,19 +1,19 @@
 # Fika
 
-Addons for WoW Forever: Fika Planner (`/fp`), Fika HUD, Fika Addon Tweaks and Fika. What they do and all commands: [ForeverPlanner/README.md](ForeverPlanner/README.md).
+Addons for WoW Forever: Fika Planner (`/fp`), Fika HUD, Fika QoL, Fika Addon Tweaks and Fika. The others need Fika. What they do and all commands: [ForeverPlanner/README.md](ForeverPlanner/README.md).
 
 ## Install
 
 1. Download **[Fika.zip](https://github.com/freott/fika-addon/releases/latest/download/Fika.zip)**. The link always gives the newest version.
 2. Close the game.
-3. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`. You now have the folders `ForeverPlanner`, `ForeverHUD`, `AddonTweaks` and `Fika` there.
+3. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`. You now have the folders `ForeverPlanner`, `ForeverHUD`, `FikaQoL`, `AddonTweaks` and `Fika` there.
 4. Start the game.
 
 [Auctionator](https://www.curseforge.com/wow/addons/auctionator) is needed for the Auction House buttons.
 
 ## Updates
 
-By hand: delete the four folders and install the new zip from the same link.
+By hand: delete those folders and install the new zip from the same link.
 
 Automatic:
 
