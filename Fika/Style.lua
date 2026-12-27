@@ -47,8 +47,9 @@ Style.color = {
 	sellAuction = { 0.047, 0.824, 0.624 }, -- #0CD29F
 	-- The V mark in the bags and on V items: bright, so it stands out on any item icon.
 	sellVendorMark = { 1.000, 0.651, 0.251 }, -- #FFA640
-	-- The tags of what stays in the bags: a consumable you use, and Keep.
+	-- The tags of what stays in the bags: a consumable you use, what a profession needs, and Keep.
 	tagConsumable = { 0.424, 0.722, 1.000 }, -- #6CB8FF
+	tagProfession = { 0.941, 0.839, 0.361 }, -- #F0D65C
 	tagKeep = { 0.835, 0.847, 0.871 }, -- #D5D8DE
 	-- The game's recipe skill-up colors.
 	orange = { 1.000, 0.502, 0.251 }, -- #FF8040

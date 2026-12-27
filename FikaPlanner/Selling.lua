@@ -871,7 +871,7 @@ local function rowState(itemID, bags, boundCount, source)
 	-- A set, an enchant or the gear plan (random-suffix gear) keeps it, before your own way: the bags' tag says why. A consumable keeps every copy
 	-- below (planned).
 	local reason = Planner.KeepReason(itemID)
-	local planReason = reason and reason.kind == "keep" and not reason.isOwn and reason.text or nil
+	local planReason = reason and Planner.IsKeptTag(reason.kind) and not reason.isOwn and Planner.KeptText(reason.kind, reason.text) or nil
 	-- Every copy soulbound and none listed: AH cannot take it, so the rest way (your AH does not hold).
 	local isAllBound = bags > 0 and boundCount >= bags and ahCount == 0
 	if isAllBound and ownWay == "ah" then ownWay = nil end
@@ -1091,7 +1091,7 @@ local function isQuestItem(itemID)
 end
 local function isBagSellItem(itemID)
 	local link = Planner.BagItemLink(itemID)
-	local tag = link and Planner.BagTag(link, Planner.SellingIsBound(itemID), isQuestItem(itemID))
+	local tag = link and Planner.SurplusTag(link, Planner.SellingIsBound(itemID), isQuestItem(itemID))
 	return tag == "ah" or tag == "noPrice" or tag == "de"
 end
 -- Sets an item in or out of the set; a change moves bagSellVersion, so a kept view is built again.

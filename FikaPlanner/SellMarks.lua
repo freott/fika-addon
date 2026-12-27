@@ -1,12 +1,12 @@
 -- One tag per bag item, always shown: "AH", "AH?" (no price yet), "V" or "DE" for what goes, a flask (a consumable you
--- use) or a lock (Keep) for what stays, two letters ("Be") for an equipment manager set. In EllesmereUI Bags
+-- use), a hammer (a profession needs it) or a lock (Keep) for what stays, two letters ("Be") for an equipment manager set. In EllesmereUI Bags
 -- (EUI_Bags.RegisterItemOverlayIcon) and Auctionator's Selling tab (AuctionatorGroupsViewItemMixin:SetItemInfo); either
 -- addon may be missing. Selling and the vendor list read the same answers. Rules: spec/auction.md.
 
 local _, Planner = ...
 local Style = Planner.Style
 
-local markColors = { ah = "sellAuction", noPrice = "sellAuction", vendor = "sellVendorMark", de = "sellDisenchant", use = "tagConsumable", keep = "tagKeep", set = "green" }
+local markColors = { ah = "sellAuction", noPrice = "sellAuction", vendor = "sellVendorMark", de = "sellDisenchant", use = "tagConsumable", profession = "tagProfession", keep = "tagKeep", set = "green" }
 
 -- Item id to the names of the equipment manager sets it is in, in the game's set order. Built again only after a set
 -- changed (Planner.equipmentSetsVersion, EQUIPMENT_SETS_CHANGED).
@@ -159,7 +159,7 @@ function Planner.CachedCarryRowsNow()
 end
 
 -- Why the logged-in character's plans keep an item, every copy of it: item id to { kind, text }. kind "use": a
--- consumable of its level range (Planner.KeptConsumableIDs); "keep": random-suffix gear of its current and later bands,
+-- consumable of its level range (Planner.KeptConsumableIDs); "profession": a reagent; "keep": random-suffix gear of its current and later bands,
 -- and the reagents (or kits) of its Gear enchant choices and Enchant shop picks. Other gear and what its professions need
 -- are a count (Planner.KeptCounts), here only the reagents of a route the Professions tab has not worked out yet.
 -- isUnlockable: Alt-click unlocks it (Planner.SetUnlocked).
@@ -259,7 +259,7 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 		local route = profession.routeKey and Planner.routes[profession.routeKey]
 		local stepIndex = route and not needsByRoute[route.name] and Planner.FindStepIndex(route, profession.rank)
 		if stepIndex then
-			local reason = { kind = "keep", text = profession.name .. " needs it", label = profession.name, isUnlockable = true }
+			local reason = { kind = "profession", text = profession.name .. " needs it", label = profession.name, isUnlockable = true }
 			for index = stepIndex, #route.steps do
 				for _, reagent in ipairs(route.steps[index].reagents) do needed[reagent.itemID] = reason end
 			end
@@ -294,6 +294,15 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 			plan.character and plan.character.professions or Planner.ReadProfessions())
 		for itemID in pairs(kept) do needed[itemID] = useReason end
 	end
+	-- A profession needs some of what an enchant or a class keeps: the hammer, and the hover names both.
+	local professionNeeds, professionNames = Planner.SellingProfessionNeeds()
+	for itemID, count in pairs(professionNeeds) do
+		local isForEnchant = needed[itemID] == enchantReason
+		if isForEnchant or not needed[itemID] and Planner.IsUnnamedReagent(itemID) then
+			needed[itemID] = { kind = "profession", label = professionNames[itemID], isUnlockable = true,
+				text = professionNames[itemID] .. " needs " .. count .. (isForEnchant and ", also for your enchants" or "") }
+		end
+	end
 	for itemID in pairs(Planner.UnlockedIDs()) do
 		if needed[itemID] and needed[itemID].isUnlockable then needed[itemID] = nil end
 	end
@@ -309,7 +318,7 @@ local function hiddenItemReasons()
 	return hiddenReasons
 end
 
--- Why no copy of an item is for sale: { kind = "keep" or "use", text, isOwn }, or nil. A reason in a set names the set.
+-- Why no copy of an item is for sale: { kind = "keep", "profession" or "use", text, isOwn }, or nil. A reason in a set names the set.
 local setReasons = {}
 local function keepReason(itemID)
 	local own = hiddenItemReasons()[itemID]
@@ -330,16 +339,16 @@ end
 
 local function isCarried(bag) return bag >= 0 and bag <= NUM_BAG_SLOTS + 1 end
 
--- Whether this stack stays for a plan. A soulbound copy stays first, then the smallest stacks, so of 6 and 20 with 6 needed
--- the 20 goes; a stack that holds more than what is still needed goes (its surplus is for sale). bag nil: the item as a
--- whole.
-local function isNeededStack(itemID, bag, slot)
+-- How much of this stack stays for a plan: "all", "part" (it holds more than what is still needed, the rest is for sale)
+-- or nil. A soulbound copy stays first, then the smallest stacks, so of 6 and 20 with 6 needed the 20 goes. bag nil: the
+-- item as a whole.
+local function neededPart(itemID, bag, slot)
 	local need = keptCounts[itemID]
-	if not need then return false end
+	if not need then return nil end
 	local count = Planner.CountBagItems()[itemID] or 0
-	if bag and not isCarried(bag) then return need > count end
-	if need >= count then return true end
-	if not bag then return false end
+	if bag and not isCarried(bag) then return need > count and "all" or nil end
+	if need >= count then return "all" end
+	if not bag then return "part" end
 	if not neededSlots then
 		neededSlots = {}
 		local stacks, counts, needs = {}, Planner.CountBagItems(), keptCounts
@@ -359,13 +368,11 @@ local function isNeededStack(itemID, bag, slot)
 		local left = {}
 		for _, stack in ipairs(stacks) do
 			local rest = left[stack.itemID] or needs[stack.itemID]
-			if stack.count <= rest then
-				neededSlots[stack.key], rest = true, rest - stack.count
-			end
-			left[stack.itemID] = rest
+			if rest > 0 then neededSlots[stack.key] = stack.count <= rest and "all" or "part" end
+			left[stack.itemID] = math.max(0, rest - stack.count)
 		end
 	end
-	return neededSlots[bag * 1000 + slot] == true
+	return neededSlots[bag * 1000 + slot]
 end
 
 local function foodKind(itemID)
@@ -470,16 +477,29 @@ function Planner.SellMark(itemLink, isBound, isQuestItem)
 	return sellMark(itemLink, itemID, isBound)
 end
 
--- The tag of a bag slot's copy: "ah", "noPrice", "vendor", "de", "use" (a consumable you use), "keep", or nil, then
--- SellMark's price and gain. Without bag and slot, of the item as a whole.
-function Planner.BagTag(itemLink, isBound, isQuestItem, bag, slot)
+-- The tag of a bag slot's copy: "ah", "noPrice", "vendor", "de", "use" (a consumable you use), "profession" (a
+-- profession needs it), "keep", or nil, then SellMark's price and gain. A stack a plan needs only part of stays: sold by
+-- hand it would all go. Without bag and slot, of the item as a whole.
+local function countedTag(itemID)
+	return Planner.SellingProfessionNeeds()[itemID] and "profession" or "keep"
+end
+local function tagOf(isSurplusForSale, itemLink, isBound, isQuestItem, bag, slot)
 	local itemID = tonumber(itemLink:match("item:(%d+)"))
 	if isQuestItem or not itemID then return nil end
 	syncCaches()
 	local reason = keepReason(itemID)
 	if reason then return reason.kind end
-	if isNeededStack(itemID, bag, slot) then return "keep" end
+	local part = neededPart(itemID, bag, slot)
+	if part == "all" or part and not isSurplusForSale then return countedTag(itemID) end
 	return sellMark(itemLink, itemID, isBound)
+end
+function Planner.BagTag(itemLink, isBound, isQuestItem, bag, slot)
+	return tagOf(false, itemLink, isBound, isQuestItem, bag, slot)
+end
+-- The same, but a stack a plan needs part of has the tag of its surplus: for what sells by count (Selling, the vendor
+-- window) and so leaves the needed copies.
+function Planner.SurplusTag(itemLink, isBound, isQuestItem, bag, slot)
+	return tagOf(true, itemLink, isBound, isQuestItem, bag, slot)
 end
 
 local tagLabels = { ah = "AH", noPrice = "AH?", vendor = "V", de = "DE" }
@@ -487,7 +507,16 @@ local tagLabels = { ah = "AH", noPrice = "AH?", vendor = "V", de = "DE" }
 function Planner.TagColorName(kind)
 	return markColors[kind]
 end
-local tagGlyphs = { use = "flask", keep = "lock" }
+local tagGlyphs = { use = "flask", profession = "mallet", keep = "lock" }
+-- The tags of what a plan or you keep: never for sale, and Alt-click unlocks it.
+local keptKinds = { profession = true, keep = true }
+function Planner.IsKeptTag(kind)
+	return keptKinds[kind] == true
+end
+-- Why a copy stays, for its hover: "Tailoring needs 6", "Keep: for your enchants".
+function Planner.KeptText(kind, text)
+	return kind == "keep" and "Keep: " .. text or text
+end
 
 ----------------------------------------------------------------------------------------------------
 -- The marks. Painted buttons are kept with their item, so a refresh repaints only them, not the whole bag.
@@ -632,10 +661,11 @@ local function vendorToggle(kind, itemID, itemLink, isBound)
 end
 local vendorHints = { set = "Alt-right-click: sell to a vendor", undo = "Alt-right-click: undo vendor" }
 
--- What a tag means for this copy, in a line, and what Alt-click and Alt-right-click do with it: "Keep: Cooking needs 3", "Consumable: 9 of
+-- What a tag means for this copy, in a line, and what Alt-click and Alt-right-click do with it: "Cooking needs 3", "Consumable: 9 of
 -- 10", "AH pays 0.33g for 7, a vendor 0.0007g". nil without a tag.
-function Planner.TagTexts(itemLink, isBound, isQuestItem, bag, slot)
-	local kind = Planner.BagTag(itemLink, isBound, isQuestItem, bag, slot)
+-- isSurplus: of the copies for sale (Planner.SurplusTag).
+function Planner.TagTexts(itemLink, isBound, isQuestItem, bag, slot, isSurplus)
+	local kind = tagOf(isSurplus, itemLink, isBound, isQuestItem, bag, slot)
 	if not kind then return nil end
 	local itemID = tonumber(itemLink:match("item:(%d+)"))
 	local reason = Planner.KeepReason(itemID)
@@ -643,10 +673,13 @@ function Planner.TagTexts(itemLink, isBound, isQuestItem, bag, slot)
 		local row = Planner.CarryRowOf(itemID)
 		return kind, "Consumable: " .. (row and (row.have .. " of " .. row.need) or reason.text)
 	end
-	if reason then return kind, "Keep: " .. reason.text, (reason.isOwn or reason.isUnlockable) and "Alt-click: unlock" or nil end
+	if reason then return kind, Planner.KeptText(kind, reason.text), (reason.isOwn or reason.isUnlockable) and "Alt-click: unlock" or nil end
 	local needs, needNames = Planner.KeptCounts()
 	local needText = needs[itemID] and (needNames[itemID] .. " needs " .. needs[itemID])
-	if kind == "keep" then return kind, "Keep: " .. needText, "Alt-click: unlock" end
+	if keptKinds[kind] then
+		local spare = neededPart(itemID, bag, slot) == "part" and ". " .. (Planner.CountBagItems()[itemID] - needs[itemID]) .. " to spare" or ""
+		return kind, Planner.KeptText(kind, needText .. spare), "Alt-click: unlock"
+	end
 	local copyName = Planner.IsSuffixLink(itemLink, itemID) and Planner.LinkName(itemLink) or nil
 	local _, auctionNet, restValue, restWay, count = Planner.BagSellWay(itemID, copyName)
 	local vendorPrice = Planner.VendorSellPrice(itemID)
@@ -685,7 +718,7 @@ local function addTagLine(tooltip)
 	if vendorHint and painted.bag then tooltip:AddLine(vendorHint, dim[1], dim[2], dim[3]) end
 end
 
--- Alt-click on a bag slot: a lock unlocks, a sell tag locks (Keep, or the plan's lock again on an unlocked item). A
+-- Alt-click on a bag slot: a lock or a hammer unlocks, a sell tag locks (Keep, or the plan's lock again on an unlocked item). A
 -- consumable, an item in a set, a quest item and one with no tag do nothing. Alt-right-click
 -- makes a sell tag V and back (vendorToggle). With Alt held the game's own right-click does nothing.
 function onSlotClick(button, mouseButton)
@@ -706,9 +739,9 @@ function onSlotClick(button, mouseButton)
 		Planner.SetSellingWay(itemID, toggle == "set" and "vendor" or nil)
 	elseif kind == "keep" and reason and reason.isOwn then
 		Planner.SetKept(itemID, false)
-	elseif kind == "keep" and (not reason or reason.isUnlockable) then
+	elseif keptKinds[kind] and (not reason or reason.isUnlockable) then
 		Planner.SetUnlocked(itemID, true)
-	elseif kind == "keep" or kind == "use" then
+	elseif keptKinds[kind] or kind == "use" then
 		return
 	elseif Planner.UnlockedIDs()[itemID] then
 		Planner.SetUnlocked(itemID, false)
@@ -776,10 +809,10 @@ end
 -- { info, gain } per bag item to sell at the AH, most gold first, the total gain and the keys in order. Kept until the
 -- marks or Auctionator's bag items change, or while changed prices still give the same gain.
 local cachedEntries = {}
--- Not an item a plan keeps some of: Auctionator would post those copies too.
+-- Not an item a plan keeps some of (its tag is the plan's): Auctionator would post those copies too.
 local function auctionGain(info)
 	local kind, _, gain = Planner.BagTag(info.itemLink, false, false)
-	if kind ~= "ah" or Planner.KeptCounts()[info.itemID] then return nil end
+	if kind ~= "ah" then return nil end
 	return kind, gain
 end
 local function isSameEntries(view, rawItems)
@@ -901,11 +934,10 @@ function Planner.SellMarksKeepChanged()
 	Planner.keepVersion = Planner.keepVersion + 1
 end
 
--- The bag stacks with a V (Planner.BagTag), gray ones too, one entry per item, a random-suffix copy its own: { key,
+-- The bag stacks that go to a vendor (Planner.SurplusTag), gray ones too, one entry per item, a random-suffix copy its own: { key,
 -- itemID, link, quality, count, copper, isGear (green or better armor or weapon), slots = { { bag, slot } } (soulbound
--- ones first) }, most gold first. count
--- leaves what a plan still needs: a stack that holds more than that has the V of its surplus. Read once per mark
--- version.
+-- ones first, the stack to split last) }, most gold first. count leaves what a plan still needs: of a stack that holds more
+-- than that only the surplus. Read once per mark version.
 local vendorCache = {}
 function Planner.VendorItems()
 	syncCaches()
@@ -915,7 +947,7 @@ function Planner.VendorItems()
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			if info and info.hyperlink
-				and Planner.BagTag(info.hyperlink, info.isBound, C_Container.GetContainerItemQuestInfo(bag, slot).isQuestItem, bag, slot) == "vendor" then
+				and Planner.SurplusTag(info.hyperlink, info.isBound, C_Container.GetContainerItemQuestInfo(bag, slot).isQuestItem, bag, slot) == "vendor" then
 				local isSuffix = Planner.IsSuffixLink(info.hyperlink, info.itemID)
 				local key = isSuffix and (info.itemID .. ":" .. Planner.LinkName(info.hyperlink)) or info.itemID
 				local item = byKey[key]
@@ -932,7 +964,7 @@ function Planner.VendorItems()
 					byKey[key] = item
 				end
 				item.count = item.count + (info.stackCount or 1)
-				item.slots[#item.slots + 1] = { bag = bag, slot = slot, isBound = info.isBound == true }
+				item.slots[#item.slots + 1] = { bag = bag, slot = slot, isBound = info.isBound == true, isPart = neededPart(info.itemID, bag, slot) == "part" }
 			end
 		end
 	end
@@ -942,6 +974,8 @@ function Planner.VendorItems()
 		item.copper = item.count * item.price
 		if item.count > 0 and item.price > 0 then
 			table.sort(item.slots, function(first, second)
+				-- The stack a plan needs part of is the one that is split: last.
+				if first.isPart ~= second.isPart then return second.isPart end
 				if first.isBound ~= second.isBound then return first.isBound end
 				if first.bag ~= second.bag then return first.bag < second.bag end
 				return first.slot < second.slot
@@ -964,7 +998,7 @@ end
 -- cut, vendor, disenchant), label, labelColor }; a random-suffix copy is its own item. A stack a plan needs part of
 -- sells its surplus and keeps the rest. Read once per mark version; the same view while nothing shown changed.
 local bagsViewGroups = { "ah", "vendor", "de", "use", "keep" }
-local bagsViewGroupOf = { ah = "ah", noPrice = "ah", vendor = "vendor", de = "de", use = "use", keep = "keep" }
+local bagsViewGroupOf = { ah = "ah", noPrice = "ah", vendor = "vendor", de = "de", use = "use", profession = "keep", keep = "keep" }
 local bagsViewCache = {}
 function Planner.BagsView()
 	syncCaches()
@@ -974,7 +1008,9 @@ function Planner.BagsView()
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			local isQuestItem = info and C_Container.GetContainerItemQuestInfo(bag, slot).isQuestItem
-			local tag = info and info.hyperlink and Planner.BagTag(info.hyperlink, info.isBound, isQuestItem, bag, slot)
+			local tag = info and info.hyperlink and (Planner.SurplusTag(info.hyperlink, info.isBound, isQuestItem, bag, slot)
+				-- Nobody buys the surplus: the whole stack stays.
+				or Planner.BagTag(info.hyperlink, info.isBound, isQuestItem, bag, slot))
 			local group = tag and bagsViewGroupOf[tag]
 			if group then
 				local isSuffix = Planner.IsSuffixLink(info.hyperlink, info.itemID)
@@ -1007,9 +1043,10 @@ function Planner.BagsView()
 		item.count = math.min(item.count, total - split.need)
 		if item.count <= 0 then split.items[split.itemKey] = nil end
 		byGroup.keep = byGroup.keep or {}
-		local kept = byGroup.keep[split.itemKey] or { key = "keep:" .. split.itemKey, itemKey = split.itemKey, itemID = item.itemID, link = item.link, quality = item.quality, tag = "keep" }
+		local kept = byGroup.keep[split.itemKey] or { key = "keep:" .. split.itemKey, itemKey = split.itemKey, itemID = item.itemID, link = item.link, quality = item.quality,
+			tag = countedTag(item.itemID) }
 		kept.count = math.min(split.need, total)
-		kept.whyText = "Keep: " .. needNames[item.itemID] .. " needs " .. split.need
+		kept.whyText = Planner.KeptText(kept.tag, needNames[item.itemID] .. " needs " .. split.need)
 		byGroup.keep[split.itemKey] = kept
 	end
 	local view, parts = { groups = {} }, {}
@@ -1018,7 +1055,7 @@ function Planner.BagsView()
 		for _, item in pairs(byGroup[group] or {}) do
 			item.name = Planner.LinkName(item.link) or ""
 			if group == "ah" then
-				local _, auctionPrice = Planner.BagTag(item.link, item.isBound, false)
+				local _, auctionPrice = Planner.SurplusTag(item.link, item.isBound, false)
 				item.copper = auctionPrice and math.floor(auctionPrice * (1 - Planner.auctionCut) * item.count + 0.5)
 			elseif group == "vendor" then
 				local sellPrice = select(11, C_Item.GetItemInfo(item.itemID))

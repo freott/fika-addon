@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.296.0", date = "2026-12-27", entries = {
+		{ title = "Profession hammer tag", author = "Fredrik", text = "What a profession needs has a yellow hammer in your bags, also on stacks with a few to spare.", addons = { "Planner", "Fika" } },
+	} },
 	{ version = "3.295.0", date = "2026-12-27", entries = {
 		{ title = "New addon folder names", author = "Fredrik", text = "The addon folders now start with Fika and your settings come along. Restart the game after this update. An addon you had switched off is on again: switch it off once more in the Fika window.", addons = { "Planner", "HUD", "Addon Tweaks", "Fika" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.281.0", date = "2026-12-26", entries = {
 		{ title = "Alt-right-click vendor", author = "Fredrik", text = "Alt-right-click an item in your bags to sell it to a vendor, and again to undo it, without opening the Selling tab.", addons = { "Planner" } },
-	} },
-	{ version = "3.280.0", date = "2026-12-26", entries = {
-		{ title = "One AH list", author = "Fredrik", text = "Selling shows every AH item from your bags in one list, and a new Bags view shows every bag item by its tag.", addons = { "Planner" } },
 	} },
 }

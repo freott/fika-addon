@@ -1670,7 +1670,7 @@ function Planner.ItemBagSlot(itemID)
 		found = false
 		for _, slot in ipairs(bagSlots({ [itemID] = true })) do
 			if (not found or (slot.isBound and not found.isBound))
-				and Planner.BagTag(slot.link, slot.isBound, false, slot.bag, slot.slot) ~= "keep" then
+				and not Planner.IsKeptTag((Planner.BagTag(slot.link, slot.isBound, false, slot.bag, slot.slot))) then
 				found = slot
 			end
 		end

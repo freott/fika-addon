@@ -237,7 +237,7 @@ local function showRowTooltip(frame, row)
 	if not blocker and row.rowAction == "check" then add("Not checked this visit: a click gets its price now", "text") end
 	if not blocker and row.rowAction == "price" then add("None listed and no known price: set your own", "text") end
 	if row.consumable then add(Planner.SellWhyText(row.consumable)) end
-	if row.planReason then add("Keep: " .. row.planReason) end
+	if row.planReason then add(row.planReason) end
 	if row.carryKeep > 0 then add(row.carryKeep .. " stay in your bags: in your consumables") end
 	if row.planKeep > 0 then add(row.planKeep .. (row.planKeep == 1 and " stays" or " stay") .. " in your bags for your " .. row.planName) end
 	if isLossAtAuction(row) then
@@ -333,8 +333,8 @@ local glowWindowSeconds = 10
 -- card says why and changes its way. Right-click searches AH.
 -- Why a Bags view item has its tag: its kind and the tag's hover line, of a stack with that tag.
 local function bagItemWhy(item)
-	if item.whyText then return "keep", item.whyText end
-	return Planner.TagTexts(item.link, item.isBound, false, item.bag, item.slot)
+	if item.whyText then return item.tag, item.whyText end
+	return Planner.TagTexts(item.link, item.isBound, false, item.bag, item.slot, true)
 end
 
 local function buildBagsView(list, actions, measures, topY)
@@ -463,7 +463,7 @@ end
 
 -- The picked bag item in the Bags view: why it has its tag, and SELL AT to change it (Planner.SetSellingWay).
 local bagWays = { "ah", "vendor", "de", "keep" }
-local bagWayOfTag = { ah = 1, noPrice = 1, vendor = 2, de = 3, use = 4, keep = 4 }
+local bagWayOfTag = { ah = 1, noPrice = 1, vendor = 2, de = 3, use = 4, profession = 4, keep = 4 }
 local function buildBagDetail(card, measures)
 	local panel = CreateFrame("Frame", nil, card)
 	panel:SetPoint("TOPLEFT", 16, -16)
@@ -518,7 +518,7 @@ local function buildBagDetail(card, measures)
 		panel.waySwitch:SetWidth(width)
 		-- What a plan, a profession or your consumables keep has no other way; Alt-click on it in the bags unlocks it.
 		local reason = Planner.KeepReason(itemID)
-		local keptText = reason and not reason.isOwn and ("Keep: " .. reason.text) or (kind == "keep" and not reason) and text or nil
+		local keptText = reason and not reason.isOwn and Planner.KeptText(reason.kind, reason.text) or (Planner.IsKeptTag(kind) and not reason) and text or nil
 		local isAllBound = Planner.SellingIsBound(itemID)
 		local disenchantOff = not select(2, Planner.DisenchantValue(itemID)) and "Cannot be disenchanted"
 			or not Planner.IsDisenchantCounted() and "Count disenchanting is off in the Professions settings"
@@ -1742,7 +1742,7 @@ local function buildDetail(card, measures)
 		panel.wayReset:ClearAllPoints()
 		panel.wayReset:SetPoint("RIGHT", panel.wayCaption, "LEFT", width, 0)
 		-- What a plan keeps has no other way.
-		local keptText = row.planReason and ("Keep: " .. row.planReason) or nil
+		local keptText = row.planReason
 		panel.waySwitch:SetOff(1, keptText or row.isAllBound and "Soulbound: cannot be sold at AH" or nil)
 		panel.waySwitch:SetOff(2, keptText)
 		panel.waySwitch:SetOff(3, keptText or disenchantOffReason(row))
@@ -2085,15 +2085,15 @@ end
 -- drop does. The zone takes the mouse only then, so everything under it stays clickable. A dropped item goes to AH
 -- (your own way, Planner.SetSellingWay) and is picked.
 ----------------------------------------------------------------------------------------------------
--- Why a drop does nothing: "Already in Selling", "Soulbound" or what keeps it ("Keep: Gear plan needs 1", "Keep: Cooking
+-- Why a drop does nothing: "Already in Selling", "Soulbound" or what keeps it ("Keep: Gear plan needs 1", "Cooking
 -- needs 5"); nil when it goes.
 local function dropOffText(itemID)
 	if Planner.SellingHasRow(itemID) then return "Already in Selling" end
 	if Planner.SellingIsBound(itemID) then return "Soulbound" end
 	local reason = Planner.KeepReason(itemID)
-	if reason and not reason.isOwn then return "Keep: " .. reason.text end
+	if reason and not reason.isOwn then return Planner.KeptText(reason.kind, reason.text) end
 	local needs, needNames = Planner.KeptCounts()
-	if (needs[itemID] or 0) >= (Planner.CountBagItems()[itemID] or 0) and needs[itemID] then return "Keep: " .. needNames[itemID] .. " needs " .. needs[itemID] end
+	if (needs[itemID] or 0) >= (Planner.CountBagItems()[itemID] or 0) and needs[itemID] then return Planner.KeptText(Planner.SellingProfessionNeeds()[itemID] and "profession" or "keep", needNames[itemID] .. " needs " .. needs[itemID]) end
 end
 
 local function buildDropZone(panel, actions)
