@@ -6,6 +6,9 @@ local Style = fika.Style
 local WIDTH, HEIGHT, SIDEBAR, PAD, PAGE_ROW = 1000, 700, 280, 16, 36
 
 local window, pageArea, closeButton, whatsNewRow, reloadButton, divider, showAtLogin
+-- The last version seen before What's new showed in this opening of the window; nil until it shows. The versions after
+-- it stay marked new until the window closes: drawing the page again changes nothing.
+local seenBefore
 local addonRows = {}
 -- Folder to its pages, in the order they came: { name, frame }.
 local pagesByFolder = {}
@@ -108,6 +111,8 @@ local function createWindow()
         self:StopMovingOrSizing()
         Style.SnapWindow(self, true)
     end)
+    -- Alt-Z also fires OnHide, with the window still shown: only a close ends the opening.
+    window:SetScript("OnHide", function(self) if not self:IsShown() then seenBefore = nil end end)
     -- Escape closes it.
     tinsert(UISpecialFrames, "FikaWindow")
     window:Hide()
@@ -247,20 +252,24 @@ whatsNewPage = { name = "What's new", frame = Style.SettingsPage("What's new", f
         if width < 100 then return end
         showAtLogin:SetSize(width, showAtLogin:Measure(width))
         showAtLogin:SetChecked(FikaDB.showWhatsNewOnUpdate)
-        local seenBefore = FikaDB.lastSeenVersion
         local notes = fika.patchNotes or {}
+        if not seenBefore then
+            seenBefore = FikaDB.lastSeenVersion
+            self.area:ScrollToTop()
+        end
         self.cards:SetSize(width, 1)
         local height = fika.RenderReleaseCards(self.cards, whatsNewPools, notes, seenBefore, width)
         self.area:SetContentHeight(52 + height)
-        -- Showing them marks them seen; the NEW chips stay for this show.
+        -- Showing them marks them seen.
         if notes[1] then FikaDB.lastSeenVersion = notes[1].version end
         fika.NotifySeenChanged()
         render()
     end
 end) }
+pagesByFolder.Fika = { whatsNewPage }
 
--- /fika and the Open Fika button. folder and pageName open that page; without them the page shown last, or What's new
--- while it has unread notes, else the first page of the first addon.
+-- /fika and the Open Fika button. folder and pageName open that page; without them What's new while it has
+-- unread notes, else the page shown last, else the first page of the first addon.
 function fika.OpenWindow(folder, pageName)
     if not window then createWindow() end
     local page = shownPage
@@ -285,6 +294,8 @@ function fika.OpenWindow(folder, pageName)
         window:ClearAllPoints()
         window:SetPoint("CENTER")
     end
+    -- The login popup stands on top of the window and shows the same notes.
+    if FikaWhatsNew then FikaWhatsNew:Hide() end
     window:Show()
     Style.SnapWindow(window, true)
     showPage(page or whatsNewPage)
@@ -292,6 +303,11 @@ end
 
 function fika.ToggleWindow()
     if window and window:IsShown() then window:Hide() else fika.OpenWindow() end
+end
+
+-- The mug in Fika Planner's title bar: closes the window only when What's new shows, else goes there.
+function fika.ToggleWhatsNew()
+    if window and window:IsShown() and shownPage == whatsNewPage then window:Hide() else fika.OpenWindow("Fika", whatsNewPage.name) end
 end
 
 function fika.CloseWindow()

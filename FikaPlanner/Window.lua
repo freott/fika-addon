@@ -724,18 +724,19 @@ local function createMainFrame()
 	end)
 	toolsButton:SetPoint("RIGHT", settingsButton, "LEFT", -4, 0)
 	Style.SetTooltip(toolsButton, function() return "Tools" end)
-	-- What's new is Fika's (the release notes of all our addons). A gold dot while the newest are unread.
-	local whatsNewButton = Style.GlyphButton(mainFrame, "info", Fika.ToggleWhatsNew)
-	whatsNewButton:SetPoint("RIGHT", toolsButton, "LEFT", -4, 0)
-	Style.SetTooltip(whatsNewButton, function() return "What's new", "The changes in the last versions and who made them." end)
-	local unreadDot = CreateFrame("Frame", nil, whatsNewButton)
+	-- The Fika window on What's new. A gold dot while the newest release notes are unread.
+	local fikaButton = Style.GlyphButton(mainFrame, "mug", Fika.ToggleWhatsNew)
+	fikaButton:SetPoint("RIGHT", toolsButton, "LEFT", -4, 0)
+	Style.SetTooltip(fikaButton, function() return "Fika", "What's new, addons and settings" end)
+	mainFrame.fikaButton = fikaButton
+	local unreadDot = CreateFrame("Frame", nil, fikaButton)
 	unreadDot:SetSize(8, 8)
-	unreadDot:SetPoint("TOPRIGHT", -4, -4)
+	unreadDot:SetPoint("TOPRIGHT", -1, -1)
 	Style.Pill(unreadDot, 8, "gold", 1, "OVERLAY")
 	mainFrame.unreadDot = unreadDot
 	Fika.OnSeenChanged(Planner.RefreshWhatsNewDot)
 	Planner.RefreshWhatsNewDot()
-	scaleSlider = createScaleControl(whatsNewButton)
+	scaleSlider = createScaleControl(fikaButton)
 
 	createHeader()
 	local function createTabSegment(order)
@@ -895,7 +896,7 @@ function Planner.ToggleCharacters()
 	end
 end
 
--- The gold dot on the title bar's info button, while the newest release notes are unread.
+-- The gold dot on the title bar's mug, while the newest release notes are unread.
 function Planner.RefreshWhatsNewDot()
 	if mainFrame and mainFrame.unreadDot then mainFrame.unreadDot:SetShown(Fika.HasUnreadPatchNotes()) end
 end

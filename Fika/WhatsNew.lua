@@ -1,5 +1,5 @@
--- What's new: the release notes of the last versions (Data/PatchNotes.lua). Fika Planner's info button and the
--- settings page open them all; after an update the popup shows the new ones at login, unless the player turned it off
+-- What's new: the release notes of the last versions (Data/PatchNotes.lua). The Fika window's page (Window.lua) shows
+-- them all; after an update the popup here shows the new ones at login, unless the player turned it off
 -- (FikaDB.showWhatsNewOnUpdate). What was seen is account-wide (FikaDB.lastSeenVersion).
 local _, fika = ...
 local Style = fika.Style
@@ -40,18 +40,36 @@ local function take(pools, kind, create)
     return item
 end
 
--- Each release as a card in content, cardWidth wide; newSince: the last version seen before this show, for the NEW
--- chips, false for none. Returns the height of the cards.
+-- Each release as a card in content, cardWidth wide. newSince: the last version seen before this show. The releases
+-- after it have a gold frame under "2 NEW", the others follow under "EARLIER"; false marks none. Returns the height.
 function fika.RenderReleaseCards(content, pools, releases, newSince, cardWidth)
     for _, pool in pairs(pools) do
         for index = 1, pool.used do pool[index]:Hide() end
         pool.used = 0
     end
     local textWidth = cardWidth - 2 * gap
+    local newCount = 0
+    for _, release in ipairs(releases) do
+        if newSince ~= false and fika.IsNewerVersion(release.version, newSince) then newCount = newCount + 1 end
+    end
     local y = 0
+    local function placeCaption(kind, text, colorName)
+        local caption = take(pools, kind, function() return Style.Caption(content, text, colorName) end)
+        caption:SetText(text)
+        caption:SetPoint("TOPLEFT", 0, y)
+        y = y - 18 - 8
+    end
+    if newCount > 0 then placeCaption("newCaption", newCount .. " NEW", "gold") end
     for releaseIndex, release in ipairs(releases) do
-        if releaseIndex > 1 then y = y - gap end
+        if newCount > 0 and releaseIndex == newCount + 1 then
+            y = y - 24
+            placeCaption("earlierCaption", "EARLIER", "faint")
+        elseif releaseIndex > 1 then
+            y = y - gap
+        end
+        local isNew = releaseIndex <= newCount
         local card = take(pools, "card", function() return Style.Card(content) end)
+        card.border:SetColor(isNew and "gold" or "white", isNew and 0.55 or 0.10)
         card:SetPoint("TOPLEFT", 0, y)
         card:SetWidth(cardWidth)
         local function place(kind, create, point, x, cardY)
@@ -62,15 +80,6 @@ function fika.RenderReleaseCards(content, pools, releases, newSince, cardWidth)
         end
         local version = place("version", function() return Style.Text(content, 18, "title", true) end, "TOPLEFT", gap, -gap)
         version:SetText(release.version)
-        if newSince ~= false and fika.IsNewerVersion(release.version, newSince) then
-            local chip = take(pools, "newChip", function()
-                local newChip = Style.Chip(content, nil, 20)
-                newChip:Set("gold", "NEW")
-                return newChip
-            end)
-            chip:SetParent(card)
-            chip:SetPoint("LEFT", version, "RIGHT", 10, 0)
-        end
         local date = place("date", function() return Style.Text(content, 14, "textDim") end, "TOPRIGHT", -gap, -gap - 2)
         date:SetText(dayText(release.date))
         local cardY = -gap - 24 - 12
@@ -116,8 +125,9 @@ function fika.RenderReleaseCards(content, pools, releases, newSince, cardWidth)
 end
 
 local popupPools = {}
-local function render(releases, newSince)
-    local contentHeight = fika.RenderReleaseCards(popup.scroll.content, popupPools, releases, newSince, width - 2 * gap - 14)
+local function render(releases)
+    -- Every version in the popup is new, so none is marked.
+    local contentHeight = fika.RenderReleaseCards(popup.scroll.content, popupPools, releases, false, width - 2 * gap - 14)
     popup:SetHeight(math.min(maxHeight, titleHeight + gap + contentHeight + gap + footerHeight))
     popup.scroll:SetContentHeight(contentHeight)
     popup.scroll:ScrollToTop()
@@ -172,8 +182,7 @@ local function createPopup()
     local label = Style.Text(popup, 16, "text")
     label:SetPoint("LEFT", popup.showAtLogin, "RIGHT", 10, 0)
     label:SetText("Show at login after an update")
-    popup.closeFooter = Style.Button(popup, "Got it", "flat", function() popup:Hide() end, nil, 40)
-    popup.closeFooter:SetPoint("BOTTOMRIGHT", -gap, 12)
+    Style.Button(popup, "Got it", "flat", function() popup:Hide() end, nil, 40):SetPoint("BOTTOMRIGHT", -gap, 12)
 end
 
 function fika.SetShowWhatsNewOnUpdate(isOn)
@@ -182,37 +191,26 @@ function fika.SetShowWhatsNewOnUpdate(isOn)
     if fika.RefreshWindow then fika.RefreshWindow() end
 end
 
--- isUpdate: the popup at login, with only the versions the player has not seen. Otherwise every version, the unseen
--- ones marked NEW. Both mark them all as seen.
-function fika.ShowWhatsNew(isUpdate)
+-- The popup at login, with only the versions the player has not seen. It marks them all as seen.
+function fika.ShowWhatsNew()
     local notes = fika.patchNotes or {}
-    if not popup then createPopup() end
-    local seenBefore = FikaDB.lastSeenVersion
-    local releases = notes
-    if isUpdate then
-        releases = {}
-        for _, release in ipairs(notes) do
-            if fika.IsNewerVersion(release.version, seenBefore) then releases[#releases + 1] = release end
-        end
+    local releases = {}
+    for _, release in ipairs(notes) do
+        if fika.IsNewerVersion(release.version, FikaDB.lastSeenVersion) then releases[#releases + 1] = release end
     end
     -- No notes to show: no popup, and nothing is marked seen.
     if #releases == 0 then return end
-    if notes[1] then FikaDB.lastSeenVersion = notes[1].version end
+    if not popup then createPopup() end
+    FikaDB.lastSeenVersion = notes[1].version
     popup.showAtLogin:SetChecked(FikaDB.showWhatsNewOnUpdate)
-    popup.closeFooter:SetLabel(isUpdate and "Got it" or "Close")
-    -- The login popup marks nothing NEW: everything on it is.
     -- The planner's scale, so the popup matches its window; the corner sits on a whole pixel.
     popup:SetScale(Style.PixelScale() * Style.WindowScale())
     popup:ClearAllPoints()
     popup:SetPoint("TOP", UIParent, "TOP", 0, -120 / popup:GetScale())
-    render(releases, not isUpdate and seenBefore)
+    render(releases)
     popup:Show()
     Style.SnapWindow(popup, true)
     fika.NotifySeenChanged()
-end
-
-function fika.ToggleWhatsNew()
-    if popup and popup:IsShown() then popup:Hide() else fika.ShowWhatsNew(false) end
 end
 
 function fika.IsWhatsNewShown() return popup ~= nil and popup:IsShown() end

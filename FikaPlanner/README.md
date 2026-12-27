@@ -82,7 +82,7 @@ Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides 
 
 ## Fika
 
-What's new in all our addons: a popup at login after an update, and the info button in the planner's title bar. The Fika window (`/fika`, or Open Fika in Options > AddOns > Fika) holds every setting of the Fika addons and turns each addon on or off (after a reload). The others need it on. [How it works](../spec/fika.md)
+What's new in all our addons: a popup at login after an update, and the mug in the planner's title bar, which opens the Fika window. That window (`/fika`, or Open Fika in Options > AddOns > Fika) holds every setting of the Fika addons and turns each addon on or off (after a reload). The others need it on. [How it works](../spec/fika.md)
 
 ## Font
 

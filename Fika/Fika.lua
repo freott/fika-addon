@@ -71,13 +71,13 @@ function fika.IsNewerVersion(a, b)
     return false
 end
 
--- True when the newest release notes are newer than the ones the player saw: the gold dot on the planner's info button.
+-- True when the newest release notes are newer than the ones the player saw: the gold dot on the planner's mug.
 function fika.HasUnreadPatchNotes()
     local newest = fika.patchNotes and fika.patchNotes[1]
     return newest ~= nil and FikaDB ~= nil and fika.IsNewerVersion(newest.version, FikaDB.lastSeenVersion)
 end
 
--- Fika Planner's info button listens here to show or hide its dot.
+-- Fika Planner's mug listens here to show or hide its dot.
 local seenListeners = {}
 function fika.OnSeenChanged(listener) seenListeners[#seenListeners + 1] = listener end
 function fika.NotifySeenChanged()
@@ -111,7 +111,7 @@ function fika.CheckWhatsNew()
         fika.events:RegisterEvent("PLAYER_REGEN_ENABLED")
         return
     end
-    fika.ShowWhatsNew(true)
+    fika.ShowWhatsNew()
 end
 
 local isWhatsNewChecked = false
@@ -134,7 +134,7 @@ events:SetScript("OnEvent", function(_, event)
         events:UnregisterEvent("PLAYER_REGEN_ENABLED")
         if not isPopupWaiting then return end
         isPopupWaiting = false
-        if fika.HasUnreadPatchNotes() then fika.ShowWhatsNew(true) end
+        if fika.HasUnreadPatchNotes() then fika.ShowWhatsNew() end
     end
 end)
 

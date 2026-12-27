@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.298.0", date = "2026-12-27", entries = {
+		{ title = "Fika mug button", author = "Fredrik", text = "Restart the game after this update. The mug in the title bar opens the Fika window on What's new, where the versions you have not read have a gold frame.", addons = { "Planner", "Fika" } },
+	} },
 	{ version = "3.297.0", date = "2026-12-27", entries = {
 		{ title = "Override keeps posting", author = "Fredrik", text = "Override post count posts its full count on every click, items with enough at AH move to ON AH, and Bags and On AH have their own columns.", addons = { "Planner" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.282.1", date = "2026-12-26", entries = {
 		{ title = "Unlock hidden items", author = "Fredrik", text = "Items hidden in Auctionator no longer get a lock in your bags: they have a normal tag and Alt-click works on them.", addons = { "Planner" } },
-	} },
-	{ version = "3.282.0", date = "2026-12-26", entries = {
-		{ title = "Restock at vendors", author = "Fredrik", text = "At a vendor the mini planner lists the consumables you are short of next to your profession reagents and buys them with one click.", addons = { "Planner" } },
 	} },
 }
