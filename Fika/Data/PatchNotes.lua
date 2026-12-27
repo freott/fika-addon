@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.286.2", date = "2026-12-27", entries = {
+		{ title = "Rogue raid items", author = "Fredrik", text = "Rogues at 60 get Elemental Sharpening Stone, Goblin Sapper Charge, Dense Dynamite and Winterfall Firewater as suggestions under Add, and gloves now suggest +10 Agility.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.286.1", date = "2026-12-27", entries = {
 		{ title = "Craft profit matches", author = "Fredrik", text = "Craft cost and Craft profit on item tooltips use the AH price now, so they match Trends after a scan.", addons = { "Fika Planner" } },
 	} },
@@ -95,10 +98,5 @@ fika.patchNotes = {
 	{ version = "3.266.1", date = "2026-12-24", entries = {
 		{ title = "Create Auction works again", author = "Fredrik", text = "The planner's own price searches on Consumables now wait while you sell at AH, so Create Auction no longer says you are doing that too fast.", addons = { "Fika Planner" } },
 		{ title = "Druid gear fixes", author = "Fredrik", text = "Feral druids get better level 60 picks and trinkets, and consumables they removed at 60 show again in the leveling bands.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.266.0", date = "2026-12-24", entries = {
-		{ title = "Priest gear plan", author = "Fredrik", text = "The Gear tab now has a plan for priests, Discipline then Shadow, from level 1 to 60.", addons = { "Fika Planner" } },
-		{ title = "Priest gear plan", author = "Fredrik", text = "The mage and warlock gear plans no longer list pieces from raids that are not in the game.", addons = { "Fika Planner" } },
-		{ title = "Druid gear and consumables", author = "Fredrik", text = "The Gear tab now has a plan for feral druids from level 1 to 60, and the Consumables tab has their lists for every level.", addons = { "Fika Planner" } },
 	} },
 }
