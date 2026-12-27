@@ -482,7 +482,7 @@ local function buildPopover(parent, actions)
 			looks[#looks + 1] = { enchant = candidate, enchantChoice = candidate.key, name = candidate.name, detail = candidate.effect,
 				icon = candidate.isKit and C_Item.GetItemIconByID(candidate.itemID) or C_Spell.GetSpellTexture(candidate.spellID),
 				isChosen = candidate.key == context.chosenKey, extraLines = lines,
-				costText = enchantCost.total and Style.GoldText(enchantCost.total) or Style.Colorize("amber", "No price yet") }
+				costText = Planner.GearEnchantCostText(enchantCost, 1) }
 		end
 		if not context.hideNone then
 			looks[#looks + 1] = { enchantChoice = "none", name = "No enchant", nameColor = "textDim", isChosen = context.chosenKey == nil }
@@ -1731,6 +1731,7 @@ function Planner.BuildGearTab(panel)
 		row:HookScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 			if self.option.isKit then GameTooltip:SetItemByID(self.option.itemID) else GameTooltip:SetSpellByID(self.option.spellID) end
+			if #self.boundLines > 0 then Style.AddTooltipBlock(self.boundLines) end
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1751,8 +1752,8 @@ function Planner.BuildGearTab(panel)
 			row:SetWidth(width)
 			row.icon:SetIcon(option.isKit and C_Item.GetItemIconByID(option.itemID) or C_Spell.GetSpellTexture(option.spellID))
 			local cost = Planner.GearEnchantCost(option, enchantRow.ownership)
-			row.cost:SetText(enchantRow.count == 0 and Style.Colorize("faint", "–")
-				or cost.total and Style.GoldText(cost.total * enchantRow.count) or Style.Colorize("amber", "No price yet"))
+			row.boundLines = enchantRow.count > 0 and Planner.BoundReagentLines(cost) or {}
+			row.cost:SetText(enchantRow.count == 0 and Style.Colorize("faint", "–") or Planner.GearEnchantCostText(cost, enchantRow.count))
 			-- The pieces right to left before the cost; the name and its line fill what is left.
 			local x = width - 6 - enchantCostWidth - 12
 			for pieceIndex = #enchantRow.pieces, 1, -1 do
@@ -1803,9 +1804,10 @@ function Planner.BuildGearTab(panel)
 		return kitStates[kitRow.state][2]
 	end
 	local holderPlaces = { worn = "worn", bags = "bags", bank = "bank", mail = "mail" }
-	local function kitTooltipRows(kitRow)
+	local function kitTooltipRows(kitRow, boundLines)
 		local rows = {}
 		if kitRow.option then rows[#rows + 1] = { kitRow.option.name, nil, "gold" } end
+		for _, line in ipairs(boundLines) do rows[#rows + 1] = line end
 		local state = kitRow.state
 		if state == "other" then
 			rows[#rows + 1] = { kitRow.holder.name .. " has it (" .. holderPlaces[kitRow.holder.place] .. "). Mail it over.", nil, "textDim" }
@@ -1852,7 +1854,7 @@ function Planner.BuildGearTab(panel)
 		row:HookScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 			GameTooltip:SetItemByID(self.kitRow.piece.itemID)
-			Style.AddTooltipBlock(kitTooltipRows(self.kitRow))
+			Style.AddTooltipBlock(kitTooltipRows(self.kitRow, self.boundLines))
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1872,8 +1874,8 @@ function Planner.BuildGearTab(panel)
 			row.icon:SetIcon(C_Item.GetItemIconByID(kitRow.piece.itemID))
 			local option = kitRow.option
 			local cost = option and kitRow.state ~= "done" and Planner.GearEnchantCost(option, ownership)
-			row.cost:SetText(not cost and Style.Colorize("faint", "–")
-				or cost.total and Style.GoldText(cost.total) or Style.Colorize("amber", "No price yet"))
+			row.boundLines = cost and Planner.BoundReagentLines(cost) or {}
+			row.cost:SetText(cost and Planner.GearEnchantCostText(cost, 1) or Style.Colorize("faint", "–"))
 			row.chip:Set(kitStates[kitRow.state][1], kitStateText(kitRow))
 			local textWidth = math.max(40, width - 6 - enchantCostWidth - 12 - row.chip:GetWidth() - 12 - 50)
 			row.name:ClearAllPoints()

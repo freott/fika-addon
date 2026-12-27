@@ -2011,11 +2011,35 @@ function Planner.GearEnchantRows(range, ownership, choices, skips)
 end
 
 -- An enchant's cost: its reagents at their price, owned ones too, like a craft (Planner.CraftCost). total is nil while a
--- reagent has no price.
+-- reagent has no price. boundRows: the reagents that bind on pickup, never for sale, so total leaves them out.
 function Planner.GearEnchantCost(enchant, ownership)
 	local rows = Planner.GearReagentRows({ source = { reagents = enchant.reagents } }, ownership.carriedBags, ownership.bank, ownership.inMail)
-	local cost = Planner.CraftCost(rows)
-	return { rows = rows, cost = cost, total = not cost.unpriced and cost.craft or nil }
+	local buyableRows, boundRows = {}, {}
+	for _, row in ipairs(rows) do
+		table.insert(Planner.IsBindOnPickup(row.itemID) and boundRows or buyableRows, row)
+		-- Its bind type comes with its item data.
+		if not C_Item.GetItemInfo(row.itemID) then Planner.RequestItemData(row.itemID) end
+	end
+	local cost = Planner.CraftCost(buyableRows)
+	return { buyableRows = buyableRows, boundRows = boundRows, cost = cost, total = not cost.unpriced and cost.craft or nil }
+end
+
+-- The price of count enchants, with a warning sign when it leaves out a reagent that binds on pickup.
+function Planner.GearEnchantCostText(enchantCost, count)
+	local Style = Planner.Style
+	if not enchantCost.total then return Style.Colorize("amber", "No price yet") end
+	local costText = Style.GoldText(enchantCost.total * count)
+	return #enchantCost.boundRows > 0 and (Style.GlyphText("warning", "amber") .. " " .. costText) or costText
+end
+
+-- The tooltip lines that explain the warning sign: each reagent the price leaves out.
+function Planner.BoundReagentLines(enchantCost)
+	local lines = {}
+	for _, row in ipairs(enchantCost.boundRows) do
+		lines[#lines + 1] = { Planner.Style.GlyphText("warning", "amber") .. " " .. row.need .. " " .. (C_Item.GetItemInfo(row.itemID) or row.name),
+			enchantCost.total and "Binds on pickup, not in the price" or "Binds on pickup", "amber" }
+	end
+	return lines
 end
 
 -- The saved characters with Enchanting and their skill, highest first: an enchanter applies the enchant in the trade window.
@@ -2044,11 +2068,12 @@ function Planner.EnchantTooltipLines(option, enchantCost, enchanters)
 	local Style = Planner.Style
 	local lines = {}
 	if not option.isKit then
-		for _, reagentRow in ipairs(enchantCost.rows) do
+		for _, reagentRow in ipairs(enchantCost.buyableRows) do
 			local price = Planner.ReagentPrice(reagentRow, true)
 			lines[#lines + 1] = { reagentRow.need .. " " .. (C_Item.GetItemInfo(reagentRow.itemID) or reagentRow.name),
 				price and Style.GoldText(price * reagentRow.need) or "No price yet", price and "text" or "amber" }
 		end
+		for _, line in ipairs(Planner.BoundReagentLines(enchantCost)) do lines[#lines + 1] = line end
 		lines[#lines + 1] = { "Enchanting " .. option.skill, nil, "textDim" }
 		for _, enchanter in ipairs(enchanters) do
 			lines[#lines + 1] = { enchanter.name, tostring(enchanter.skill), enchanter.skill >= option.skill and "green" or "amber" }

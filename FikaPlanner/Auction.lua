@@ -138,9 +138,13 @@ end
 -- Auctionator counts ages in its own days (SCAN_DAY_0), so a new day reads them again.
 local scanDayZero = time({ year = 2020, month = 1, day = 1, hour = 0 })
 
--- Bind type 1 binds on pickup: AH never sells it. Unknown (false) until the client has loaded the item.
+-- Bind type 1 binds on pickup: AH never sells it. Unknown (false) until the client has loaded the item; the last answer
+-- stays when a full scan pushes the item out of the client's cache.
+local isBoundByItemID = {}
 function Planner.IsBindOnPickup(itemID)
-	return select(14, C_Item.GetItemInfo(itemID)) == 1
+	local bindType = select(14, C_Item.GetItemInfo(itemID))
+	if bindType then isBoundByItemID[itemID] = bindType == 1 end
+	return isBoundByItemID[itemID] or false
 end
 
 -- In copper, or nil when Auctionator has none, is not there, or the item binds on pickup (Auctionator keeps a price from

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.302.1", entries = {
+		{ title = "Enchant shop prices", author = "Fredrik", text = "Enchants with a bind on pickup reagent, like Spellblasting, now show the price of the other materials with a warning sign.", time = 1798400090, addons = { "Planner" } },
+	} },
 	{ version = "3.302.0", entries = {
 		{ title = "Combat reminders", author = "Fredrik", text = "Fika HUD: new Combat reminders card on the Buff reminder page shows missing totems and Sunder Armor in raid fights.", time = 1798398084, addons = { "Planner", "HUD" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.286.0", entries = {
 		{ title = "Log checks in LFG", author = "Fredrik", text = "Looking For Group and LFG Forever show the green check on copied Warcraft Logs links too, and a right-click on a row there copies the link.", time = 1798321631, addons = { "Planner" } },
-	} },
-	{ version = "3.285.0", entries = {
-		{ title = "Compare paths on hover", author = "Fredrik", text = "Hover Cheapest, Balanced or Fastest to see which recipes differ from your path, with cast time, crafts, time and profit.", time = 1798321094, addons = { "Planner" } },
 	} },
 }

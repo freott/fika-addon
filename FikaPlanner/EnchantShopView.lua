@@ -311,20 +311,16 @@ function Planner.BuildEnchantShop(parent)
 	end
 
 	-- The prices of one: each enchant's reagents, or the kit, at their price (owned ones too, so the bags do not count),
-	-- kept until prices move.
+	-- kept until prices move or item data comes in (a reagent's bind type).
 	local costs, costsKey = {}, nil
 	local function pricesKey()
-		return tostring(Planner.priceVersion) .. ":" .. tostring(Planner.priceSearchCount) .. ":" .. tostring(state.plannedGUID)
-	end
-	local function priceOf(option)
-		local key = pricesKey()
-		if key ~= costsKey then costs, costsKey = {}, key end
-		if costs[option] == nil then costs[option] = Planner.GearEnchantCost(option, state.ownership).total or false end
-		return costs[option] or nil
+		return table.concat({ tostring(Planner.priceVersion), tostring(Planner.priceSearchCount), Planner.itemDataVersion, tostring(state.plannedGUID) }, ":")
 	end
 	local function priceText(option, count)
-		local price = priceOf(option)
-		return price and Style.GoldText(price * (count or 1)) or Style.Colorize("amber", "No price yet")
+		local key = pricesKey()
+		if key ~= costsKey then costs, costsKey = {}, key end
+		costs[option] = costs[option] or Planner.GearEnchantCost(option, state.ownership)
+		return Planner.GearEnchantCostText(costs[option], count or 1)
 	end
 
 	local function scrollToTopIfAsked()
