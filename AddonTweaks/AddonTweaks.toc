@@ -2,8 +2,8 @@
 ## Title: Fika Addon Tweaks
 ## Group: Fika
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
-## Notes: Small changes to other addons and the game: EllesmereUI's Quickdraw, quest labels in RestedXP, hides the Raid Manager.
-## Version: 1.14.0
+## Notes: Small changes to other addons and the game: EllesmereUI's Quickdraw, quest labels in RestedXP, hides the Raid Manager and the unspent talent points bubble.
+## Version: 1.15.0
 ## OptionalDeps: Fika, EllesmereUI, EllesmereUIQuickdraw, RXPGuides, Storylines
 ## SavedVariables: AddonTweaksDB
 
@@ -12,4 +12,5 @@ Quickdraw_HideEmpty.lua
 Quickdraw_BagMenus.lua
 RaidManager.lua
 RestedXP_QuestLabels.lua
+TalentBubble.lua
 Settings.lua
