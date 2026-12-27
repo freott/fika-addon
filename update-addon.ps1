@@ -69,6 +69,11 @@ function Remove-AddonFolder($folder) {
 	Remove-Item -LiteralPath $path -Recurse -Force
 }
 
+if (Test-IsLinkedFolder (Join-Path $AddOnsPath "Fika")) {
+	Write-Host "Your addon folders are links to a git checkout. Update it with git pull, and link its new folders."
+	exit 0
+}
+
 Write-Host ""
 Write-Host "  Downloading the latest release..." -ForegroundColor DarkGray
 # The public mirror of the releases, so no GitHub login is needed. The ProgressPreference makes the download fast.
@@ -120,6 +125,8 @@ Write-Host ""
 Write-Host "  WoW Forever addons" -ForegroundColor Cyan
 Write-Host $line -ForegroundColor DarkGray
 foreach ($addon in $addons) {
+	# ForeverPlanner, ForeverHUD and AddonTweaks only hold data from before a rename.
+	if (Get-TocField $AddOnsPath $addon.Folder "LoadOnDemand") { continue }
 	$newVersion = Get-TocField $AddOnsPath $addon.Folder "Version"
 	Write-Host ("  {0,-17}" -f $addon.Name) -NoNewline
 	if ($addon.IsLinked) {

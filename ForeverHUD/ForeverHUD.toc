@@ -1,18 +1,8 @@
 ## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
-## Title: Fika HUD
+## Title: Old HUD data
 ## Group: Fika
-## IconTexture: Interface\AddOns\Fika\media\icon
-## Notes: A buff reminder, a consumable bar, a pet status bar and an Aspect missing text.
-## Version: 1.36.1
+## Notes: Fika HUD moved to the folder FikaHUD. This one only loads the settings saved before the move.
+## Version: 1.37.0
 ## Dependencies: Fika
+## LoadOnDemand: 1
 ## SavedVariables: ForeverHUDDB, EUITweaksDB
-
-Data\Reminder.lua
-Reminder.lua
-ReminderBar.lua
-CombatText.lua
-PetStatus.lua
-AspectMissing.lua
-CombatTest.lua
-ConsumableBar.lua
-Settings.lua

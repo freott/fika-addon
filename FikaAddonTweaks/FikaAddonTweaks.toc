@@ -1,0 +1,13 @@
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
+## Title: Fika Addon Tweaks
+## Group: Fika
+## IconTexture: Interface\AddOns\Fika\media\icon
+## Notes: Small changes to other addons: EllesmereUI's Quickdraw and quest labels in RestedXP.
+## Version: 1.18.0
+## Dependencies: Fika
+## OptionalDeps: EllesmereUI, EllesmereUIQuickdraw, RXPGuides, Storylines
+
+Quickdraw_HideEmpty.lua
+Quickdraw_BagMenus.lua
+RestedXP_QuestLabels.lua
+Settings.lua

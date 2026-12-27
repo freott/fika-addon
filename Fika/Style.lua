@@ -209,7 +209,7 @@ end
 
 -- Fika Planner's Scale setting: its windows, notices and Fika's popups grow with it. 1 while the planner is off.
 function Style.WindowScale()
-	local settings = ForeverPlannerDB and ForeverPlannerDB.settings
+	local settings = FikaPlannerDB and FikaPlannerDB.settings
 	return settings and settings.windowScale or 1
 end
 

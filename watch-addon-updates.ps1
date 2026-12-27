@@ -132,9 +132,10 @@ function Install-Update {
 	# With linked folders update-addon.ps1 only makes the daily backup of the saved data, and git updates the addons.
 	$backupOnly = if ($checkout) { " -BackupOnly" } else { "" }
 	# A child process: update-addon.ps1 ends with exit, and its errors must not stop the watcher.
-	Start-Process powershell.exe -Wait -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError "$logFile.errors" `
+	$update = Start-Process powershell.exe -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError "$logFile.errors" `
 		-ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$updateScript`" -AddOnsPath `"$AddOnsPath`"$backupOnly"
-	if ($checkout) { Update-LinkedCheckout $checkout }
+	if ($checkout -and $update.ExitCode -gt 0) { Add-Content $logFile "$(Get-Date) Not pulled: the backup of the saved data failed." }
+	elseif ($checkout) { Update-LinkedCheckout $checkout }
 	$after = @{}
 	foreach ($folder in Get-FikaAddonFolders $AddOnsPath) { $after[$folder] = Get-TocInfo $folder }
 	# Fika Planner's folder was called ForeverPlanner before.

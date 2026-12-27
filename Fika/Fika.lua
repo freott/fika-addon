@@ -7,10 +7,10 @@ Fika = fika
 
 -- Our addons, in the order of the window's sidebar and the change log chips. In here they go without "Fika".
 fika.addons = {
-    { folder = "ForeverPlanner", name = "Planner", chip = "neutral" },
-    { folder = "ForeverHUD", name = "HUD", chip = "vendor" },
+    { folder = "FikaPlanner", name = "Planner", chip = "neutral" },
+    { folder = "FikaHUD", name = "HUD", chip = "vendor" },
     { folder = "FikaQoL", name = "QoL", chip = "disenchant" },
-    { folder = "AddonTweaks", name = "Addon Tweaks", chip = "gold" },
+    { folder = "FikaAddonTweaks", name = "Addon Tweaks", chip = "gold" },
 }
 -- The chip of each addon a change is in.
 fika.chipKinds = { Fika = "green" }
@@ -23,6 +23,39 @@ function fika.IsSecret(...)
         if issecretvalue((select(index, ...))) then return true end
     end
     return false
+end
+
+-- The game saves data per folder name, and two addons were in other folders before (oldFolder), with other names for their
+-- data (oldNames). Returns the data an addon starts with: its own, else a copy of what the old folder's file holds.
+-- A copy, because the game writes the old file again at logout: it must keep what it held.
+-- With the old folder missing the addon starts empty and tries again at the next login (FikaDB.missingOldFolders). What it
+-- saved in between is then kept in FikaDB.savedWithoutOldData.
+local triedFolders = {}
+function fika.TakeOverOldData(data, oldFolder, oldNames)
+    FikaDB = FikaDB or {}
+    local missing = FikaDB.missingOldFolders or {}
+    if triedFolders[oldFolder] or data and not missing[oldFolder] then return data or {} end
+    triedFolders[oldFolder] = true
+    C_AddOns.EnableAddOn(oldFolder)
+    local isLoaded, reason = C_AddOns.LoadAddOn(oldFolder)
+    if not isLoaded then
+        print("Fika: your old settings did not load (" .. oldFolder .. ": " .. tostring(reason)
+            .. "). They are safe. Install every folder of the Fika zip and restart the game to get them back.")
+        missing[oldFolder] = true
+        FikaDB.missingOldFolders = missing
+        return data or {}
+    end
+    missing[oldFolder] = nil
+    for _, oldName in ipairs(oldNames) do
+        if _G[oldName] then
+            if data then
+                FikaDB.savedWithoutOldData = FikaDB.savedWithoutOldData or {}
+                FikaDB.savedWithoutOldData[oldFolder] = data
+            end
+            return CopyTable(_G[oldName])
+        end
+    end
+    return data or {}
 end
 
 -- True when version a is newer than version b, part by part as numbers ("10" after "9"). A missing b counts as older than anything.
@@ -56,7 +89,7 @@ end
 function fika.LoadSettings()
     FikaDB = FikaDB or {}
     if FikaDB.lastSeenVersion == nil then
-        local plannerSettings = ForeverPlannerDB and ForeverPlannerDB.settings
+        local plannerSettings = FikaPlannerDB and FikaPlannerDB.settings
         if plannerSettings and plannerSettings.lastSeenVersion then
             FikaDB.lastSeenVersion = plannerSettings.lastSeenVersion
             if FikaDB.showWhatsNewOnUpdate == nil then FikaDB.showWhatsNewOnUpdate = plannerSettings.showWhatsNewOnUpdate end

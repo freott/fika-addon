@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.295.0", date = "2026-12-27", entries = {
+		{ title = "New addon folder names", author = "Fredrik", text = "The addon folders now start with Fika and your settings come along. Restart the game after this update. An addon you had switched off is on again: switch it off once more in the Fika window.", addons = { "Planner", "HUD", "Addon Tweaks", "Fika" } },
+	} },
 	{ version = "3.294.5", date = "2026-12-27", entries = {
 		{ title = "Shorter names in Fika", author = "Fredrik", text = "Restart the game after this update. The Fika window says Planner, HUD, QoL and Addon Tweaks, and the semla is now the icon of every Fika addon.", addons = { "Planner", "HUD", "QoL", "Addon Tweaks", "Fika" } },
 	} },
@@ -89,9 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.280.0", date = "2026-12-26", entries = {
 		{ title = "One AH list", author = "Fredrik", text = "Selling shows every AH item from your bags in one list, and a new Bags view shows every bag item by its tag.", addons = { "Planner" } },
-	} },
-	{ version = "3.279.0", date = "2026-12-26", entries = {
-		{ title = "Unlock bag items", author = "Fredrik", text = "Consumable and Keep tags in the bags show their color clearly, and Alt-click on a lock now unlocks the item, also one a plan keeps.", addons = { "Planner" } },
-		{ title = "New vendor window", author = "Fredrik", text = "At a vendor every item with a V shows as an icon; click to skip one, Alt-click to keep it, and one button sells the rest.", addons = { "Planner" } },
 	} },
 }

@@ -78,7 +78,7 @@ local function createAddonRow(sidebar, addon)
     row.addon = addon
     row.switch = Style.Switch(row, function(isOn) setAddonOn(addon.folder, isOn) end, "large")
     row.switch:SetPoint("RIGHT", -8, 0)
-    if addon.folder == "ForeverPlanner" then
+    if addon.folder == "FikaPlanner" then
         -- The planner stands under the window: the window closes first.
         row.openButton = Style.Button(row, "Open", "outline", function()
             fika.CloseWindow()
