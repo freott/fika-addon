@@ -1,4 +1,4 @@
--- Fika: the shared home of Fika Planner, Fika HUD and Fika Addon Tweaks. It owns What's new (the release notes in
+-- Fika: the shared home of the other Fika addons. It owns What's new (the release notes in
 -- Data/PatchNotes.lua, written by CI at each release), the Fika window (each addon's switch and settings pages) and
 -- what the others share: the design system (Style.lua), the weapon buffs (Data/WeaponBuffs.lua) and the helpers here.
 -- The others need it to load, and find it as the global Fika.
@@ -9,6 +9,7 @@ Fika = fika
 fika.addons = {
     { folder = "ForeverPlanner", name = "Fika Planner", chip = "neutral" },
     { folder = "ForeverHUD", name = "Fika HUD", chip = "vendor" },
+    { folder = "FikaQoL", name = "Fika QoL", chip = "disenchant" },
     { folder = "AddonTweaks", name = "Fika Addon Tweaks", chip = "gold" },
 }
 -- The chip of each addon a change is in; EUI Tweaks is the old name of Fika HUD.

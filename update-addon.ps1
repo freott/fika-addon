@@ -48,10 +48,10 @@ Write-Host ""
 Write-Host "  Downloading the latest release..." -ForegroundColor DarkGray
 # The public mirror of the releases, so no GitHub login is needed. The ProgressPreference makes the download fast.
 $ProgressPreference = "SilentlyContinue"
-foreach ($fileName in "ForeverPlanner.zip", "update-addon.ps1", "watch-addon-updates.ps1") {
+foreach ($fileName in "Fika.zip", "update-addon.ps1", "watch-addon-updates.ps1") {
 	Invoke-WebRequest -UseBasicParsing "https://github.com/freott/fika-addon/releases/latest/download/$fileName" -OutFile (Join-Path $downloadFolder $fileName)
 }
-$zipFile = Get-Item (Join-Path $downloadFolder "ForeverPlanner.zip")
+$zipFile = Get-Item (Join-Path $downloadFolder "Fika.zip")
 
 $unzipFolder = Join-Path $downloadFolder "unzipped"
 Expand-Archive -Path $zipFile.FullName -DestinationPath $unzipFolder -Force

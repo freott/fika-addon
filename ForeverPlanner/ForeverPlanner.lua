@@ -920,6 +920,7 @@ end
 local function showPerformance()
 	local report = { report = "Fika Planner performance", version = Planner.addonVersion,
 		hudVersion = C_AddOns.GetAddOnMetadata("ForeverHUD", "Version"),
+		qolVersion = C_AddOns.GetAddOnMetadata("FikaQoL", "Version"),
 		addonTweaksVersion = C_AddOns.GetAddOnMetadata("AddonTweaks", "Version"), seconds = rounded(GetTime() - measuredSince),
 		fps = rounded(GetFramerate()), isWindowShown = ForeverPlannerFrame and ForeverPlannerFrame:IsShown() or false,
 		isAuctionHouseOpen = Planner.isAuctionHouseOpen, isInCombat = InCombatLockdown(), measures = {} }

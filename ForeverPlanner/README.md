@@ -2,7 +2,7 @@ Last checked: 2026-12-24
 
 # Fika Planner
 
-An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the buff reminder and the consumable bar; Fika Addon Tweaks holds small changes to other addons; Fika holds What's new and turns each of them on or off.
+An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the buff reminder and the consumable bar; Fika QoL holds small changes to the game's own UI; Fika Addon Tweaks holds small changes to other addons; Fika holds What's new and what they share, and turns each of them on or off.
 
 Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Cooking and First Aid (1 to 300), and Fishing. Gear plans: Enhancement Shaman, Affliction Warlock, Arcane Mage, Beast Mastery Hunter, Fury Warrior, Subtlety Rogue, Shadow Priest, Feral Druid, Retribution Paladin. Consumables: Shaman, Rogue, Druid, Priest, Warlock, Mage, Hunter, Warrior, Paladin. Talents: every class but Rogue. Other professions show "No path yet", other classes an empty plan.
 
@@ -13,14 +13,14 @@ Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Cooking and 
 
 ## Install
 
-1. Download [ForeverPlanner.zip](https://github.com/freott/fika-addon/releases/latest/download/ForeverPlanner.zip). The link always gives the newest version.
+1. Download [Fika.zip](https://github.com/freott/fika-addon/releases/latest/download/Fika.zip). The link always gives the newest version.
 2. Close the game.
-3. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`. You now have the folders `ForeverPlanner`, `ForeverHUD`, `AddonTweaks` and `Fika` there.
-4. Start the game. At character select, check that Fika Planner, Fika HUD, Fika Addon Tweaks and Fika are on in the AddOns list.
+3. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`. You now have the folders `ForeverPlanner`, `ForeverHUD`, `FikaQoL`, `AddonTweaks` and `Fika` there.
+4. Start the game. At character select, check that Fika Planner, Fika HUD, Fika QoL, Fika Addon Tweaks and Fika are on in the AddOns list. The others need Fika.
 
 ## Update
 
-- Delete the old `ForeverPlanner`, `ForeverHUD`, `AddonTweaks`, `Fika` and `EUITweaks` folders, then install the new zip the same way. Restart the game.
+- Delete the old `ForeverPlanner`, `ForeverHUD`, `FikaQoL`, `AddonTweaks`, `Fika` and `EUITweaks` folders, then install the new zip the same way. Restart the game.
 - Or run [update-addon.ps1](https://github.com/freott/fika-addon/releases/latest/download/update-addon.ps1) with the game closed. It does this for you.
 - Automatic: run [watch-addon-updates.ps1](https://github.com/freott/fika-addon/releases/latest/download/watch-addon-updates.ps1) once (right-click, Run with PowerShell). From then on each new version installs as soon as it comes out, and a Windows popup says to type /reload (or restart the game when it has new files). If your addon folders are links (junctions) into a git checkout of this repo, it runs `git pull --ff-only` there instead, only on a clean `main`, and links any new addon folder. Run it from the checkout's `tools` folder.
 - Had the old Forever Export addon? Delete its `ForeverExport` folder. `update-addon.ps1` does that too and moves its saved data.
@@ -64,13 +64,17 @@ The character picker left of the tabs plans for another of your characters or a 
 
 Out of combat, icons above your action bars for buffs you are missing and carry an item for. Click one to use it. Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: the Fika window (`/fika`). [How it works](../spec/forever-hud.md)
 
+## Fika QoL
+
+Small changes to the game's own UI, each with its own check box: hides the Raid Manager panel and the "You have unspent Talent points" bubble. Settings: the Fika window (`/fika`). [How it works](../spec/fika-qol.md)
+
 ## Fika Addon Tweaks
 
 Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides empty items. RestedXP's guide marks quests that lead nowhere, "Side quest" or "Chain end", with XP, items and an Abandon button on hover (needs the Storylines addon). Settings: the Fika window (`/fika`). [How it works](../spec/addon-tweaks.md)
 
 ## Fika
 
-What's new in all our addons: a popup at login after an update, and the info button in the planner's title bar. The Fika window (`/fika`, or Open Fika in Options > AddOns > Fika) holds every setting of the Fika addons and turns each addon on or off (after a reload). The other three need it on. [How it works](../spec/fika.md)
+What's new in all our addons: a popup at login after an update, and the info button in the planner's title bar. The Fika window (`/fika`, or Open Fika in Options > AddOns > Fika) holds every setting of the Fika addons and turns each addon on or off (after a reload). The others need it on. [How it works](../spec/fika.md)
 
 ## Font
 

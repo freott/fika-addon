@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.294.0", date = "2026-12-27", entries = {
+		{ title = "New addon: Fika QoL", author = "Fredrik", text = "Restart the game after this update. Fika QoL hides the Raid Manager and the unspent talent points bubble, each with its own check box in the Fika window.", addons = { "Fika Planner", "Fika QoL", "Fika Addon Tweaks", "Fika" } },
+	} },
 	{ version = "3.293.1", date = "2026-12-27", entries = {
 		{ title = "Craft from druid forms", author = "Fredrik", text = "Druids: one click on Craft leaves your form and starts crafting.", addons = { "Fika Planner" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.275.1", date = "2026-12-25", entries = {
 		{ title = "Arcanite transmute icon", author = "Fredrik", text = "The transmute cooldown shows the Arcanite Bar icon.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.275.0", date = "2026-12-25", entries = {
-		{ title = "Cooldown pop-up comes back", author = "Fredrik", text = "A closed cooldown pop-up comes back at AH or with the green button on top, Consumables can restore defaults, deleted characters can be removed, and transmutes have one icon.", addons = { "Fika Planner" } },
 	} },
 }
