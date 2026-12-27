@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.286.1", date = "2026-12-27", entries = {
+		{ title = "Craft profit matches", author = "Fredrik", text = "Craft cost and Craft profit on item tooltips use the AH price now, so they match Trends after a scan.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.286.0", date = "2026-12-26", entries = {
 		{ title = "Log checks in LFG", author = "Fredrik", text = "Looking For Group and LFG Forever show the green check on copied Warcraft Logs links too, and a right-click on a row there copies the link.", addons = { "Fika Planner" } },
 	} },
@@ -97,8 +100,5 @@ fika.patchNotes = {
 		{ title = "Priest gear plan", author = "Fredrik", text = "The Gear tab now has a plan for priests, Discipline then Shadow, from level 1 to 60.", addons = { "Fika Planner" } },
 		{ title = "Priest gear plan", author = "Fredrik", text = "The mage and warlock gear plans no longer list pieces from raids that are not in the game.", addons = { "Fika Planner" } },
 		{ title = "Druid gear and consumables", author = "Fredrik", text = "The Gear tab now has a plan for feral druids from level 1 to 60, and the Consumables tab has their lists for every level.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.265.0", date = "2026-12-24", entries = {
-		{ title = "Gear upgrades at AH", author = "Fredrik", text = "The Gear tab picks nothing for you anymore, and shows the best buy at AH for each slot with a plus to pick it.", addons = { "Fika Planner" } },
 	} },
 }

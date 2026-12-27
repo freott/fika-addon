@@ -220,10 +220,18 @@ local function madeCount(recipe)
 	return ForeverPlannerDB.gameCraftCounts[recipe.spellID] or recipe.made or characterCounts[recipe.itemID] or 1
 end
 
+-- The price now, as Trends shows. Planner.BuyPrice is dearer: it plans for buying many later.
+local function reagentPriceNow(reagent)
+	local auctionPrice = Planner.ItemAuctionPrice(reagent.itemID)
+	local vendorPrice = reagent.vendor and (Planner.VendorPrice(reagent.itemID) or reagent.vendorPrice)
+	if auctionPrice and vendorPrice then return math.min(auctionPrice, vendorPrice) end
+	return auctionPrice or vendorPrice
+end
+
 local function costOf(recipe)
 	local total, costs = 0, {}
 	for index, reagent in ipairs(recipe.reagents) do
-		local price = Planner.BuyPrice(reagent.itemID, reagent.vendor, reagent.vendorPrice)
+		local price = reagentPriceNow(reagent)
 		costs[index] = price and price * reagent.count
 		total = total and costs[index] and total + costs[index]
 	end
