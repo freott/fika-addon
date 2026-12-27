@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.290.0", date = "2026-12-27", entries = {
+		{ title = "Buy vendor items at AH", author = "Fredrik", text = "At AH the big button now also buys what a vendor sells cheaper, with the vendor's price above it.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.289.1", date = "2026-12-27", entries = {
 		{ title = "Skilling profit without cooldowns", author = "Fredrik", text = "Profit so far on Skill up no longer counts crafts with a cooldown such as Mooncloth and transmutes; you find them under Gold making, Crafted.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.272.0", date = "2026-12-24", entries = {
 		{ title = "Balance consumables", author = "Fredrik", text = "A Balance druid now gets caster consumables: spell damage elixirs, wizard oil, Intellect and Spirit scrolls.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.271.0", date = "2026-12-24", entries = {
-		{ title = "Balance gear plan", author = "Fredrik", text = "The Gear tab now has a Balance druid plan with cloth and leather caster gear from level 1 to 60.", addons = { "Fika Planner" } },
 	} },
 }

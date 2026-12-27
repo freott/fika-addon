@@ -2925,7 +2925,9 @@ local function vendorPlace(rows)
 	local vendor = Planner.ClosestVendor(rows)
 	if vendor then return vendor.name .. ", " .. vendor.zone, vendor.x and vendor or nil end
 	for _, row in ipairs(rows) do
-		if row.buy > 0 and row.isPattern and row.patternRecipe.where then return Planner.PlaceName(row.patternRecipe.where) end
+		if row.buy > 0 and row.isPattern and row.patternRecipe.where then
+			return Planner.PlaceName(row.patternRecipe.where), Planner.PlaceFromWhere(row.patternRecipe.where)
+		end
 	end
 end
 
@@ -3030,6 +3032,20 @@ function Planner.VendorBuyState(offers)
 		highlight = "vendor", glyph = "vendor", offers = offers }
 end
 
+-- At AH the first of these vendor rows that AH sells too, bought there. The line above has the vendor and its price
+-- (a Consumables row can lack one).
+local function vendorItemAtAuctionState(vendorRows)
+	for _, row in ipairs(vendorRows) do
+		if row.buy > 0 and row.auctionTotal and not Planner.IsSoldOutAtAuction(row.itemID) then
+			local placeText, place = vendorPlace({ row })
+			local label, blocker = "Buy " .. row.buy .. " " .. Planner.ItemName(row) .. " at AH", Planner.BuyBlocker()
+			return { mode = "ah", title = placeText or "a vendor", place = place, placeVerb = not row.total and "Sold at" or nil, vendorTotal = row.total,
+				label = label, noticeText = label, price = row.auctionTotal, shortLabel = "Buy " .. row.buy .. " at AH",
+				isEnabled = blocker == nil, blocker = blocker, highlight = "ah", glyph = "auction", purchase = Planner.RowPurchase(row) }
+		end
+	end
+end
+
 -- Buy: at a vendor or AH what it sells, else the off button with where to buy (away, its rank line kept for the craft
 -- notice). Nil with nothing to buy.
 local function buyState(rows, auctionSection, vendorSection, away)
@@ -3063,6 +3079,8 @@ local function buyState(rows, auctionSection, vendorSection, away)
 			purchase = Planner.RowPurchase(row) }
 		if not isPatternFirst then return auctionState end
 	end
+	local vendorItemState = Planner.isAuctionHouseOpen and vendorItemAtAuctionState(isPatternFirst and patternVendorRows or vendorSection.rows)
+	if vendorItemState then return vendorItemState end
 	if isPatternFirst then
 		local placeText, place = vendorPlace(patternVendorRows)
 		away.title, away.place, away.placeVerb = placeText or "Vendor", place, "Buy at"
@@ -3073,7 +3091,8 @@ local function buyState(rows, auctionSection, vendorSection, away)
 		away.price = total
 		away.shortLabel = "Buy " .. #patternRows .. (#patternRows == 1 and " pattern" or " patterns")
 		away.noticeText = "Buy " .. allItemsText(patternRows) .. " at " .. (placeText or "a vendor")
-		away.second = auctionState
+		-- The pattern is not at AH: the other vendor items wait there too, once the AH items are bought.
+		away.second = auctionState or Planner.isAuctionHouseOpen and vendorItemAtAuctionState(vendorSection.rows) or nil
 		return away
 	end
 	if #auctionRows > 0 then
@@ -3140,6 +3159,8 @@ function Planner.ActionBarState(context)
 		or (" at " .. rankTrainer.name .. ", " .. rankTrainer.where)))
 	local buy = buyState(rows, auctionSection, vendorSection, away)
 	-- At a vendor or AH, Buy first and Craft beside it; elsewhere Craft first and Buy beside it, with where to buy above.
+	-- A vendor item beside a vendor pattern AH does not sell gives way to Craft.
+	if craftState and buy and buy.mode == "away" and buy.second and buy.second.title then buy.second = nil end
 	if buy and (buy.mode ~= "away" or buy.second) then
 		buy.second = buy.second or craftState
 		return buy

@@ -1361,7 +1361,8 @@ function Planner.BuildConsumablesTab(panel)
 				local unitPrice = isVendor and Planner.VendorPrice(itemID) or not isVendor and Planner.ItemAuctionPrice(itemID) or nil
 				buyRows[#buyRows + 1] = { itemID = itemID, name = row.camp and (row.camp.name .. " Kit") or row.pick.name, need = row.need,
 					have = row.have, buy = short, inMail = row.inMail or 0, section = isVendor and "vendor" or "ah", unitPrice = unitPrice,
-					total = isVendor and unitPrice and unitPrice * short or not isVendor and Planner.AuctionCost(itemID, short) or nil }
+					total = isVendor and unitPrice and unitPrice * short or not isVendor and Planner.AuctionCost(itemID, short) or nil,
+					auctionTotal = isVendor and Planner.AuctionCost(itemID, short) or nil }
 				rowByItemID[itemID] = row
 			end
 			row.isActionTarget = false

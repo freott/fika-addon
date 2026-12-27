@@ -35,14 +35,24 @@ end
 function Planner.HideMorePlaceLinks(footer, shownCount)
 	for index = (shownCount or 0) + 1, #footer.moreLinks do footer.moreLinks[index]:Hide() end
 end
+-- What stands before the place: what to do there ("Buy at"), or a vendor's price beside a Buy at AH ("0.02g at").
+local function placeVerb(lineState)
+	return lineState.placeVerb or lineState.vendorTotal and (Style.GoldText(lineState.vendorTotal) .. " at") or nil
+end
+-- The line as text, for a place without a map spot.
+function Planner.PlaceLineText(lineState)
+	local verb = placeVerb(lineState)
+	return (verb and (verb .. " ") or "") .. lineState.title
+end
 -- Returns the height the wrapped pins add under the first line.
 function Planner.FillPlaceLine(footer, lineState, width)
+	local verb = placeVerb(lineState)
 	local name, where = lineState.title:match("^([^,]+), (.+)$")
 	footer.link.place, footer.link.fullTitle = lineState.place, lineState.title
 	footer.link:SetLabel(name or lineState.title)
-	footer.linkVerb:SetShown(lineState.placeVerb ~= nil)
-	footer.linkVerb:SetText(lineState.placeVerb or "")
-	local verbWidth = lineState.placeVerb and (math.ceil(footer.linkVerb:GetStringWidth()) + 8) or 0
+	footer.linkVerb:SetShown(verb ~= nil)
+	footer.linkVerb:SetText(verb or "")
+	local verbWidth = verb and (math.ceil(footer.linkVerb:GetStringWidth()) + 8) or 0
 	footer.link:ClearAllPoints()
 	footer.link:SetPoint("LEFT", footer, "TOPLEFT", verbWidth, placeLineY)
 	Planner.HideMorePlaceLinks(footer, lineState.places and #lineState.places - 1)
@@ -128,9 +138,12 @@ function Planner.ToggleBuyListings(itemID)
 end
 
 -- What Buy buys: what is missing, a pattern or a gear listing once. bagsVersion: a kept row (Cheap at AH) has its own. The footer's AH Buy (Planner.ActionBarState) buys the same.
+-- A vendor row bought at AH: its total is the vendor's, and the Buy dialog says how much less that is.
 function Planner.RowPurchase(shoppingRow)
+	local isVendorRow = shoppingRow.section == "vendor"
 	return { itemID = shoppingRow.itemID, itemKey = shoppingRow.itemKey, name = Planner.ItemName(shoppingRow),
-		count = shoppingRow.isPattern and 1 or shoppingRow.buy, shownTotal = shoppingRow.total,
+		count = shoppingRow.isPattern and 1 or shoppingRow.buy, shownTotal = isVendorRow and shoppingRow.auctionTotal or shoppingRow.total,
+		vendorTotal = isVendorRow and shoppingRow.total or nil,
 		bagsVersion = shoppingRow.bagsVersion or Planner.bagsVersion }
 end
 
@@ -453,8 +466,8 @@ local function createShoppingTile(parent, owner)
 		end
 		local lines = {
 			{ "AH", eachAndTotal(request.shownTotal, "") },
-			{ "Vendor", eachAndTotal(self.vendorTotal, "") },
-			{ "Extra", eachAndTotal(request.shownTotal - self.vendorTotal, "+") },
+			{ "Vendor", eachAndTotal(request.vendorTotal, "") },
+			{ "Extra", eachAndTotal(request.shownTotal - request.vendorTotal, "+") },
 		}
 		if self.blocker then lines[#lines + 1] = { self.blocker, nil, "redHi" } end
 		Style.AddTooltipBlock(lines)
@@ -605,12 +618,8 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 	local auctionPrice = shoppingRow.section == "vendor" and not isDone and shoppingRow.auctionPrice
 	tile.ahButton:SetShown(auctionPrice and true or false)
 	if auctionPrice then
-		local count = shoppingRow.buy
-		local vendorTotal = (shoppingRow.vendorPrice or 0) * count
-		tile.ahButton:SetLabel("AH", "+" .. Style.GoldText(shoppingRow.auctionTotal - vendorTotal))
-		tile.ahButton.request = { itemID = shoppingRow.itemID, name = itemName or shoppingRow.name, count = count, shownTotal = shoppingRow.auctionTotal,
-			bagsVersion = Planner.bagsVersion }
-		tile.ahButton.vendorTotal = vendorTotal
+		tile.ahButton:SetLabel("AH", "+" .. Style.GoldText(shoppingRow.auctionTotal - shoppingRow.total))
+		tile.ahButton.request = Planner.RowPurchase(shoppingRow)
 		local blocker = Planner.BuyBlocker()
 		tile.ahButton:SetEnabled(blocker == nil)
 		tile.ahButton.blocker = blocker
@@ -896,15 +905,13 @@ function Planner.CreateActionFooter(card, actions, measures)
 		if not state then return end
 		-- The line above says where to buy, also when Buy is the second button.
 		local lineState = state.second and state.second.mode == "away" and state.second or state
-		local isAway = lineState.mode == "away"
 		-- A Skill up craft says where it stops: the crafts end there by themselves.
-		local hasAwayLine = isAway and (lineState.place ~= nil or lineState.title ~= nil)
-		local stopSkill = not hasAwayLine and not state.itemCount and state.stopSkill or nil
-		footer.left:SetShown(state.itemCount ~= nil or stopSkill ~= nil or (isAway and not lineState.place and lineState.title ~= nil))
+		local stopSkill = not lineState.title and not state.itemCount and state.stopSkill or nil
+		footer.left:SetShown(state.itemCount ~= nil or stopSkill ~= nil or (lineState.title ~= nil and not lineState.place))
 		footer.right:SetShown(state.itemCount ~= nil or stopSkill ~= nil)
-		footer.link:SetShown(isAway and lineState.place ~= nil)
+		footer.link:SetShown(lineState.place ~= nil)
 		footer.linkVerb:SetShown(false)
-		if not (isAway and lineState.place) then Planner.HideMorePlaceLinks(footer) end
+		if not lineState.place then Planner.HideMorePlaceLinks(footer) end
 		local hasStepCard = stopSkill ~= nil and state.step ~= nil
 		footer.stepCard:SetShown(hasStepCard)
 		footer:SetHeight(88 + (hasStepCard and (14 + footer.stepCard:Fill({ currentStep = state.step, skill = state.skillNow,
@@ -917,26 +924,28 @@ function Planner.CreateActionFooter(card, actions, measures)
 			footer.left:SetText("Item " .. state.itemIndex .. " of " .. state.itemCount)
 			Style.SetTextColor(footer.left, "textDim")
 			footer.right:SetText(state.leftTotal and (Style.GoldText(state.leftTotal) .. " left") or "")
-		elseif isAway and lineState.place then
+		elseif lineState.place then
 			footer:SetHeight(88 + Planner.FillPlaceLine(footer, lineState, width))
-		elseif isAway and lineState.title then
-			footer.left:SetText((lineState.placeVerb and (lineState.placeVerb .. " ") or "") .. lineState.title)
+		elseif lineState.title then
+			footer.left:SetText(Planner.PlaceLineText(lineState))
 			Style.SetTextColor(footer.left, "amber")
 		end
 		-- A label with its price; too long for its button, the price goes first (the tile shows it), then the label
-		-- gives way to its short form.
+		-- gives way to its short form. A vendor item at AH keeps its price: the line above has the vendor's to compare.
 		local function fit(buttonState, buttonWidth, moneyLook)
 			local label, priceText = buttonState.label or "", buttonState.price and Style.GoldText(buttonState.price, moneyLook) or nil
 			local labelWidth = textWidth(measures.bodySemibold, label) + 36 + (buttonState.spikeUsual and 2 * 30 or 0)
 			local priceWidth = priceText and (6 + textWidth(measures.body, priceText)) or 0
 			if labelWidth + priceWidth > buttonWidth and buttonState.shortLabel then
-				if labelWidth <= buttonWidth then priceText = nil else label = buttonState.shortLabel end
+				if labelWidth <= buttonWidth and not buttonState.vendorTotal then priceText = nil else label = buttonState.shortLabel end
+				-- Beside a wide second button even the short form leaves no room for the price (buttonWidth 0: as wide as it needs).
+				if buttonWidth > 0 and textWidth(measures.bodySemibold, label) + 36 + priceWidth > buttonWidth then priceText = nil end
 			end
 			return label, priceText
 		end
 		-- The second button takes its short label, the primary the rest of the width.
 		-- At AH each row has its own Buy, so the second button keeps only what no row does (Craft, Open).
-		local second = state.second and state.second.label and not (footer.hasRowBuy and state.second.mode == "ah") and state.second or nil
+		local second = state.second and state.second.label and not (footer.hasRowBuy and state.second.mode == "ah" and not state.second.title) and state.second or nil
 		footer.secondButton:SetShown(second ~= nil)
 		local primaryWidth = width
 		if second then

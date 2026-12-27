@@ -571,9 +571,11 @@ local function createFooter(parent)
 		local label, priceText = buttonState.label or "", buttonState.price and Style.GoldText(buttonState.price, moneyLook) or nil
 		local labelWidth = textWidth("bodySemibold", label) + 36
 		local priceWidth = priceText and (6 + textWidth("body", priceText)) or 0
-		-- Like the tab's footer: the price goes first, then the label gives way to its short form.
+		-- Like the tab's footer: the price goes first, then the label gives way to its short form,
+		-- the other way round for a vendor item at AH.
 		if labelWidth + priceWidth > buttonWidth and buttonState.shortLabel then
-			if labelWidth <= buttonWidth then priceText = nil else label = buttonState.shortLabel end
+			if labelWidth <= buttonWidth and not buttonState.vendorTotal then priceText = nil else label = buttonState.shortLabel end
+			if buttonWidth > 0 and textWidth("bodySemibold", label) + 36 + priceWidth > buttonWidth then priceText = nil end
 		end
 		return label, priceText
 	end
@@ -588,15 +590,13 @@ local function createFooter(parent)
 		self.isGear = state.isGear or false
 		self.shownState = state
 		local lineState = state.second and state.second.mode == "away" and state.second or state
-		local isAway = lineState.mode == "away"
 		-- A Skill up craft says where it stops, as on the tab.
-		local hasAwayLine = isAway and (lineState.place ~= nil or lineState.title ~= nil)
-		local stopSkill = not hasAwayLine and not state.itemCount and state.stopSkill or nil
-		self.left:SetShown(state.itemCount ~= nil or stopSkill ~= nil or (isAway and not lineState.place and lineState.title ~= nil))
+		local stopSkill = not lineState.title and not state.itemCount and state.stopSkill or nil
+		self.left:SetShown(state.itemCount ~= nil or stopSkill ~= nil or (lineState.title ~= nil and not lineState.place))
 		self.right:SetShown(state.itemCount ~= nil or stopSkill ~= nil)
-		self.link:SetShown(isAway and lineState.place ~= nil)
+		self.link:SetShown(lineState.place ~= nil)
 		self.linkVerb:SetShown(false)
-		if not (isAway and lineState.place) then Planner.HideMorePlaceLinks(self) end
+		if not lineState.place then Planner.HideMorePlaceLinks(self) end
 		-- Without the line its card wraps only the buttons.
 		local height = (self.left:IsShown() or self.link:IsShown()) and 88 or 40
 		self:SetHeight(height)
@@ -609,16 +609,16 @@ local function createFooter(parent)
 			self.left:SetText("Item " .. state.itemIndex .. " of " .. state.itemCount)
 			Style.SetTextColor(self.left, "textDim")
 			self.right:SetText(state.leftTotal and (Style.GoldText(state.leftTotal) .. " left") or "")
-		elseif isAway and lineState.place then
+		elseif lineState.place then
 			local moreHeight = Planner.FillPlaceLine(self, lineState, footerWidth)
 			self:SetHeight(height + moreHeight)
 			parent:SetHeight(height + moreHeight + 2 * cardPadding)
-		elseif isAway and lineState.title then
-			self.left:SetText((lineState.placeVerb and (lineState.placeVerb .. " ") or "") .. lineState.title)
+		elseif lineState.title then
+			self.left:SetText(Planner.PlaceLineText(lineState))
 			Style.SetTextColor(self.left, "amber")
 		end
 		-- At AH each row of its list has its own Buy, so the second button keeps only what no row does (Craft, Open).
-		local second = state.second and state.second.label and not (self.hasRowBuy and state.second.mode == "ah") and state.second or nil
+		local second = state.second and state.second.label and not (self.hasRowBuy and state.second.mode == "ah" and not state.second.title) and state.second or nil
 		self.secondButton:SetShown(second ~= nil)
 		local primaryWidth = footerWidth
 		if second then

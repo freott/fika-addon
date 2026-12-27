@@ -1643,8 +1643,15 @@ local function takeBoughtListings(itemID, count)
 	local rest = withoutCheapest(listings, count)
 	if not rest[1] then rest[1] = { price = listings[#listings].price, count = 1 } end
 	rest.listed = math.max(1, listings.listed - count)
+	rest.isBoughtOut = listings.listed <= count
 	costListings[itemID] = rest
 	notePriceChange(itemID)
+end
+
+-- None at AH now: the last search found none, or you bought them all since. The old price stays for the path.
+function Planner.IsSoldOutAtAuction(itemID)
+	local _, _, _, isNoneNow = Planner.ItemAuctionPrice(itemID)
+	return isNoneNow or costListings[itemID] ~= nil and costListings[itemID].isBoughtOut == true
 end
 
 -- The server's total is what they really cost, so the list shows it too, also after Cancel: as two prices a copper apart

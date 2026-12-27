@@ -119,6 +119,9 @@ local function fillNotice(done)
 	local whatToDo = state and (isAtMaxSkill and state.rankText or state.noticeText or state.title or state.label)
 	if not isFinished and state and not isClick and whatToDo then
 		nextText = nextText .. "|n" .. Style.Colorize("amber", whatToDo)
+	elseif isClick and state.mode == "ah" and state.title then
+		-- A vendor item bought at AH: the vendor's price and place, as over the planner's button.
+		nextText = nextText .. "|n" .. Planner.PlaceLineText(state)
 	end
 	notice.title:SetText(title)
 	notice.next:SetText(nextText)

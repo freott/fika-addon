@@ -5874,7 +5874,8 @@ local function rankMeta(rank, trainer, gate)
 end
 
 -- The AH items of a shopping list, and the reagents of the path Switch to better path offers: their real listings
--- (Planner.CheckListings). A vendor item only when AH looks close to its price or cheaper.
+-- (Planner.CheckListings). A vendor item of the list when AH has a price for
+-- it, since the button buys it there; one of the better path only when AH looks close to its price or cheaper.
 local function checkListings(shoppingRows, bestSteps)
 	if not Planner.isAuctionHouseOpen then return end
 	local itemIDs, isAdded = {}, {}
@@ -5884,7 +5885,7 @@ local function checkListings(shoppingRows, bestSteps)
 		itemIDs[#itemIDs + 1], isAdded[itemID] = itemID, true
 	end
 	for _, row in ipairs(shoppingRows) do
-		if row.itemID and not row.itemKey and row.buy > 0 then add(row.itemID, row.vendorPrice) end
+		if row.itemID and not row.itemKey and row.buy > 0 and (row.auctionPrice or not row.vendorPrice) then add(row.itemID) end
 	end
 	for _, step in ipairs(bestSteps or {}) do
 		for _, reagent in ipairs(step.reagents or {}) do
