@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.289.1", date = "2026-12-27", entries = {
+		{ title = "Skilling profit without cooldowns", author = "Fredrik", text = "Profit so far on Skill up no longer counts crafts with a cooldown such as Mooncloth and transmutes; you find them under Gold making, Crafted.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.289.0", date = "2026-12-27", entries = {
 		{ title = "Keep per character", author = "Fredrik", text = "Keep marks are now per character; marks you already have stay on every character until you Alt-click them there.", addons = { "Fika Planner" } },
 		{ title = "Character menu in mini", author = "Fredrik", text = "The mini planner has a character menu, and Open Alchemy in the cooldown pop-up shows the craft that is ready for the character you play.", addons = { "Fika Planner" } },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.271.0", date = "2026-12-24", entries = {
 		{ title = "Balance gear plan", author = "Fredrik", text = "The Gear tab now has a Balance druid plan with cloth and leather caster gear from level 1 to 60.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.270.0", date = "2026-12-24", entries = {
-		{ title = "Paladin gear and consumables", author = "Fredrik", text = "Paladins get a gear plan and a consumables plan for levels 1 to 60, and the Gear tab now finds plate for paladins and warriors from level 40.", addons = { "Fika Planner" } },
 	} },
 }

@@ -23,6 +23,12 @@ Planner.trackedCooldowns = {
 	{ key = "essenceOfInnovation", name = "Essence of Innovation", spellIDs = { 1225470 }, cooldownText = "23 h", hours = 23 },
 }
 
+-- Every craft with a cooldown: the tracked ones, and Iron to Gold and Mithril to Truesilver (1 h, not tracked).
+Planner.cooldownSpells = { [11479] = true, [11480] = true }
+for _, tracked in ipairs(Planner.trackedCooldowns) do
+	for _, spellID in ipairs(tracked.spellIDs or {}) do Planner.cooldownSpells[spellID] = true end
+end
+
 -- A cooldown's icon wherever it stands for the cooldown, not for the one craft picked for it.
 function Planner.CooldownIcon(tracked)
 	return tracked.iconItemID and C_Item.GetItemIconByID(tracked.iconItemID) or C_Spell.GetSpellTexture(tracked.spellIDs[1])

@@ -951,8 +951,9 @@ local countFields = { "crafts", "soldAh", "soldVendor", "other", "held", "spent"
 -- craft. A section: { rows } and the sums of countFields. A recipe row: { kind = "recipe", recipe, from, to, crafts,
 -- points, spent, madeBack, depositsLost, soldAh (AH sales and used as a reagent), soldVendor (vendor sales and
 -- equipped), other (gone), held, crafted, sold, others, deposits (day lines, oldest first) }. A learned row: { kind =
--- "pattern", "trainer" or "rank", at, source, spent, recipe or rankIndex }. Crafts at 0% skill-up chance or with no
--- point at a rank's cap go to For gold; a sale goes to the oldest unsold craft of the item, of any own character.
+-- "pattern", "trainer" or "rank", at, source, spent, recipe or rankIndex }. Crafts at 0% skill-up chance, with no
+-- point at a rank's cap or with a cooldown (their patterns too) go to For gold; a sale goes to the oldest unsold craft
+-- of the item, of any own character.
 function Planner.CraftHistory(guid, routeKey)
 	reconcile()
 	local saved = history()
@@ -992,7 +993,7 @@ function Planner.CraftHistory(guid, routeKey)
 			-- No point at a rank's cap before that rank's training: the craft could give no skill.
 			local isAtCap = points == 0 and rankIndex > 1 and route.ranks[rankIndex - 1].maxSkill == skill
 				and not (rankTrainedAt[rankIndex] and rankTrainedAt[rankIndex] <= at)
-			local isForGold = isAtCap or skill >= (recipe.colors.gray or math.huge) or skill >= route.ranks[#route.ranks].maxSkill
+			local isForGold = isAtCap or Planner.cooldownSpells[spellID] or skill >= (recipe.colors.gray or math.huge) or skill >= route.ranks[#route.ranks].maxSkill
 			local groupKey = (isForGold and "gold" or rankIndex) .. ":" .. spellID
 			group = groups[groupKey]
 			if not group then
@@ -1122,7 +1123,7 @@ function Planner.CraftHistory(guid, routeKey)
 					buys = 1 }
 				row.recipe = recipeIndex(routeKey).bySpell[values[5]]
 				if toolKey then groups[toolKey] = row end
-				local section = rankOf(values[6])
+				local section = Planner.cooldownSpells[values[5]] and result.forGold or rankOf(values[6])
 				section.rows[#section.rows + 1] = row
 			end
 		end
@@ -1160,7 +1161,7 @@ function Planner.CraftHistory(guid, routeKey)
 	end
 	result.done.plan = isDonePlanned and donePlan.crafts > 0 and donePlan or nil
 	addUp(result.forGold)
-	-- Recipes by where they start, then what was learned, oldest first; For gold by crafts.
+	-- Recipes by where they start, then what was learned, oldest first; For gold's recipes by crafts.
 	local function byStart(first, second)
 		if (first.kind == "recipe") ~= (second.kind == "recipe") then return first.kind == "recipe" end
 		if first.kind == "recipe" then return first.from < second.from or (first.from == second.from and first.recipe.name < second.recipe.name) end
@@ -1168,6 +1169,7 @@ function Planner.CraftHistory(guid, routeKey)
 	end
 	for _, section in pairs(result.ranks) do table.sort(section.rows, byStart) end
 	table.sort(result.forGold.rows, function(first, second)
+		if first.kind ~= "recipe" or second.kind ~= "recipe" then return byStart(first, second) end
 		if first.crafts ~= second.crafts then return first.crafts > second.crafts end
 		return first.recipe.name < second.recipe.name
 	end)
