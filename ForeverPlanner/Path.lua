@@ -161,10 +161,42 @@ end
 
 -- What one owned item counts at: the ones you bought at what you paid, so a buy at the planned price leaves the plan's
 -- money as it was; the rest at saleEach.
--- Bought ones count as nothing when they are paid for your path (context.boughtForPath, see Planner.BoughtForPath).
+-- Every recipe that makes another recipe's reagent, by that item: { recipe, profession } each, in profession name
+-- order. Only reagents are indexed, to save memory.
+local makersByItem
+local function makersOf(itemID)
+	if not makersByItem then
+		makersByItem = {}
+		local names, isReagent = {}, {}
+		for name, recipes in pairs(Planner.recipes) do
+			names[#names + 1] = name
+			for _, recipe in ipairs(recipes) do
+				for _, reagent in ipairs(recipe.reagents) do isReagent[reagent.itemID] = true end
+			end
+		end
+		table.sort(names)
+		for _, name in ipairs(names) do
+			for _, recipe in ipairs(Planner.recipes[name]) do
+				if recipe.itemID and isReagent[recipe.itemID] then
+					local list = makersByItem[recipe.itemID] or {}
+					list[#list + 1] = { recipe = recipe, profession = name }
+					makersByItem[recipe.itemID] = list
+				end
+			end
+		end
+	end
+	return makersByItem[itemID]
+end
+
+-- What an item in context.boughtForPath is (Planner.BoughtForPath): bought, so what you paid counts as nothing, or made
+-- from what you bought, so it counts as nothing at all.
+local paidItem, madeItem = 1, 2
+
 local function ownedValue(itemID, have, saleEach, context)
 	local paid, found = Planner.BoughtPaid(itemID, have)
-	if context.boughtForPath and context.boughtForPath[itemID] then paid = 0 end
+	local boughtForPath = context.boughtForPath and context.boughtForPath[itemID]
+	if boughtForPath == madeItem then return 0 end
+	if boughtForPath then paid = 0 end
 	return (paid + (have - found) * saleEach) / have
 end
 
@@ -178,28 +210,48 @@ local function toolCost(recipe, context)
 	return (Planner.ItemAuctionPrice(tool.itemID))
 end
 
--- What you hold and paid for that your saved path uses, as a set of item ids: its patterns, reagents (also of what it
--- makes for itself) and camp tools. Nil for nothing. As context.boughtForPath they cost nothing, so no other path looks
--- better for dropping them.
+-- What you hold and paid for that your saved path uses, { [item id] = paidItem or madeItem }: its patterns, reagents
+-- (also of what it makes for itself) and camp tools, and the reagents it makes, in a step before or for a step. Nil for
+-- nothing. As context.boughtForPath they cost nothing, so no other path looks better for dropping them.
 function Planner.BoughtForPath(pathSteps, recipeBySpell, stock)
-	local bought
-	local function add(itemID, isTool)
+	local bought, isMade, isUsed = nil, {}, {}
+	local function add(itemID, kind)
+		bought = bought or {}
+		bought[itemID] = kind
+	end
+	local function addPaid(itemID)
 		local have = itemID and Planner.HaveCount(stock, itemID) or 0
-		if have > 0 and (isTool or select(2, Planner.BoughtPaid(itemID, have)) > 0) then
-			bought = bought or {}
-			bought[itemID] = 1
-		end
+		if have > 0 and select(2, Planner.BoughtPaid(itemID, have)) > 0 then add(itemID, paidItem) end
 	end
 	local function addRecipe(recipe)
-		if not recipe then return end
-		add(recipe.patternItemID)
-		for _, reagent in ipairs(recipe.reagents) do add(reagent.itemID) end
+		addPaid(recipe.patternItemID)
+		for _, reagent in ipairs(recipe.reagents) do
+			isUsed[reagent.itemID] = true
+			addPaid(reagent.itemID)
+		end
+		-- The history keeps no price of a tool.
 		local tool = Planner.CampTool(recipe)
-		if tool then add(tool.itemID, true) end
+		if tool and Planner.HaveCount(stock, tool.itemID) > 0 then add(tool.itemID, paidItem) end
 	end
 	for _, saved in ipairs(pathSteps) do
-		addRecipe(recipeBySpell[saved.spellID])
-		for makerSpellID in (saved.makesKey or ""):gmatch("%d+") do addRecipe(recipeBySpell[tonumber(makerSpellID)]) end
+		local recipe, isMaker = recipeBySpell[saved.spellID], {}
+		for makerSpellID in (saved.makesKey or ""):gmatch("%d+") do isMaker[tonumber(makerSpellID)] = true end
+		if recipe then
+			addRecipe(recipe)
+			if recipe.itemID then isMade[recipe.itemID] = true end
+			-- A maker can be of another profession.
+			for _, reagent in ipairs(next(isMaker) and recipe.reagents or {}) do
+				for _, maker in ipairs(makersOf(reagent.itemID) or {}) do
+					if isMaker[maker.recipe.spellID] then
+						addRecipe(maker.recipe)
+						isMade[reagent.itemID] = true
+					end
+				end
+			end
+		end
+	end
+	for itemID in pairs(isMade) do
+		if isUsed[itemID] and Planner.HaveCount(stock, itemID) > 0 then add(itemID, madeItem) end
 	end
 	return bought
 end
@@ -373,33 +425,6 @@ local tieBreak = 0.01
 -- Reagents you make yourself: a recipe whose reagent another recipe makes gets variants that make it. In the same
 -- profession those crafts give points too; for another profession only the price counts.
 ----------------------------------------------------------------------------------------------------
--- Every recipe that makes another recipe's reagent, by that item: { recipe, profession } each, in profession name
--- order. Only reagents are indexed, to save memory.
-local makersByItem
-local function makersOf(itemID)
-	if not makersByItem then
-		makersByItem = {}
-		local names, isReagent = {}, {}
-		for name, recipes in pairs(Planner.recipes) do
-			names[#names + 1] = name
-			for _, recipe in ipairs(recipes) do
-				for _, reagent in ipairs(recipe.reagents) do isReagent[reagent.itemID] = true end
-			end
-		end
-		table.sort(names)
-		for _, name in ipairs(names) do
-			for _, recipe in ipairs(Planner.recipes[name]) do
-				if recipe.itemID and isReagent[recipe.itemID] then
-					local list = makersByItem[recipe.itemID] or {}
-					list[#list + 1] = { recipe = recipe, profession = name }
-					makersByItem[recipe.itemID] = list
-				end
-			end
-		end
-	end
-	return makersByItem[itemID]
-end
-
 -- A profession's skill line by its name, from the route data.
 function Planner.ProfessionSkillLine(name)
 	for _, route in pairs(Planner.routes) do
@@ -1159,6 +1184,8 @@ local function usageOf(planner, steps)
 		end
 		for _, make in ipairs(step.makes or noReagents) do
 			for _, inner in ipairs(make.recipe.reagents) do add(inner.itemID, -(step.madeBefore[make.itemID] or 0) * inner.count) end
+			-- The ones you own go into this step (ownedSaving), so a later step does not count them again.
+			add(make.itemID, (step.madeBefore[make.itemID] or 0) - (step.fromPath[make.itemID] or 0))
 		end
 	end
 	for itemID, used in pairs(usage) do
@@ -1261,15 +1288,28 @@ local function withNeeds(candidates, needs)
 	return setmetatable(needed, { __index = candidates })
 end
 
+-- What one owned copy cost that a step would make: nothing when it is made from what you bought for your path
+-- (context.boughtForPath), else what you paid for it or its reagents, so crafting ahead never moves the path's money.
+-- makeCost: its reagents now, for the copies the history does not know.
+local function ownedMakeCost(itemID, makeCost, context)
+	if context.boughtForPath and context.boughtForPath[itemID] == madeItem then return 0 end
+	local have = Planner.HaveCount(context.stock, itemID)
+	local paid, bought = Planner.BoughtPaid(itemID, have)
+	local spent, made = Planner.MadeCost(itemID, have - bought)
+	return (paid + spent + (have - bought - made) * makeCost) / have
+end
+
 -- Links what a step makes to the later steps that use it. The maker gets neededCrafts (kept, not sold) and neededScore,
 -- neededGold, neededSeconds (what pathScore counts for them). The later step gets fromPath (by item: from earlier
 -- steps), madeBefore (of what it makes for itself: from earlier steps or owned), and pathSaving and pathSpendSaving, the
--- reagents it no longer pays (StepCost, StepSpend). usage: what the steps' money was priced with (candidatesFor).
+-- reagents it no longer pays (StepCost, StepSpend). ownedSaving: for what it makes for itself and you own, its reagents
+-- less what the owned ones cost you. usage: what the steps' money was priced with (candidatesFor).
 local function linkSteps(planner, steps, usage)
 	local reads, context = planner.reads, planner.context
 	local function craftsOf(step) return step.plannedCrafts or step.crafts end
 	for _, step in ipairs(steps) do
 		step.neededCrafts, step.neededScore, step.neededGold, step.neededSeconds = 0, 0, 0, 0
+		step.ownedSaving = 0
 		step.pathSaving, step.pathSpendSaving, step.fromPath, step.madeBefore, step.linkedCrafts = 0, 0, {}, {}, craftsOf(step)
 	end
 	for index, step in ipairs(steps) do
@@ -1331,6 +1371,15 @@ local function linkSteps(planner, steps, usage)
 				local owned = ownedLeft[itemID] or Planner.HaveCount(context.stock, itemID)
 				local used = math.min(owned, math.max(0, craftsOf(step) * reagent.count - (step.fromPath[itemID] or 0)))
 				ownedLeft[itemID], step.madeBefore[itemID] = owned - used, (step.fromPath[itemID] or 0) + used
+				for _, make in ipairs(used > 0 and not step.money.unpriced and step.makes or noReagents) do
+					if make.itemID == itemID then
+						local makeCost = 0
+						for _, inner in ipairs(make.recipe.reagents) do
+							makeCost = makeCost + (unitCost(reagentRead(inner, context, reads), inner.itemID, usage) or 0) * inner.count
+						end
+						step.ownedSaving = step.ownedSaving + used * (makeCost - ownedMakeCost(itemID, makeCost, context))
+					end
+				end
 			end
 		end
 	end
@@ -1346,7 +1395,7 @@ local function scorePath(planner, steps)
 		local money, craftSeconds, gold = step.money, secondsPerCraft(step.source, step.makes), 0
 		if not money.unpriced then
 			local atAuction = math.min(step.auctionCrafts or 0, crafts)
-			gold = crafts * money.reagents - atAuction * (money.auctionNet or 0) - (crafts - atAuction) * restSale(money)
+			gold = crafts * money.reagents - atAuction * (money.auctionNet or 0) - (crafts - atAuction) * restSale(money) - step.ownedSaving
 		end
 		score = score + once + (step.neededCrafts > 0 and 0 or planner.stepCost) + step.neededScore + gold + crafts * planner.secondCost * craftSeconds
 		cost = cost + once + step.neededGold + gold
@@ -1403,6 +1452,7 @@ local function planPath(planner, lockAt, tailStart, tailRuns, firstWalk, shared)
 		-- tie (a step without a price counts 0) goes to the second pass, which knows what is bought.
 		for _, step in ipairs(steps) do step.money = pricedCandidates[step.candidateIndex].money end
 		linkSteps(planner, steps, usage)
+		steps.usage = usage
 		local score = scorePath(planner, steps)
 		for _ = 1, needPasses do
 			local nextCandidates = withNeeds(pricedCandidates, needs)
@@ -1484,7 +1534,7 @@ function Planner.StepCost(step, skill)
 	local crafts = Planner.CraftsLeft(step, skill)
 	-- What a later step uses is not sold; that later step does not pay for it again.
 	local sold = math.max(0, crafts - (step.neededCrafts or 0))
-	once = once - (step.pathSaving or 0)
+	once = once - (step.pathSaving or 0) - (step.ownedSaving or 0)
 	if not step.auctionCrafts then return money.reagents * crafts - money.sale * sold + once end
 	local atAuction = math.min(step.auctionCrafts, sold)
 	return money.reagents * crafts - atAuction * money.auctionNet - (sold - atAuction) * (money.restValue or 0) + once

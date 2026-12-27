@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.288.1", date = "2026-12-27", entries = {
+		{ title = "Bolts crafted ahead", author = "Fredrik", text = "Crafting your bolts ahead no longer makes the path look more expensive.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.288.0", date = "2026-12-27", entries = {
 		{ title = "Log checks hide", author = "Fredrik", text = "The green checks on copied Warcraft Logs links go 10 minutes after you close the group window or copy a link, and come back when you open it again.", addons = { "Fika Planner" } },
 	} },
@@ -90,12 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.269.0", date = "2026-12-24", entries = {
 		{ title = "Cheapest, Balanced, Fastest paths", author = "Fredrik", text = "Skill up has three buttons, Cheapest, Balanced and Fastest, each with its craft time and cost, and your path now makes the bolts later steps need while they give skill points.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
-	} },
-	{ version = "3.268.0", date = "2026-12-24", entries = {
-		{ title = "Best full set", author = "Fredrik", text = "Upgrades can find the full gear set that beats your set bonus, and says if you should swap with what you have now.", addons = { "Fika Planner" } },
-		{ title = "Crafts you can't make", author = "Fredrik", text = "In the Gear tab an empty slot no longer calls pieces weaker, and crafts you cannot make are dimmed in their own group.", addons = { "Fika Planner" } },
-		{ title = "No AH buy for BoP", author = "Fredrik", text = "Poisons and other bind on pickup items no longer show an AH price or Buy button; the tile says Craft instead.", addons = { "Fika Planner" } },
-		{ title = "Current potion and food numbers", author = "Fredrik", text = "Food, drinks, bandages, healing potions and elixirs show their current amounts and lengths for every class.", addons = { "Fika Planner" } },
-		{ title = "Gear follows talents", author = "Fredrik", text = "The Gear tab plans for the talent plan you picked until you spend points, so Balance druids no longer get Feral gear.", addons = { "Fika Planner" } },
 	} },
 }

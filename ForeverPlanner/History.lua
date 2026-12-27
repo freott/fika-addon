@@ -267,6 +267,27 @@ function Planner.BoughtPaid(itemID, count)
 	return copper, found
 end
 
+-- What the reagents of your last crafts of an item cost, for up to count of them: the copper and the count found. Read
+-- once per version.
+local madeCostCache = {}
+function Planner.MadeCost(itemID, count)
+	local saved = history()
+	if madeCostCache.version ~= saved.version then madeCostCache = { version = saved.version } end
+	local key = itemID .. ":" .. count
+	local cached = madeCostCache[key]
+	if not cached then
+		local copper, found, pattern = 0, 0, "^%d+:%d+:%d+:" .. itemID .. ":[^:]*:[^:]*:(%d+)"
+		for index = #saved.crafts, 1, -1 do
+			if found >= count then break end
+			local cost = saved.crafts[index]:match(pattern)
+			if cost then copper, found = copper + tonumber(cost), found + 1 end
+		end
+		cached = { copper, found }
+		madeCostCache[key] = cached
+	end
+	return cached[1], cached[2]
+end
+
 -- An own reagent costs the lowest of the AH and a vendor today.
 local function ownPrice(reagent)
 	return Planner.BuyPrice(reagent.itemID, reagent.vendor, reagent.vendorPrice) or 0
