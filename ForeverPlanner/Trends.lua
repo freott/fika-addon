@@ -1159,11 +1159,12 @@ end
 
 
 ----------------------------------------------------------------------------------------------------
--- Scan AH on the Trends tab: the planner's own lowest listing searches of every tracked item
+-- Scan cooldowns on Profit per day: the planner's own lowest listing searches of every item its table reads
 ----------------------------------------------------------------------------------------------------
--- The items each group of the left list scans, each once: essences, cooldown crafts and their reagents, favorites.
-function Planner.TrendScanGroups()
-	local isAdded, groups = {}, { essences = {}, cooldowns = {}, favorites = {} }
+-- Each item once: the cooldown crafts with their reagents, and the essences (for the essence transmutes and Dedicated
+-- Study).
+function Planner.CooldownScanGroups()
+	local isAdded, groups = {}, { crafts = {}, essences = {} }
 	local function add(list, itemID)
 		if isAdded[itemID] then return end
 		isAdded[itemID], list[#list + 1] = true, itemID
@@ -1173,25 +1174,24 @@ function Planner.TrendScanGroups()
 	end
 	for _, craft in ipairs(Planner.trendCrafts) do
 		if not craft.isItem then
-			add(groups.cooldowns, craft.itemID)
-			for _, reagent in ipairs(craftReagents(craft)) do add(groups.cooldowns, reagent.itemID) end
+			add(groups.crafts, craft.itemID)
+			for _, reagent in ipairs(craftReagents(craft)) do add(groups.crafts, reagent.itemID) end
 		end
 	end
-	for _, favorite in ipairs(Planner.FavoriteItems()) do add(groups.favorites, favorite.itemID) end
 	return groups
 end
 
 -- { itemIDs, isAsked, isAnswered, answered, startedAt, visit } while a scan waits for answers. Its own answers: another
 -- search of the same item (the Selling checks) starts that item's answer over in Auction.lua, never the scan's count.
-local trendScan
+local cooldownScan
 
-local function endTrendScan(isSaved)
+local function endCooldownScan(isSaved)
 	if isSaved then
-		ForeverPlannerDB.trendScans = ForeverPlannerDB.trendScans or {}
-		ForeverPlannerDB.trendScans[GetRealmName()] = trendScan.startedAt
+		ForeverPlannerDB.cooldownScans = ForeverPlannerDB.cooldownScans or {}
+		ForeverPlannerDB.cooldownScans[GetRealmName()] = cooldownScan.startedAt
 	end
-	trendScan = nil
-	Planner.RequestRefresh("trendScan")
+	cooldownScan = nil
+	Planner.RequestRefresh("cooldownScan")
 end
 
 -- A scan belongs to its AH visit: one that outlived it (the AH closed while the tab was hidden) ends unsaved.
@@ -1200,50 +1200,48 @@ local function isScanVisitOver(scan)
 end
 
 -- Every lowest listing answer, and every search that counts as answered after 10 s (Auction.lua).
-function Planner.NoteTrendScanAnswer(itemID)
-	local scan = trendScan
+function Planner.NoteCooldownScanAnswer(itemID)
+	local scan = cooldownScan
 	if not (scan and scan.isAsked[itemID] and not scan.isAnswered[itemID]) then return end
 	if isScanVisitOver(scan) then
-		endTrendScan(false)
+		endCooldownScan(false)
 		return
 	end
 	scan.isAnswered[itemID], scan.answered = true, scan.answered + 1
-	if scan.answered >= #scan.itemIDs then endTrendScan(true) else Planner.RequestRefresh("trendScan") end
+	if scan.answered >= #scan.itemIDs then endCooldownScan(true) else Planner.RequestRefresh("cooldownScan") end
 end
 
 -- Only at AH, from a click, never in combat.
-function Planner.StartTrendScan()
+function Planner.StartCooldownScan()
 	if not Planner.isAuctionHouseOpen or InCombatLockdown() then return false end
-	local groups, itemIDs, isAsked = Planner.TrendScanGroups(), {}, {}
-	for _, group in ipairs({ groups.cooldowns, groups.essences, groups.favorites }) do
+	local groups, itemIDs, isAsked = Planner.CooldownScanGroups(), {}, {}
+	for _, group in ipairs({ groups.crafts, groups.essences }) do
 		for _, itemID in ipairs(group) do itemIDs[#itemIDs + 1], isAsked[itemID] = itemID, true end
 	end
 	local scan = { itemIDs = itemIDs, isAsked = isAsked, isAnswered = {}, answered = 0, startedAt = time(), visit = Planner.auctionVisit }
-	trendScan = scan
+	cooldownScan = scan
 	-- A search can wait for ever (an item key that never loads): the scan ends after 10 s plus 2 s an item, saved.
 	C_Timer.After(10 + 2 * #itemIDs, function()
-		if trendScan == scan then endTrendScan(not isScanVisitOver(scan)) end
+		if cooldownScan == scan then endCooldownScan(not isScanVisitOver(scan)) end
 	end)
 	Planner.SearchLowestListings(itemIDs, true)
 	return true
 end
 
 -- answered, total while a scan runs this AH visit, else nil.
-function Planner.TrendScanProgress()
-	if not trendScan then return nil end
-	if isScanVisitOver(trendScan) then
-		trendScan = nil
+function Planner.CooldownScanProgress()
+	if not cooldownScan then return nil end
+	if isScanVisitOver(cooldownScan) then
+		cooldownScan = nil
 		return nil
 	end
-	return trendScan.answered, #trendScan.itemIDs
+	return cooldownScan.answered, #cooldownScan.itemIDs
 end
 
--- The last Scan AH at this realm, or Auctionator's full scan when that is newer: both search every tracked item.
-function Planner.TrendScanAt()
-	local scanAt = (ForeverPlannerDB.trendScans or {})[GetRealmName()]
-	local fullScanAt = Planner.AuctionatorScanTime()
-	if scanAt and fullScanAt then return math.max(scanAt, fullScanAt) end
-	return scanAt or fullScanAt
+-- When Scan cooldowns last ran at this realm; nil when Auctionator's full scan is newer: the title bar says that one.
+function Planner.CooldownScanAt()
+	local scanAt = (ForeverPlannerDB.cooldownScans or {})[GetRealmName()]
+	return scanAt and scanAt > (Planner.AuctionatorScanTime() or 0) and scanAt or nil
 end
 
 ----------------------------------------------------------------------------------------------------

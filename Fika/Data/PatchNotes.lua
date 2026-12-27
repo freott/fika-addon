@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.292.0", date = "2026-12-27", entries = {
+		{ title = "Scan cooldowns in Trends", author = "Fredrik", text = "Profit per day in Trends has its own Scan cooldowns button, and the group titles in the left list light up under the mouse.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.291.0", date = "2026-12-27", entries = {
 		{ title = "Craft on beside Train", author = "Fredrik", text = "When it is time to train you can now craft on with a gray button beside Train, up to one skill below your max.", addons = { "Fika Planner" } },
 	} },
@@ -90,9 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.273.0", date = "2026-12-25", entries = {
 		{ title = "Gear from full scans", author = "Fredrik", text = "The Gear tab now finds upgrades in any full AH scan, also from Auctionator or OneForAll, and keeps them after you close AH.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.272.2", date = "2026-12-25", entries = {
-		{ title = "Missing gear upgrades", author = "Fredrik", text = "The Gear tab now offers every green or better piece it sees at AH, like Emblazoned Hat, not only the ones in the class plan.", addons = { "Fika Planner" } },
-		{ title = "Missing gear upgrades", author = "Fredrik", text = "Looking for gear upgrades at AH does less work.", addons = { "Fika Planner" } },
 	} },
 }

@@ -419,7 +419,7 @@ local function rememberChecked(itemID, lowest)
 	end
 	lowestListings[itemID] = lowest
 	checkedPrices[itemID], checkedAt[itemID], answeredItemIDs[itemID], answeredAt[itemID] = lowest or false, time(), true, GetTime()
-	Planner.NoteTrendScanAnswer(itemID)
+	Planner.NoteCooldownScanAnswer(itemID)
 	return isChanged or isWatchChanged or isNoneNew
 end
 
@@ -547,7 +547,7 @@ function sendQueuedSearches()
 				if searchedItemIDs[itemID] == searched and not answeredItemIDs[itemID] then
 					answeredItemIDs[itemID], answeredAt[itemID] = true, GetTime()
 					if checkedPrices[itemID] == nil then checkedPrices[itemID] = false end
-					Planner.NoteTrendScanAnswer(itemID)
+					Planner.NoteCooldownScanAnswer(itemID)
 					Planner.RequestRefresh("prices")
 				end
 			end)

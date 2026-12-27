@@ -8,8 +8,7 @@ local Style = Planner.Style
 
 local listWidth, rowHeight, sparkWidth, sparkHeight = 336, 56, 64, 24
 local searchHeight, maxResults = 36, 30
-local groupHeight = 36
-local footerHeight = 48
+local groupHeight = 40
 -- A list row's price older than this shows its age in amber.
 local oldPriceSeconds = 24 * 3600
 local chartHeight, axisHeight, valueRoom = 200, 24, 64
@@ -118,19 +117,44 @@ local function drawSpark(row, trend, isItem)
 	row.sparkLines:Finish()
 end
 
--- A group's caption: a chevron (down open, right folded), the caption and its count. A click folds it.
+-- A group's title row: the name, its count, and on the right a note and a chevron (down folded, up open). A click folds
+-- it. SetEmpty(true): nothing to open, so no chevron, no hover fill and no click.
 local function createGroupHeader(parent, title, onClick)
 	local header = CreateFrame("Button", nil, parent)
 	header:SetHeight(groupHeight)
-	header.chevron = Style.Glyph(header, "chevron", 12, "gold")
-	header.chevron:SetPoint("LEFT", 12, -2)
-	header.caption = Style.Caption(header, title)
-	header.caption:SetPoint("LEFT", header.chevron, "RIGHT", 8, 0)
+	Style.AddHighlight(header)
+	header.chevron = Style.Glyph(header, "chevron", 12, "textDim")
+	header.chevron:SetPoint("RIGHT", -12, 0)
+	header.title = Style.Text(header, Style.size.body, "textDim", true)
+	header.title:SetPoint("LEFT", 12, 0)
+	header.title:SetText(title)
 	header.count = Style.Text(header, Style.size.caption, "textDim")
-	header.count:SetPoint("LEFT", header.caption, "RIGHT", 8, 0)
+	header.count:SetPoint("LEFT", header.title, "RIGHT", 8, 0)
 	header.note = Style.Text(header, Style.size.caption, "textDim")
-	header.note:SetPoint("RIGHT", -12, -2)
-	header:SetScript("OnClick", function(self) onClick(self) end)
+	local function paint(isHovered)
+		local colorName = header.isEmpty and "faint" or isHovered and "text" or "textDim"
+		Style.SetTextColor(header.title, colorName)
+		Style.SetGlyph(header.chevron, "chevron", colorName)
+	end
+	function header:SetEmpty(isEmpty)
+		if self.isEmpty == isEmpty then return end
+		self.isEmpty = isEmpty
+		self.title:SetFontObject(Style.FontObject(Style.size.body, not isEmpty))
+		self.chevron:SetShown(not isEmpty)
+		self.highlight:SetColor("white", isEmpty and 0 or 0.06)
+		self.note:ClearAllPoints()
+		self.note:SetPoint("RIGHT", isEmpty and -12 or -32, 0)
+		paint(self:IsMouseOver())
+	end
+	header:HookScript("OnEnter", function() paint(true) end)
+	-- Hidden under the mouse it gets no OnLeave.
+	for _, scriptName in ipairs({ "OnLeave", "OnHide" }) do header:HookScript(scriptName, function() paint(false) end) end
+	header:SetScript("OnClick", function(self)
+		if self.isEmpty then return end
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		onClick(self)
+	end)
+	header:SetEmpty(false)
 	return header
 end
 
@@ -1145,58 +1169,7 @@ function Planner.BuildTrendsTab(panel)
 	listCard:SetWidth(listWidth)
 	local listScroll = Style.ScrollArea(listCard)
 	listScroll:SetPoint("TOPLEFT", 8, -12 - searchHeight - 8)
-	listScroll:SetPoint("BOTTOMRIGHT", -14, 8 + footerHeight)
-	-- Under the list: when the tracked items were last scanned, and Scan AH. While it runs, a 2 px gold bar of the answers
-	-- on the line above.
-	local footer = CreateFrame("Frame", nil, listCard)
-	footer:SetPoint("BOTTOMLEFT", 12, 8)
-	footer:SetPoint("BOTTOMRIGHT", -12, 8)
-	footer:SetHeight(footerHeight)
-	local footerLine = Style.Hairline(footer)
-	footerLine:SetPoint("TOPLEFT")
-	footerLine:SetPoint("TOPRIGHT")
-	local scanBar = Style.Bar(footer, 2)
-	scanBar:SetPoint("TOPLEFT")
-	scanBar:SetPoint("TOPRIGHT")
-	scanBar:Hide()
-	local scanButton = Style.Button(footer, "Scan AH", "secondary", function()
-		if Planner.StartTrendScan() then Planner.RefreshWindow() end
-	end, "reset")
-	scanButton:SetPoint("RIGHT", 0, -4)
-	local scannedLabel = Style.Text(footer, Style.size.caption, "textDim")
-	scannedLabel:SetPoint("LEFT", 0, -4)
-	scannedLabel:SetPoint("RIGHT", scanButton, "LEFT", -8, 0)
-	scannedLabel:SetJustifyH("LEFT")
-	scanButton:HookScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine("Scan AH")
-		if not Planner.isAuctionHouseOpen then
-			GameTooltip:AddLine("Open the Auction House", 1, 1, 1)
-		elseif InCombatLockdown() then
-			GameTooltip:AddLine("Not in combat", 1, 1, 1)
-		else
-			local groups = Planner.TrendScanGroups()
-			GameTooltip:AddDoubleLine("Cooldown crafts and reagents", #groups.cooldowns, 1, 1, 1, 1, 1, 1)
-			GameTooltip:AddDoubleLine("Essences", #groups.essences, 1, 1, 1, 1, 1, 1)
-			if #groups.favorites > 0 then GameTooltip:AddDoubleLine("Favorites", #groups.favorites, 1, 1, 1, 1, 1, 1) end
-		end
-		Style.ShowTooltip()
-	end)
-	scanButton:HookScript("OnLeave", function() GameTooltip:Hide() end)
-	-- Every refresh, also one that redraws nothing else: the answers come one by one and the AH opens and closes.
-	local function drawFooter()
-		local answered, total = Planner.TrendScanProgress()
-		scanBar:SetShown(answered ~= nil)
-		if answered then
-			scanBar:SetProgress(answered / total)
-			scanButton:SetLabel(answered .. " / " .. total)
-		else
-			scanButton:SetLabel("Scan AH")
-		end
-		scanButton:SetEnabled(Planner.isAuctionHouseOpen and answered == nil and not InCombatLockdown())
-		local scanAt = Planner.TrendScanAt()
-		scannedLabel:SetText(scanAt and ("Scanned " .. Planner.PeopleAgoText(scanAt)) or "No scan yet")
-	end
+	listScroll:SetPoint("BOTTOMRIGHT", -14, 8)
 	local searchBox = Style.EditBox(listCard, "Search AH items")
 	searchBox:SetHeight(searchHeight)
 	searchBox:SetPoint("TOPLEFT", 12, -12)
@@ -1268,7 +1241,7 @@ function Planner.BuildTrendsTab(panel)
 	headers.results.loader:SetPoint("BOTTOMRIGHT", -12, 2)
 	headers.results.loader:Hide()
 	-- Deals: what the scan saw, so no deals and too few days of prices differ.
-	headers.deals:SetScript("OnEnter", function(self)
+	headers.deals:HookScript("OnEnter", function(self)
 		local dealScan = self.dealScan
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine("Deals")
@@ -1284,12 +1257,10 @@ function Planner.BuildTrendsTab(panel)
 		end
 		Style.ShowTooltip()
 	end)
-	headers.deals:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	-- Results do not fold: no chevron, the caption at the row's edge.
+	headers.deals:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	-- Results do not fold.
 	headers.results:EnableMouse(false)
 	headers.results.chevron:Hide()
-	headers.results.caption:ClearAllPoints()
-	headers.results.caption:SetPoint("LEFT", 12, -2)
 	local noMatch = Style.Text(listContent, Style.size.body, "textDim")
 	noMatch:SetText("No AH item found")
 	local moreButton = Style.Button(listContent, "", "quiet", function()
@@ -1327,6 +1298,51 @@ function Planner.BuildTrendsTab(panel)
 		Planner.RefreshWindow()
 	end)
 	rangeSwitch:SetPoint("RIGHT", detail, "TOPRIGHT", -20, -40)
+	-- Profit per day only: Scan cooldowns at AH, and the age of its last scan while no full scan is newer. While it runs
+	-- the button counts the answers at the same width, over a 2 px gold bar.
+	local scanButton = Style.Button(detail, "Scan cooldowns", "quiet", function()
+		if Planner.StartCooldownScan() then Planner.RefreshWindow() end
+	end, "reset")
+	scanButton:SetPoint("RIGHT", rangeSwitch, "LEFT", -24, 0)
+	local scannedLabel = Style.Text(detail, Style.size.caption, "textDim")
+	local scanBar = Style.Bar(detail, 2)
+	scanBar:SetPoint("TOPLEFT", 20, -70)
+	scanBar:SetPoint("TOPRIGHT", -20, -70)
+	scanBar:Hide()
+	scanButton:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if InCombatLockdown() then
+			GameTooltip:AddLine("Not in combat", 1, 1, 1)
+		else
+			local groups = Planner.CooldownScanGroups()
+			GameTooltip:AddLine("Scans " .. (#groups.crafts + #groups.essences) .. " items")
+			GameTooltip:AddDoubleLine("Crafts and reagents", #groups.crafts, 1, 1, 1, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Essences", #groups.essences, 1, 1, 1, 1, 1, 1)
+		end
+		Style.ShowTooltip()
+	end)
+	scanButton:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	-- Every refresh, also one that redraws nothing else: the answers come one by one and the AH opens and closes.
+	local function drawScan()
+		local isShown, isAtAuction = page == nil, Planner.isAuctionHouseOpen or false
+		local answered, total = Planner.CooldownScanProgress()
+		scanButton:SetShown(isShown and isAtAuction)
+		scanBar:SetShown(isShown and answered ~= nil)
+		if answered then scanBar:SetProgress(answered / total) end
+		-- Measured on every draw: at login the font may not be loaded yet.
+		scanButton:SetLabel("Scan cooldowns")
+		if answered then
+			local width = scanButton:GetWidth()
+			scanButton:SetLabel(answered .. " / " .. total)
+			scanButton:SetWidth(width)
+		end
+		scanButton:SetEnabled(answered == nil and not InCombatLockdown())
+		local scanAt = Planner.CooldownScanAt()
+		scannedLabel:SetShown(isShown and answered == nil and scanAt ~= nil)
+		if scanAt then scannedLabel:SetText("Scanned " .. Planner.PeopleAgoText(scanAt)) end
+		scannedLabel:ClearAllPoints()
+		scannedLabel:SetPoint("RIGHT", isAtAuction and scanButton or rangeSwitch, "LEFT", -12, 0)
+	end
 
 	scroll = Style.ScrollArea(detail)
 	scroll:SetPoint("TOPLEFT", 20, -76)
@@ -1397,7 +1413,10 @@ function Planner.BuildTrendsTab(panel)
 			for index, itemID in ipairs(found.itemIDs) do results[index] = { craft = Planner.TrendItem(itemID), isResult = true } end
 			groups = { { "results", results } }
 		end
-		for _, header in pairs(headers) do header:Hide() end
+		-- Only the headers this list has no use for: one hidden and shown again loses its hover color.
+		for key, header in pairs(headers) do
+			if (key == "results") ~= (found ~= nil) then header:Hide() end
+		end
 		local rowWidth = listWidth - 8 - 14
 		local textWidth = rowWidth - 12 - 32 - 12 - 8 - sparkWidth - 12
 		local y, used = 0, 0
@@ -1418,7 +1437,8 @@ function Planner.BuildTrendsTab(panel)
 			local hasHeader = #entries > 0 or group[1] == "deals" or isReading
 			header:SetShown(hasHeader)
 			if hasHeader then
-				header.chevron:SetRotation(isFolded and math.pi / 2 or 0)
+				header.chevron:SetRotation(isFolded and 0 or math.pi)
+				if group[1] == "deals" then header:SetEmpty(#entries == 0) end
 				local countText = group[1] ~= "cooldowns" and (group[1] ~= "deals" or headers.deals.dealScan) and tostring(#entries) or ""
 				if found and found.total > #entries then countText = #entries .. " of " .. found.total end
 				if isReading then countText = countText .. Style.Colorize("faint", " so far") end
@@ -1485,7 +1505,7 @@ function Planner.BuildTrendsTab(panel)
 				row:Show()
 				y = y + height
 			end
-			if #entries > 0 then y = y + 8 end
+			if #entries > 0 and not isFolded then y = y + 8 end
 		end
 		for index = used + 1, #listRows do listRows[index]:Hide() end
 		local moreCount = found and math.min(maxResults, found.total - #found.itemIDs) or 0
@@ -1605,7 +1625,7 @@ function Planner.BuildTrendsTab(panel)
 	end
 
 	return function()
-		drawFooter()
+		drawScan()
 		local width = detail:GetWidth()
 		local pageKey = page and (page.itemID .. ":" .. tostring(page.spellID)) or "compare"
 		local key = table.concat({ pageKey, #backPages, selectedRange, bestDaySide, Planner.priceVersion, Planner.priceLogVersion, math.floor(width),

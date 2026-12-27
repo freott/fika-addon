@@ -134,6 +134,8 @@ local function loadSavedData()
 	-- skillUpLog counted most crafts twice.
 	ForeverPlannerDB.skillUpLog = nil
 	ForeverPlannerDB.skillUps = ForeverPlannerDB.skillUps or {}
+	-- The time of the old Trends scan of every tracked item.
+	ForeverPlannerDB.trendScans = nil
 	-- Old saves still hold recorded auctions.
 	ForeverPlannerDB.auctions, ForeverPlannerDB.auctionsSavedAt = nil, nil
 	-- Old character records lack professions and bags: the last export's move into its record. The rest fills in when
@@ -284,7 +286,7 @@ end
 local function isPriceOnly(reasons)
 	for reason in pairs(reasons) do
 		-- The Selling checks' answers come every few seconds at the AH, like prices, and so do the Trends scan's.
-		if reason ~= "prices" and reason ~= "listings" and reason ~= "selling" and reason ~= "trendScan" then return false end
+		if reason ~= "prices" and reason ~= "listings" and reason ~= "selling" and reason ~= "cooldownScan" then return false end
 	end
 	return true
 end
