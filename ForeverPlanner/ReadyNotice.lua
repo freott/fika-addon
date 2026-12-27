@@ -148,8 +148,10 @@ local function createSecureButton(row)
 	end
 end
 
--- Puts the row's secure button over its button for a spell or item, else clears and hides it.
+-- Puts the row's secure button over its button for a spell or item, else clears and hides it. Craft gets the button
+-- that leaves a druid form.
 local function setSecureAction(row, action)
+	Planner.SetLeaveForm(row.useButton, action ~= nil and action.isCraft == true)
 	local isSecure = action and (action.spell or action.item) and true or false
 	if not (isSecure or row.secure) then return end
 	if not row.secure then createSecureButton(row) end

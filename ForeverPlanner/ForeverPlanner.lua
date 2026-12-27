@@ -761,7 +761,8 @@ local function onEvent(_, event, ...)
 		Planner.HandleBuyEvent(event)
 		Planner.HandlePostEvent(event)
 		for secureButton, overButton in pairs(Planner.secureButtons) do
-			local isBack = event == "PLAYER_REGEN_ENABLED" and (secureButton:GetAttribute("item") or secureButton:GetAttribute("spell")) ~= nil
+			local isBack = event == "PLAYER_REGEN_ENABLED" and (secureButton:GetAttribute("item") or secureButton:GetAttribute("spell")
+				or secureButton:GetAttribute("macrotext")) ~= nil
 			secureButton:ClearAllPoints()
 			secureButton:SetParent(isBack and overButton or UIParent)
 			if isBack then secureButton:SetAllPoints() end

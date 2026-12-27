@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.293.1", date = "2026-12-27", entries = {
+		{ title = "Craft from druid forms", author = "Fredrik", text = "Druids: one click on Craft leaves your form and starts crafting.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.293.0", date = "2026-12-27", entries = {
 		{ title = "Fika is required", author = "Fredrik", text = "Restart the game after this update. Fika Planner, Fika HUD and Fika Addon Tweaks now need the Fika addon: keep it on in the AddOns list.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.275.0", date = "2026-12-25", entries = {
 		{ title = "Cooldown pop-up comes back", author = "Fredrik", text = "A closed cooldown pop-up comes back at AH or with the green button on top, Consumables can restore defaults, deleted characters can be removed, and transmutes have one icon.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.274.0", date = "2026-12-25", entries = {
-		{ title = "Fast gear from scans", author = "Fredrik", text = "The Gear tab finds upgrades in any full AH scan again, now without freezing the game, also after Auctionator's Full Scan.", addons = { "Fika Planner" } },
 	} },
 }

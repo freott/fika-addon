@@ -138,6 +138,8 @@ local function fillNotice(done)
 	notice.useItem:SetParent(notice.button)
 	notice.useItem:SetAllPoints()
 	notice.useItem:SetShown(isClick and state.mode == "learn" or false)
+	Planner.SetLeaveForm(notice.button, isClick and state.mode == "craft" or false)
+	Planner.SetLeaveForm(notice.secondButton, second and second.mode == "craft" and second.isEnabled or false)
 	local indent = isFinished and badgeIndent or 0
 	local width = textWidth - indent
 	notice.title:SetWidth(width)

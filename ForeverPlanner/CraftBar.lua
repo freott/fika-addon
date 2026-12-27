@@ -124,3 +124,30 @@ function Planner.CreateCraftBar(button)
 	bars[#bars + 1] = bar
 	return bar
 end
+
+-- The game refuses most crafts in a druid form, and only a secure button may leave one. So for a druid one lies over each
+-- Craft button: the click runs /cancelform, then the button's own click crafts. Without a form /cancelform does nothing.
+-- The footers and notices call it on every draw; isCraft: whether the button's click crafts now.
+function Planner.SetLeaveForm(button, isCraft)
+	if InCombatLockdown() then return end
+	local leaveForm = button.leaveForm
+	if not leaveForm then
+		if not isCraft or select(2, UnitClass("player")) ~= "DRUID" then return end
+		leaveForm = CreateFrame("Button", nil, button, "SecureActionButtonTemplate")
+		button.leaveForm = leaveForm
+		-- One action per click, on release, whatever the game's "cast on key down" setting: a second would craft twice.
+		leaveForm:RegisterForClicks("LeftButtonUp")
+		leaveForm:SetAttribute("useOnKeyDown", false)
+		leaveForm:SetAttribute("type", "macro")
+		Planner.secureButtons[leaveForm] = button
+		for _, scriptName in ipairs({ "OnEnter", "OnLeave", "OnMouseDown", "OnMouseUp" }) do
+			leaveForm:SetScript(scriptName, function() button:GetScript(scriptName)(button) end)
+		end
+		leaveForm:SetScript("PostClick", function() button:GetScript("OnClick")(button) end)
+	end
+	-- The text also tells the combat end handler to put the button back.
+	leaveForm:SetAttribute("macrotext", isCraft and "/cancelform" or nil)
+	leaveForm:SetParent(button)
+	leaveForm:SetAllPoints()
+	leaveForm:SetShown(isCraft)
+end

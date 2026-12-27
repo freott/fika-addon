@@ -642,6 +642,8 @@ local function createFooter(parent)
 			self.useItem:SetAllPoints()
 			self.useItem:SetShown(state.mode == "learn")
 		end
+		Planner.SetLeaveForm(self.button, state.mode == "craft" and state.isEnabled == true)
+		Planner.SetLeaveForm(self.secondButton, second ~= nil and second.mode == "craft" and second.isEnabled == true)
 		self.tooltipTitle = label ~= state.label and state.label or nil
 		self.tooltip = state.blocker or (state.mode == "train" and "Stops when your money runs out.")
 			or (state.stopSkill and Planner.CraftStopTooltip(state))
