@@ -353,15 +353,6 @@ local function createHeader()
 	end)
 end
 
--- "just now", "3 min ago", "2 h ago", "3 days ago".
-local function agoText(seconds)
-	if seconds < 60 then return "just now" end
-	if seconds < 3600 then return math.floor(seconds / 60) .. " min ago" end
-	if seconds < 86400 then return math.floor(seconds / 3600) .. " h ago" end
-	local days = math.floor(seconds / 86400)
-	return days .. (days == 1 and " day ago" or " days ago")
-end
-
 -- The title bar's AH scan part, alone: a scan's progress and the AH opening redraw only this.
 function Planner.RefreshAuctionScan()
 	if not header then return end
@@ -388,7 +379,7 @@ function Planner.RefreshAuctionScan()
 	else
 		local scanTime = Planner.AuctionatorScanTime()
 		local age = scanTime and time() - scanTime
-		scan.text:SetText(age and ("AH " .. agoText(age)) or "No AH scan yet")
+		scan.text:SetText(age and ("AH " .. Fika.AgoText(age)) or "No AH scan yet")
 		Style.SetTextColor(scan.text, (not age or age >= 86400) and "amber" or "textDim")
 		scan.text:SetPoint("LEFT", 20, 0)
 		width = 20 + scan.text:GetStringWidth()
@@ -724,18 +715,11 @@ local function createMainFrame()
 	end)
 	toolsButton:SetPoint("RIGHT", settingsButton, "LEFT", -4, 0)
 	Style.SetTooltip(toolsButton, function() return "Tools" end)
-	-- The Fika window on What's new. A gold dot while the newest release notes are unread.
+	-- The Fika window on What's new.
 	local fikaButton = Style.GlyphButton(mainFrame, "mug", Fika.ToggleWhatsNew)
 	fikaButton:SetPoint("RIGHT", toolsButton, "LEFT", -4, 0)
 	Style.SetTooltip(fikaButton, function() return "Fika", "What's new, addons and settings" end)
 	mainFrame.fikaButton = fikaButton
-	local unreadDot = CreateFrame("Frame", nil, fikaButton)
-	unreadDot:SetSize(8, 8)
-	unreadDot:SetPoint("TOPRIGHT", -1, -1)
-	Style.Pill(unreadDot, 8, "gold", 1, "OVERLAY")
-	mainFrame.unreadDot = unreadDot
-	Fika.OnSeenChanged(Planner.RefreshWhatsNewDot)
-	Planner.RefreshWhatsNewDot()
 	scaleSlider = createScaleControl(fikaButton)
 
 	createHeader()
@@ -894,11 +878,6 @@ function Planner.ToggleCharacters()
 	else
 		Planner.ShowCharacters()
 	end
-end
-
--- The gold dot on the title bar's mug, while the newest release notes are unread.
-function Planner.RefreshWhatsNewDot()
-	if mainFrame and mainFrame.unreadDot then mainFrame.unreadDot:SetShown(Fika.HasUnreadPatchNotes()) end
 end
 
 function Planner.SetCharactersBadge(count)

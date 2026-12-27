@@ -2,95 +2,95 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
-	{ version = "3.298.0", date = "2026-12-27", entries = {
-		{ title = "Fika mug button", author = "Fredrik", text = "Restart the game after this update. The mug in the title bar opens the Fika window on What's new, where the versions you have not read have a gold frame.", addons = { "Planner", "Fika" } },
+	{ version = "3.299.0", entries = {
+		{ title = "Times in What's new", author = "Fredrik", text = "Every change in What's new says how long ago it came, like 12 min ago. The gold dots and frames for unread versions are gone.", time = 1798395342, addons = { "Planner", "Fika" } },
 	} },
-	{ version = "3.297.0", date = "2026-12-27", entries = {
-		{ title = "Override keeps posting", author = "Fredrik", text = "Override post count posts its full count on every click, items with enough at AH move to ON AH, and Bags and On AH have their own columns.", addons = { "Planner" } },
+	{ version = "3.298.0", entries = {
+		{ title = "Fika mug button", author = "Fredrik", text = "Restart the game after this update. The mug in the title bar opens the Fika window on What's new, where the versions you have not read have a gold frame.", time = 1798394116, addons = { "Planner", "Fika" } },
 	} },
-	{ version = "3.296.0", date = "2026-12-27", entries = {
-		{ title = "Profession hammer tag", author = "Fredrik", text = "What a profession needs has a yellow hammer in your bags, also on stacks with a few to spare.", addons = { "Planner", "Fika" } },
+	{ version = "3.297.0", entries = {
+		{ title = "Override keeps posting", author = "Fredrik", text = "Override post count posts its full count on every click, items with enough at AH move to ON AH, and Bags and On AH have their own columns.", time = 1798393817, addons = { "Planner" } },
 	} },
-	{ version = "3.295.0", date = "2026-12-27", entries = {
-		{ title = "New addon folder names", author = "Fredrik", text = "The addon folders now start with Fika and your settings come along. Restart the game after this update. An addon you had switched off is on again: switch it off once more in the Fika window.", addons = { "Planner", "HUD", "Addon Tweaks", "Fika" } },
+	{ version = "3.296.0", entries = {
+		{ title = "Profession hammer tag", author = "Fredrik", text = "What a profession needs has a yellow hammer in your bags, also on stacks with a few to spare.", time = 1798393515, addons = { "Planner", "Fika" } },
 	} },
-	{ version = "3.294.5", date = "2026-12-27", entries = {
-		{ title = "Shorter names in Fika", author = "Fredrik", text = "Restart the game after this update. The Fika window says Planner, HUD, QoL and Addon Tweaks, and the semla is now the icon of every Fika addon.", addons = { "Planner", "HUD", "QoL", "Addon Tweaks", "Fika" } },
+	{ version = "3.295.0", entries = {
+		{ title = "New addon folder names", author = "Fredrik", text = "The addon folders now start with Fika and your settings come along. Restart the game after this update. An addon you had switched off is on again: switch it off once more in the Fika window.", time = 1798392661, addons = { "Planner", "HUD", "Addon Tweaks", "Fika" } },
 	} },
-	{ version = "3.294.4", date = "2026-12-27", entries = {
-		{ title = "Whole button labels", author = "Fredrik", text = "Button, chip and tab labels in Fika are no longer cut with \"...\" when there is room, like Open Fika Planner in the crafting notice.", addons = { "Planner", "Fika" } },
+	{ version = "3.294.5", entries = {
+		{ title = "Shorter names in Fika", author = "Fredrik", text = "Restart the game after this update. The Fika window says Planner, HUD, QoL and Addon Tweaks, and the semla is now the icon of every Fika addon.", time = 1798392281, addons = { "Planner", "HUD", "QoL", "Addon Tweaks", "Fika" } },
 	} },
-	{ version = "3.294.3", date = "2026-12-27", entries = {
-		{ title = "Spare gear unlocked", author = "Fredrik", text = "Your bags lock only the one copy your gear plan needs, so spare crafts are for sale.", addons = { "Planner" } },
+	{ version = "3.294.4", entries = {
+		{ title = "Whole button labels", author = "Fredrik", text = "Button, chip and tab labels in Fika are no longer cut with \"...\" when there is room, like Open Fika Planner in the crafting notice.", time = 1798392032, addons = { "Planner", "Fika" } },
 	} },
-	{ version = "3.294.2", date = "2026-12-27", entries = {
-		{ title = "Daily settings backup", author = "Fredrik", text = "The update script now keeps a copy of your Fika settings for 14 days, in the FikaBackups folder.", addons = { "Planner" } },
+	{ version = "3.294.3", entries = {
+		{ title = "Spare gear unlocked", author = "Fredrik", text = "Your bags lock only the one copy your gear plan needs, so spare crafts are for sale.", time = 1798390909, addons = { "Planner" } },
 	} },
-	{ version = "3.294.1", date = "2026-12-27", entries = {
-		{ title = "Addon switches work", author = "Fredrik", text = "The switches in the Fika window stay where you put them and show a Reload button. An addon you clicked before this update may be off now: switch it back on there.", addons = { "Planner", "Fika" } },
+	{ version = "3.294.2", entries = {
+		{ title = "Daily settings backup", author = "Fredrik", text = "The update script now keeps a copy of your Fika settings for 14 days, in the FikaBackups folder.", time = 1798390480, addons = { "Planner" } },
 	} },
-	{ version = "3.294.0", date = "2026-12-27", entries = {
-		{ title = "New addon: Fika QoL", author = "Fredrik", text = "Restart the game after this update. Fika QoL hides the Raid Manager and the unspent talent points bubble, each with its own check box in the Fika window.", addons = { "Planner", "QoL", "Addon Tweaks", "Fika" } },
+	{ version = "3.294.1", entries = {
+		{ title = "Addon switches work", author = "Fredrik", text = "The switches in the Fika window stay where you put them and show a Reload button. An addon you clicked before this update may be off now: switch it back on there.", time = 1798390030, addons = { "Planner", "Fika" } },
 	} },
-	{ version = "3.293.1", date = "2026-12-27", entries = {
-		{ title = "Craft from druid forms", author = "Fredrik", text = "Druids: one click on Craft leaves your form and starts crafting.", addons = { "Planner" } },
+	{ version = "3.294.0", entries = {
+		{ title = "New addon: Fika QoL", author = "Fredrik", text = "Restart the game after this update. Fika QoL hides the Raid Manager and the unspent talent points bubble, each with its own check box in the Fika window.", time = 1798388744, addons = { "Planner", "QoL", "Addon Tweaks", "Fika" } },
 	} },
-	{ version = "3.293.0", date = "2026-12-27", entries = {
-		{ title = "Fika is required", author = "Fredrik", text = "Restart the game after this update. Fika Planner, Fika HUD and Fika Addon Tweaks now need the Fika addon: keep it on in the AddOns list.", addons = { "Planner", "HUD", "Addon Tweaks", "Fika" } },
+	{ version = "3.293.1", entries = {
+		{ title = "Craft from druid forms", author = "Fredrik", text = "Druids: one click on Craft leaves your form and starts crafting.", time = 1798385432, addons = { "Planner" } },
 	} },
-	{ version = "3.292.1", date = "2026-12-27", entries = {
-		{ title = "Combat buff test", author = "Fredrik", text = "Fika HUD: type /fhud test to show a test row for Windfury, Grace of Air, Strength of Earth and Sunder Armor.", addons = { "Planner", "HUD" } },
+	{ version = "3.293.0", entries = {
+		{ title = "Fika is required", author = "Fredrik", text = "Restart the game after this update. Fika Planner, Fika HUD and Fika Addon Tweaks now need the Fika addon: keep it on in the AddOns list.", time = 1798385019, addons = { "Planner", "HUD", "Addon Tweaks", "Fika" } },
 	} },
-	{ version = "3.292.0", date = "2026-12-27", entries = {
-		{ title = "Scan cooldowns in Trends", author = "Fredrik", text = "Profit per day in Trends has its own Scan cooldowns button, and the group titles in the left list light up under the mouse.", addons = { "Planner" } },
+	{ version = "3.292.1", entries = {
+		{ title = "Combat buff test", author = "Fredrik", text = "Fika HUD: type /fhud test to show a test row for Windfury, Grace of Air, Strength of Earth and Sunder Armor.", time = 1798384441, addons = { "Planner", "HUD" } },
 	} },
-	{ version = "3.291.0", date = "2026-12-27", entries = {
-		{ title = "Craft on beside Train", author = "Fredrik", text = "When it is time to train you can now craft on with a gray button beside Train, up to one skill below your max.", addons = { "Planner" } },
+	{ version = "3.292.0", entries = {
+		{ title = "Scan cooldowns in Trends", author = "Fredrik", text = "Profit per day in Trends has its own Scan cooldowns button, and the group titles in the left list light up under the mouse.", time = 1798383542, addons = { "Planner" } },
 	} },
-	{ version = "3.290.1", date = "2026-12-27", entries = {
-		{ title = "Clearer shopping counts", author = "Fredrik", text = "The shopping list shows what you have and need in white under every name, and at AH the Buy button shows how many it buys.", addons = { "Planner" } },
+	{ version = "3.291.0", entries = {
+		{ title = "Craft on beside Train", author = "Fredrik", text = "When it is time to train you can now craft on with a gray button beside Train, up to one skill below your max.", time = 1798381744, addons = { "Planner" } },
 	} },
-	{ version = "3.290.0", date = "2026-12-27", entries = {
-		{ title = "Buy vendor items at AH", author = "Fredrik", text = "At AH the big button now also buys what a vendor sells cheaper, with the vendor's price above it.", addons = { "Planner" } },
+	{ version = "3.290.1", entries = {
+		{ title = "Clearer shopping counts", author = "Fredrik", text = "The shopping list shows what you have and need in white under every name, and at AH the Buy button shows how many it buys.", time = 1798381454, addons = { "Planner" } },
 	} },
-	{ version = "3.289.1", date = "2026-12-27", entries = {
-		{ title = "Skilling profit without cooldowns", author = "Fredrik", text = "Profit so far on Skill up no longer counts crafts with a cooldown such as Mooncloth and transmutes; you find them under Gold making, Crafted.", addons = { "Planner" } },
+	{ version = "3.290.0", entries = {
+		{ title = "Buy vendor items at AH", author = "Fredrik", text = "At AH the big button now also buys what a vendor sells cheaper, with the vendor's price above it.", time = 1798381009, addons = { "Planner" } },
 	} },
-	{ version = "3.289.0", date = "2026-12-27", entries = {
-		{ title = "Keep per character", author = "Fredrik", text = "Keep marks are now per character; marks you already have stay on every character until you Alt-click them there.", addons = { "Planner" } },
-		{ title = "Character menu in mini", author = "Fredrik", text = "The mini planner has a character menu, and Open Alchemy in the cooldown pop-up shows the craft that is ready for the character you play.", addons = { "Planner" } },
+	{ version = "3.289.1", entries = {
+		{ title = "Skilling profit without cooldowns", author = "Fredrik", text = "Profit so far on Skill up no longer counts crafts with a cooldown such as Mooncloth and transmutes; you find them under Gold making, Crafted.", time = 1798379875, addons = { "Planner" } },
 	} },
-	{ version = "3.288.1", date = "2026-12-27", entries = {
-		{ title = "Bolts crafted ahead", author = "Fredrik", text = "Crafting your bolts ahead no longer makes the path look more expensive.", addons = { "Planner" } },
+	{ version = "3.289.0", entries = {
+		{ title = "Keep per character", author = "Fredrik", text = "Keep marks are now per character; marks you already have stay on every character until you Alt-click them there.", time = 1798379477, addons = { "Planner" } },
+		{ title = "Character menu in mini", author = "Fredrik", text = "The mini planner has a character menu, and Open Alchemy in the cooldown pop-up shows the craft that is ready for the character you play.", time = 1798379544, addons = { "Planner" } },
 	} },
-	{ version = "3.288.0", date = "2026-12-27", entries = {
-		{ title = "Log checks hide", author = "Fredrik", text = "The green checks on copied Warcraft Logs links go 10 minutes after you close the group window or copy a link, and come back when you open it again.", addons = { "Planner" } },
+	{ version = "3.288.1", entries = {
+		{ title = "Bolts crafted ahead", author = "Fredrik", text = "Crafting your bolts ahead no longer makes the path look more expensive.", time = 1798378988, addons = { "Planner" } },
 	} },
-	{ version = "3.287.0", date = "2026-12-27", entries = {
-		{ title = "Talent bubble hidden", author = "Fredrik", text = "Fika Addon Tweaks hides the \"You have unspent Talent points\" bubble; the talent button still glows.", addons = { "Planner", "Addon Tweaks" } },
+	{ version = "3.288.0", entries = {
+		{ title = "Log checks hide", author = "Fredrik", text = "The green checks on copied Warcraft Logs links go 10 minutes after you close the group window or copy a link, and come back when you open it again.", time = 1798378590, addons = { "Planner" } },
 	} },
-	{ version = "3.286.2", date = "2026-12-27", entries = {
-		{ title = "Rogue raid items", author = "Fredrik", text = "Rogues at 60 get Elemental Sharpening Stone, Goblin Sapper Charge, Dense Dynamite and Winterfall Firewater as suggestions under Add, and gloves now suggest +10 Agility.", addons = { "Planner" } },
+	{ version = "3.287.0", entries = {
+		{ title = "Talent bubble hidden", author = "Fredrik", text = "Fika Addon Tweaks hides the \"You have unspent Talent points\" bubble; the talent button still glows.", time = 1798378416, addons = { "Planner", "Addon Tweaks" } },
 	} },
-	{ version = "3.286.1", date = "2026-12-27", entries = {
-		{ title = "Craft profit matches", author = "Fredrik", text = "Craft cost and Craft profit on item tooltips use the AH price now, so they match Trends after a scan.", addons = { "Planner" } },
+	{ version = "3.286.2", entries = {
+		{ title = "Rogue raid items", author = "Fredrik", text = "Rogues at 60 get Elemental Sharpening Stone, Goblin Sapper Charge, Dense Dynamite and Winterfall Firewater as suggestions under Add, and gloves now suggest +10 Agility.", time = 1798377786, addons = { "Planner" } },
 	} },
-	{ version = "3.286.0", date = "2026-12-26", entries = {
-		{ title = "Log checks in LFG", author = "Fredrik", text = "Looking For Group and LFG Forever show the green check on copied Warcraft Logs links too, and a right-click on a row there copies the link.", addons = { "Planner" } },
+	{ version = "3.286.1", entries = {
+		{ title = "Craft profit matches", author = "Fredrik", text = "Craft cost and Craft profit on item tooltips use the AH price now, so they match Trends after a scan.", time = 1798377280, addons = { "Planner" } },
 	} },
-	{ version = "3.285.0", date = "2026-12-26", entries = {
-		{ title = "Compare paths on hover", author = "Fredrik", text = "Hover Cheapest, Balanced or Fastest to see which recipes differ from your path, with cast time, crafts, time and profit.", addons = { "Planner" } },
+	{ version = "3.286.0", entries = {
+		{ title = "Log checks in LFG", author = "Fredrik", text = "Looking For Group and LFG Forever show the green check on copied Warcraft Logs links too, and a right-click on a row there copies the link.", time = 1798321631, addons = { "Planner" } },
 	} },
-	{ version = "3.284.0", date = "2026-12-26", entries = {
-		{ title = "Copied log links marked", author = "Fredrik", text = "After Copy Warcraft Logs link, the player's name has a green check in chat for 24 hours, so you see whose logs you opened.", addons = { "Planner" } },
+	{ version = "3.285.0", entries = {
+		{ title = "Compare paths on hover", author = "Fredrik", text = "Hover Cheapest, Balanced or Fastest to see which recipes differ from your path, with cast time, crafts, time and profit.", time = 1798321094, addons = { "Planner" } },
 	} },
-	{ version = "3.283.1", date = "2026-12-26", entries = {
-		{ title = "Better path after buying", author = "Fredrik", text = "Switch to better path no longer asks you to drop recipes and materials you already bought, or for less than 0.20g.", addons = { "Planner" } },
+	{ version = "3.284.0", entries = {
+		{ title = "Copied log links marked", author = "Fredrik", text = "After Copy Warcraft Logs link, the player's name has a green check in chat for 24 hours, so you see whose logs you opened.", time = 1798319997, addons = { "Planner" } },
 	} },
-	{ version = "3.283.0", date = "2026-12-26", entries = {
-		{ title = "Paths chosen by profit", author = "Fredrik", text = "Skill up now picks the path with the most profit, AH sales counted, its buttons show that profit, and a button that is no better than another is hidden.", addons = { "Planner" } },
+	{ version = "3.283.1", entries = {
+		{ title = "Better path after buying", author = "Fredrik", text = "Switch to better path no longer asks you to drop recipes and materials you already bought, or for less than 0.20g.", time = 1798319118, addons = { "Planner" } },
 	} },
-	{ version = "3.282.1", date = "2026-12-26", entries = {
-		{ title = "Unlock hidden items", author = "Fredrik", text = "Items hidden in Auctionator no longer get a lock in your bags: they have a normal tag and Alt-click works on them.", addons = { "Planner" } },
+	{ version = "3.283.0", entries = {
+		{ title = "Paths chosen by profit", author = "Fredrik", text = "Skill up now picks the path with the most profit, AH sales counted, its buttons show that profit, and a button that is no better than another is hidden.", time = 1798316766, addons = { "Planner" } },
 	} },
 }

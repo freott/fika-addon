@@ -485,7 +485,7 @@ end
 function Style.Card(parent)
 	local card = CreateFrame("Frame", nil, parent)
 	Style.RoundedFill(card, Style.radius.card):SetColor("panel2", 1)
-	card.border = Style.RoundedBorder(card, Style.radius.card, "white", 0.10)
+	Style.RoundedBorder(card, Style.radius.card, "white", 0.10)
 	return card
 end
 

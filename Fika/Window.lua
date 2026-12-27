@@ -6,9 +6,6 @@ local Style = fika.Style
 local WIDTH, HEIGHT, SIDEBAR, PAD, PAGE_ROW = 1000, 700, 280, 16, 36
 
 local window, pageArea, closeButton, whatsNewRow, reloadButton, divider, showAtLogin
--- The last version seen before What's new showed in this opening of the window; nil until it shows. The versions after
--- it stay marked new until the window closes: drawing the page again changes nothing.
-local seenBefore
 local addonRows = {}
 -- Folder to its pages, in the order they came: { name, frame }.
 local pagesByFolder = {}
@@ -111,8 +108,6 @@ local function createWindow()
         self:StopMovingOrSizing()
         Style.SnapWindow(self, true)
     end)
-    -- Alt-Z also fires OnHide, with the window still shown: only a close ends the opening.
-    window:SetScript("OnHide", function(self) if not self:IsShown() then seenBefore = nil end end)
     -- Escape closes it.
     tinsert(UISpecialFrames, "FikaWindow")
     window:Hide()
@@ -149,11 +144,6 @@ local function createWindow()
     whatsNewRow:SetPoint("TOPRIGHT", -PAD, -64)
     local glyph = Style.Glyph(whatsNewRow, "info", 16, "textDim")
     glyph:SetPoint("LEFT", 14, 0)
-    whatsNewRow.dot = whatsNewRow:CreateTexture(nil, "ARTWORK")
-    whatsNewRow.dot:SetTexture(Style.media .. "circle")
-    whatsNewRow.dot:SetSize(8, 8)
-    whatsNewRow.dot:SetVertexColor(unpack(Style.color.gold))
-    whatsNewRow.dot:SetPoint("LEFT", whatsNewRow.label, "RIGHT", 10, 0)
     divider = Style.Hairline(sidebar)
     divider:SetPoint("TOPLEFT", PAD + 8, -64 - PAGE_ROW - 12)
     divider:SetPoint("TOPRIGHT", -PAD - 8, -64 - PAGE_ROW - 12)
@@ -173,7 +163,6 @@ end
 render = function()
     if not window then return end
     whatsNewRow:Paint()
-    whatsNewRow.dot:SetShown(fika.HasUnreadPatchNotes())
     local y, changes = 64 + PAGE_ROW + 24, 0
     local isShownPageListed = shownPage == whatsNewPage
     for _, row in ipairs(addonRows) do
@@ -230,8 +219,7 @@ render = function()
     -- A page whose addon no longer lists it: What's new instead.
     if shownPage and not isShownPageListed then showPage(whatsNewPage) end
 end
--- The sidebar again, and What's new's check box: the popup changes both.
-fika.OnSeenChanged(function() if window and window:IsShown() then render() end end)
+-- The sidebar again, and What's new's check box: the popup changes it.
 fika.RefreshWindow = function()
     if not (window and window:IsShown()) then return end
     render()
@@ -253,17 +241,11 @@ whatsNewPage = { name = "What's new", frame = Style.SettingsPage("What's new", f
         showAtLogin:SetSize(width, showAtLogin:Measure(width))
         showAtLogin:SetChecked(FikaDB.showWhatsNewOnUpdate)
         local notes = fika.patchNotes or {}
-        if not seenBefore then
-            seenBefore = FikaDB.lastSeenVersion
-            self.area:ScrollToTop()
-        end
         self.cards:SetSize(width, 1)
-        local height = fika.RenderReleaseCards(self.cards, whatsNewPools, notes, seenBefore, width)
+        local height = fika.RenderReleaseCards(self.cards, whatsNewPools, notes, width)
         self.area:SetContentHeight(52 + height)
         -- Showing them marks them seen.
         if notes[1] then FikaDB.lastSeenVersion = notes[1].version end
-        fika.NotifySeenChanged()
-        render()
     end
 end) }
 pagesByFolder.Fika = { whatsNewPage }
@@ -291,6 +273,8 @@ function fika.OpenWindow(folder, pageName)
     if not window:IsShown() then
         -- The page shown last draws once, in showPage, not also when the window shows.
         if shownPage then shownPage.frame:Hide() end
+        -- The newest changes first, also when it was closed scrolled down.
+        if whatsNewPage.frame.area then whatsNewPage.frame.area:ScrollToTop() end
         window:ClearAllPoints()
         window:SetPoint("CENTER")
     end

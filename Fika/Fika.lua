@@ -58,6 +58,15 @@ function fika.TakeOverOldData(data, oldFolder, oldNames)
     return data or {}
 end
 
+-- "just now", "3 min ago", "2 h ago", "3 days ago".
+function fika.AgoText(seconds)
+    if seconds < 60 then return "just now" end
+    if seconds < 3600 then return math.floor(seconds / 60) .. " min ago" end
+    if seconds < 86400 then return math.floor(seconds / 3600) .. " h ago" end
+    local days = math.floor(seconds / 86400)
+    return days .. (days == 1 and " day ago" or " days ago")
+end
+
 -- True when version a is newer than version b, part by part as numbers ("10" after "9"). A missing b counts as older than anything.
 function fika.IsNewerVersion(a, b)
     if not b then return true end
@@ -71,17 +80,10 @@ function fika.IsNewerVersion(a, b)
     return false
 end
 
--- True when the newest release notes are newer than the ones the player saw: the gold dot on the planner's mug.
+-- True when the newest release notes are newer than the ones the player saw.
 function fika.HasUnreadPatchNotes()
     local newest = fika.patchNotes and fika.patchNotes[1]
     return newest ~= nil and FikaDB ~= nil and fika.IsNewerVersion(newest.version, FikaDB.lastSeenVersion)
-end
-
--- Fika Planner's mug listens here to show or hide its dot.
-local seenListeners = {}
-function fika.OnSeenChanged(listener) seenListeners[#seenListeners + 1] = listener end
-function fika.NotifySeenChanged()
-    for _, listener in ipairs(seenListeners) do listener() end
 end
 
 -- At PLAYER_LOGIN, when every addon's saved data is loaded. What was seen comes over once from Fika Planner, which
@@ -98,7 +100,6 @@ function fika.LoadSettings()
         end
     end
     if FikaDB.showWhatsNewOnUpdate == nil then FikaDB.showWhatsNewOnUpdate = true end
-    fika.NotifySeenChanged()
 end
 
 local isPopupWaiting = false

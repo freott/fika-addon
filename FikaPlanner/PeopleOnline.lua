@@ -88,15 +88,7 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The status of one person
 ----------------------------------------------------------------------------------------------------
--- "just now", "5 min ago", "3 h ago", "2 days ago".
-function Planner.PeopleAgoText(at)
-	local minutes = math.floor((time() - at) / 60)
-	if minutes < 1 then return "just now" end
-	if minutes < 60 then return minutes .. " min ago" end
-	if minutes < 24 * 60 then return math.floor(minutes / 60) .. " h ago" end
-	local days = math.floor(minutes / (24 * 60))
-	return days == 1 and "1 day ago" or days .. " days ago"
-end
+function Planner.PeopleAgoText(at) return Fika.AgoText(time() - at) end
 
 -- { state = "online" | "offline" | "seen", text, source (tooltip), isSure } or nil when nothing is known.
 -- isSure: the guild, friend or group list says it, so a /who adds nothing.
