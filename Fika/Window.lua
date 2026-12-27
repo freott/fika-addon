@@ -26,7 +26,7 @@ end
 local function stateOf(folder)
     local name, _, _, _, reason = C_AddOns.GetAddOnInfo(folder)
     if not name or reason == "MISSING" then return nil end
-    return C_AddOns.GetAddOnEnableState(folder, UnitName("player")) > 0, C_AddOns.IsAddOnLoaded(folder) and true or false
+    return C_AddOns.GetAddOnEnableState(folder, UnitGUID("player")) > 0, C_AddOns.IsAddOnLoaded(folder) and true or false
 end
 fika.AddonState = stateOf
 

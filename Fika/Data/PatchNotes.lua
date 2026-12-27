@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.294.1", date = "2026-12-27", entries = {
+		{ title = "Addon switches work", author = "Fredrik", text = "The switches in the Fika window stay where you put them and show a Reload button. An addon you clicked before this update may be off now: switch it back on there.", addons = { "Fika Planner", "Fika" } },
+	} },
 	{ version = "3.294.0", date = "2026-12-27", entries = {
 		{ title = "New addon: Fika QoL", author = "Fredrik", text = "Restart the game after this update. Fika QoL hides the Raid Manager and the unspent talent points bubble, each with its own check box in the Fika window.", addons = { "Fika Planner", "Fika QoL", "Fika Addon Tweaks", "Fika" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.275.2", date = "2026-12-25", entries = {
 		{ title = "Posting no longer fails", author = "Fredrik", text = "Posting several items at AH no longer fails or waits behind price checks, Check goes first, and /fp ah shows what keeps AH busy.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.275.1", date = "2026-12-25", entries = {
-		{ title = "Arcanite transmute icon", author = "Fredrik", text = "The transmute cooldown shows the Arcanite Bar icon.", addons = { "Fika Planner" } },
 	} },
 }
