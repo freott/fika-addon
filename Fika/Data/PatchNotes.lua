@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.292.1", date = "2026-12-27", entries = {
+		{ title = "Combat buff test", author = "Fredrik", text = "Fika HUD: type /fhud test to show a test row for Windfury, Grace of Air, Strength of Earth and Sunder Armor.", addons = { "Fika Planner", "Fika HUD" } },
+	} },
 	{ version = "3.292.0", date = "2026-12-27", entries = {
 		{ title = "Scan cooldowns in Trends", author = "Fredrik", text = "Profit per day in Trends has its own Scan cooldowns button, and the group titles in the left list light up under the mouse.", addons = { "Fika Planner" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.273.1", date = "2026-12-25", entries = {
 		{ title = "AH freeze fixed", author = "Fredrik", text = "The game no longer freezes at AH. Gear from full scans is off until it is fast.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.273.0", date = "2026-12-25", entries = {
-		{ title = "Gear from full scans", author = "Fredrik", text = "The Gear tab now finds upgrades in any full AH scan, also from Auctionator or OneForAll, and keeps them after you close AH.", addons = { "Fika Planner" } },
 	} },
 }
