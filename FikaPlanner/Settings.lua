@@ -98,7 +98,9 @@ function Planner.RegisterSettings()
 	Fika.RegisterPage("FikaPlanner", "General", general)
 	Fika.RegisterPage("FikaPlanner", "Fish key", fishKey)
 	Fika.OpenPlanner = function()
-		if not Planner.IsWindowShown() then Planner.ToggleWindow() end
+		-- The planner stands under the Fika window.
+		Fika.CloseWindow()
+		if Planner.IsWindowShown() then ForeverPlannerFrame:Raise() else Planner.ToggleWindow() end
 	end
 end
 

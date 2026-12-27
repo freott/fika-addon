@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.300.0", entries = {
+		{ title = "Clickable semla in popups", author = "Fredrik", text = "Click the semla at the top left of What's new, the craft notice or the cooldown notice to open Fika Planner.", time = 1798396812, addons = { "Planner", "Fika" } },
+	} },
 	{ version = "3.299.0", entries = {
 		{ title = "Times in What's new", author = "Fredrik", text = "Every change in What's new says how long ago it came, like 12 min ago. The gold dots and frames for unread versions are gone.", time = 1798395342, addons = { "Planner", "Fika" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.283.1", entries = {
 		{ title = "Better path after buying", author = "Fredrik", text = "Switch to better path no longer asks you to drop recipes and materials you already bought, or for less than 0.20g.", time = 1798319118, addons = { "Planner" } },
-	} },
-	{ version = "3.283.0", entries = {
-		{ title = "Paths chosen by profit", author = "Fredrik", text = "Skill up now picks the path with the most profit, AH sales counted, its buttons show that profit, and a button that is no better than another is hidden.", time = 1798316766, addons = { "Planner" } },
 	} },
 }

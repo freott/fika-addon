@@ -748,6 +748,34 @@ function Style.GlyphButton(parent, glyphName, onClick)
 	return button
 end
 
+-- The Fika icon at the top left of a popup, iconSize wide in a 28 px button: a click opens Fika Planner, or the Fika
+-- window while the planner is off, and closes the popup, which would cover it. A drag on it moves the popup.
+function Style.AppIconButton(popup, iconSize)
+	local button = CreateFrame("Button", nil, popup)
+	button:SetSize(28, 28)
+	button.icon = button:CreateTexture(nil, "ARTWORK")
+	button.icon:SetTexture(Style.appIcon)
+	button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	button.icon:SetSize(iconSize, iconSize)
+	button.icon:SetPoint("CENTER")
+	Style.AddHighlight(button, 0.12)
+	button:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText(fika.OpenPlanner and "Fika Planner" or "Fika", 1, 1, 1)
+		Style.ShowTooltip()
+	end)
+	button:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	button:SetScript("OnClick", function()
+		if InCombatLockdown() then return end
+		popup:Hide()
+		if fika.OpenPlanner then fika.OpenPlanner() else fika.OpenWindow() end
+	end)
+	button:RegisterForDrag("LeftButton")
+	button:SetScript("OnDragStart", function() popup:GetScript("OnDragStart")(popup) end)
+	button:SetScript("OnDragStop", function() popup:GetScript("OnDragStop")(popup) end)
+	return button
+end
+
 -- A scroll area for a panel that can be taller than its card, with a thin thumb shown only when it overflows.
 -- Lay out into area.content, then call SetContentHeight. trackTopInset keeps the thumb clear of a close button.
 function Style.ScrollArea(parent, trackTopInset)

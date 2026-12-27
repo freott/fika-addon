@@ -79,11 +79,7 @@ local function createAddonRow(sidebar, addon)
     row.switch = Style.Switch(row, function(isOn) setAddonOn(addon.folder, isOn) end, "large")
     row.switch:SetPoint("RIGHT", -8, 0)
     if addon.folder == "FikaPlanner" then
-        -- The planner stands under the window: the window closes first.
-        row.openButton = Style.Button(row, "Open", "outline", function()
-            fika.CloseWindow()
-            fika.OpenPlanner()
-        end, nil, 28)
+        row.openButton = Style.Button(row, "Open", "outline", function() fika.OpenPlanner() end, nil, 28)
         row.openButton:SetPoint("RIGHT", row.switch, "LEFT", -10, 0)
     end
     row.name = Style.Text(row, Style.size.body, "text", true)
