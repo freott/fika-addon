@@ -67,6 +67,7 @@ local function createNotice()
 		notice:Hide()
 		Planner.ForProfession(notice.professionName, function() Planner.ProfessionsActionClick(true) end)
 	end)
+	Style.SetTooltip(notice.secondButton, function() return notice.secondTooltipTitle, notice.secondTooltip end)
 	-- Using a pattern or book is protected: a secure item button over the button, like the tab's.
 	notice.useItem = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
 	notice.useItem:RegisterForClicks("AnyUp", "AnyDown")
@@ -114,7 +115,8 @@ local function fillNotice(done)
 	end
 	local isClick = not isFinished and state and state.isEnabled and (state.mode == "craft" or state.mode == "open" or state.mode == "train"
 		or state.mode == "vendor" or state.mode == "ah" or state.mode == "add" or state.mode == "learn")
-	local second = isClick and state.second and state.second.label and state.second
+	-- Beside an off Train only a second button you can click.
+	local second = not isFinished and state and state.second and state.second.label and (isClick or state.second.isEnabled) and state.second
 	-- At the max skill the next rank comes first, also while reagents are still to buy.
 	local whatToDo = state and (isAtMaxSkill and state.rankText or state.noticeText or state.title or state.label)
 	if not isFinished and state and not isClick and whatToDo then
@@ -140,7 +142,7 @@ local function fillNotice(done)
 	local width = textWidth - indent
 	notice.title:SetWidth(width)
 	notice.next:SetWidth(width)
-	local buttonHeight = isButtonShown and (16 + 32) or 0
+	local buttonHeight = (isButtonShown or second) and (16 + 32) or 0
 	local titleLines = math.min(2, Style.LineCount(notice.titleMeasure, title, width))
 	local nextLines = 0
 	for part in (nextText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "|n"):gmatch("(.-)|n") do
@@ -160,7 +162,11 @@ local function fillNotice(done)
 	notice.secondButton:SetShown(second and true or false)
 	local secondWidth = 0
 	if second then
-		notice.secondButton:SetLabel(second.shortLabel or second.label, second.price and Style.GoldText(second.price) or nil)
+		-- Alone it has its full label, when that fits.
+		local priceText = second.price and Style.GoldText(second.price) or nil
+		Planner.SetSecondLabel(notice.secondButton, second, isClick and second.shortLabel or second.label, priceText)
+		if notice.secondButton:GetWidth() > Style.noticeWidth - 32 then Planner.SetSecondLabel(notice.secondButton, second, second.shortLabel, priceText) end
+		notice.secondTooltipTitle, notice.secondTooltip = second.label, second.stopSkill and Planner.CraftStopTooltip(second) or second.blocker
 		notice.secondButton:SetEnabled(second.isEnabled)
 		notice.secondButton:ClearAllPoints()
 		notice.secondButton:SetPoint("TOPLEFT", 16, -(cardBottom + 16))

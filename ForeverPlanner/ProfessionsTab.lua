@@ -5952,7 +5952,7 @@ function Planner.BuildProfessionsTab(panel)
 		if state.mode == "craft" then
 			-- Your planned crafts were done: plan the crafts for the points left first, so the step's count stays right.
 			if state.addCount then Planner.AddStepCrafts(current.routePlan, current.currentStep, current.skill, state.addCount) end
-			Planner.CraftStep(current.currentStep, state.craftCount, current.routePlan and current.route.skillLine, state.craftSpellID, current.profession.max)
+			Planner.CraftStep(state.craftStep or current.currentStep, state.craftCount, current.routePlan and current.route.skillLine, state.craftSpellID, state.skillCap)
 		elseif state.mode == "train" then Planner.TrainServices(state.services)
 		elseif state.mode == "vendor" then Planner.BuyFromMerchant(state.offers)
 		elseif state.mode == "ah" then Planner.StartPurchase(state.purchase)
@@ -7568,7 +7568,7 @@ function Planner.BuildProfessionsTab(panel)
 		local isOwnPlan = plan.character == nil
 		local spikes = Planner.PathPriceSpikes(steps, skill, shoppingRows, isStateOnly)
 		local barState = Planner.ActionBarState({ route = routeData, profession = profession, level = plan.level, steps = steps,
-			currentStep = currentStep, rows = shoppingRows, skill = skill, isOwnPlan = isOwnPlan })
+			currentStep = currentStep, rows = shoppingRows, skill = skill, isOwnPlan = isOwnPlan, pathContext = pathContext })
 		-- The skill the crafts stop at by themselves (Planner.CraftStep), for the line over the button.
 		if barState and barState.mode == "craft" and currentStep then
 			barState.stopSkill, barState.skillNow, barState.skillMax, barState.step = math.min(currentStep.to, profession.max), skill,

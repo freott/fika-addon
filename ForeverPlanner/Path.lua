@@ -2679,7 +2679,8 @@ end
 
 -- The Craft button's tooltip: where the queue stops (Planner.CraftStep) and that the rest is cancelled.
 function Planner.CraftStopTooltip(state)
-	local reason = state.stopSkill == state.skillMax and "your max skill" or "the end of this step"
+	local reason = state.stopReason or state.stopSkill == state.skillMax and "your max skill"
+		or state.stopSkill == state.skillCap and "one below your max skill" or "the end of this step"
 	return "Stops at " .. state.stopSkill .. ", " .. reason .. ". The crafts left are cancelled and their reagents stay in your bags."
 end
 
@@ -2935,12 +2936,12 @@ end
 -- the steps ahead at once, since the same crafts give fewer points later. The craft stops at the step's end, where the
 -- path is worked out again. The current step's own recipe is no such reagent: the step crafts it. Nil when none gives
 -- points or the bags hold nothing for one.
-local function makeFirstState(context)
+local function makeFirstState(context, skillCap)
 	local step, route, skill = context.currentStep, context.route, context.skill
 	local bagCounts = Planner.CountBagItems()
 	for _, row in ipairs(context.rows) do
 		local make, count = row.make, row.toMake or 0
-		if make and count > 0 and make.isSame and make.isKnown and make.recipe.spellID ~= step.spellID and skill < context.profession.max and Planner.PointsPerCraft(make.recipe.colors, skill) then
+		if make and count > 0 and make.isSame and make.isKnown and make.recipe.spellID ~= step.spellID and skill < skillCap and Planner.PointsPerCraft(make.recipe.colors, skill) then
 			for _, inner in ipairs(make.recipe.reagents) do count = math.min(count, math.floor((bagCounts[inner.itemID] or 0) / inner.count)) end
 			if count > 0 then
 				if Planner.OpenProfessionSkillLine() == route.skillLine then
@@ -2998,13 +2999,15 @@ end
 
 -- The bags hold reagents for a craft of the current step: Craft with the profession window open on it, else a button
 -- that opens it. Nil otherwise. With your planned crafts done, the crafts for the points left, and the click adds them.
-local function bagCraftState(context)
+-- skillCap: the crafts stop there, or at the step's end when that is lower.
+local function bagCraftState(context, skillCap)
 	local route, profession, step = context.route, context.profession, context.currentStep
 	if not (context.isOwnPlan and step) or Planner.RankNeededForStep(route, step, profession) then return nil end
-	local makeFirst = makeFirstState(context)
+	local makeFirst = makeFirstState(context, skillCap)
+	if makeFirst then makeFirst.skillCap = skillCap end
 	if makeFirst or not step.isKnown then return makeFirst end
-	local addCount = step.plannedCrafts == 0 and craftsToStepEnd(step, context.skill, profession.max) or nil
-	local craftsLeft = addCount or Planner.CraftCount(step, context.skill, nil, profession.max)
+	local addCount = step.plannedCrafts == 0 and craftsToStepEnd(step, context.skill, skillCap) or nil
+	local craftsLeft = addCount or Planner.CraftCount(step, context.skill, nil, skillCap)
 	local state
 	if step.makes then
 		state = makesCraftState(context, craftsLeft)
@@ -3019,8 +3022,54 @@ local function bagCraftState(context)
 			state = { mode = "open", label = "Open " .. route.name, isEnabled = not InCombatLockdown(), glyph = "hammer", skillLine = route.skillLine }
 		end
 	end
-	if state and state.mode == "craft" then state.addCount = addCount end
+	if state and state.mode == "craft" then state.addCount, state.skillCap = addCount, skillCap end
 	return state
+end
+
+-- The current step's recipe is still to learn: the recipe you know that the bags hold reagents for and that costs least
+-- per point, counted like the path (gold and craft time). It stops where its skill-up chance gets under your lowest one,
+-- at goalSkill or at skillCap. One already under that chance only when there is no other. Not one that needs a camp tool:
+-- the bags do not say if it is placed. Nil when there is none.
+local function knownCraftState(context, skillCap, goalSkill)
+	local settings, bagCounts, skill = ForeverPlannerDB.settings, Planner.CountBagItems(), context.skill
+	local pathContext, reads = context.pathContext, pathReadsOf(context.pathContext)
+	local best, bestCost
+	for _, recipe in ipairs(pathContext.recipes) do
+		local chance = Planner.PointsPerCraft(recipe.colors, skill)
+		if chance and isRecipeKnown(recipe, pathContext) and Planner.IsRecipePlannable(recipe) and not Planner.CampTool(recipe) then
+			local isLowChance = chance < settings.minSkillUpChance
+			local stopSkill = skill
+			while stopSkill < math.min(skillCap, goalSkill) and (Planner.PointsPerCraft(recipe.colors, stopSkill) or -1) >= (isLowChance and 0 or settings.minSkillUpChance) do
+				stopSkill = stopSkill + 1
+			end
+			local count, costOf = Planner.CraftsFor(recipe.colors, skill, stopSkill), {}
+			for _, reagent in ipairs(recipe.reagents) do
+				count = math.min(count, math.floor((bagCounts[reagent.itemID] or 0) / reagent.count))
+				costOf[reagent.itemID] = unitCost(reagentRead(reagent, pathContext, reads), reagent.itemID)
+			end
+			local money = count > 0 and recipeMoney(recipe.reagents, costOf, recipeRead(recipe, pathContext, reads), count)
+			if money and not (settings.maxCraftCost >= 0 and money.reagents > settings.maxCraftCost) then
+				-- Without a price it comes after every recipe that has one.
+				local pointCost = money.unpriced and math.huge
+					or (money.net + Planner.CraftSeconds(recipe) * pathContext.secondCost) / chance
+				if not best or best.isLowChance and not isLowChance or best.isLowChance == isLowChance and pointCost < bestCost then
+					best, bestCost = { recipe = recipe, count = count, stopSkill = stopSkill, isLowChance = isLowChance }, pointCost
+				end
+			end
+		end
+	end
+	if not best then return nil end
+	if Planner.OpenProfessionSkillLine() == context.route.skillLine then
+		local recipe = best.recipe
+		return { mode = "craft", label = "Craft " .. best.count .. " " .. recipe.name, shortLabel = "Craft " .. best.count,
+			isEnabled = not InCombatLockdown(), glyph = "hammer", craftCount = best.count, craftSpellID = recipe.spellID,
+			craftItemID = recipe.itemID, craftName = recipe.name, skillCap = skillCap,
+			-- The click's queue stops at this recipe's end, not at the current step's.
+			craftStep = { spellID = recipe.spellID, to = best.stopSkill },
+			stopReason = best.stopSkill < skillCap and (best.stopSkill == goalSkill and "your goal" or "where its skill-up chance gets too low") or nil }
+	elseif C_TradeSkillUI.OpenTradeSkill then
+		return { mode = "open", label = "Open " .. context.route.name, isEnabled = not InCombatLockdown(), glyph = "hammer", skillLine = context.route.skillLine }
+	end
 end
 
 -- The button that buys these offers at the open vendor (Planner.MerchantOffers).
@@ -3134,18 +3183,36 @@ function Planner.ActionBarState(context)
 	local neededRank = step and Planner.RankNeededForStep(route, step, profession)
 	local rows = context.rows
 	local auctionSection, vendorSection = Planner.ShoppingSection(rows, "ah"), Planner.ShoppingSection(rows, "vendor")
-	local craftState = bagCraftState(context)
-	-- A trainer rank you can learn now while the route goes on past your cap: Train takes Craft's place. Crafts up to the
-	-- cap would only stop you there, and a placed tool (Fermenter) is gone once you walk away.
+	-- A trainer rank you can learn now while the route goes on past your cap: Train takes Craft's place, Craft goes beside
+	-- it. Crafts up to the cap would only stop you there, and a placed tool (Fermenter) is gone once you walk away.
 	local nextRank = Planner.NextRank(route, profession.max)
 	local lastStep = context.steps and context.steps[#context.steps] or step
 	local isEarlyRank = context.isOwnPlan and step and not neededRank and nextRank and not nextRank.learnBy and lastStep.to > profession.max
 		and Planner.RankGate(nextRank, profession, context.level).state == "ready"
+	-- Beside a rank to train the crafts stop one point under your max: the craft in progress still finishes when the queue
+	-- stops, so none is made at your max.
+	local skillCap = isEarlyRank and profession.max - 1 or profession.max
+	local craftState = bagCraftState(context, skillCap)
+	-- Beside Train: the crafts you can still do first. context.pathContext: Skill up only.
+	local trainSecond = isEarlyRank and craftState or nil
+	if not craftState and context.pathContext and context.isOwnPlan and step and not neededRank and not step.isKnown
+		and (isEarlyRank or step.source.learn == "trainer") then
+		trainSecond = knownCraftState(context, skillCap, lastStep.to)
+	end
+	if trainSecond and trainSecond.mode == "craft" then
+		local stopStep = trainSecond.craftStep or step
+		trainSecond.stopSkill, trainSecond.skillMax = math.min(stopStep.to, trainSecond.skillCap), profession.max
+	elseif trainSecond then
+		trainSecond.shortLabel = "Open"
+	end
 	-- Your planned crafts are done below the step's end and the bags hold nothing for a craft: the average crafts for
 	-- the points left.
-	if context.isOwnPlan and step and step.plannedCrafts == 0 and not neededRank and not isEarlyRank and not craftState then
-		local count = craftsToStepEnd(step, context.skill, profession.max)
-		return { mode = "add", label = "Add " .. count .. (count == 1 and " craft" or " crafts"), isEnabled = true, glyph = "plus", addCount = count }
+	if context.isOwnPlan and step and step.plannedCrafts == 0 and not neededRank and not craftState and not trainSecond then
+		local count = craftsToStepEnd(step, context.skill, skillCap)
+		local addState = { mode = "add", label = "Add " .. count .. (count == 1 and " craft" or " crafts"), isEnabled = true, glyph = "plus", addCount = count }
+		if not isEarlyRank then return addState end
+		addState.shortLabel = "Add " .. count
+		trainSecond = count > 0 and addState or nil
 	end
 	-- Away: the off button it will be there, and where to go when the glyph does not say it.
 	local away = { mode = "away", isEnabled = false, glyph = "pin" }
@@ -3162,7 +3229,7 @@ function Planner.ActionBarState(context)
 	-- A vendor item beside a vendor pattern AH does not sell gives way to Craft.
 	if craftState and buy and buy.mode == "away" and buy.second and buy.second.title then buy.second = nil end
 	if buy and (buy.mode ~= "away" or buy.second) then
-		buy.second = buy.second or craftState
+		buy.second = buy.second or craftState or trainSecond
 		return buy
 	end
 	if craftState and craftState.mode == "craft" and not isEarlyRank then
@@ -3192,15 +3259,19 @@ function Planner.ActionBarState(context)
 		if #services > 0 then
 			local label, total = Planner.TrainLabel(services)
 			return { mode = "train", label = label, price = total > 0 and total or nil, shortLabel = "Train " .. #services,
-				isEnabled = not InCombatLockdown(), highlight = "rank", glyph = "star", services = services }
+				isEnabled = not InCombatLockdown(), highlight = "rank", glyph = "star", services = services, second = trainSecond }
 		end
 	end
 	if craftState and not isEarlyRank then
 		craftState.second = buy
 		return craftState
 	end
-	if buy then return buy end
+	if buy then
+		buy.second = trainSecond
+		return buy
+	end
 	if not step then return nil end
+	away.second = trainSecond
 	if rankToTrain then
 		away.label = rankLabel
 		if rankGate.level then
@@ -3219,7 +3290,7 @@ function Planner.ActionBarState(context)
 	if not step.isKnown and step.source.learn == "trainer" then
 		local stepRank = route.ranks[Planner.RankIndexForStep(route, step)]
 		local trainer = Planner.FirstTrainer(route, stepRank, step.source)
-		away.title, away.label = trainer.name .. ", " .. trainer.where, "Train " .. step.recipe
+		away.title, away.label, away.shortLabel = trainer.name .. ", " .. trainer.where, "Train " .. step.recipe, "Train"
 		away.places = Planner.TrainerPlaces(route, stepRank, step.source)
 		away.place, away.placeVerb = away.places and away.places[1] or trainer.x and trainer or nil, "Train at"
 		away.noticeText = away.label .. " at " .. away.title

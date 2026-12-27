@@ -15,6 +15,23 @@ function Planner.PinPlace(place)
 	end
 end
 
+-- The second button's label. A craft of another item than the step's shows its icon: "Craft 24" alone does not say what.
+function Planner.SetSecondLabel(button, state, label, priceText)
+	button:SetLabel(label, priceText)
+	local isOtherItem = state.mode == "craft" and state.craftItemID ~= nil
+	if isOtherItem then
+		if not button.itemIcon then
+			button.itemIcon = Style.Icon(button, 20)
+			button.itemIcon:SetPoint("RIGHT", button.label, "LEFT", -8, 0)
+		end
+		button.itemIcon:SetIcon(C_Item.GetItemIconByID(state.craftItemID) or 134400)
+		button.label:SetPoint("CENTER", 14, 0)
+		-- The icon and its gap, less 6 px of padding on each side: beside it "Train Journeyman" needs the room.
+		button:SetWidth(button:GetWidth() + 28 - 12)
+	end
+	if button.itemIcon then button.itemIcon:SetShown(isOtherItem) end
+end
+
 -- The footer's place line over its buttons: "Train at [pin Arnok] Orgrimmar", from a bar state's title ("Arnok,
 -- Orgrimmar"), place and placeVerb. The town is dropped when the line is too narrow; the pin's tooltip has it.
 -- Several trainers (lineState.places): "Train at [pin Undercity] [pin Felwood]", the NPC in each pin's tooltip.
@@ -950,11 +967,11 @@ function Planner.CreateActionFooter(card, actions, measures)
 		local primaryWidth = width
 		if second then
 			local secondLabel, secondPrice = fit(second, 0)
-			footer.secondButton:SetLabel(secondLabel, secondPrice)
+			Planner.SetSecondLabel(footer.secondButton, second, secondLabel, secondPrice)
 			footer.secondButton:SetEnabled(second.isEnabled)
 			primaryWidth = width - footer.secondButton:GetWidth() - 8
 			footer.secondTooltipTitle = secondLabel ~= second.label and second.label or nil
-			footer.secondTooltip = InCombatLockdown() and "Not in combat" or second.blocker
+			footer.secondTooltip = InCombatLockdown() and "Not in combat" or second.blocker or (second.stopSkill and Planner.CraftStopTooltip(second)) or nil
 			footer.secondTooltipTitle = footer.secondTooltipTitle or (footer.secondTooltip and secondLabel) or nil
 		end
 		local label, priceText = fit(state, primaryWidth, "plain")

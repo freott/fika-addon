@@ -623,11 +623,11 @@ local function createFooter(parent)
 		local primaryWidth = footerWidth
 		if second then
 			local secondLabel, secondPrice = fit(second, 0)
-			self.secondButton:SetLabel(secondLabel, secondPrice)
+			Planner.SetSecondLabel(self.secondButton, second, secondLabel, secondPrice)
 			self.secondButton:SetEnabled(second.isEnabled)
 			primaryWidth = footerWidth - self.secondButton:GetWidth() - 8
 			self.secondTooltipTitle = secondLabel ~= second.label and second.label or nil
-			self.secondTooltip = InCombatLockdown() and "Not in combat" or second.blocker
+			self.secondTooltip = InCombatLockdown() and "Not in combat" or second.blocker or (second.stopSkill and Planner.CraftStopTooltip(second)) or nil
 			self.secondTooltipTitle = self.secondTooltipTitle or (self.secondTooltip and secondLabel) or nil
 		end
 		local label, priceText = fit(state, primaryWidth, "plain")

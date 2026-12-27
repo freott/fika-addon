@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.291.0", date = "2026-12-27", entries = {
+		{ title = "Craft on beside Train", author = "Fredrik", text = "When it is time to train you can now craft on with a gray button beside Train, up to one skill below your max.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.290.1", date = "2026-12-27", entries = {
 		{ title = "Clearer shopping counts", author = "Fredrik", text = "The shopping list shows what you have and need in white under every name, and at AH the Buy button shows how many it buys.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	{ version = "3.272.2", date = "2026-12-25", entries = {
 		{ title = "Missing gear upgrades", author = "Fredrik", text = "The Gear tab now offers every green or better piece it sees at AH, like Emblazoned Hat, not only the ones in the class plan.", addons = { "Fika Planner" } },
 		{ title = "Missing gear upgrades", author = "Fredrik", text = "Looking for gear upgrades at AH does less work.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.272.1", date = "2026-12-24", entries = {
-		{ title = "Professions error fixed", author = "Fredrik", text = "Opening the planner no longer shows a Lua error from the Skill up speed buttons.", addons = { "Fika Planner" } },
 	} },
 }
