@@ -889,7 +889,8 @@ end
 -- The game's own addon profiler, the numbers the AddOn list shows. Its slow frame counts run from the game's start,
 -- so a reset keeps them here to show the change.
 local slowFrameMetrics = { "CountTimeOver1Ms", "CountTimeOver5Ms", "CountTimeOver10Ms", "CountTimeOver50Ms", "CountTimeOver100Ms" }
-local profiledAddons = { addonName, "ForeverHUD", "AddonTweaks" }
+local profiledAddons = { "Fika" }
+for _, addon in ipairs(Fika.addons) do profiledAddons[#profiledAddons + 1] = addon.folder end
 local profilerBaseline, measuredSince = {}, GetTime()
 local function profilerMetric(name, metricName)
 	local metric = Enum.AddOnProfilerMetric and Enum.AddOnProfilerMetric[metricName]
@@ -913,7 +914,7 @@ function Planner.ResetMeasures()
 	end
 end
 
--- One line of JSON to paste into the AI chat: the game's profiler numbers for our three addons and every measure.
+-- One line of JSON to paste into the AI chat: the game's profiler numbers for our addons and every measure.
 -- CPU is a share of the game's frame time; slow frames and measures count since the load or /fp perf reset.
 local function showPerformance()
 	local report = { report = "Fika Planner performance", version = Planner.addonVersion,

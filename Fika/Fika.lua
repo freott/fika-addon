@@ -1,10 +1,9 @@
 -- Fika: the shared home of Fika Planner, Fika HUD and Fika Addon Tweaks. It owns What's new (the release notes in
--- Data/PatchNotes.lua, written by CI at each release) and the Fika window: each addon's switch and settings pages.
--- The other addons find it as the global Fika.
+-- Data/PatchNotes.lua, written by CI at each release), the Fika window (each addon's switch and settings pages) and
+-- what the others share: the design system (Style.lua), the weapon buffs (Data/WeaponBuffs.lua) and the helpers here.
+-- The others need it to load, and find it as the global Fika.
 local _, fika = ...
 Fika = fika
--- Noto Sans (FikaStyle.lua): Fika HUD's and Fika Addon Tweaks' copies of the design system read it.
-fika.fontFiles = fika.Style.fontFiles
 
 -- Our addons, in the order of the window's sidebar and the change log chips.
 fika.addons = {
@@ -15,6 +14,15 @@ fika.addons = {
 -- The chip of each addon a change is in; EUI Tweaks is the old name of Fika HUD.
 fika.chipKinds = { Fika = "green", ["EUI Tweaks"] = "vendor", ["Fika Tweaks"] = "gold" }
 for _, addon in ipairs(fika.addons) do fika.chipKinds[addon.name] = addon.chip end
+
+-- True when the client hides any of these values from addons.
+function fika.IsSecret(...)
+    if not issecretvalue then return false end
+    for index = 1, select("#", ...) do
+        if issecretvalue((select(index, ...))) then return true end
+    end
+    return false
+end
 
 -- True when version a is newer than version b, part by part as numbers ("10" after "9"). A missing b counts as older than anything.
 function fika.IsNewerVersion(a, b)

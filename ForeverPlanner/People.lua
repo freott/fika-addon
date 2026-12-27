@@ -48,7 +48,7 @@ local function unitName(unit)
 		local first, last = UnitName(unit)
 		name = first and (last and last ~= "" and (first .. " " .. last) or first)
 	end
-	if issecretvalue and issecretvalue(name) then return nil end
+	if Fika.IsSecret(name) then return nil end
 	return Planner.PersonName(name)
 end
 
@@ -58,7 +58,7 @@ function Planner.PersonFromUnit(unit)
 	if not name then return nil end
 	local _, classFile = UnitClass(unit)
 	local guid, level = UnitGUID(unit), UnitLevel(unit)
-	if issecretvalue and (issecretvalue(guid) or issecretvalue(level) or issecretvalue(classFile)) then guid, level, classFile = nil, nil, nil end
+	if Fika.IsSecret(guid, level, classFile) then guid, level, classFile = nil, nil, nil end
 	return { name = name, classFile = classFile, level = level and level > 0 and level or nil, guid = guid }
 end
 
@@ -494,9 +494,9 @@ local function addTooltipLine(tooltip)
 	if not ForeverPlannerDB.settings.showPeopleInTooltips or tooltip ~= GameTooltip or not tooltip.GetUnit then return end
 	local _, unit = tooltip:GetUnit()
 	-- Hovered mobs can give a secret unit token, and UnitGUID errors on it from addon code.
-	if not unit or (issecretvalue and issecretvalue(unit)) then return end
+	if not unit or Fika.IsSecret(unit) then return end
 	local guid = UnitGUID(unit)
-	if issecretvalue and issecretvalue(guid) then return end
+	if Fika.IsSecret(guid) then return end
 	local entry = guid and personIndex().byGUID[guid]
 	if not entry and not next(personIndex().byName) then return end
 	entry = entry or Planner.PersonByName(unitName(unit))
@@ -529,7 +529,7 @@ end
 local menuTags = { "MENU_UNIT_FRIEND", "MENU_UNIT_PLAYER", "MENU_UNIT_TARGET", "MENU_UNIT_PARTY", "MENU_UNIT_RAID_PLAYER",
 	"MENU_UNIT_COMMUNITIES_GUILD_MEMBER", "MENU_UNIT_GUILD" }
 local function addMenuEntry(_, rootDescription, contextData)
-	if not contextData or (issecretvalue and issecretvalue(contextData.name)) then return end
+	if not contextData or Fika.IsSecret(contextData.name) then return end
 	-- A unit that is no player (an NPC target) gets no entry; a chat name "Kara-Dunn" is "Kara Dunn".
 	local person = contextData.unit and Planner.PersonFromUnit(contextData.unit)
 		or not contextData.unit and { name = Planner.PersonName((tostring(contextData.name or ""):gsub("%-", " "))) }

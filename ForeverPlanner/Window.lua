@@ -724,22 +724,18 @@ local function createMainFrame()
 	end)
 	toolsButton:SetPoint("RIGHT", settingsButton, "LEFT", -4, 0)
 	Style.SetTooltip(toolsButton, function() return "Tools" end)
-	-- What's new is Fika's (the release notes of all our addons): only with Fika on. A gold dot while the newest are unread.
-	local scaleAnchor = toolsButton
-	if Fika then
-		local whatsNewButton = Style.GlyphButton(mainFrame, "info", Fika.ToggleWhatsNew)
-		whatsNewButton:SetPoint("RIGHT", toolsButton, "LEFT", -4, 0)
-		Style.SetTooltip(whatsNewButton, function() return "What's new", "The changes in the last versions and who made them." end)
-		local unreadDot = CreateFrame("Frame", nil, whatsNewButton)
-		unreadDot:SetSize(8, 8)
-		unreadDot:SetPoint("TOPRIGHT", -4, -4)
-		Style.Pill(unreadDot, 8, "gold", 1, "OVERLAY")
-		mainFrame.unreadDot = unreadDot
-		Fika.OnSeenChanged(Planner.RefreshWhatsNewDot)
-		Planner.RefreshWhatsNewDot()
-		scaleAnchor = whatsNewButton
-	end
-	scaleSlider = createScaleControl(scaleAnchor)
+	-- What's new is Fika's (the release notes of all our addons). A gold dot while the newest are unread.
+	local whatsNewButton = Style.GlyphButton(mainFrame, "info", Fika.ToggleWhatsNew)
+	whatsNewButton:SetPoint("RIGHT", toolsButton, "LEFT", -4, 0)
+	Style.SetTooltip(whatsNewButton, function() return "What's new", "The changes in the last versions and who made them." end)
+	local unreadDot = CreateFrame("Frame", nil, whatsNewButton)
+	unreadDot:SetSize(8, 8)
+	unreadDot:SetPoint("TOPRIGHT", -4, -4)
+	Style.Pill(unreadDot, 8, "gold", 1, "OVERLAY")
+	mainFrame.unreadDot = unreadDot
+	Fika.OnSeenChanged(Planner.RefreshWhatsNewDot)
+	Planner.RefreshWhatsNewDot()
+	scaleSlider = createScaleControl(whatsNewButton)
 
 	createHeader()
 	local function createTabSegment(order)

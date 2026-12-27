@@ -268,7 +268,7 @@ end
 
 -- Shift at AH asks the reagents and the product again (Planner.RefetchPrices). While one waits, its line shows a
 -- turning loader in place of its icon and its old price at half alpha, and the totals wait for all.
-local spinnerPath, spinnerFrames, spinnerFrame = "Interface\\AddOns\\ForeverPlanner\\media\\glyphs\\spinner-frames", 8, 0
+local spinnerPath, spinnerFrames, spinnerFrame = Style.media .. "glyphs\\spinner-frames", 8, 0
 local waitingAlpha, spinnerStepSeconds = 0.45, 0.12
 local function spinnerText()
 	local left, amber = spinnerFrame * 32, Style.color.amber

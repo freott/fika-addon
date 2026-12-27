@@ -3,12 +3,12 @@
 ## Group: Fika
 ## Notes: Profession routes, a gear plan and a consumables plan with Auction House searches, macro find and replace, and a character export for AI chat. Type /fp to open it.
 ## Author: freott
-## Version: 3.292.1
+## Version: 3.293.0
 ## IconTexture: Interface\AddOns\ForeverPlanner\media\icon
-## OptionalDeps: Auctionator, Fika
+## Dependencies: Fika
+## OptionalDeps: Auctionator
 ## SavedVariables: ForeverPlannerDB, ForeverExportDB
 ForeverPlanner.lua
-FikaStyle.lua
 Style.lua
 Data\Alchemy.lua
 Data\Leatherworking.lua

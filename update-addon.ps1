@@ -1,4 +1,4 @@
-# Downloads the latest Fika Planner release (Fika Planner, Fika HUD, Fika Addon Tweaks and Fika) and installs it into the WoW Forever AddOns folder.
+# Downloads the latest release of the Fika addons and installs every addon in it into the WoW Forever AddOns folder.
 # Removes the old Forever Export and EUI Tweaks addons and, once, moves their saved data to Fika Planner and Fika HUD.
 # Also replaces itself and watch-addon-updates.ps1 with the scripts from the latest release, so they never need a manual download.
 # Run it by hand with the game closed. watch-addon-updates.ps1 runs it with the game open: new files load on /reload.
@@ -22,16 +22,11 @@ $downloadFolder = Join-Path $env:TEMP "ForeverPlannerUpdate"
 Remove-Item $downloadFolder -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $downloadFolder | Out-Null
 
-$addons = @(
-	@{ Folder = "ForeverPlanner"; Name = "Fika Planner" },
-	@{ Folder = "ForeverHUD"; Name = "Fika HUD" },
-	@{ Folder = "AddonTweaks"; Name = "Fika Addon Tweaks" },
-	@{ Folder = "Fika"; Name = "Fika" }
-)
-function Get-AddonVersion($folder) {
-	$tocFile = Join-Path $AddOnsPath "$folder\$folder.toc"
+# A field of an addon's .toc ("Version", "Title") in the folder that holds the addons, else $null.
+function Get-TocField($parent, $folder, $field) {
+	$tocFile = Join-Path $parent "$folder\$folder.toc"
 	if (-not (Test-Path $tocFile)) { return $null }
-	$match = Select-String -Path $tocFile -Pattern "^## Version: (.+)$"
+	$match = Select-String -Path $tocFile -Pattern "^## ${field}: (.+)$"
 	if ($match) { return $match.Matches[0].Groups[1].Value.Trim() }
 	return $null
 }
@@ -48,10 +43,6 @@ function Remove-AddonFolder($folder) {
 	if (Test-IsLinkedFolder $path) { return }
 	Remove-Item -LiteralPath $path -Recurse -Force
 }
-foreach ($addon in $addons) {
-	$addon.OldVersion = Get-AddonVersion $addon.Folder
-	$addon.IsLinked = Test-IsLinkedFolder (Join-Path $AddOnsPath $addon.Folder)
-}
 
 Write-Host ""
 Write-Host "  Downloading the latest release..." -ForegroundColor DarkGray
@@ -64,13 +55,18 @@ $zipFile = Get-Item (Join-Path $downloadFolder "ForeverPlanner.zip")
 
 $unzipFolder = Join-Path $downloadFolder "unzipped"
 Expand-Archive -Path $zipFile.FullName -DestinationPath $unzipFolder -Force
+# Every addon in the zip, so a new one needs no change here.
+$addons = @(Get-ChildItem $unzipFolder -Directory | ForEach-Object {
+	@{ Folder = $_.Name; Name = Get-TocField $unzipFolder $_.Name "Title"; OldVersion = Get-TocField $AddOnsPath $_.Name "Version"
+		IsLinked = Test-IsLinkedFolder (Join-Path $AddOnsPath $_.Name) }
+})
+$oldPlannerVersion = Get-TocField $AddOnsPath "ForeverPlanner" "Version"
 Remove-AddonFolder "ForeverExport"
 Remove-AddonFolder "EUITweaks"
 foreach ($addon in $addons) {
 	if ($addon.IsLinked) { continue }
 	Remove-AddonFolder $addon.Folder
-	$newFolder = Join-Path $unzipFolder $addon.Folder
-	if (Test-Path -LiteralPath $newFolder) { Copy-Item -LiteralPath $newFolder -Destination $AddOnsPath -Recurse -Force }
+	Copy-Item -LiteralPath (Join-Path $unzipFolder $addon.Folder) -Destination $AddOnsPath -Recurse -Force
 }
 
 # Saved data is stored per addon name. Copying ForeverExport.lua to ForeverPlanner.lua lets the addon
@@ -98,12 +94,10 @@ Write-Host ""
 Write-Host "  WoW Forever addons" -ForegroundColor Cyan
 Write-Host $line -ForegroundColor DarkGray
 foreach ($addon in $addons) {
-	$newVersion = Get-AddonVersion $addon.Folder
+	$newVersion = Get-TocField $AddOnsPath $addon.Folder "Version"
 	Write-Host ("  {0,-17}" -f $addon.Name) -NoNewline
 	if ($addon.IsLinked) {
 		Write-Host "linked folder, not touched" -ForegroundColor Yellow
-	} elseif (-not $newVersion) {
-		Write-Host "not in this release" -ForegroundColor Red
 	} elseif (-not $addon.OldVersion) {
 		Write-Host ("{0,-8}    {1,-8}" -f "", $newVersion) -NoNewline -ForegroundColor White
 		Write-Host "  NEW" -ForegroundColor Yellow
@@ -120,7 +114,6 @@ foreach ($addon in $addons) {
 Write-Host $line -ForegroundColor DarkGray
 
 # The notes of every release after the Fika Planner you had, oldest first.
-$oldPlannerVersion = $addons[0].OldVersion
 # Notes are a bonus: a failed fetch (GitHub's hourly limit) must not stop the script before it updates itself below.
 $releases = try { Invoke-RestMethod "https://api.github.com/repos/freott/fika-addon/releases?per_page=50" } catch { @() }
 $newReleases = foreach ($release in $releases) {

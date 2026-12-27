@@ -1,55 +1,14 @@
--- Fika Planner's own widgets and colors, on top of the Fika design system (FikaStyle.lua: tokens, text, fills, cards,
+-- Fika Planner's own widgets, on top of the Fika design system (Fika.Style: tokens, text, fills, cards,
 -- buttons, chips, check box, switch, slider, scroll area). The design is in addon/design/design.md.
 
 local _, Planner = ...
-local Style = Planner.Style
+-- Its own table, so the planner's widgets never change what the other addons see.
+local Style = setmetatable({}, { __index = Fika.Style })
+Planner.Style = Style
 local media = Style.media
 local white8 = "Interface\\Buttons\\WHITE8X8"
 local color = Style.color
 local fontObject, evenWidth, pillLabel, fitLabel = Style.FontObject, Style.EvenWidth, Style.PillLabel, Style.FitLabel
-
--- The "Switch to better path" button: a light-to-deep green gradient, top to bottom.
-color.greenLight = { 0.361, 0.922, 0.627 } -- #5CEBA0
-color.greenDeep = { 0.200, 0.788, 0.467 } -- #33C977
--- The "Update path" button: the same, light-to-deep gold.
-color.goldLight = { 0.949, 0.831, 0.533 } -- #F2D488
-color.goldDeep = { 0.831, 0.651, 0.290 } -- #D4A64A
--- Sell marks: EllesmereUI's accent for the AH.
-color.sellAuction = { 0.047, 0.824, 0.624 } -- #0CD29F
--- The V mark in the bags and on V items: bright, so it stands out on any item icon.
-color.sellVendorMark = { 1.000, 0.651, 0.251 } -- #FFA640
--- The tags of what stays in the bags: a consumable you use, and Keep.
-color.tagConsumable = { 0.424, 0.722, 1.000 } -- #6CB8FF
-color.tagKeep = { 0.835, 0.847, 0.871 } -- #D5D8DE
--- The game's recipe skill-up colors.
-color.orange = { 1.000, 0.502, 0.251 } -- #FF8040
-color.yellow = { 1.000, 1.000, 0.000 }
-color.skillGreen = { 0.251, 0.753, 0.251 } -- #40C040
-color.gray = { 0.502, 0.502, 0.502 }
--- The XP bar: XP and the rested part after it.
-color.xp = { 0.608, 0.349, 0.816 } -- #9B59D0
-color.rested = { 0.231, 0.471, 0.847 } -- #3B78D8
--- The Gear timeline: a piece's block, and the raised block of the picked level.
-color.timelineBlock = { 0.165, 0.169, 0.184 } -- #2A2B2F
-color.timelineRaised = { 0.306, 0.314, 0.337 } -- #4E5056
--- A gear upgrade by size, like item qualities: under 10%, 10 to 25%, 25 to 50%, over 50%; and a worse piece.
-color.upgradeSmall = { 0.118, 1.000, 0.000 } -- #1EFF00
-color.upgradeMedium = { 0.169, 0.557, 1.000 } -- #2B8EFF
-color.upgradeLarge = { 0.714, 0.357, 1.000 } -- #B65BFF
-color.upgradeHuge = { 1.000, 0.502, 0.000 } -- #FF8000
-color.worse = { 0.898, 0.282, 0.302 } -- #E5484D
--- The Trends chart lines: apart for color-blind eyes too, on the dark card.
-color.trendSell = { 0.118, 0.620, 0.553 } -- #1E9E8D
-color.trendReagents = { 0.839, 0.467, 0.247 } -- #D6773F
--- The essence transmute lines on Profit per day, apart from the other cooldowns' lines.
-color.transmuteSky = { 0.431, 0.776, 0.941 } -- #6EC6F0
-color.transmutePink = { 0.910, 0.435, 0.659 } -- #E86FA8
-color.transmuteLime = { 0.608, 0.796, 0.235 } -- #9BCB3C
-color.transmuteRed = { 0.898, 0.282, 0.302 } -- #E5484D
-color.transmuteYellow = { 0.910, 0.878, 0.353 } -- #E8E05A
-color.transmuteMagenta = { 0.831, 0.361, 0.851 } -- #D45CD9
-color.transmuteMint = { 0.498, 0.878, 0.710 } -- #7FE0B5
-color.transmuteGray = { 0.784, 0.796, 0.824 } -- #C8CBD2
 
 Style.rowHeight = { step = 36, current = 52, patternStep = 60, currentPatternStep = 72, header = 48, reagent = 52, ownedReagent = 36, band = 44 }
 -- Table lines: under every row, and a brighter one under the column heads.
@@ -324,6 +283,8 @@ function Style.ShowTooltip()
 	GameTooltip:Show()
 	if hasTooltipTables then layoutTooltipTables() end
 end
+-- The shared widgets' tooltips look like the planner's.
+Fika.Style.ShowTooltip = Style.ShowTooltip
 
 -- A chart under the lines: a gold caption, the chart over blank lines, then "12 min ago" and "now" at its ends.
 -- draw(frame, width, height) fills it once the tooltip is shown, at the tooltip's inner width.

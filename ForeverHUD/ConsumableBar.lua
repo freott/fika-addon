@@ -6,7 +6,7 @@
 local _, hud = ...
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ACCENT = hud.Style.color.gold
+local ACCENT = Fika.Style.color.gold
 local DIM = { 0.65, 0.65, 0.65 }
 local edgeSize, iconGap = 2, 6
 hud.consumableBarMinSize, hud.consumableBarMaxSize, hud.consumableBarDefaultSize = 24, 64, 40
@@ -591,10 +591,9 @@ end
 
 function hud.MoveConsumableBar()
     if InCombatLockdown() then
-        print(hud.Style.Colorize("gold", "Fika HUD:") .. " Move the consumable bar after combat.")
+        print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the consumable bar after combat.")
         return
     end
-    if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
     if not mover then createMover() end
     refreshNow()
     placeMover()

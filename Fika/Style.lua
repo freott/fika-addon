@@ -1,12 +1,11 @@
--- The Fika design system: the tokens (colors, sizes, corners, fonts) and the widgets all four Fika addons are built
--- from. The source is addon/shared/FikaStyle.lua; tools/design-system.py copies it into each addon, which loads its own
--- copy, so each works alone. Never edit the copies. The design is in addon/spec/design-system.md.
+-- The Fika design system: the tokens (colors, sizes, corners, fonts) and the widgets every Fika addon is built from.
+-- The other addons read it as Fika.Style. The design is in addon/spec/design-system.md.
 
-local addonName, namespace = ...
+local _, fika = ...
 local Style = {}
-namespace.Style = Style
+fika.Style = Style
 
-local media = "Interface\\AddOns\\" .. addonName .. "\\media\\"
+local media = "Interface\\AddOns\\Fika\\media\\"
 Style.media = media
 local white8 = "Interface\\Buttons\\WHITE8X8"
 
@@ -35,6 +34,49 @@ Style.color = {
 	sellVendor = { 0.788, 0.635, 0.494 }, -- #C9A27E
 	sellDisenchant = { 0.718, 0.608, 0.878 }, -- #B79BE0
 	white = { 1, 1, 1 },
+	-- Fika Planner's own: the widgets here take a color by its name, so every name is in this table.
+	-- The "Switch to better path" button: a light-to-deep green gradient, top to bottom.
+	greenLight = { 0.361, 0.922, 0.627 }, -- #5CEBA0
+	greenDeep = { 0.200, 0.788, 0.467 }, -- #33C977
+	-- The "Update path" button: the same, light-to-deep gold.
+	goldLight = { 0.949, 0.831, 0.533 }, -- #F2D488
+	goldDeep = { 0.831, 0.651, 0.290 }, -- #D4A64A
+	-- Sell marks: EllesmereUI's accent for the AH.
+	sellAuction = { 0.047, 0.824, 0.624 }, -- #0CD29F
+	-- The V mark in the bags and on V items: bright, so it stands out on any item icon.
+	sellVendorMark = { 1.000, 0.651, 0.251 }, -- #FFA640
+	-- The tags of what stays in the bags: a consumable you use, and Keep.
+	tagConsumable = { 0.424, 0.722, 1.000 }, -- #6CB8FF
+	tagKeep = { 0.835, 0.847, 0.871 }, -- #D5D8DE
+	-- The game's recipe skill-up colors.
+	orange = { 1.000, 0.502, 0.251 }, -- #FF8040
+	yellow = { 1.000, 1.000, 0.000 },
+	skillGreen = { 0.251, 0.753, 0.251 }, -- #40C040
+	gray = { 0.502, 0.502, 0.502 },
+	-- The XP bar: XP and the rested part after it.
+	xp = { 0.608, 0.349, 0.816 }, -- #9B59D0
+	rested = { 0.231, 0.471, 0.847 }, -- #3B78D8
+	-- The Gear timeline: a piece's block, and the raised block of the picked level.
+	timelineBlock = { 0.165, 0.169, 0.184 }, -- #2A2B2F
+	timelineRaised = { 0.306, 0.314, 0.337 }, -- #4E5056
+	-- A gear upgrade by size, like item qualities: under 10%, 10 to 25%, 25 to 50%, over 50%; and a worse piece.
+	upgradeSmall = { 0.118, 1.000, 0.000 }, -- #1EFF00
+	upgradeMedium = { 0.169, 0.557, 1.000 }, -- #2B8EFF
+	upgradeLarge = { 0.714, 0.357, 1.000 }, -- #B65BFF
+	upgradeHuge = { 1.000, 0.502, 0.000 }, -- #FF8000
+	worse = { 0.898, 0.282, 0.302 }, -- #E5484D
+	-- The Trends chart lines: apart for color-blind eyes too, on the dark card.
+	trendSell = { 0.118, 0.620, 0.553 }, -- #1E9E8D
+	trendReagents = { 0.839, 0.467, 0.247 }, -- #D6773F
+	-- The essence transmute lines on Profit per day, apart from the other cooldowns' lines.
+	transmuteSky = { 0.431, 0.776, 0.941 }, -- #6EC6F0
+	transmutePink = { 0.910, 0.435, 0.659 }, -- #E86FA8
+	transmuteLime = { 0.608, 0.796, 0.235 }, -- #9BCB3C
+	transmuteRed = { 0.898, 0.282, 0.302 }, -- #E5484D
+	transmuteYellow = { 0.910, 0.878, 0.353 }, -- #E8E05A
+	transmuteMagenta = { 0.831, 0.361, 0.851 }, -- #D45CD9
+	transmuteMint = { 0.498, 0.878, 0.710 }, -- #7FE0B5
+	transmuteGray = { 0.784, 0.796, 0.824 }, -- #C8CBD2
 }
 local color = Style.color
 
@@ -48,14 +90,10 @@ Style.lineSpacing = 4
 -- Corners: window 10, cards and popovers 8, buttons, inputs and rows 6, check boxes 4.
 Style.radius = { window = 10, card = 8, control = 6, box = 4 }
 
--- Noto Sans for Latin locales; other locales get the game's own font so text never shows as boxes. Fika and Fika Planner
--- ship the font files; Fika HUD and Fika Addon Tweaks use Fika's while Fika is on (it loads first), else the game's font.
+-- Noto Sans for Latin locales; other locales get the game's own font so text never shows as boxes.
 local latinLocales = { enUS = true, enGB = true, deDE = true, frFR = true, esES = true, esMX = true, ptBR = true, itIT = true }
-local addonsWithFonts = { Fika = true, ForeverPlanner = true }
-if latinLocales[GetLocale()] and addonsWithFonts[addonName] then
+if latinLocales[GetLocale()] then
 	Style.fontFiles = { regular = media .. "notosans.ttf", semibold = media .. "notosanssb.ttf" }
-elseif latinLocales[GetLocale()] and Fika and Fika.fontFiles then
-	Style.fontFiles = Fika.fontFiles
 else
 	Style.fontFiles = { regular = STANDARD_TEXT_FONT, semibold = STANDARD_TEXT_FONT }
 end
@@ -66,7 +104,7 @@ local function fontObject(size, isSemibold)
 	size = math.floor(size + 0.5)
 	local key = (isSemibold and "Semibold" or "Regular") .. size
 	if not fontObjects[key] then
-		local font = CreateFont(addonName .. "Font" .. key)
+		local font = CreateFont("FikaFont" .. key)
 		font:SetFont(isSemibold and Style.fontFiles.semibold or Style.fontFiles.regular, size, "")
 		font:SetShadowColor(0, 0, 0, 0)
 		font:SetShadowOffset(0, 0)
@@ -98,6 +136,9 @@ local function fitLabel(label, text)
 	return label:GetWidth()
 end
 Style.FitLabel = fitLabel
+
+-- Fika Planner puts its own here, which sets the text sizes too.
+function Style.ShowTooltip() GameTooltip:Show() end
 
 function Style.SetTextColor(fontString, colorName)
 	local rgb = color[colorName]
@@ -864,7 +905,7 @@ function Style.Radios(parent, labels, onSelect, columns)
 			if button.offReason then
 				GameTooltip:SetOwner(button, "ANCHOR_TOP")
 				GameTooltip:SetText(button.offReason, 1, 1, 1, 1, true)
-				if Style.ShowTooltip then Style.ShowTooltip() else GameTooltip:Show() end
+				Style.ShowTooltip()
 			elseif group.selected ~= index then
 				paint(button, true)
 			end
@@ -960,7 +1001,7 @@ function Style.Segment(parent, labels, onSelect, isTabBar)
 			if button.offReason then
 				GameTooltip:SetOwner(button, "ANCHOR_TOP")
 				GameTooltip:SetText(button.offReason, 1, 1, 1, 1, true)
-				if Style.ShowTooltip then Style.ShowTooltip() else GameTooltip:Show() end
+				Style.ShowTooltip()
 			elseif segment.selected ~= index then
 				Style.SetTextColor(button.label, "text")
 			end
@@ -1021,7 +1062,7 @@ function Style.Segment(parent, labels, onSelect, isTabBar)
 	return segment
 end
 
--- Settings pages: Fika's window shows them in its page area; without Fika each is a page in the game's settings. A page
+-- Settings pages: Fika's window shows them in its page area. A page
 -- is a frame with its title, a hairline and a scroll area, built at its first show by build(page). The page lays out its
 -- sections with Style.LayoutSettings, in two columns where they fit.
 function Style.SettingsPage(titleText, build)
@@ -1136,7 +1177,6 @@ local function rowTooltip(frame, tooltip)
 	end)
 	frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
-Style.SetTooltip = rowTooltip
 
 -- A check box and its label, which toggles it too and wraps. iconTexture: an icon between them. row.right: room at the
 -- right for the caller's own parts, rightWidth wide.

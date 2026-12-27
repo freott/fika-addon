@@ -50,7 +50,6 @@ label:SetWordWrap(false)
 local isOn, isInFight, hasAttacked, idleTimer, targetTicker, placedOn = false, false, false, nil, nil, nil
 local icons, active = {}, {}
 
-local function isSecret(value) return issecretvalue ~= nil and issecretvalue(value) end
 
 -- A child of EllesmereUI's pet frame, else the game's, as wide as it: it fades and hides with the frame. Out of
 -- combat only; EllesmereUI spawns its frame at login, so check() places again when it appears.
@@ -70,9 +69,9 @@ local function readPetBar()
     wipe(active)
     for index = 1, NUM_PET_ACTION_SLOTS or 10 do
         local name, texture, isToken, isActive = GetPetActionInfo(index)
-        if not isSecret(name) and not isSecret(isToken) and isToken and name then
-            if not isSecret(texture) then icons[name] = (type(texture) == "string" and _G[texture]) or texture end
-            active[name] = not isSecret(isActive) and isActive == true
+        if not Fika.IsSecret(name) and not Fika.IsSecret(isToken) and isToken and name then
+            if not Fika.IsSecret(texture) then icons[name] = (type(texture) == "string" and _G[texture]) or texture end
+            active[name] = not Fika.IsSecret(isActive) and isActive == true
         end
     end
     for name, global in pairs(fallbackIcons) do icons[name] = icons[name] or _G[global] end
@@ -81,19 +80,19 @@ end
 -- The pet is out and alive. Secret answers count as yes.
 local function hasLivingPet()
     local exists = UnitExists("pet")
-    if isSecret(exists) then return true end
+    if Fika.IsSecret(exists) then return true end
     if not exists then return false end
     local isDead = UnitIsDead("pet")
-    return isSecret(isDead) or not isDead
+    return Fika.IsSecret(isDead) or not isDead
 end
 
 -- A living target. Secret answers count as a living target, so the bar shows the mob rather than a wrong idle.
 local function hasLivingTarget()
     local exists = UnitExists("pettarget")
-    if isSecret(exists) then return true end
+    if Fika.IsSecret(exists) then return true end
     if not exists then return false end
     local isDead = UnitIsDeadOrGhost("pettarget")
-    return isSecret(isDead) or not isDead
+    return Fika.IsSecret(isDead) or not isDead
 end
 
 local function stopIdleTimer()
@@ -118,7 +117,7 @@ end
 -- The mob's health. In combat the values can be secret: the bar and text take them as they are, no math on them.
 local function showHealth()
     local value, maxValue = UnitHealth("pettarget"), UnitHealthMax("pettarget")
-    if isSecret(value) or isSecret(maxValue) then
+    if Fika.IsSecret(value) or Fika.IsSecret(maxValue) then
         if not pcall(showSecretBar, value, maxValue) then
             health:SetMinMaxValues(0, 1)
             health:SetValue(0)

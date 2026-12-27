@@ -53,7 +53,7 @@ function hud.HasAspect()
         for _, spellID in ipairs(list) do
             local name = C_Spell.GetSpellName(spellID)
             local aura = name and C_UnitAuras.GetAuraDataBySpellName("player", name, "HELPFUL")
-            if issecretvalue and issecretvalue(aura) then return nil end
+            if Fika.IsSecret(aura) then return nil end
             if aura then return true end
         end
     end
@@ -114,7 +114,7 @@ frame:SetScript("OnEvent", function(_, event, unit, _, spellID)
         if unit == "player" and not readTimer and not InCombatLockdown() then readTimer = C_Timer.NewTimer(hud.aspectMissingCheckSeconds, read) end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" and unit == "player" then
         -- A secret spell id may be an aspect: hide rather than nag.
-        if (issecretvalue and issecretvalue(spellID)) or isAspectName(C_Spell.GetSpellName(spellID)) then
+        if Fika.IsSecret(spellID) or isAspectName(C_Spell.GetSpellName(spellID)) then
             hasAspect = true
             frame:Hide()
         end

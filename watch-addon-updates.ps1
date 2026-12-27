@@ -81,7 +81,13 @@ function Show-Popup($title, $lines) {
 	$player.Close()
 }
 
-$addonFolders = "ForeverPlanner", "ForeverHUD", "AddonTweaks", "Fika"
+# Our addons in a folder: Fika itself, and every addon whose .toc has "## Group: Fika".
+function Get-FikaAddonFolders($parent) {
+	Get-ChildItem $parent -Directory | Where-Object {
+		$tocFile = Join-Path $_.FullName "$($_.Name).toc"
+		(Test-Path $tocFile) -and (Select-String -Path $tocFile -Pattern "^## (Group|Title): Fika\s*$" -Quiet)
+	} | ForEach-Object { $_.Name }
+}
 
 # The git checkout the Fika Planner folder links to (<checkout>\addon\ForeverPlanner), else $null.
 function Get-LinkedCheckout {
@@ -106,10 +112,10 @@ function Update-LinkedCheckout($checkout) {
 	}
 	$output = git -C $checkout pull --ff-only -q 2>&1
 	if ($LASTEXITCODE -ne 0) { Add-Content $logFile "$(Get-Date) git pull failed: $output"; return }
-	foreach ($folder in $addonFolders) {
+	foreach ($folder in Get-FikaAddonFolders (Join-Path $checkout "addon")) {
 		$source = Join-Path $checkout "addon\$folder"
 		$link = Join-Path $AddOnsPath $folder
-		if ((Test-Path $source) -and -not (Test-Path -LiteralPath $link)) {
+		if (-not (Test-Path -LiteralPath $link)) {
 			New-Item -ItemType Junction -Path $link -Target $source | Out-Null
 			Add-Content $logFile "$(Get-Date) Linked $link to $source."
 		}
@@ -118,7 +124,7 @@ function Update-LinkedCheckout($checkout) {
 
 function Install-Update {
 	$before = @{}
-	foreach ($folder in $addonFolders) { $before[$folder] = Get-TocInfo $folder }
+	foreach ($folder in Get-FikaAddonFolders $AddOnsPath) { $before[$folder] = Get-TocInfo $folder }
 	$checkout = Get-LinkedCheckout
 	if ($checkout) {
 		Update-LinkedCheckout $checkout
@@ -131,11 +137,11 @@ function Install-Update {
 			-ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$updateScript`" -AddOnsPath `"$AddOnsPath`""
 	}
 	$after = @{}
-	foreach ($folder in $addonFolders) { $after[$folder] = Get-TocInfo $folder }
+	foreach ($folder in Get-FikaAddonFolders $AddOnsPath) { $after[$folder] = Get-TocInfo $folder }
 	$newVersion = $after["ForeverPlanner"].Version
 	if (-not $newVersion -or $newVersion -eq $before["ForeverPlanner"].Version) { return }
 
-	$hasNewFiles = @($addonFolders | Where-Object { $after[$_].Files -ne $before[$_].Files }).Count -gt 0
+	$hasNewFiles = @($after.Keys | Where-Object { $after[$_].Files -ne $before[$_].Files }).Count -gt 0
 	$action = if ($hasNewFiles) { "Restart the game: new files" } else { "Type /reload" }
 	# The release notes: one "- <note> (<name>)" line per change.
 	# A failed fetch (GitHub's hourly limit) only leaves the notes out: the popup must still come.

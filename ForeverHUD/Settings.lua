@@ -1,14 +1,9 @@
--- The addon's pages: Buff reminder, Combat texts (Pet status, Aspect missing) and Consumable bar. With Fika they are
--- pages in the Fika window, else Options > AddOns > Fika HUD with the other two under it. Built at their first show.
+-- The addon's pages: Buff reminder, Combat texts (Pet status, Aspect missing) and Consumable bar. They are
+-- pages in the Fika window, built at their first show.
 local _, hud = ...
-local Style = hud.Style
+local Style = Fika.Style
 
 local reminderWhereKeys = { "everywhere", "notInCities", "dungeonsOnly" }
-
--- Move and Test: the window or the game's settings close, so the thing to drag is not under them.
-local function closeSettings()
-    if Fika and Fika.CloseWindow then Fika.CloseWindow() end
-end
 
 -- The class icons at the right of a row: the classes a row is for.
 local function addClassIcons(row, classFiles)
@@ -34,7 +29,7 @@ local function addPlaceRows(section, content, move, reset, sizeRange, readSize, 
     end), true)
     position:AddButton("Move", function()
         -- In combat move only prints why: the window stays.
-        if not InCombatLockdown() then closeSettings() end
+        if not InCombatLockdown() then Fika.CloseWindow() end
         move()
     end)
     -- The buff reminder has no size.
@@ -221,13 +216,4 @@ local barPage = Style.SettingsPage("Consumable bar", function(page)
     end
 end)
 
--- In the Fika window when Fika is on, else the game's settings: Buff reminder is the Fika HUD page, the others under it.
-local pages = { reminderPage, combatPage, barPage }
-if Fika and Fika.RegisterPage then
-    for _, page in ipairs(pages) do Fika.RegisterPage("ForeverHUD", page.name, page) end
-else
-    local category = Settings.RegisterCanvasLayoutCategory(reminderPage, "Fika HUD")
-    Settings.RegisterAddOnCategory(category)
-    Settings.RegisterCanvasLayoutSubcategory(category, combatPage, "Combat texts")
-    Settings.RegisterCanvasLayoutSubcategory(category, barPage, "Consumable bar")
-end
+for _, page in ipairs({ reminderPage, combatPage, barPage }) do Fika.RegisterPage("ForeverHUD", page.name, page) end

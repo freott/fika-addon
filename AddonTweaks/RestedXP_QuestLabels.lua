@@ -2,7 +2,7 @@
 -- "Chain end", and a tooltip on the label with the quest's XP and items and a button to abandon it.
 -- RestedXP does not know the chains; they come from the Storylines addon. Without both addons this file does nothing.
 local _, tweaks = ...
-local Style = tweaks.Style
+local Style = Fika.Style
 
 local guideFrame = RXPFrame and RXPFrame.CurrentStepFrame
 local stories = Storylines

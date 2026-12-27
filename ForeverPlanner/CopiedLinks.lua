@@ -26,14 +26,14 @@ end
 -- The game's filter for the sender's name in a new chat line; nil leaves the name as it is.
 local markSender = Planner.Measured("hook:chat names", function(_, shownName, _, senderName)
 	if not isShowing then return nil end
-	if type(senderName) ~= "string" or (issecretvalue and issecretvalue(senderName)) then return nil end
+	if type(senderName) ~= "string" or Fika.IsSecret(senderName) then return nil end
 	return isMarked(senderName) and mark .. shownName or nil
 end)
 
 -- A chat line links the name as "|Hplayer:Kara Dunn:120:WHISPER:...|h[Kara Dunn]|h", in a community channel as
 -- "|HplayerCommunity:Kara Dunn:...".
 local function withMark(message)
-	if type(message) ~= "string" or (issecretvalue and issecretvalue(message)) then return message end
+	if type(message) ~= "string" or Fika.IsSecret(message) then return message end
 	local linkedName = message:match("|Hplayer%a*:([^:|]+)")
 	if not linkedName then return message end
 	local plain = message:gsub(markPattern, "")
@@ -43,7 +43,7 @@ end
 
 local function markShownLines(messageFrame)
 	messageFrame:TransformMessages(function(message)
-		if type(message) ~= "string" or (issecretvalue and issecretvalue(message)) then return false end
+		if type(message) ~= "string" or Fika.IsSecret(message) then return false end
 		return withMark(message) ~= message
 	end, function(message, ...) return withMark(message), ... end)
 end
@@ -60,7 +60,7 @@ end
 -- The lists of Looking For Group and LFG Forever
 ----------------------------------------------------------------------------------------------------
 local markText = Planner.Measured("hook:group finder name", function(nameText, name)
-	if type(name) ~= "string" or (issecretvalue and issecretvalue(name)) then return end
+	if type(name) ~= "string" or Fika.IsSecret(name) then return end
 	if isMarked(name) then nameText:SetText(mark .. name) end
 end)
 
@@ -75,7 +75,7 @@ local function followRow(row)
 		hooksecurefunc(nameText, "SetText", markText)
 	end
 	local text = nameText:GetText()
-	if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return end
+	if type(text) ~= "string" or Fika.IsSecret(text) then return end
 	local name = text:gsub(markPattern, "")
 	local wantedText = isMarked(name) and mark .. name or name
 	if wantedText ~= text then nameText:SetText(wantedText) end
@@ -173,7 +173,7 @@ local addRowMenuButton = Planner.Measured("hook:group finder menu", function(_, 
 	if not resultID then return end
 	local result = C_LFGList.GetSearchResultInfo(resultID)
 	local name = result and result.leaderName
-	if type(name) ~= "string" or (issecretvalue and issecretvalue(name)) then return end
+	if type(name) ~= "string" or Fika.IsSecret(name) then return end
 	local isRowMenu = false
 	for _, title in rootDescription:EnumerateElementDescriptions() do
 		isRowMenu = MenuUtil.GetElementText(title) == name

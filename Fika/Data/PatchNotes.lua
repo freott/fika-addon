@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.293.0", date = "2026-12-27", entries = {
+		{ title = "Fika is required", author = "Fredrik", text = "Restart the game after this update. Fika Planner, Fika HUD and Fika Addon Tweaks now need the Fika addon: keep it on in the AddOns list.", addons = { "Fika Planner", "Fika HUD", "Fika Addon Tweaks", "Fika" } },
+	} },
 	{ version = "3.292.1", date = "2026-12-27", entries = {
 		{ title = "Combat buff test", author = "Fredrik", text = "Fika HUD: type /fhud test to show a test row for Windfury, Grace of Air, Strength of Earth and Sunder Armor.", addons = { "Fika Planner", "Fika HUD" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.274.0", date = "2026-12-25", entries = {
 		{ title = "Fast gear from scans", author = "Fredrik", text = "The Gear tab finds upgrades in any full AH scan again, now without freezing the game, also after Auctionator's Full Scan.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.273.1", date = "2026-12-25", entries = {
-		{ title = "AH freeze fixed", author = "Fredrik", text = "The game no longer freezes at AH. Gear from full scans is off until it is fast.", addons = { "Fika Planner" } },
 	} },
 }

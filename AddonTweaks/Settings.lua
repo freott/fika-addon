@@ -1,8 +1,7 @@
 -- The addon's page, only with Quickdraw: "EllesmereUI Quickdraw", a card per bag menu with its topic chips and what it
--- adds, and per menu an items view to switch bag items off. With Fika it is a page in the Fika window, else
--- Options > AddOns > Fika Addon Tweaks. Built at its first show.
+-- adds, and per menu an items view to switch bag items off. Built at its first show.
 local _, tweaks = ...
-local Style = tweaks.Style
+local Style = Fika.Style
 local MAX_ICONS = 12
 
 -- EllesmereUI: Quickdraw bag menus. Only with Quickdraw.
@@ -261,12 +260,5 @@ if hasBagMenus then
         if event == "PLAYER_REGEN_ENABLED" then self:UnregisterEvent(event) end
         self:Render()
     end)
-end
-
--- In the Fika window when Fika is on, else the game's settings.
-if not panel then return end
-if Fika and Fika.RegisterPage then
     Fika.RegisterPage("AddonTweaks", "EllesmereUI Quickdraw", panel)
-else
-    Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(panel, "Fika Addon Tweaks"))
 end

@@ -52,20 +52,12 @@ function Planner.CooldownEndTime(startTime, duration, now, clockNow)
 end
 
 -- In a dungeon or raid the game can make cooldowns secret even out of combat: a secret value cannot be compared.
-local function isSecret(...)
-	if not issecretvalue then return false end
-	for index = 1, select("#", ...) do
-		if issecretvalue((select(index, ...))) then return true end
-	end
-	return false
-end
-
 -- Only a positive answer counts: outside the profession window the call may give nothing, and then the spell cooldown
 -- answers.
 local function recipeSecondsLeft(spellID)
 	if not (C_TradeSkillUI and C_TradeSkillUI.GetRecipeCooldown) then return nil end
 	local isFine, secondsLeft = pcall(C_TradeSkillUI.GetRecipeCooldown, spellID)
-	if isFine and type(secondsLeft) == "number" and not isSecret(secondsLeft) and secondsLeft > 0 then return secondsLeft end
+	if isFine and type(secondsLeft) == "number" and not Fika.IsSecret(secondsLeft) and secondsLeft > 0 then return secondsLeft end
 	return nil
 end
 
@@ -88,13 +80,13 @@ function Planner.ReadCooldowns(record, now, clockNow)
 		if tracked.itemID then
 			-- The item's cooldown is the character's: a Salt Shaker sent to an alt leaves it running here.
 			local startTime, duration = C_Container.GetItemCooldown(tracked.itemID)
-			if isSecret(startTime, duration) then return nil end
+			if Fika.IsSecret(startTime, duration) then return nil end
 			endTime = Planner.CooldownEndTime(startTime, duration, now, clockNow)
 			hasCraft = hasCraft or endTime ~= nil or (savedEndTime or 0) > clockNow
 		elseif not tracked.profession or ranks[tracked.profession] then
 			for _, spellID in ipairs(tracked.spellIDs) do
 				local info = C_Spell.GetSpellCooldown(spellID)
-				if info and isSecret(info.startTime, info.duration) then return nil end
+				if info and Fika.IsSecret(info.startTime, info.duration) then return nil end
 				local spellEndTime = info and Planner.CooldownEndTime(info.startTime, info.duration, now, clockNow)
 				local recipeSeconds = recipeSecondsLeft(spellID)
 				if recipeSeconds then spellEndTime = math.floor(clockNow + recipeSeconds + 0.5) end
@@ -533,7 +525,7 @@ function Planner.MoonwellRows(factionGroup, withDistance)
 	local playerY, playerX, playerInstanceID, _
 	if withDistance then
 		playerY, playerX, _, playerInstanceID = UnitPosition("player")
-		if isSecret(playerY, playerX, playerInstanceID) then playerY, playerX, playerInstanceID = nil, nil, nil end
+		if Fika.IsSecret(playerY, playerX, playerInstanceID) then playerY, playerX, playerInstanceID = nil, nil, nil end
 	end
 	local rows = {}
 	for _, well in ipairs(Planner.moonwells) do

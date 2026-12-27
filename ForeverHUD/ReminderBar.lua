@@ -4,7 +4,7 @@
 local _, hud = ...
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ACCENT = hud.Style.color.gold
+local ACCENT = Fika.Style.color.gold
 local AMBER = { 0.95, 0.76, 0.31 }
 local DIM = { 0.65, 0.65, 0.65 }
 local iconSize, iconGap, edgeSize = 46, 8, 2
@@ -212,7 +212,7 @@ local flyout, openFlyout, closeFlyoutSoon
 local function createButton(index)
     local button = createIconButton("ForeverHUDReminderButton" .. index, bar, iconSize)
     -- The gold arrow on top: other items for this slot are in the bags, the hover list shows them.
-    button.more = hud.Style.Glyph(button, "chevron", 16, "gold", "OVERLAY")
+    button.more = Fika.Style.Glyph(button, "chevron", 16, "gold", "OVERLAY")
     button.more:SetRotation(math.pi)
     -- Its drawn part sits on the icon's top edge, inside the button, so hovering the arrow opens the list.
     button.more:SetPoint("CENTER", button, "TOP", 0, -3)
@@ -296,7 +296,7 @@ flyout:SetFrameStrata("HIGH")
 -- The padding between its buttons counts as the list: leaving it closes the list.
 flyout:EnableMouse(true)
 flyout:Hide()
-local flyoutFill = hud.Style.RoundedFill(flyout, hud.Style.radius.control)
+local flyoutFill = Fika.Style.RoundedFill(flyout, Fika.Style.radius.control)
 flyoutFill:SetColor("panel", 1)
 
 local function showFlyoutTooltip(button)
@@ -564,10 +564,9 @@ end
 
 function hud.MoveReminderBar()
     if InCombatLockdown() then
-        print(hud.Style.Colorize("gold", "Fika HUD:") .. " Move the buff reminder after combat.")
+        print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the buff reminder after combat.")
         return
     end
-    if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
     if not mover then createMover() end
     refreshNow()
     placeMover()

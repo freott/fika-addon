@@ -139,14 +139,14 @@ function Planner.IsOutOfReach(recipe, context)
 end
 local isOutOfReach = Planner.IsOutOfReach
 
--- The camp tool a recipe needs (a Blueprint object in Planner.camps: Tanning Rack, Sewing Machine), or nil. The
+-- The camp tool a recipe needs (a Blueprint object in Fika.camps: Tanning Rack, Sewing Machine), or nil. The
 -- camp Anvil is left out: a city anvil does the same.
 local campToolByName, campToolOf = nil, {}
 function Planner.CampTool(recipe)
 	if not recipe.needs then return nil end
 	if not campToolByName then
 		campToolByName = {}
-		for _, camp in ipairs(Planner.camps or {}) do
+		for _, camp in ipairs(Fika.camps) do
 			if camp.isBlueprint and camp.name ~= "Anvil" then campToolByName[camp.name] = camp end
 		end
 	end

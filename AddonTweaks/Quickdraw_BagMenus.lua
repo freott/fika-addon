@@ -7,103 +7,19 @@ if not quickdraw then return end
 local MAX_SLOTS = quickdraw.MAX_SLOTS or 20
 local CONSUMABLE = Enum.ItemClass.Consumable
 
--- Poisons and stones share the type "Other" with campfire kits and ore, so weapon buffs go by item id: every
--- poison and stone of Fika HUD's buff reminder data (ForeverHUD/Data/Reminder.lua), copied here.
-local WEAPON_BUFF_ITEM_IDS = {
-    [217347] = true, -- Atrophic Poison
-    [3775] = true, -- Crippling Poison
-    [3776] = true, -- Crippling Poison II
-    [2892] = true, -- Deadly Poison
-    [2893] = true, -- Deadly Poison II
-    [8984] = true, -- Deadly Poison III
-    [8985] = true, -- Deadly Poison IV
-    [20844] = true, -- Deadly Poison V
-    [6947] = true, -- Instant Poison
-    [6949] = true, -- Instant Poison II
-    [6950] = true, -- Instant Poison III
-    [8926] = true, -- Instant Poison IV
-    [8927] = true, -- Instant Poison V
-    [8928] = true, -- Instant Poison VI
-    [5237] = true, -- Mind-numbing Poison
-    [6951] = true, -- Mind-numbing Poison II
-    [9186] = true, -- Mind-numbing Poison III
-    [217346] = true, -- Numbing Poison
-    [226374] = true, -- Occult Poison I
-    [234444] = true, -- Occult Poison II
-    [217345] = true, -- Sebacious Poison
-    [10918] = true, -- Wound Poison
-    [10920] = true, -- Wound Poison II
-    [10921] = true, -- Wound Poison III
-    [10922] = true, -- Wound Poison IV
-    [20748] = true, -- Brilliant Mana Oil
-    [20749] = true, -- Brilliant Wizard Oil
-    [2863] = true, -- Coarse Sharpening Stone
-    [3240] = true, -- Coarse Weightstone
-    [12404] = true, -- Dense Sharpening Stone
-    [12643] = true, -- Dense Weightstone
-    [18262] = true, -- Elemental Sharpening Stone
-    [2871] = true, -- Heavy Sharpening Stone
-    [3241] = true, -- Heavy Weightstone
-    [20747] = true, -- Lesser Mana Oil
-    [20746] = true, -- Lesser Wizard Oil
-    [20745] = true, -- Minor Mana Oil
-    [20744] = true, -- Minor Wizard Oil
-    [2862] = true, -- Rough Sharpening Stone
-    [3239] = true, -- Rough Weightstone
-    [7964] = true, -- Solid Sharpening Stone
-    [7965] = true, -- Solid Weightstone
-    [20750] = true, -- Wizard Oil
-}
-
--- And by name for the ones the reminder does not know, like oils. English client only.
+-- Poisons and stones share the type "Other" with campfire kits and ore, so weapon buffs go by item id (Fika.weaponBuffs).
+-- And by name for the ones that list does not know. English client only.
 local WEAPON_BUFF_NAMES = {
     "Poison", "Sharpening Stone", "Weightstone",
     "Wizard Oil", "Mana Oil", "Frost Oil", "Shadow Oil",
 }
 
--- Copied from EllesmereUI Bags' "Camp Items" (EllesmereUIBags_Categories.lua),
--- which keeps its list private. Plus the Sleeping Bag, which that list leaves out.
+-- The camp objects of Fika.camps, plus the Alliance's Faction Banner and the Sleeping Bag, which it leaves out.
 local CAMP_ITEM_IDS = {
-    [279956] = true, -- Mana Well
-    [279970] = true, -- Fermenter
-    [279990] = true, -- Alchemy Laboratory
-    [279944] = true, -- Sharpening Wheel
-    [279988] = true, -- Anvil
-    [279955] = true, -- Master Forge
-    [279976] = true, -- Enchanted Lute
-    [279985] = true, -- Arcane Salvager
-    [279987] = true, -- Arcane Forge
-    [279950] = true, -- Reagent Bot
-    [279949] = true, -- Repair Bot
-    [279989] = true, -- Anarchist's Workbench
-    [279962] = true, -- Incense Candle
-    [279964] = true, -- Greenhouse
-    [279947] = true, -- Seed Hybridizer
-    [279978] = true, -- Camp Tent
-    [279941] = true, -- Tanning Rack
-    [279945] = true, -- Sewing Machine
-    [279960] = true, -- Lodestone
-    [279948] = true, -- Rock Garden
-    [279952] = true, -- Molten Foundry
-    [279979] = true, -- Camp Chair
-    [279969] = true, -- Field Guide
-    [279938] = true, -- Trapper's Workbench
     [279973] = true, -- Faction Banner
-    [279943] = true, -- Spinning Wheel
-    [279959] = true, -- Loom
-    [279981] = true, -- Basic Campfire Kit
-    [279961] = true, -- Journeyman Campfire Kit
-    [279957] = true, -- Cookie's Feast
-    [279974] = true, -- Expert Campfire Kit
-    [279982] = true, -- Iron Oven
-    [279968] = true, -- First Aid Kit
-    [279940] = true, -- Toxin Study
-    [279951] = true, -- Plague Doctor's Laboratory
-    [279967] = true, -- Fish Bowl
-    [279965] = true, -- Fishing Rack
-    [279966] = true, -- Fishing Hut
     [211527] = true, -- Sleeping Bag
 }
+for _, camp in ipairs(Fika.camps) do CAMP_ITEM_IDS[camp.itemID] = true end
 
 -- Every mage-only item with "Scroll" in its name in the game files (build 70959): spell scrolls like Scroll of Minor
 -- Evocation, the Comprehension riddles ("Scroll: KEEP CLEF FOCI") and the Scroll of Comprehension. Some share the type
@@ -180,7 +96,7 @@ local CAMP_TOY_IDS = {
 
 -- Chip order. subClass is the game's consumable type number.
 tweaks.BAG_TOPICS = {
-    { key = "weaponBuffs", label = "Weapon buffs",   itemIDs = WEAPON_BUFF_ITEM_IDS },
+    { key = "weaponBuffs", label = "Weapon buffs",   itemIDs = Fika.weaponBuffs },
     { key = "food",        label = "Food and drink", subClass = 5 },
     -- Thistle Tea is "Food and drink" to the game, but players use it as a potion.
     { key = "potions",     label = "Potions",        subClass = 1, itemIDs = { [7676] = true } },

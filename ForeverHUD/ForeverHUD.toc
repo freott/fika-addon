@@ -3,12 +3,11 @@
 ## Group: Fika
 ## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
 ## Notes: A buff reminder, a consumable bar, a pet status bar and an Aspect missing text.
-## Version: 1.35.1
-## OptionalDeps: Fika
+## Version: 1.36.0
+## Dependencies: Fika
 ## SavedVariables: ForeverHUDDB, EUITweaksDB
 
 Data\Reminder.lua
-FikaStyle.lua
 Reminder.lua
 ReminderBar.lua
 CombatText.lua

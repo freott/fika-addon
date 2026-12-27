@@ -1,10 +1,9 @@
 -- The planner's General page: window scale, the minimap button, the tooltip text size and lines, the ready notice and when the planner
--- opens by itself. With Fika it is a page in the Fika window, else Options > AddOns > Fika Planner. Bound to
+-- opens by itself. A page in the Fika window. Bound to
 -- ForeverPlannerDB.settings.
 
 local _, Planner = ...
 local Style = Planner.Style
-local settingsCategory, fishKeyCategory
 
 local openWithKeys = {
 	{ "openWithProfessionWindow", "With the profession window", "On that profession." },
@@ -71,8 +70,7 @@ local function buildGeneralPage(page)
 			Planner.TestNotices()
 			return
 		end
-		if Fika and Fika.CloseWindow then Fika.CloseWindow() end
-		if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+		Fika.CloseWindow()
 		Planner.TestNotices()
 	end, "Shows the ready notice with your crafts as an example. Drag it where you want it."))
 
@@ -97,24 +95,14 @@ end
 function Planner.RegisterSettings()
 	local general = Style.SettingsPage("General", buildGeneralPage)
 	local fishKey = Planner.FishingKeyPage()
-	if Fika and Fika.RegisterPage then
-		Fika.RegisterPage("ForeverPlanner", "General", general)
-		Fika.RegisterPage("ForeverPlanner", "Fish key", fishKey)
-		Fika.OpenPlanner = function()
-			if not Planner.IsWindowShown() then Planner.ToggleWindow() end
-		end
-		return
+	Fika.RegisterPage("ForeverPlanner", "General", general)
+	Fika.RegisterPage("ForeverPlanner", "Fish key", fishKey)
+	Fika.OpenPlanner = function()
+		if not Planner.IsWindowShown() then Planner.ToggleWindow() end
 	end
-	settingsCategory = Settings.RegisterCanvasLayoutCategory(general, "Fika Planner")
-	Settings.RegisterAddOnCategory(settingsCategory)
-	fishKeyCategory = Settings.RegisterCanvasLayoutSubcategory(settingsCategory, fishKey, "Fish key")
 end
 
 -- The gear menu's All settings, and the fishing bar's Key settings (pageName "Fish key").
 function Planner.OpenSettings(pageName)
-	if Fika and Fika.OpenWindow then
-		Fika.OpenWindow("ForeverPlanner", pageName or "General")
-	else
-		Settings.OpenToCategory((pageName and fishKeyCategory or settingsCategory):GetID())
-	end
+	Fika.OpenWindow("ForeverPlanner", pageName or "General")
 end

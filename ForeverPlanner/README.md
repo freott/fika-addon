@@ -70,11 +70,11 @@ Small changes to other addons: EllesmereUI's Quickdraw gets bag menus and hides 
 
 ## Fika
 
-What's new in all our addons: a popup at login after an update, and the info button in the planner's title bar. The Fika window (`/fika`, or Open Fika in Options > AddOns > Fika) holds every setting of the Fika addons and turns each addon on or off (after a reload). Without Fika each addon keeps its own page in Options > AddOns. [How it works](../spec/fika.md)
+What's new in all our addons: a popup at login after an update, and the info button in the planner's title bar. The Fika window (`/fika`, or Open Fika in Options > AddOns > Fika) holds every setting of the Fika addons and turns each addon on or off (after a reload). The other three need it on. [How it works](../spec/fika.md)
 
 ## Font
 
-The window uses Noto Sans Regular and SemiBold (`media/notosans.ttf`, `media/notosanssb.ttf`) by the Noto Project Authors, under the SIL Open Font License 1.1 (`media/OFL-NotoSans.txt`). Other client languages than the Latin ones use the game's own font.
+The window uses Noto Sans Regular and SemiBold (`Fika/media/notosans.ttf`, `Fika/media/notosanssb.ttf`) by the Noto Project Authors, under the SIL Open Font License 1.1 (`Fika/media/OFL-NotoSans.txt`). Other client languages than the Latin ones use the game's own font.
 
 ## Sources
 

@@ -302,7 +302,7 @@ local campByItemID
 local function campOfItem(itemID)
 	if not campByItemID then
 		campByItemID = {}
-		for _, camp in ipairs(Planner.camps) do campByItemID[camp.itemID] = camp end
+		for _, camp in ipairs(Fika.camps) do campByItemID[camp.itemID] = camp end
 	end
 	return campByItemID[itemID]
 end
@@ -702,7 +702,7 @@ function Planner.BandRows(plan, consumablePlan, band, ownership, professions, we
 	local ownCounts, carryChanges = Planner.CarryCounts(plan.classFile, plan.characterGUID), Planner.CarryChanges(plan.classFile, plan.characterGUID)
 	local level = Planner.BandViewLevel(band, plan.level)
 	local rows, removedRows = Planner.CarryRows(consumablePlan, band, level, ownership, professions, weaponKind, ownCounts, carryChanges)
-	local campRows, removedCampRows = Planner.CampRows(Planner.camps, ownership, professions, ownCounts, Planner.PreferredCamps(band, level), carryChanges.removed)
+	local campRows, removedCampRows = Planner.CampRows(Fika.camps, ownership, professions, ownCounts, Planner.PreferredCamps(band, level), carryChanges.removed)
 	-- A kit added before its profession was learned: the camp row, which counts the materials too, takes its place.
 	local campRowByItemID, shownRows = {}, {}
 	for _, row in ipairs(campRows) do campRowByItemID[row.camp.itemID] = row end
@@ -1392,7 +1392,7 @@ function Planner.PlannedConsumableIDs()
 	return itemIDs
 end
 -- The one global Fika HUD reads; nil when Fika Planner is off.
-ForeverPlannerPlannedConsumableIDs = Planner.PlannedConsumableIDs
+Fika.PlannedConsumableIDs = Planner.PlannedConsumableIDs
 
 -- Full rows and planned rows; a blocked row is not planned.
 function Planner.CarryProgress(rows)
@@ -1550,7 +1550,7 @@ function Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChang
 		kept[added.itemID], kept[Planner.StrongestOfFamily(added.itemID, level, added.addedLevel)] = true, true
 		for _, itemID in ipairs(added.alsoCounts or {}) do kept[itemID] = true end
 	end
-	for _, camp in ipairs(Planner.camps) do
+	for _, camp in ipairs(Fika.camps) do
 		if not removed["camp:" .. camp.name] then kept[camp.itemID] = true end
 	end
 	return kept

@@ -152,10 +152,10 @@ end
 -- The GUID first; the name only for people saved without one.
 local function noteUnit(unit, how)
 	local guid = UnitGUID(unit)
-	if not guid or (issecretvalue and issecretvalue(guid)) or not guid:find("^Player") then return end
+	if not guid or Fika.IsSecret(guid) or not guid:find("^Player") then return end
 	if Planner.PersonByGUID(guid) then return Planner.NotePersonSeen(guid, nil, how) end
 	local name = NameUtil and NameUtil.FormatUnitNameForDisplay and NameUtil.FormatUnitNameForDisplay(unit)
-	if type(name) == "string" and not (issecretvalue and issecretvalue(name)) then Planner.NotePersonSeen(nil, name, how) end
+	if type(name) == "string" and not Fika.IsSecret(name) then Planner.NotePersonSeen(nil, name, how) end
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -234,7 +234,7 @@ local function onOnlineEvent(_, event, ...)
 		return
 	elseif chatEvents[event] then
 		local name, guid = select(2, ...), select(12, ...)
-		if issecretvalue and (issecretvalue(name) or issecretvalue(guid)) then return end
+		if Fika.IsSecret(name, guid) then return end
 		Planner.NotePersonSeen(guid, name, "chat")
 	elseif event == "PLAYER_TARGET_CHANGED" then
 		noteUnit("target", "target")

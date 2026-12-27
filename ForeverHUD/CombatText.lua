@@ -5,7 +5,7 @@
 local _, hud = ...
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ACCENT = hud.Style.color.gold
+local ACCENT = Fika.Style.color.gold
 local AMBER = { 0.95, 0.76, 0.31 }
 hud.combatTextMinSize, hud.combatTextMaxSize, hud.combatTextDefaultSize = 14, 64, 18
 
@@ -83,10 +83,9 @@ function hud.CreateCombatText(options)
 
     function frame.Move()
         if InCombatLockdown() then
-            print(hud.Style.Colorize("gold", "Fika HUD:") .. " Move the " .. options.label .. " text after combat.")
+            print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the " .. options.label .. " text after combat.")
             return
         end
-        if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
         if not moveHint then createMoveParts() end
         isMoving = true
         frame.ApplyLook()

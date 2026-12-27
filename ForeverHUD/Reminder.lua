@@ -2,9 +2,10 @@
 -- No frames here, so the offline test can run all of it.
 
 local _, hud = ...
--- The font of every Fika HUD text: Fika's Noto Sans when Fika is on, else the game's font.
-hud.fontFile = hud.Style.fontFiles.regular
+-- The font of every Fika HUD text.
+hud.fontFile = Fika.Style.fontFiles.regular
 local data = hud.reminderData
+for itemID, item in pairs(Fika.weaponBuffs) do data.items[itemID] = item end
 
 hud.reminderSnoozeSeconds = 15 * 60
 hud.reminderWarningSeconds = 30
@@ -126,11 +127,6 @@ local function itemSpellID(itemID)
     return itemSpellIDs[itemID]
 end
 
--- Aura values can be secret on this client (in combat, or where auras are restricted).
-local function isSecret(value)
-    return issecretvalue ~= nil and issecretvalue(value)
-end
-
 -- Stats a scroll gives, by the word a buff's tooltip uses: "Intellect increased by 12".
 local scrollStatSlots = { Strength = "strength", Agility = "agility", Stamina = "stamina", Intellect = "intellect", Spirit = "spirit",
     Armor = "armor" }
@@ -167,7 +163,7 @@ function hud.ReadReminderState(bagCounts)
         if not known or secondsLeft > known then state.slotSecondsLeft[slotKey] = secondsLeft end
     end
     local function auraSecondsLeft(aura)
-        if isSecret(aura.expirationTime) then return nil end
+        if Fika.IsSecret(aura.expirationTime) then return nil end
         return aura.expirationTime == 0 and math.huge or aura.expirationTime - now
     end
     local itemBuffSpellIDs = {}
@@ -198,7 +194,7 @@ function hud.ReadReminderState(bagCounts)
         local isRead, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", index, "HELPFUL")
         if not isRead then return nil end
         if not aura then break end
-        if isSecret(aura.spellId) or isSecret(aura.auraInstanceID) then return nil end
+        if Fika.IsSecret(aura.spellId) or Fika.IsSecret(aura.auraInstanceID) then return nil end
         local tooltip = not itemBuffSpellIDs[aura.spellId] and C_TooltipInfo.GetUnitBuffByAuraInstanceID("player", aura.auraInstanceID)
         for _, line in ipairs(tooltip and tooltip.lines or {}) do
             for statName, amount in (line.leftText or ""):gmatch("(%a+) increased by (%d+)") do
@@ -324,7 +320,7 @@ function hud.ReadReminderState(bagCounts)
             local tooltip = state.firestoneKnownRank > 0 and GetInventoryItemID("player", INVSLOT_MAINHAND)
                 and C_TooltipInfo.GetInventoryItem("player", INVSLOT_MAINHAND)
             for _, line in ipairs(tooltip and tooltip.lines or {}) do
-                if isSecret(line.leftText) then return nil end
+                if Fika.IsSecret(line.leftText) then return nil end
                 local timeText = (line.leftText or ""):match("^Firestone %d+ %((.-)%)$")
                 if timeText then record(slot.key, firestoneSeconds(timeText)) end
             end
@@ -332,7 +328,7 @@ function hud.ReadReminderState(bagCounts)
     end
     for hand, weaponSlot in pairs({ mainHand = Enum.WeaponSlot.MainHand, offHand = Enum.WeaponSlot.OffHand }) do
         for _, enchant in ipairs(C_Item.GetWeaponEnchantInfo(weaponSlot) or {}) do
-            if isSecret(enchant.enchantID) or isSecret(enchant.timeLeft) or isSecret(enchant.charges) then return nil end
+            if Fika.IsSecret(enchant.enchantID) or Fika.IsSecret(enchant.timeLeft) or Fika.IsSecret(enchant.charges) then return nil end
             local poison = enchant.hasEnchant and poisonByEnchantID[enchant.enchantID]
             if enchant.hasEnchant and imbueByEnchantID[enchant.enchantID] then
                 record(hand .. "Imbue", enchant.timeLeft / 1000)
@@ -359,7 +355,7 @@ end
 
 -- The items of Fika Planner's Consumables plan at this level, a set of item ids; empty when Fika Planner is off.
 function hud.PlannedItemIDs()
-    local plannedIDs = ForeverPlannerPlannedConsumableIDs
+    local plannedIDs = Fika.PlannedConsumableIDs
     if type(plannedIDs) ~= "function" then return {} end
     local isRead, itemIDs = pcall(plannedIDs)
     return isRead and type(itemIDs) == "table" and itemIDs or {}
@@ -704,7 +700,7 @@ end
 -- the most per click; the last click buys what the money left pays for. Out of combat only. Else a chat line says why.
 function hud.BuyAmmo(slot)
     if InCombatLockdown() then return end
-    local function say(text) print(hud.Style.Colorize("gold", "Fika HUD:") .. " " .. text) end
+    local function say(text) print(Fika.Style.Colorize("gold", "Fika HUD:") .. " " .. text) end
     local ammo = hud.ReadAmmo(slot)
     if not ammo.itemID then return say("Put ammo in your ammo slot first.") end
     local name = C_Item.GetItemNameByID(ammo.itemID) or "your ammo"

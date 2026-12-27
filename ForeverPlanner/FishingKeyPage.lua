@@ -1,4 +1,4 @@
--- The Fish key page (in the Fika window, or Options > AddOns > Fika Planner > Fish key without Fika): the key itself (click, then press a key), what each
+-- The Fish key page (in the Fika window): the key itself (click, then press a key), what each
 -- press does (pole, gear pieces, lure and food Off, When needed or Always), the sound while fishing and the wait after
 -- the last cast. Choices in ForeverPlannerDB.fishingKey (Planner.FishingKeySettings).
 local _, Planner = ...

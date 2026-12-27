@@ -2004,7 +2004,7 @@ end
 -- History (History.lua): the top boxes and the sections (left), the picked row (right)
 ----------------------------------------------------------------------------------------------------
 -- The game fonts have no arrow character: the glyph goes inline, tinted textDim.
-local rangeArrow = "|TInterface\\AddOns\\ForeverPlanner\\media\\glyphs\\arrow:0:0:0:0:32:32:0:32:0:32:133:143:163|t"
+local rangeArrow = "|T" .. Style.media .. "glyphs\\arrow:0:0:0:0:32:32:0:32:0:32:133:143:163|t"
 Planner.rangeArrow = rangeArrow
 local historyIconSize, historyIndent = 28, 18
 local historyRowHeights = { header = 30, section = 44 }

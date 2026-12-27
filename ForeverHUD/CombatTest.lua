@@ -22,7 +22,7 @@ local totemNames = { "Windfury", "Grace of Air", "Strength of Earth", "Stoneskin
 local row, targetContainers
 
 local function say(text)
-    print(hud.Style.Colorize("gold", "Fika HUD test:") .. " " .. text)
+    print(Fika.Style.Colorize("gold", "Fika HUD test:") .. " " .. text)
 end
 
 -- Out of combat: every buff on you whose name looks like a totem buff, with its spell id and secrecy level.
@@ -33,7 +33,7 @@ local function printTotemBuffs()
         local aura = C_UnitAuras.GetAuraDataByIndex("player", index, "HELPFUL")
         if not aura then break end
         local name, spellID = aura.name, aura.spellId
-        if issecretvalue and (issecretvalue(name) or issecretvalue(spellID)) then
+        if Fika.IsSecret(name, spellID) then
             say("buff " .. index .. " is secret")
         else
             for _, part in ipairs(totemNames) do
