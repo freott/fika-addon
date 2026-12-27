@@ -52,7 +52,7 @@ local postedSeconds = 3
 -- The rows keep the order of the first view at AH until it closes, so nothing moves under the mouse: itemID to its
 -- place, nil before.
 local frozenOrder, frozenCount = nil, 0
--- At AH each row keeps the group of the visit's first view, so a post never moves a row down; it can move up (rowGroup).
+-- At AH the group each row was last given: it holds until its answers are in and the mouse is off the table.
 local frozenGroup = {}
 local lastNeedsVersion
 -- While the mouse is over the table no row moves (Planner.SetSellingListHeld): shownPlaces is the last view's itemID
@@ -524,14 +524,22 @@ end
 local isTicking = false
 -- The items due a check: the ones listed and the main button's next post every pass, the rest of Selling once a
 -- visit, and the AH items of the shown shopping lists every pass.
+-- Not checked yet first (no post before its price), then the ones with copies in the bags to post, then the rest.
 local function dueItemIDs(view)
 	local due, isDue, target = {}, {}, view.target and view.target.itemID
+	local unchecked, toPost, others = {}, {}, {}
 	for _, itemID in ipairs(view.searchedItemIDs) do
 		local check = checks[itemID]
 		-- A random-suffix row whose copy changed (one posted, the next suffix up) needs the line of its new copy.
-		if not check or check.visit ~= visit or itemID == target or view.isListed[itemID] or check.copyName ~= suffixCopy(itemID) then
-			due[#due + 1], isDue[itemID] = itemID, true
+		if not check or check.visit ~= visit or check.copyName ~= suffixCopy(itemID) then
+			unchecked[#unchecked + 1] = itemID
+		elseif itemID == target or view.isListed[itemID] then
+			local group = view.hasCopiesToPost[itemID] and toPost or others
+			group[#group + 1] = itemID
 		end
+	end
+	for _, group in ipairs({ unchecked, toPost, others }) do
+		for _, itemID in ipairs(group) do due[#due + 1], isDue[itemID] = itemID, true end
 	end
 	for _, itemID in ipairs(Planner.WatchedShoppingItemIDs()) do
 		if not isDue[itemID] then due[#due + 1], isDue[itemID] = itemID, true end
@@ -956,10 +964,10 @@ local function rowState(itemID, bags, boundCount, source)
 	local postPrice = ahShare > 0 and priceNow or nil
 	row.priceNow, row.isOwnPrice, row.isChecking = priceNow, ownPrice ~= nil, checkingAt[itemID] ~= nil
 	local ownPostCount = takenCount > 0 and ahShare or math.min(ahShare, row.perPost or ahShare)
-	-- The override's count, whatever the item's Per post (also None). A first row only tops up to it: a buffer while
-	-- you are away.
+	-- The override's count per click, whatever the item's Per post (also None). A first row with that many at AH needs no
+	-- post: it goes to ON AH, and its own button still posts more.
 	local overrideCount = isOverridden and overridePostOf(itemID)
-	if overrideCount and row.kind == "first" then overrideCount = math.max(0, overrideCount - ahCount) end
+	row.isOverrideListed = overrideCount and row.kind == "first" and ahCount >= overrideCount or false
 	row.postCount = overrideCount and math.min(ahShare, overrideCount) or ownPostCount
 	if postPrice then
 		row.postPrice = postPrice
@@ -992,11 +1000,9 @@ local function rowState(itemID, bags, boundCount, source)
 		row.nextKind = row.rowAction
 	end
 	-- First with more in the bags: every copy AH takes is To post, at your own price.
-	if row.kind == "first" and not isNoneToPost and row.rowAction == "post" and row.postCount > 0 then row.nextKind = "post" end
+	if row.kind == "first" and not isNoneToPost and not row.isOverrideListed and row.rowAction == "post" and row.postCount > 0 then row.nextKind = "post" end
 	-- Your own price or count is a post you want, also on a first row or one not checked yet.
 	if (ownPrice or takenCount > 0) and row.rowAction == "post" and row.postCount > 0 then row.nextKind = "post" end
-	-- Override post count: a first row with fewer listed than its count needs its top-up post too.
-	if row.kind == "first" and isOverridden and row.rowAction == "post" and row.postCount > 0 then row.nextKind = "post" end
 	-- Disenchanting comes after a post or cancel, and only where this character knows the spell.
 	row.canCastDisenchant = disenchantCount > 0 and IsPlayerSpell(disenchantSpellID) and Planner.HasDisenchantSkill(itemID)
 	if not row.nextKind and row.canCastDisenchant then row.nextKind = "disenchant" end
@@ -1222,16 +1228,17 @@ function Planner.SellingRows()
 			elseif row.kind == "notListed" then counts.notListed = counts.notListed + 1 end
 		end
 	end
-	-- Groups: TO POST (every copy AH takes from the bags), TO DISENCHANT, ON AH (at AH: a cancel, or nothing to do). At AH a row keeps the group of its first check of the visit, so nothing moves under the mouse
-	-- and a post never moves its row down. A row moves up when it gets a post later (undercut, more in the bags), last in
-	-- its new group, so the footer's next row stays put.
+	-- Groups: TO POST (every copy AH takes from the bags), TO DISENCHANT, ON AH (at AH: a cancel, or nothing to do). At AH
+	-- a row that gets a post later (undercut, more in the bags) goes last in TO POST, so the footer's next row stays put,
+	-- and one with nothing left to post goes to ON AH. No row changes group while the mouse holds the list, or before its
+	-- answers are in.
 	local groupRank = { post = 1, disenchant = 2, onAuction = 3 }
 	local movedUp = {}
 	for _, row in ipairs(rows) do
 		local group = "onAuction"
 		if row.nextKind == "post" or row.nextKind == "disenchant" then
 			group = row.nextKind
-		elseif row.nextKind ~= "cancel" and (row.ahCount == 0 or row.ahShare > 0) then
+		elseif row.nextKind ~= "cancel" and not row.isOverrideListed and (row.ahCount == 0 or row.ahShare > 0) then
 			-- Copies to post that wait: not checked yet (away from AH, or before its answer), no price yet, or None.
 			group = "post"
 		end
@@ -1239,14 +1246,15 @@ function Planner.SellingRows()
 		-- before that it has no post or cancel yet, so it can move once, when its answer comes.
 		local isSettled = not row.isSearched or row.check ~= nil or row.nextKind ~= nil
 		local frozen = frozenGroup[row.itemID]
-		-- Nothing moves while the mouse holds the list: the move waits for its release, with the row's state then.
-		if Planner.isAuctionHouseOpen and isSettled and not row.isPending and not isListHeld then
-			if frozen and frozen ~= "post" and group == "post" then
+		if Planner.isAuctionHouseOpen and isSettled and not row.isPending then
+			if isListHeld then
+				-- Nothing moves while the mouse holds the list: the move waits for its release, with the row's state then.
+				if frozen and frozen ~= group then isHeldBehind = true end
+			else
+				if frozen and frozen ~= "post" and group == "post" then movedUp[#movedUp + 1] = row end
 				frozen = group
-				movedUp[#movedUp + 1] = row
+				frozenGroup[row.itemID] = frozen
 			end
-			frozen = frozen or group
-			frozenGroup[row.itemID] = frozen
 		end
 		group = frozen or group
 		row.group = group
@@ -1317,9 +1325,11 @@ function Planner.SellingRows()
 		end
 		if row.itemID == pickedItemID then picked = row end
 	end
+	local hasCopiesToPost = {}
 	for _, row in ipairs(allRows) do
 		if row.isSearched then searchedItemIDs[#searchedItemIDs + 1] = row.itemID end
 		if row.ahCount > 0 then isListed[row.itemID] = true end
+		if row.ahShare > 0 then hasCopiesToPost[row.itemID] = true end
 	end
 	-- The button does the picked row's Next, else the first row's that has one. Away from AH only a disenchant can go:
 	-- the picked row when it is one, else the first.
@@ -1340,7 +1350,7 @@ function Planner.SellingRows()
 			isEnabled = blocker == nil, blocker = blocker, index = target.actionIndex, count = #actionRows, row = target, isDisenchant = isDisenchant }
 	end
 	local view = { rows = rows, actionRows = actionRows, counts = counts, soldInMail = soldInMail, picked = picked, target = target,
-		actionCount = #actionRows, button = button, searchedItemIDs = searchedItemIDs, isListed = isListed }
+		actionCount = #actionRows, button = button, searchedItemIDs = searchedItemIDs, isListed = isListed, hasCopiesToPost = hasCopiesToPost }
 	viewCache = { key = cacheKey, rowsKey = rowsKey, view = view, rowItems = rowItems, rowCache = rowCache, bagSellVersion = bagSellVersion, priceVersion = Planner.priceVersion,
 		searchCount = Planner.priceSearchCount, disenchantVersion = disenchantVersion }
 	dirtyItems = {}

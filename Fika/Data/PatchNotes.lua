@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.297.0", date = "2026-12-27", entries = {
+		{ title = "Override keeps posting", author = "Fredrik", text = "Override post count posts its full count on every click, items with enough at AH move to ON AH, and Bags and On AH have their own columns.", addons = { "Planner" } },
+	} },
 	{ version = "3.296.0", date = "2026-12-27", entries = {
 		{ title = "Profession hammer tag", author = "Fredrik", text = "What a profession needs has a yellow hammer in your bags, also on stacks with a few to spare.", addons = { "Planner", "Fika" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.282.0", date = "2026-12-26", entries = {
 		{ title = "Restock at vendors", author = "Fredrik", text = "At a vendor the mini planner lists the consumables you are short of next to your profession reagents and buys them with one click.", addons = { "Planner" } },
-	} },
-	{ version = "3.281.0", date = "2026-12-26", entries = {
-		{ title = "Alt-right-click vendor", author = "Fredrik", text = "Alt-right-click an item in your bags to sell it to a vendor, and again to undo it, without opening the Selling tab.", addons = { "Planner" } },
 	} },
 }

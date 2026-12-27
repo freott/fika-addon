@@ -102,9 +102,9 @@ local function buttonStateOf(row)
 end
 
 -- Override post count in a row's Next chip: "Post 1 -> 2", the item's own count faint (a dash when it posted none).
-local function overrideNextText(row)
+local function overrideNextText(row, arrowColor)
 	local own = row.ownPostCount > 0 and tostring(row.ownPostCount) or "–"
-	return "Post " .. Style.Colorize("faint", own) .. " " .. Style.GlyphText("arrow", "gold") .. " " .. row.postCount
+	return "Post " .. Style.Colorize("faint", own) .. " " .. Style.GlyphText("arrow", arrowColor) .. " " .. row.postCount
 end
 
 -- The game's own names of the three post durations ("2 Hours"), short: "2 h".
@@ -129,12 +129,12 @@ local function goldEntryText(copper)
 	return text .. string.rep("0", 2 - decimals)
 end
 
--- "12 h", "45 min": the time left of an auction from its end time.
+-- "~12h", "45m": the time left of an auction from its end time. Hours are rounded, so they have a tilde.
 local function timeLeftText(endsAt)
 	local seconds = endsAt - time()
 	if seconds <= 0 then return "Ending" end
-	if seconds < 3600 then return math.max(1, math.floor(seconds / 60)) .. " min" end
-	return math.floor(seconds / 3600 + 0.5) .. " h"
+	if seconds < 3600 then return math.max(1, math.floor(seconds / 60)) .. "m" end
+	return "~" .. math.floor(seconds / 3600 + 0.5) .. "h"
 end
 
 -- "+14%" or "-8%": how much the price now is above or below the item's first price.
@@ -201,9 +201,12 @@ local actionButtonPadding = 36
 local function actionChipOf(row)
 	if not row then return nil end
 	if row.rowAction == "post" and row.postCount > 0 then
+		-- In ON AH (the override's count is there already) posting more is up to you: a gray glyph.
+		local kind, color = "gold", "gold"
+		if row.nextKind ~= "post" then kind, color = "neutral", "textDim" end
 		-- Override post count: the item's own count, an arrow and the new count.
-		if row.ownPostCount and row.ownPostCount ~= row.postCount then return "gold", overrideNextText(row), "auction", "gold" end
-		return "gold", "Post " .. row.postCount, "auction", "gold"
+		if row.ownPostCount and row.ownPostCount ~= row.postCount then return kind, overrideNextText(row, color), "auction", color end
+		return kind, "Post " .. row.postCount, "auction", color
 	end
 	if row.rowAction == "check" then return "neutral", "Check", "search", "textDim" end
 	if row.rowAction == "price" then return "neutral", "Set price", "coin", "gold" end
@@ -583,8 +586,8 @@ local function buildList(card, actions, measures)
 	list.scrollArea:SetPoint("BOTTOMRIGHT")
 	list.bagsView = buildBagsView(list, actions, measures, topY)
 
-	local cellNames = { "bags", "listed", "next", "price" }
-	local cellHeads = { bags = "Bags", listed = "Listed", next = "Action", price = "Price" }
+	local cellNames = { "bags", "listed", "ends", "next", "price" }
+	local cellHeads = { bags = "Bags", listed = "On AH", ends = "Ends", next = "Action", price = "Price" }
 	local groupNames = { post = "TO POST", disenchant = "TO DISENCHANT", onAuction = "ON AH" }
 	-- A second after the mouse leaves the table (its heads, rows, gaps and scroll bar), the rows take their new order.
 	-- The scroll bar and the gaps have no OnLeave of ours, so the check looks again while the mouse is still there.
@@ -733,19 +736,18 @@ local function buildList(card, actions, measures)
 			row.groupNote:SetPoint("RIGHT", row, "BOTTOMRIGHT", -rowEdge, 13)
 			return
 		end
-		local function place(cell, text, column)
+		local function place(cell, text, column, colorName)
 			cell:SetShown(column ~= nil)
 			if not column then return end
 			cell:SetFontObject(Style.FontObject(isHeader and Style.size.caption or Style.size.body))
-			Style.SetTextColor(cell, (isHeader or isCalm) and "textDim" or "text")
+			Style.SetTextColor(cell, colorName or (isHeader or isCalm) and "textDim" or "text")
 			cell:SetWidth(column.width + 40)
 			cell:ClearAllPoints()
 			cell:SetPoint("RIGHT", row, "TOPRIGHT", column.right, centerY)
 			cell:SetText(text)
 		end
 		local cells, faintDash = row.cells, Style.Colorize("faint", "–")
-		local listedText = item and countText(item.ahCount)
-		if item and item.ahCount > 0 and item.endsAt and not layout.isListedShort then listedText = listedText .. Style.Colorize("faint", " · " .. timeLeftText(item.endsAt)) end
+		local endsText = item and item.ahCount > 0 and item.endsAt and timeLeftText(item.endsAt) or faintDash
 		local nextText = faintDash
 		local actionKind, actionText, actionGlyph, actionColor = actionChipOf(item)
 		if item and item.rowAction == "post" and item.postCount == 0 then
@@ -754,8 +756,9 @@ local function buildList(card, actions, measures)
 			nextText = Style.Colorize("sellDisenchant", "Disenchant")
 		end
 		local priceCopper = item and (item.postPrice or item.ownLowest)
-		place(cells.bags, isHeader and cellHeads.bags or countText(item.bags), columns.bags)
-		place(cells.listed, isHeader and cellHeads.listed or listedText, columns.listed)
+		place(cells.bags, isHeader and cellHeads.bags or countText(item.bags), columns.bags, "text")
+		place(cells.listed, isHeader and cellHeads.listed or countText(item.ahCount), columns.listed, "text")
+		place(cells.ends, isHeader and cellHeads.ends or endsText, columns.ends, "textDim")
 		place(cells.price, isHeader and cellHeads.price or (priceCopper and Style.GoldText(priceCopper) or faintDash), columns.price)
 		-- Next: what its Action button or the key does, or what the last click is doing.
 		local stateText, stateGlyph, stateColor
@@ -871,7 +874,8 @@ local function buildList(card, actions, measures)
 		-- Each column starts as wide as its widest usual text, so a row that changes (a post, an undercut) moves no
 		-- column, no name wraps anew and no row changes height. Wider texts widen it, and it stays that wide.
 		local statusGlyphRoom = 16 + 16
-		local widths = { bags = columnWidth(cellHeads.bags, "999"), listed = columnWidth(cellHeads.listed, "999 · 48 h"), listedShort = columnWidth(cellHeads.listed, "999"),
+		local widths = { bags = columnWidth(cellHeads.bags, "999"), listed = columnWidth(cellHeads.listed, "999"),
+			ends = math.max(columnWidth(cellHeads.ends, "~48h"), textWidth(measures.body, "Ending")),
 			next = math.max(textWidth(measures.caption, cellHeads.next) + 14 + 5, textWidth(measures.body, "Cancel 9") + actionButtonPadding,
 				textWidth(measures.body, "Set price") + actionButtonPadding,
 				textWidth(measures.body, "Posting 99") + 20),
@@ -880,8 +884,7 @@ local function buildList(card, actions, measures)
 				textWidth(measures.caption, "TO DISENCHANT") + statusGlyphRoom, textWidth(measures.caption, "NOT POSTED") + statusGlyphRoom) }
 		for _, row in ipairs(selling.rows) do
 			widths.bags = math.max(widths.bags, textWidth(measures.body, tostring(row.bags)))
-			widths.listedShort = math.max(widths.listedShort, textWidth(measures.body, tostring(row.ahCount)))
-			widths.listed = math.max(widths.listed, textWidth(measures.body, row.ahCount .. " · 48 h"))
+			widths.listed = math.max(widths.listed, textWidth(measures.body, tostring(row.ahCount)))
 			local _, actionText = actionChipOf(row)
 			if actionText then widths.next = math.max(widths.next, textWidth(measures.body, actionText) + actionButtonPadding) end
 			if row.nextKind == "disenchant" then widths.next = math.max(widths.next, textWidth(measures.body, "Disenchant")) end
@@ -897,7 +900,7 @@ local function buildList(card, actions, measures)
 			widths[name] = math.max(columnWidthNow, layout.widest[name] or 0)
 			layout.widest[name] = widths[name]
 		end
-		-- Right to left: Action, Price, Listed, Bags, Status. The money of a post (deposit, you get) is in the row's hover
+		-- Right to left: Action, Price, Ends, On AH, Bags, Status. The money of a post (deposit, you get) is in the row's hover
 		-- and the right card.
 		local columns, right
 		local function addColumn(name, columnWidthNow, gapAfter)
@@ -905,15 +908,16 @@ local function buildList(card, actions, measures)
 			right = right - columnWidthNow - gapAfter
 		end
 		-- Names keep at least 120 px (a longer name ends in "..."). Each step that does not fit gives up more: 1 everything,
-		-- 2 the time left under Listed (in the hover of ON AH), 3 Bags and Listed (in the right card), only below the
-		-- window's one width.
-		local columnGap = 12
+		-- 2 Ends (in the right card's ON AH), 3 Bags and On AH (in the right card), only below the window's one width.
+		-- Bags and On AH sit apart, On AH beside its Ends, so the two counts do not read as one.
+		local columnGap, countGap = 12, 28
 		local function placeColumns(stage)
 			columns, right = {}, -rowEdge
 			addColumn("next", widths.next, columnGap)
 			addColumn("price", widths.price, columnGap)
 			if stage < 3 then
-				addColumn("listed", stage >= 2 and widths.listedShort or widths.listed, columnGap)
+				if stage < 2 then addColumn("ends", widths.ends, columnGap) end
+				addColumn("listed", widths.listed, countGap)
 				addColumn("bags", widths.bags, 20)
 			end
 			addColumn("status", widths.status, columnGap)
@@ -924,11 +928,10 @@ local function buildList(card, actions, measures)
 			stage = stage + 1
 			placeColumns(stage)
 		end
-		layout.isListedShort = stage >= 2
 		layout.columns, layout.nameRight = columns, rowWidth + right
 		fillRow(list.tableHead, { kind = "header", key = "header", height = tableHeadHeight })
 		local rows, signatureParts = {}, {}
-		-- TO POST counts the rows still to post (a posted row stays in it, green); the others count their rows.
+		-- TO POST counts the rows still to post; the others count their rows.
 		local groupCounts, postLeft = {}, 0
 		for _, row in ipairs(selling.rows) do
 			groupCounts[row.group] = (groupCounts[row.group] or 0) + 1
@@ -1558,7 +1561,7 @@ local function buildDetail(card, measures)
 					end
 				end
 			end
-			local timeWidth = math.max(textWidth(measures.body, "24 h"), textWidth(measures.body, "59 min"), textWidth(measures.body, "Ending"))
+			local timeWidth = math.max(textWidth(measures.body, "~48h"), textWidth(measures.body, "59m"), textWidth(measures.body, "Ending"))
 			local function addOwn(price, count, auction)
 				addLine({ left = Style.GoldText(price), mid = Style.Colorize("textDim", "×" .. count), chipText = "Yours", isFill = true, auction = auction,
 					right = auction and auction.endsAt and Style.Colorize("textDim", timeLeftText(auction.endsAt)) or nil, rightWidth = timeWidth })
