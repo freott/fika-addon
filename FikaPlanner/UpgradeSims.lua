@@ -202,22 +202,9 @@ local function pieceName(row, slotIndex)
 	return name
 end
 
--- The best losses of each slot, for the best full set (BestSet.lua): a piece that only loses because it breaks a set bonus.
-local lossesPerSlot = 4
-local function bestLosses(losses)
-	table.sort(losses, byGain)
-	local kept, countBySlot = {}, {}
-	for _, loss in ipairs(losses) do
-		local count = (countBySlot[loss.slotIndex] or 0) + 1
-		countBySlot[loss.slotIndex] = count
-		if count <= lossesPerSlot then kept[#kept + 1] = loss end
-	end
-	return kept
-end
-
 -- The results of a Drops run: { metric, value, gear (item id per slot, 0 for none), enchants (per slot, "" for none), talents,
 -- upgrades = { { itemID, slotIndex, gain, percent, name, isSuffix (one of the item's random suffixes) }, ... } best first,
--- losses = the best ones per slot, others = ",id,..." (simmed, no upgrade) }, or nil when the text is something else.
+-- others = ",id,..." (simmed, no upgrade) }, or nil when the text is something else.
 function Planner.ParseSimResults(text)
 	local results = readResults(text)
 	-- Only a Drops result gives the worn gear no rank; the site's other modes rank it with the rest.
@@ -236,17 +223,17 @@ function Planner.ParseSimResults(text)
 				isSuffix = row.links[slotIndex]:find("bonus=", 1, true) ~= nil or nil }
 		end
 	end
-	local others, losses = {}, {}
+	local others = {}
 	for _, itemID in ipairs(items) do
 		local best = bestByItem[itemID]
 		if best.percent >= minPercent then
 			result.upgrades[#result.upgrades + 1] = best
 		else
-			others[#others + 1], losses[#losses + 1] = itemID, best
+			others[#others + 1] = itemID
 		end
 	end
 	table.sort(result.upgrades, byGain)
-	result.others, result.losses = "," .. table.concat(others, ",") .. ",", bestLosses(losses)
+	result.others = "," .. table.concat(others, ",") .. ","
 	return result
 end
 
@@ -332,12 +319,6 @@ local function addEarlier(result, sims)
 	end
 	result.others = "," .. table.concat(others, ",") .. ","
 	table.sort(result.upgrades, byGain)
-	local losses = {}
-	for _, loss in ipairs(result.losses) do losses[#losses + 1] = loss end
-	for _, loss in ipairs(sims.losses or {}) do
-		if not isNew[loss.itemID] then losses[#losses + 1] = loss end
-	end
-	result.losses = bestLosses(losses)
 	result.toldItems = sims.toldItems
 end
 
@@ -374,7 +355,8 @@ end
 
 function Planner.ClearSimResults(plan)
 	local character = planCharacter(plan)
-	character.upgradeSims, character.bestSets = nil, nil
+	character.upgradeSims, character.upgradeGroups = nil, nil
+	Planner.NoteUpgradeGroupsChanged()
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -397,14 +379,24 @@ local function sourcesOf(upgrades)
 	return sources
 end
 
+local standings = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
+-- The way with the best chance stands for an item: { who, place, kind, chance }.
+local function bestSource(sources)
+	local best
+	for _, source in ipairs(sources) do
+		if not best or (source.chance or 0) > (best.chance or 0) then best = source end
+	end
+	if not best then return { who = "", place = "Other" } end
+	return { who = best.kind == "reputation" and standings[tonumber(best.who)] or best.who, place = best.place, kind = best.kind, chance = best.chance }
+end
+
 local indexByInventorySlot = {}
 for slotIndex, slot in ipairs(simSlots) do indexByInventorySlot[slot[2]] = slotIndex end
--- For the best full set (BestSet.lua).
-Planner.simParts = { indexByInventorySlot = indexByInventorySlot, slots = simSlots, minPercent = minPercent, byGain = byGain, readResults = readResults, pieceName = pieceName, wornGear = wornGear, planCharacter = planCharacter,
-	sourcesOf = sourcesOf }
+-- For the BiS lists (BisList.lua) and the upgrade groups (UpgradeGroups.lua).
+Planner.simParts = { indexByInventorySlot = indexByInventorySlot, slots = simSlots, minPercent = minPercent, readResults = readResults, pieceName = pieceName, wornGear = wornGear, planCharacter = planCharacter,
+	sourcesOf = sourcesOf, bestSource = bestSource }
 
 local placeKinds = { raid = 1, dungeon = 2, world = 2, reputation = 3, other = 4 }
-local standings = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
 local sourcesCache = {}
 
 -- The upgrades and the places that have them, for the view: { sims, changes, upgrades = { { itemID, slot, gain, percent, name,
@@ -496,14 +488,10 @@ function Planner.UpgradeSims(plan, ownership)
 		end
 	end
 	for _, upgrade in ipairs(upgrades) do
-		-- The place with the best chance stands for the upgrade.
-		local best
-		for _, source in ipairs(upgrade.sources) do
-			if not best or (source.chance or 0) > (best.chance or 0) then best = source end
-		end
+		local entry = bestSource(upgrade.sources)
+		entry.upgrade = upgrade
+		if upgrade.isSuffix then entry.chance = nil end
 		local slot = slotByName[upgrade.slot]
-		local entry = { upgrade = upgrade, who = best and (best.kind == "reputation" and standings[tonumber(best.who)] or best.who) or "", place = best and best.place or "Other",
-			kind = best and best.kind, chance = best and not upgrade.isSuffix and best.chance or nil }
 		upgrade.entry = entry
 		slot.entries[#slot.entries + 1] = entry
 		if not slot.best and not upgrade.isOwned then slot.best = entry end

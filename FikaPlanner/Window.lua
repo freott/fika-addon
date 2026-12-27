@@ -58,7 +58,7 @@ function Planner.SelectPlan(characterGUID, classFile)
 	local windowState = Planner.WindowState()
 	windowState.stepByRoute = {}
 	windowState.gearLevel, windowState.gearTimelineFrom, windowState.consumablesBandMinLevel = nil, nil, nil
-	windowState.upgradePlace, windowState.upgradeSlot = nil, nil
+	windowState.upgradePlace, windowState.upgradeSlot, windowState.upgradeGroup = nil, nil, nil
 	local character = characterGUID and FikaPlannerDB.characters[characterGUID]
 	-- Gear for the planned character goes in the mail to them, unless the player typed another name: only an empty
 	-- box or the name a plan put there changes. An old record has no last name.
@@ -854,6 +854,16 @@ function Planner.ShowUpgradeSteps()
 	Planner.PlanForThisCharacter()
 	Planner.WindowState().gearView = "upgrades"
 	Planner.isUpgradeStepsAsked = true
+	Planner.SelectTab(gearTabIndex)
+end
+
+-- The window on Gear, Upgrades, with the pieces to wear now: from the same notice.
+function Planner.ShowGroupToWear()
+	if not mainFrame then createMainFrame() end
+	if not mainFrame:IsShown() then showByPlayer() end
+	Planner.PlanForThisCharacter()
+	local windowState = Planner.WindowState()
+	windowState.gearView, windowState.upgradeGroup = "upgrades", 0
 	Planner.SelectTab(gearTabIndex)
 end
 

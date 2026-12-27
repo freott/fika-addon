@@ -1,5 +1,5 @@
 -- The card with numbered steps over the Upgrades view: copy a text, click through wowsims, paste its result. Run sims
--- (UpgradesView.lua) and Find best set (BestSetView.lua) fill it.
+-- (UpgradesView.lua) and the upgrade groups (UpgradeGroupsView.lua) fill it.
 
 local _, Planner = ...
 local Style = Planner.Style
@@ -191,11 +191,4 @@ function Planner.CreateSimSteps(parent, titleText)
 		if not isQuiet and card.onClose then card.onClose() end
 	end
 	return card
-end
-
--- An item's icon with its quality. The quality comes with the item's data: asked for once, and the "items" redraw brings it.
-function Planner.SetGearIcon(icon, itemID)
-	local quality = select(3, C_Item.GetItemInfo(itemID))
-	if not quality then Planner.RequestItemData(itemID) end
-	icon:SetIcon(C_Item.GetItemIconByID(itemID), quality)
 end

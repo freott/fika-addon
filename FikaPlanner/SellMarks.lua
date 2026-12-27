@@ -170,7 +170,7 @@ local enchantReason = { kind = "keep", text = "for your enchants", label = "Ench
 local neverSoldReason = { kind = "keep", text = "never for sale", label = "Not for sale", isUnlockable = true }
 local reagentReason = { kind = "keep", text = "a class reagent", label = "Reagent", isUnlockable = true }
 -- The items of the plan's current and later gear bands: named picks, each slot's chosen option and the piece that makes it
--- done, and what the player picked or added. counts: item id to how many copies stay in the bags, two when a band wears
+-- done, what the player picked or added, and the pieces of the upgrade groups. counts: item id to how many copies stay in the bags, two when a band wears
 -- two, less the ones you wear. suffixIDs: items you have a random-suffix copy of; every copy stays, since the count cannot
 -- tell which suffix the plan wants. The costly part, so it is kept while your gear is the same: most bag changes bring no
 -- gear.
@@ -178,14 +178,15 @@ local gearPlanCache = {}
 local noGearNeeds = { counts = {}, suffixIDs = {} }
 local function gearPlanNeeds(plan, planSettings)
 	local bands = Planner.GearBands(plan.classFile, plan.specName)
-	if not bands then return noGearNeeds end
+	local groupItemIDs, groupsSavedAt = Planner.UpgradeGroupItemIDs(plan)
+	if not bands and not next(groupItemIDs) then return noGearNeeds end
 	local ownership = Planner.CollectOwnership(plan)
-	local parts = { Planner.planVersion, Planner.itemDataVersion, UnitGUID("player") }
+	local parts = { Planner.planVersion, Planner.itemDataVersion, UnitGUID("player"), groupsSavedAt }
 	for _, piece in ipairs(ownership.pieces) do parts[#parts + 1] = piece.status .. (piece.link or piece.itemID) end
 	local key = table.concat(parts, ";")
 	if gearPlanCache.key == key then return gearPlanCache.needs end
 	local wanted = {}
-	for _, band in ipairs(bands) do
+	for _, band in ipairs(bands or {}) do
 		if band.maxLevel >= plan.level then
 			local slots, bandCounts = Planner.BandSlots(band, ownership), {}
 			for _, item in ipairs(band.items) do
@@ -217,6 +218,7 @@ local function gearPlanNeeds(plan, planSettings)
 		for itemID in pairs(added) do pickIn(rowKey, itemID) end
 	end
 	for itemID, count in pairs(pickedCounts) do wanted[itemID] = math.max(wanted[itemID] or 0, count) end
+	for itemID in pairs(groupItemIDs) do wanted[itemID] = math.max(wanted[itemID] or 0, 1) end
 	local needs = { counts = {}, suffixIDs = {} }
 	for _, piece in ipairs(ownership.pieces) do
 		if wanted[piece.itemID] and piece.link and Planner.IsSuffixLink(piece.link, piece.itemID) then needs.suffixIDs[piece.itemID] = true end

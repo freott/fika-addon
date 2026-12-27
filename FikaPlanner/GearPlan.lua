@@ -368,15 +368,16 @@ function Planner.IsGearOwned(item, ownership)
 	return not Planner.IsSuffixPick(item) and ownedPlace(ownership, item.itemID) ~= nil
 end
 
--- The armor types the plans wear at a level: cloth and leather, mail from 40 (class trainer). A druid never wears mail.
+-- The armor types the plans wear at a level: cloth and leather, mail from 40 (class trainer). A druid and a rogue never wear mail.
 -- A paladin and a warrior wear mail from the start and plate from 40.
 local clothOnly, clothAndLeather, upToMail, upToPlate = { 1 }, { 1, 2 }, { 1, 2, 3 }, { 1, 2, 3, 4 }
 local function wearableArmorSubClasses(classFile, level)
 	if classFile == "MAGE" or classFile == "WARLOCK" or classFile == "PRIEST" then return clothOnly end
-	if classFile == "DRUID" then return clothAndLeather end
+	if classFile == "DRUID" or classFile == "ROGUE" then return clothAndLeather end
 	if classFile == "PALADIN" or classFile == "WARRIOR" then return level >= 40 and upToPlate or upToMail end
 	return level >= 40 and upToMail or clothAndLeather
 end
+Planner.WearableArmorSubClasses = wearableArmorSubClasses
 
 -- The melee weapon types each class can use, by weapon subclass, lowest first: what it starts with or can train at a
 -- Weapon Master (basics/stats.md). 0 one-hand axe, 1 two-hand axe, 4 one-hand mace, 5 two-hand mace, 6 polearm, 7 one-hand

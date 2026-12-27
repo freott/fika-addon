@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.303.0", entries = {
+		{ title = "BiS lists", author = "Fredrik", text = "The Gear tab has a BiS list for every DPS build, and Upgrades shows which set pieces are worth wearing together.", time = 1798408295, addons = { "Planner" } },
+	} },
 	{ version = "3.302.1", entries = {
 		{ title = "Enchant shop prices", author = "Fredrik", text = "Enchants with a bind on pickup reagent, like Spellblasting, now show the price of the other materials with a warning sign.", time = 1798400090, addons = { "Planner" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.286.1", entries = {
 		{ title = "Craft profit matches", author = "Fredrik", text = "Craft cost and Craft profit on item tooltips use the AH price now, so they match Trends after a scan.", time = 1798377280, addons = { "Planner" } },
-	} },
-	{ version = "3.286.0", entries = {
-		{ title = "Log checks in LFG", author = "Fredrik", text = "Looking For Group and LFG Forever show the green check on copied Warcraft Logs links too, and a right-click on a row there copies the link.", time = 1798321631, addons = { "Planner" } },
 	} },
 }

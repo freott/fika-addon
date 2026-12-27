@@ -136,6 +136,8 @@ local function loadSavedData()
 		if not character.professions and character.savedAt and character.savedAt == FikaPlannerDB.savedAt then
 			character.professions, character.bags = FikaPlannerDB.skills, FikaPlannerDB.bags
 		end
+		-- The best full sets, now upgradeGroups (UpgradeGroups.lua).
+		character.bestSets = nil
 	end
 	-- Window settings stay out of the export: the AI chat does not need them.
 	local settings = FikaPlannerDB.settings or {}
@@ -485,7 +487,14 @@ readStateWhenDue = Planner.Measured("timer:state", function()
 	stateReadDue, stateReadScheduledFor = nil, nil
 	Planner.CollectState()
 	Planner.CheckUpgradeSims()
+	Planner.CheckUpgradeGroups()
 	Planner.RequestRefresh("plan")
+end)
+-- The last piece of an upgrade group in the bags (UpgradeNotice.lua): one look after a burst of bag events.
+local isGroupCheckPending = false
+local checkUpgradeGroups = Planner.Measured("timer:upgrade-groups", function()
+	isGroupCheckPending = false
+	if InCombatLockdown() then isStateReadAfterCombat = true else Planner.CheckUpgradeGroups() end
 end)
 local function requestStateRead(delay)
 	local due = GetTime() + delay
@@ -683,6 +692,7 @@ local function onEvent(_, event, ...)
 			if InCombatLockdown() then isStateReadAfterCombat = true end
 			Planner.CollectState()
 			Planner.CheckUpgradeSims()
+			Planner.CheckUpgradeGroups()
 			Planner.StartReadyNotices()
 		end)
 	elseif event == "QUEST_TURNED_IN" then
@@ -706,6 +716,10 @@ local function onEvent(_, event, ...)
 		Planner.HandleBuyEvent(event)
 		Planner.ApplyStepCrafts()
 		Planner.RequestRefresh("bags")
+		if not isGroupCheckPending and Planner.CharacterRecord().upgradeGroups then
+			isGroupCheckPending = true
+			C_Timer.After(1, checkUpgradeGroups)
+		end
 		if IsResting() then Planner.RequestRefillCheck() end
 	elseif event == "PLAYER_UPDATE_RESTING" then
 		Planner.RequestRefillCheck()
