@@ -3,7 +3,7 @@
 -- with Fika.RegisterPage. Built at the first open.
 local _, fika = ...
 local Style = fika.Style
-local WIDTH, HEIGHT, SIDEBAR, PAD, PAGE_ROW = 1000, 700, 280, 16, 36
+local WIDTH, HEIGHT, SIDEBAR, PAD, PAGE_ROW = 1000, 740, 280, 16, 36
 
 local window, pageArea, closeButton, whatsNewRow, reloadButton, divider, showAtLogin
 local addonRows = {}

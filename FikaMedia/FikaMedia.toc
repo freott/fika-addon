@@ -1,0 +1,12 @@
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
+## Title: Fika Media
+## Group: Fika
+## IconTexture: Interface\AddOns\Fika\media\icon
+## Notes: Sounds for every addon with a sound menu, like EllesmereUI.
+## Version: 0.1.0
+## Dependencies: Fika
+
+Libs\LibStub.lua
+Libs\CallbackHandler-1.0.lua
+Libs\LibSharedMedia-3.0.lua
+Sounds.lua

@@ -11,6 +11,7 @@ fika.addons = {
     { folder = "FikaHUD", name = "HUD", chip = "vendor" },
     { folder = "FikaQoL", name = "QoL", chip = "disenchant" },
     { folder = "FikaAddonTweaks", name = "Addon Tweaks", chip = "gold" },
+    { folder = "FikaMedia", name = "Media", chip = "amber" },
 }
 -- The chip of each addon a change is in.
 fika.chipKinds = { Fika = "green" }

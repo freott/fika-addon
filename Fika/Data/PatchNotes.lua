@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.301.0", entries = {
+		{ title = "New addon: Fika Media", author = "Fredrik", text = "Restart the game after this update. Fika Media adds the Jedi sound, spoken callouts and other short sounds to the sound menus of addons like EllesmereUI, and you can turn it off in the Fika window.", time = 1798397286, addons = { "Planner", "Media", "Fika" } },
+	} },
 	{ version = "3.300.0", entries = {
 		{ title = "Clickable semla in popups", author = "Fredrik", text = "Click the semla at the top left of What's new, the craft notice or the cooldown notice to open Fika Planner.", time = 1798396812, addons = { "Planner", "Fika" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.284.0", entries = {
 		{ title = "Copied log links marked", author = "Fredrik", text = "After Copy Warcraft Logs link, the player's name has a green check in chat for 24 hours, so you see whose logs you opened.", time = 1798319997, addons = { "Planner" } },
-	} },
-	{ version = "3.283.1", entries = {
-		{ title = "Better path after buying", author = "Fredrik", text = "Switch to better path no longer asks you to drop recipes and materials you already bought, or for less than 0.20g.", time = 1798319118, addons = { "Planner" } },
 	} },
 }
