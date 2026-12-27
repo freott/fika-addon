@@ -54,7 +54,7 @@ local function createNotice()
 	notice.button = Style.Button(notice, "", "buy", function()
 		notice:Hide()
 		if notice.action == "open" then
-			if not Planner.IsPlanForThisCharacter() then Planner.SelectPlan(nil, nil) end
+			Planner.PlanForThisCharacter()
 			local windowState = Planner.WindowState()
 			windowState.professionName = notice.professionName or windowState.professionName
 			Planner.ShowProfessions()

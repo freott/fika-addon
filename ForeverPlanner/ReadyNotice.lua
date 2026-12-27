@@ -127,6 +127,7 @@ local function createToastRow()
 			if Planner.OpenProfessionSkillLine() == action.skillLine then
 				C_TradeSkillUI.CraftRecipe(action.spellID, 1)
 			else
+				Planner.PickGoldCraft(action.professionName, action.spellID)
 				C_TradeSkillUI.OpenTradeSkill(action.skillLine)
 			end
 		end
@@ -235,7 +236,8 @@ local function readyAction(cooldown)
 	local action = reagentAction(guide)
 	if not action then
 		local isOpen = Planner.OpenProfessionSkillLine() == skillLine
-		action = { label = isOpen and "Craft" or ("Open " .. tracked.profession), spellID = guide.craftSpellID, skillLine = skillLine, isCraft = isOpen }
+		action = { label = isOpen and "Craft" or ("Open " .. tracked.profession), spellID = guide.craftSpellID, skillLine = skillLine,
+			professionName = tracked.profession, isCraft = isOpen }
 	end
 	action.itemID, action.craftName = guide.craftItemID, guide.craftName
 	return action

@@ -236,6 +236,11 @@ function Planner.IsPlanForThisCharacter()
 	return not planSettings.characterGUID and not planSettings.classFile
 end
 
+-- For a button that is about the logged-in character: "Plan for" goes back to it.
+function Planner.PlanForThisCharacter()
+	if not Planner.IsPlanForThisCharacter() then Planner.SelectPlan(nil, nil) end
+end
+
 -- The "Plan for" menu: this character, the other saved characters, then the class plans without a character.
 function Planner.FillPlanForMenu(menu)
 	local planSettings = Planner.PlanSettings()
@@ -260,6 +265,59 @@ function Planner.FillPlanForMenu(menu)
 	end
 end
 
+-- The plan picker, on the window's tab bar and at the top of the mini planner: the class icon, the name in its class
+-- color, the level, a chevron; a click opens the "Plan for" menu. Its tooltip has the level, the spec and when another
+-- character was saved. maxWidth: for the mini, without the level, and a longer name ends in "...".
+function Planner.CreatePlanPicker(parent, maxWidth)
+	local picker = CreateFrame("Button", nil, parent)
+	picker:SetHeight(28)
+	Style.RoundedBorder(picker, Style.radius.control, "white", 0.10)
+	Style.AddHighlight(picker, 0.06)
+	picker.classIcon = picker:CreateTexture(nil, "ARTWORK")
+	picker.classIcon:SetSize(18, 18)
+	picker.classIcon:SetPoint("LEFT", 6, 0)
+	picker.value = Style.Text(picker, Style.size.body, "text")
+	picker.value:SetPoint("LEFT", 30, 0)
+	picker.value.mayShorten = maxWidth ~= nil
+	if not maxWidth then
+		picker.level = Style.Text(picker, Style.size.body, "textDim")
+		picker.level:SetPoint("LEFT", picker.value, "RIGHT", 6, 0)
+	end
+	picker.chevron = Style.Glyph(picker, "chevron", 12, "textDim")
+	picker.chevron:SetPoint("RIGHT", -8, 0)
+	Style.AttachMenu(picker, Planner.FillPlanForMenu, "TOPLEFT", "BOTTOMLEFT", -4)
+	Style.SetTooltip(picker, function(self) return self.tooltipTitle, self.tooltipText end)
+	function picker:Fill(plan)
+		local planSettings = Planner.PlanSettings()
+		-- A class plan shows that class, at this character's level.
+		local pickerClass = planSettings.classFile or plan.shownClass
+		self.classFile = pickerClass
+		Planner.SetClassIcon(self.classIcon, pickerClass)
+		local character = plan.character
+		local name = character and Planner.CharacterName(character)
+			or planSettings.classFile and ("Any " .. Planner.ClassName(planSettings.classFile)) or Planner.PlayerFullName()
+		-- Measured without the width of the name before it.
+		self.value:SetWidth(0)
+		self.value:SetText(name)
+		local classColor = RAID_CLASS_COLORS[pickerClass]
+		if classColor then self.value:SetTextColor(classColor.r, classColor.g, classColor.b) else Style.SetTextColor(self.value, "text") end
+		-- A class plan has no spec.
+		self.tooltipTitle = levelClassText(plan.level, not planSettings.classFile and plan.specName or nil, pickerClass)
+		if maxWidth then
+			local fullWidth = math.ceil(self.value:GetStringWidth())
+			local nameWidth = math.min(fullWidth, maxWidth - 58)
+			self.value:SetWidth(nameWidth)
+			self:SetWidth(nameWidth + 58)
+			if nameWidth < fullWidth then self.tooltipTitle = name .. ": " .. self.tooltipTitle end
+		else
+			self.level:SetText(tostring(plan.level))
+			self:SetWidth(30 + math.ceil(self.value:GetStringWidth()) + 6 + math.ceil(self.level:GetStringWidth()) + 8 + 12 + 8)
+		end
+		self.tooltipText = character and character.savedAt and ("Saved " .. Planner.SavedAgoText(character.savedAt)) or nil
+	end
+	return picker
+end
+
 ----------------------------------------------------------------------------------------------------
 -- Header: the plan picker, then the plan tabs; the account tabs on the right
 ----------------------------------------------------------------------------------------------------
@@ -272,25 +330,8 @@ local function createHeader()
 	baseLine:SetPoint("BOTTOMLEFT", 16, 0)
 	baseLine:SetPoint("BOTTOMRIGHT", -16, 0)
 
-	-- Whom the plan tabs plan for: class icon, name in its class color, level. The spec and when another character
-	-- was saved are in its tooltip.
-	local picker = CreateFrame("Button", nil, header)
-	picker:SetHeight(28)
-	picker:SetPoint("LEFT", 16, 0)
-	Style.RoundedBorder(picker, Style.radius.control, "white", 0.10)
-	Style.AddHighlight(picker, 0.06)
-	picker.classIcon = picker:CreateTexture(nil, "ARTWORK")
-	picker.classIcon:SetSize(18, 18)
-	picker.classIcon:SetPoint("LEFT", 6, 0)
-	picker.value = Style.Text(picker, Style.size.body, "text")
-	picker.value:SetPoint("LEFT", 30, 0)
-	picker.level = Style.Text(picker, Style.size.body, "textDim")
-	picker.level:SetPoint("LEFT", picker.value, "RIGHT", 6, 0)
-	picker.chevron = Style.Glyph(picker, "chevron", 12, "textDim")
-	picker.chevron:SetPoint("RIGHT", -8, 0)
-	Style.AttachMenu(picker, Planner.FillPlanForMenu, "TOPLEFT", "BOTTOMLEFT", -4)
-	Style.SetTooltip(picker, function(self) return self.tooltipTitle, self.tooltipText end)
-	header.planFor = picker
+	header.planFor = Planner.CreatePlanPicker(header)
+	header.planFor:SetPoint("LEFT", 16, 0)
 
 	-- The AH scan, in the title bar left of "Scale": how old Auctionator's last full scan is, and at the AH a Scan
 	-- (one per 15 minutes); while it runs, its progress. The tab bar has no room for it.
@@ -365,27 +406,7 @@ end
 
 local function refreshHeader(plan)
 	Planner.RefreshAuctionScan()
-	local picker = header.planFor
-	local planSettings = Planner.PlanSettings()
-	-- A class plan shows that class, at this character's level.
-	local pickerClass = planSettings.classFile or plan.shownClass
-	local classAtlas = Planner.ClassAtlas(pickerClass)
-	if classAtlas then
-		picker.classIcon:SetAtlas(classAtlas)
-	else
-		picker.classIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_11")
-	end
-	local character = plan.character
-	local name = character and Planner.CharacterName(character)
-		or planSettings.classFile and ("Any " .. Planner.ClassName(planSettings.classFile)) or Planner.PlayerFullName()
-	picker.value:SetText(name)
-	local classColor = RAID_CLASS_COLORS[pickerClass]
-	if classColor then picker.value:SetTextColor(classColor.r, classColor.g, classColor.b) else Style.SetTextColor(picker.value, "text") end
-	picker.level:SetText(tostring(plan.level))
-	picker:SetWidth(30 + math.ceil(picker.value:GetStringWidth()) + 6 + math.ceil(picker.level:GetStringWidth()) + 8 + 12 + 8)
-	-- A class plan has no spec.
-	picker.tooltipTitle = levelClassText(plan.level, not planSettings.classFile and plan.specName or nil, pickerClass)
-	picker.tooltipText = character and character.savedAt and ("Saved " .. Planner.SavedAgoText(character.savedAt)) or nil
+	header.planFor:Fill(plan)
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -797,6 +818,19 @@ function Planner.ShownTab()
 	return tabDefinitions[selectedTabIndex].name, tabs[selectedTabIndex] and tabs[selectedTabIndex].panel
 end
 
+-- The logged-in character's profession on Gold making with this craft open: from the ready notice's Open button. The
+-- open window goes to it; else the mini planner that opens with the profession window shows it.
+function Planner.PickGoldCraft(professionName, spellID)
+	Planner.PlanForThisCharacter()
+	local windowState = Planner.WindowState()
+	windowState.professionName = professionName
+	windowState.professionViews = windowState.professionViews or {}
+	windowState.professionViews[professionName] = "gold"
+	windowState.goldRecipeByRoute = windowState.goldRecipeByRoute or {}
+	windowState.goldRecipeByRoute[professionName] = spellID
+	if Planner.IsWindowShown() then Planner.SelectTab(professionsTabIndex) else Planner.RefreshMini() end
+end
+
 -- Whether the window shows: the craft notice reads the Professions tab only then.
 function Planner.IsWindowShown()
 	return mainFrame ~= nil and mainFrame:IsShown()
@@ -816,10 +850,11 @@ function Planner.ShowCharacters()
 	Planner.SelectTab(charactersTabIndex)
 end
 
--- The window on Consumables, Carry: from the refill notice.
+-- The window on Consumables, Carry, for this character: from the refill notice.
 function Planner.ShowConsumables()
 	if not mainFrame then createMainFrame() end
 	if not mainFrame:IsShown() then showByPlayer() end
+	Planner.PlanForThisCharacter()
 	local windowState = Planner.WindowState()
 	windowState.consumablesBandMinLevel = nil
 	Planner.SelectTab(consumablesTabIndex)
@@ -835,7 +870,7 @@ end
 function Planner.ShowUpgradeSteps()
 	if not mainFrame then createMainFrame() end
 	if not mainFrame:IsShown() then showByPlayer() end
-	if not Planner.IsPlanForThisCharacter() then Planner.SelectPlan(nil, nil) end
+	Planner.PlanForThisCharacter()
 	Planner.WindowState().gearView = "upgrades"
 	Planner.isUpgradeStepsAsked = true
 	Planner.SelectTab(gearTabIndex)

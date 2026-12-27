@@ -452,6 +452,7 @@ function Planner.RemoveCharacter(guid)
 	local isPlanned = Planner.PlanSettings().characterGUID == guid
 	if Planner.SavedCharacterGUID(db.mailRecipient) == guid then db.mailRecipient, db.planMailRecipient = nil, nil end
 	db.characters[guid], settings.plans[guid] = nil, nil
+	settings.neverSellItemIDs[guid], settings.unlockedItemIDs[guid] = nil, nil
 	for _, planSettings in pairs(settings.plans) do
 		if planSettings.characterGUID == guid then planSettings.characterGUID = nil end
 	end

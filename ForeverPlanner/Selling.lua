@@ -118,12 +118,6 @@ local function saved()
 	end
 	data.ways, data.perPost, data.firstValues = data.ways or {}, data.perPost or {}, data.firstValues or {}
 	data.postedConsumables = data.postedConsumables or {}
-	-- Old saves: an item hidden in Selling is Keep now, and an added item goes by its tag like any other.
-	if data.hidden or data.added then
-		for itemID in pairs(data.hidden or {}) do Planner.NeverSellIDs()[itemID] = true end
-		data.hidden, data.added = nil, nil
-		Planner.SellMarksKeepChanged()
-	end
 	return data
 end
 
@@ -138,11 +132,6 @@ local function listedChanged()
 	Planner.sellingListedVersion = Planner.sellingListedVersion + 1
 	changed()
 	Planner.RequestRefresh("marks")
-end
-
--- The keep reasons read this first, so an item hidden by an older version is Keep before any tag is worked out.
-function Planner.SellingMigrate()
-	saved()
 end
 
 -- One item's row changed (a check answer, a post's wait ended): the next view builds only its row again.
@@ -1368,10 +1357,13 @@ local function regroup(itemID)
 end
 
 -- way: "ah", "vendor", "de" or "keep" (never sold, also no sell mark: Planner.NeverSellIDs), nil for the rule's.
+-- Keep is this character's, the other ways the account's: Keep and its reset leave the saved way as it is.
 function Planner.SetSellingWay(itemID, way)
-	Planner.NeverSellIDs()[itemID] = way == "keep" or nil
+	local keptItemIDs = Planner.NeverSellIDs()
+	local isOnlyKeepReset = way == nil and keptItemIDs[itemID]
+	if way ~= "keep" and not isOnlyKeepReset then saved().ways[itemID] = way end
+	keptItemIDs[itemID] = way == "keep" or nil
 	Planner.SellMarksKeepChanged()
-	saved().ways[itemID] = (way == "ah" or way == "vendor" or way == "de") and way or nil
 	regroup(itemID)
 	changed()
 	Planner.RequestRefresh("all")

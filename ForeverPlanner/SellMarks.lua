@@ -255,13 +255,11 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 	end
 end)
 
--- Items marked Keep are never sold, on every character: item id to { kind, text, label, isOwn (Alt-click takes it back) }.
+-- Items marked Keep are never sold on this character: item id to { kind, text, label, isOwn (Alt-click takes it back) }.
 -- Auctionator's own Hide is no reason: it only tidies Auctionator's list.
 local ownKeepReason = { kind = "keep", text = "marked by you", label = "By you", isOwn = true }
 local function hiddenItemReasons()
 	if hiddenReasons then return hiddenReasons end
-	-- An item hidden in Selling by an older version becomes Keep first (it resets these reasons).
-	Planner.SellingMigrate()
 	hiddenReasons = {}
 	for itemID in pairs(Planner.NeverSellIDs()) do hiddenReasons[itemID] = ownKeepReason end
 	return hiddenReasons

@@ -155,7 +155,23 @@ local function loadSavedData()
 	-- The Characters tab: the cooldown ends already announced (character GUID and craft -> end time) and the last
 	-- item searches.
 	settings.announcedCooldowns = settings.announcedCooldowns or {}
+	-- Items the player marked Keep (Planner.SetKept), by character GUID. Old saves hold them, or the items hidden in
+	-- Selling, for the whole account: every saved character gets those, so nothing they kept is suddenly for sale.
 	settings.neverSellItemIDs = settings.neverSellItemIDs or {}
+	local selling = ForeverPlannerDB.selling or {}
+	local accountItemIDs = selling.hidden or {}
+	if type(next(settings.neverSellItemIDs)) == "number" then
+		for itemID in pairs(settings.neverSellItemIDs) do accountItemIDs[itemID] = true end
+		settings.neverSellItemIDs = {}
+	end
+	if next(accountItemIDs) then
+		for guid in pairs(ForeverPlannerDB.characters) do
+			local keptItemIDs = settings.neverSellItemIDs[guid] or {}
+			for itemID in pairs(accountItemIDs) do keptItemIDs[itemID] = true end
+			settings.neverSellItemIDs[guid] = keptItemIDs
+		end
+	end
+	selling.hidden, selling.added = nil, nil
 	-- Items a character's plans keep that the player unlocked in the bags (Planner.SetUnlocked), by character GUID.
 	settings.unlockedItemIDs = settings.unlockedItemIDs or {}
 	-- The window types the player expanded the mini planner for: these open the full window ("profession", ...).

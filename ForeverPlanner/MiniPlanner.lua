@@ -10,6 +10,8 @@ local cardWidth = windowWidth - 2 * padding
 -- The footer sits in a card like the Professions tab's, so its buttons keep the full window's bottom and right edges.
 local footerWidth = cardWidth - 2 * cardPadding
 local rowIconSize, stepIconSize, miniBuyWidth = 24, 40, 80
+-- The profession starts under the row with the plan picker and the buttons.
+local headerTop = 46
 local maxSkill = 300
 local mini, header, area, body
 -- Which window opened it ("profession", "auctionHouse", "vendor" or "trainer"); nil when the player opened it. Only
@@ -213,19 +215,24 @@ local function createListCard(parent)
 	card:SetWidth(cardWidth)
 	card.glyph = Style.Glyph(card, "auction", 14, "textDim")
 	card.glyph:SetPoint("TOPLEFT", cardPadding, -cardPadding - 2)
+	card.classIcon = card:CreateTexture(nil, "ARTWORK")
+	card.classIcon:SetSize(18, 18)
+	card.classIcon:SetPoint("CENTER", card.glyph, "CENTER")
 	card.caption = Style.Text(card, Style.size.body, "textDim")
 	card.caption:SetPoint("TOPLEFT", cardPadding + 22, -cardPadding)
 	card.captionRight = Style.Text(card, Style.size.body, "text")
 	card.captionRight:SetPoint("TOPRIGHT", -cardPadding, -cardPadding)
 	card.rows = {}
-	-- list: { glyph, caption, captionRight, rows }; without a caption the rows start at the top.
+	-- list: { glyph, classFile, caption, captionRight, rows }; without a caption the rows start at the top. classFile:
+	-- that class's icon in place of the glyph.
 	function card:Fill(list)
 		local hasCaption = list.caption ~= nil
-		self.glyph:SetShown(hasCaption)
+		self.glyph:SetShown(hasCaption and list.classFile == nil)
+		self.classIcon:SetShown(hasCaption and list.classFile ~= nil)
 		self.caption:SetShown(hasCaption)
 		self.captionRight:SetShown(hasCaption)
 		if hasCaption then
-			Style.SetGlyph(self.glyph, list.glyph, "textDim")
+			if list.classFile then Planner.SetClassIcon(self.classIcon, list.classFile) else Style.SetGlyph(self.glyph, list.glyph, "textDim") end
 			self.caption:SetText(list.caption)
 			self.captionRight:SetText(list.captionRight or "")
 		end
@@ -859,9 +866,9 @@ local function createMini()
 
 	header = {}
 	header.openButton = Planner.CreateOpenProfessionButton(mini, 40)
-	header.openButton:SetPoint("TOPLEFT", padding, -padding)
+	header.openButton:SetPoint("TOPLEFT", padding, -headerTop)
 	header.appIcon = Style.Icon(mini, 40)
-	header.appIcon:SetPoint("TOPLEFT", padding, -padding)
+	header.appIcon:SetPoint("TOPLEFT", padding, -headerTop)
 	header.appIcon:SetIcon(Planner.APP_ICON)
 	header.close = Style.GlyphButton(mini, "close", function() mini:Hide() end)
 	-- Where the full window has its close button, so both windows line up when they switch.
@@ -885,19 +892,24 @@ local function createMini()
 	header.expand:SetPoint("RIGHT", header.close, "LEFT", -4, 0)
 	Style.SetTooltip(header.expand, function() return "Full planner" end)
 	header.name = Style.Text(mini, Style.size.title, "title", true)
-	header.name:SetPoint("TOPLEFT", padding + 40 + 12, -padding)
 	header.ready = Planner.CreateReadyButton(mini, false)
-	header.ready:SetPoint("RIGHT", header.expand, "LEFT", -4, 0)
-	-- The profession's name ends where the buttons start.
-	local function placeNameEnd() header.name:SetPoint("TOPRIGHT", header.ready:IsShown() and header.ready or header.expand, "TOPLEFT", -12, -10) end
-	header.ready:HookScript("OnShow", placeNameEnd)
-	header.ready:HookScript("OnHide", placeNameEnd)
-	placeNameEnd()
+	header.ready:SetPoint("TOPRIGHT", -padding, -headerTop)
+	-- The name ends where the ready button starts; without a skill under it, it stands at the icon's middle.
+	function header.PlaceName()
+		local top = -headerTop - (header.skill:IsShown() and 0 or 9)
+		header.name:SetPoint("TOPLEFT", padding + 40 + 12, top)
+		header.name:SetPoint("TOPRIGHT", header.ready:IsShown() and -padding - 28 - 12 or -padding, top)
+	end
+	header.ready:HookScript("OnShow", header.PlaceName)
+	header.ready:HookScript("OnHide", header.PlaceName)
+	-- Whom the mini plans for, the same pick as the full window's, up to the expand button.
+	header.planFor = Planner.CreatePlanPicker(mini, windowWidth - padding - 6 - 28 - 4 - 28 - 8)
+	header.planFor:SetPoint("TOPLEFT", padding, -6)
 	header.skill = Style.Text(mini, Style.size.body, "textDim")
 	header.skill:SetPoint("TOPLEFT", header.name, "BOTTOMLEFT", 0, -2)
 	header.bar = Style.Bar(mini, 3, "gold")
-	header.bar:SetPoint("TOPLEFT", padding, -68)
-	header.bar:SetPoint("TOPRIGHT", -padding, -68)
+	header.bar:SetPoint("TOPLEFT", padding, -headerTop - 52)
+	header.bar:SetPoint("TOPRIGHT", -padding, -headerTop - 52)
 
 	-- As tall as the full planner; what does not fit scrolls, the footer stays at the bottom.
 	footerCard = Style.Card(mini)
@@ -906,7 +918,7 @@ local function createMini()
 	footer = createFooter(footerCard)
 	footer:SetPoint("BOTTOMLEFT", cardPadding, cardPadding)
 	area = Style.ScrollArea(mini)
-	area:SetPoint("TOPLEFT", padding, -83)
+	area:SetPoint("TOPLEFT", padding, -headerTop - 67)
 	area:SetWidth(cardWidth)
 	body = area.content
 	body:SetWidth(cardWidth)
@@ -936,7 +948,11 @@ local function createMini()
 	vendorCard.Fill = Planner.CreateVendorCard(vendorCard.content, "ANCHOR_RIGHT")
 	switchByKey = {}
 
-	mini:SetScript("OnShow", function() Planner.RefreshMini() end)
+	mini:SetScript("OnShow", function()
+		-- "Saved 2 h ago" in the picker's tooltip is read again.
+		header.planVersion = nil
+		Planner.RefreshMini()
+	end)
 	mini:SetScript("OnHide", function() autoOpenedBy = nil end)
 end
 
@@ -962,6 +978,7 @@ local function fillPlainHeader(title)
 	header.appIcon:SetIcon(Planner.APP_ICON)
 	header.name:SetText(title)
 	header.skill:Hide()
+	header.PlaceName()
 	header.bar:Hide()
 end
 
@@ -975,12 +992,15 @@ local function fillHeader(state, maxText)
 			if candidate.name == professionName then profession = candidate end
 		end
 	end
-	header.openButton:SetShown(profession ~= nil and not profession.isPlanned)
-	header.appIcon:SetShown(not (profession and not profession.isPlanned))
-	if profession and not profession.isPlanned then header.openButton:SetProfession(profession) end
-	if profession and profession.isPlanned then header.appIcon:SetIcon(profession.icon) else header.appIcon:SetIcon(Planner.APP_ICON) end
+	-- You can open only your own profession; the picker hides for a fishing session, which is yours.
+	local isOpenable = profession ~= nil and not profession.isPlanned and (Planner.IsPlanForThisCharacter() or not header.planFor:IsShown())
+	header.openButton:SetShown(isOpenable)
+	header.appIcon:SetShown(not isOpenable)
+	if isOpenable then header.openButton:SetProfession(profession) end
+	if profession then header.appIcon:SetIcon(profession.icon) else header.appIcon:SetIcon(Planner.APP_ICON) end
 	header.name:SetText(profession and profession.name or "Fika Planner")
 	header.skill:SetShown(profession ~= nil and not profession.isPoisons)
+	header.PlaceName()
 	header.skill:SetText(profession and (profession.rank .. " / " .. (maxText or (profession.max or 0) > 0 and profession.max or maxSkill)) or "")
 	header.bar:SetShown(profession ~= nil and not profession.isPoisons)
 	header.bar:SetProgress(profession and math.min(1, profession.rank / maxSkill) or 0)
@@ -1029,6 +1049,12 @@ local function drawMini()
 		end
 	end
 	shownView = view
+	if header.planVersion ~= Planner.planVersion then
+		header.planVersion = Planner.planVersion
+		header.planFor:Fill(Planner.ResolvePlan())
+	end
+	-- A fishing session is always the logged-in character's.
+	header.planFor:SetShown(not fishing)
 	-- The Gear view needs no profession.
 	local gearShopping = view == "gear" and not fishing and Planner.GearShopping(Planner.ResolvePlan()) or nil
 	local profession
@@ -1120,6 +1146,12 @@ local function drawMini()
 				place(listCard, listCard:Fill(list))
 			end
 		end
+		-- At AH and a vendor the picked character's list stands under your own (Selling, To vendor, Restock): its class
+		-- icon says whose it is.
+		local function markPlanned(list)
+			if list and not Planner.IsPlanForThisCharacter() then list.classFile = header.planFor.classFile end
+			return list
+		end
 		if view == "craft" or view == "none" then
 			if state.currentStep then
 				place(stepCard, stepCard:Fill(state))
@@ -1143,7 +1175,7 @@ local function drawMini()
 			-- The AH watch searches its rows while this card shows.
 			isAuctionListShown = buyList ~= nil
 			Planner.SetWatchedShoppingItems(listCard, buyList and buyList.watchedItemIDs or {})
-			placeList(buyList)
+			placeList(markPlanned(buyList))
 		elseif view == "vendor" then
 			-- What to sell first, like the Selling tab at a vendor; then what this vendor sells to restock and for the path.
 			sale = Planner.VendorSale()
@@ -1163,7 +1195,7 @@ local function drawMini()
 				isRestockCardShown = true
 				place(restockCard, restockCard:Fill(restockList))
 			end
-			placeList(reagentList)
+			placeList(markPlanned(reagentList))
 		elseif view == "trainer" then
 			if trainerCount > 0 then placeList(trainerView) else place(messageCard, messageCard:Fill("Nothing to train for " .. state.profession.name)) end
 		end

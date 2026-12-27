@@ -5956,7 +5956,10 @@ function Planner.BuildProfessionsTab(panel)
 		elseif state.mode == "vendor" then Planner.BuyFromMerchant(state.offers)
 		elseif state.mode == "ah" then Planner.StartPurchase(state.purchase)
 		elseif state.mode == "sell" then Planner.StartPost(state.post)
-		elseif state.mode == "open" then C_TradeSkillUI.OpenTradeSkill(state.skillLine)
+		elseif state.mode == "open" then
+			-- From the craft notice "Plan for" can have another character: the mini beside your window is for you.
+			Planner.PlanForThisCharacter()
+			C_TradeSkillUI.OpenTradeSkill(state.skillLine)
 		elseif state.mode == "add" then Planner.AddStepCrafts(current.routePlan, current.currentStep, current.skill, state.addCount) end
 		Planner.RequestRefresh()
 	end

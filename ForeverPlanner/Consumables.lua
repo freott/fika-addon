@@ -1486,17 +1486,22 @@ end
 -- Never sold: Swiftness Potion, Cozy Sleeping Bag, Camp Tent, and the Salt Shaker, a Leatherworking tool with a cooldown.
 Planner.neverSoldIDs = { [2459] = true, [211527] = true, [279978] = true, [15846] = true }
 
--- The items the player marked Keep (Planner.SetKept, Keep in Selling), for the whole account. A set of item ids.
+-- The logged-in character's set in a saved table of item id sets by character GUID.
+local function ownItemIDs(byCharacter)
+	local guid = UnitGUID("player")
+	byCharacter[guid] = byCharacter[guid] or {}
+	return byCharacter[guid]
+end
+
+-- The items the player marked Keep on the logged-in character (Planner.SetKept, Keep in Selling). A set of item ids.
 function Planner.NeverSellIDs()
-	return ForeverPlannerDB.settings.neverSellItemIDs
+	return ownItemIDs(ForeverPlannerDB.settings.neverSellItemIDs)
 end
 
 -- The items the player unlocked on the logged-in character (Planner.SetUnlocked): its plans keep none of them, since
 -- plans are per character. A set of item ids.
 function Planner.UnlockedIDs()
-	local byCharacter, guid = ForeverPlannerDB.settings.unlockedItemIDs, UnitGUID("player")
-	byCharacter[guid] = byCharacter[guid] or {}
-	return byCharacter[guid]
+	return ownItemIDs(ForeverPlannerDB.settings.unlockedItemIDs)
 end
 
 -- Whether the player removed a pick's row: its category, or the stone row of its weapon type.

@@ -1241,7 +1241,9 @@ local function buildDetail(card, measures)
 		Planner.SetSellingWay(panel.row.itemID, ({ "ah", "vendor", "de", "keep" })[index])
 	end, 2)
 	panel.wayReset = Style.GlyphButton(content, "reset", function() Planner.SetSellingWay(panel.row.itemID, nil) end)
-	Style.SetTooltip(panel.wayReset, function() return "Reset to " .. wayNames[panel.row.defaultWay] end)
+	Style.SetTooltip(panel.wayReset, function()
+		return "Reset to " .. wayNames[panel.row.way == "keep" and Planner.SellingOwnWay(panel.row.itemID) or panel.row.defaultWay]
+	end)
 	-- Under AH OR VENDOR: one click to the way that brings the most, when it is not the way now.
 	panel.bestWay = Style.Button(content, "", "secondary", function() Planner.SetSellingWay(panel.row.itemID, panel.row.worth.best) end, "wand")
 	-- POST AT: the price, AH's until you type your own (Planner.SetSellingPrice), then how many one post takes
