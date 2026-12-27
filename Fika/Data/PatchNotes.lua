@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.288.0", date = "2026-12-27", entries = {
+		{ title = "Log checks hide", author = "Fredrik", text = "The green checks on copied Warcraft Logs links go 10 minutes after you close the group window or copy a link, and come back when you open it again.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.287.0", date = "2026-12-27", entries = {
 		{ title = "Talent bubble hidden", author = "Fredrik", text = "Fika Addon Tweaks hides the \"You have unspent Talent points\" bubble; the talent button still glows.", addons = { "Fika Planner", "Fika Addon Tweaks" } },
 	} },
@@ -94,8 +97,5 @@ fika.patchNotes = {
 		{ title = "No AH buy for BoP", author = "Fredrik", text = "Poisons and other bind on pickup items no longer show an AH price or Buy button; the tile says Craft instead.", addons = { "Fika Planner" } },
 		{ title = "Current potion and food numbers", author = "Fredrik", text = "Food, drinks, bandages, healing potions and elixirs show their current amounts and lengths for every class.", addons = { "Fika Planner" } },
 		{ title = "Gear follows talents", author = "Fredrik", text = "The Gear tab plans for the talent plan you picked until you spend points, so Balance druids no longer get Feral gear.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.267.0", date = "2026-12-24", entries = {
-		{ title = "Cleaner Consumables tab", author = "Fredrik", text = "Consumables line up in one grid, armor kits are gone, and you can add camp kits of any profession and Blinding Powder.", addons = { "Fika Planner" } },
 	} },
 }
