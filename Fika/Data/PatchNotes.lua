@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.290.1", date = "2026-12-27", entries = {
+		{ title = "Clearer shopping counts", author = "Fredrik", text = "The shopping list shows what you have and need in white under every name, and at AH the Buy button shows how many it buys.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.290.0", date = "2026-12-27", entries = {
 		{ title = "Buy vendor items at AH", author = "Fredrik", text = "At AH the big button now also buys what a vendor sells cheaper, with the vendor's price above it.", addons = { "Fika Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.272.1", date = "2026-12-24", entries = {
 		{ title = "Professions error fixed", author = "Fredrik", text = "Opening the planner no longer shows a Lua error from the Skill up speed buttons.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.272.0", date = "2026-12-24", entries = {
-		{ title = "Balance consumables", author = "Fredrik", text = "A Balance druid now gets caster consumables: spell damage elixirs, wizard oil, Intellect and Spirit scrolls.", addons = { "Fika Planner" } },
 	} },
 }

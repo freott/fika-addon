@@ -101,8 +101,8 @@ end
 -- wraps makes its row taller.
 local rowIconSize, rowMinHeight, columnGap, buyWidth, moreWidth, buyHeight = 32, 52, 10, 96, 26, 28
 local lowestMinWidth, totalMinWidth = 64, 70
--- At AH, compact AH rows (placeShoppingTile): 44 px, the name at caption size, a narrower Buy.
-local compactMinHeight, compactLineHeight, compactBuyWidth, compactTotalMinWidth, compactGapMinWidth = 44, 17, 76, 56, 44
+-- At AH, compact AH rows (placeShoppingTile): 44 px, the name at caption size, a Buy as wide as "Buy 1440".
+local compactHeight, compactBuyWidth, compactTotalMinWidth, compactGapMinWidth = 44, 116, 56, 44
 -- A dip's glow: 2 s, and only when drawn within 10 s of the dip. itemID to the dip it showed.
 local flashSeconds, flashWindowSeconds, flashShownAt = 2, 10, {}
 -- A row bought at AH moves to the Bought line once the mouse has been off the list this long.
@@ -177,9 +177,11 @@ end
 
 -- A row's Buy at AH: "Buy" buys what is missing, the arrow on its right opens the listings. A gear listing with a
 -- suffix has no arrow: the item's search lists the other suffixes too. Cheap at AH: isCountShown labels it "Buy 8",
--- the count it buys, and isGold makes it gold (a row still short of its carry count).
-function Planner.CreateRowBuy(parent, width)
+-- the count it buys, and isGold makes it gold (a row still short of its carry count). hasCountColumn: "Buy" on the left
+-- and the count on the right, so the counts of a list line up.
+function Planner.CreateRowBuy(parent, width, hasCountColumn)
 	local rowBuy = Style.Button(parent, "Buy", "quiet", function(self) Planner.StartPurchase(self.request) end, nil, buyHeight)
+	if hasCountColumn then rowBuy.detail:SetJustifyH("RIGHT") end
 	rowBuy.more = CreateFrame("Button", nil, rowBuy)
 	rowBuy.more:SetPoint("TOPRIGHT")
 	rowBuy.more:SetPoint("BOTTOMRIGHT")
@@ -205,9 +207,17 @@ function Planner.CreateRowBuy(parent, width)
 		if not isHeld then self.request = Planner.RowPurchase(shoppingRow) end
 		self.blocker = blocker
 		if self.kind ~= (isGold and "buy" or "quiet") then self:SetKind(isGold and "buy" or "quiet") end
-		self:SetLabel(isCountShown and ("Buy " .. self.request.count) or "Buy")
+		if hasCountColumn then
+			self:SetLabel("Buy", tostring(self.request.count))
+			self.label:ClearAllPoints()
+			self.label:SetPoint("LEFT", 8, 0)
+			self.detail:ClearAllPoints()
+			self.detail:SetPoint("RIGHT", -moreWidth - 7, 0)
+		else
+			self:SetLabel(isCountShown and ("Buy " .. self.request.count) or "Buy")
+			self.label:SetPoint("CENTER", hasMore and -moreWidth / 2 or 0, 0)
+		end
 		self:SetWidth(shownWidth or width)
-		self.label:SetPoint("CENTER", hasMore and -moreWidth / 2 or 0, 0)
 		self:SetEnabled(blocker == nil)
 		self.more:SetShown(hasMore)
 		self.more:SetEnabled(blocker == nil)
@@ -406,8 +416,8 @@ local function createShoppingTile(parent, owner)
 	tile.icon:SetPoint("BOTTOMRIGHT", -1, 1)
 	tile.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	tile.name = Style.Wrap(Style.Text(tile, Style.size.body, "text"))
-	tile.name:SetPoint("TOPLEFT", rowIconSize + 12, -7)
-	tile.count = Style.Text(tile, Style.size.caption, "faint")
+	tile.name:SetPoint("TOPLEFT", rowIconSize + 12, -6)
+	tile.count = Style.Text(tile, Style.size.body)
 	tile.lowest = Style.Text(tile, Style.size.body)
 	tile.lowest:SetJustifyH("RIGHT")
 	tile.price = Style.Text(tile, Style.size.body)
@@ -499,12 +509,11 @@ local function showLinkMarks(tile, isRinged, isFilled)
 	tile.hoverFill:SetShown(isFilled)
 end
 
--- The amber "+85%" badge on a spiked row's icon, on its bottom edge. Made on the first spiked row.
+-- The amber "+85%" badge of a spiked row, after its have/need. Made on the first spiked row.
 local function createSpikeBadge(tile)
-	local badge = CreateFrame("Frame", nil, tile.iconBox)
+	local badge = CreateFrame("Frame", nil, tile)
 	badge:SetHeight(18)
-	badge:SetPoint("CENTER", tile.iconBox, "BOTTOM", 0, 4)
-	badge:SetFrameLevel(tile.iconBox:GetFrameLevel() + 5)
+	badge:SetPoint("LEFT", tile.count, "RIGHT", 8, 0)
 	Style.Pill(badge, 18, "amber", 1)
 	badge.label = Style.Text(badge, Style.size.caption, "ink", true)
 	badge.label:SetPoint("CENTER")
@@ -582,7 +591,7 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 	if tile.spikeBadge then tile.spikeBadge:SetShown(spikeUsual ~= nil and not isCompactRow) end
 	tile.glow:SetShown(ringColor ~= nil)
 	tile.count:SetText(shoppingRow.have .. "/" .. shownNeed)
-	Style.SetTextColor(tile.count, fillState == "full" and "green" or "faint")
+	Style.SetTextColor(tile.count, fillState == "full" and "green" or "text")
 	-- A craft row: what it is made from, a chip after have/need.
 	local isCraft = shoppingRow.section == "craft"
 	if isCraft then
@@ -660,10 +669,11 @@ function Planner.ShoppingGap(shoppingRow)
 		isAtLow = isDeal and watch ~= nil and watch.isAtLow }
 end
 
--- At AH an AH row is compact (spec/professions.md, Shopping list): the name small, the total with have/need under it,
--- the gap to AH usual in % and gold, then Buy. Made on the first compact row.
+-- At AH an AH row is compact (spec/professions.md, Shopping list): the name small with have/need under it, the total,
+-- the gap to AH usual in % and gold, then Buy with its count. Made on the first compact row.
 local function createCompactParts(tile)
-	tile.smallName = Style.Wrap(Style.Text(tile, Style.size.caption, "textDim"))
+	tile.smallName = Style.Text(tile, Style.size.caption, "textDim")
+	tile.smallName.mayShorten = true
 	tile.gapPill = CreateFrame("Frame", nil, tile)
 	tile.gapPill:SetHeight(18)
 	tile.gapPillShape = Style.Pill(tile.gapPill, 18, "green", 1)
@@ -728,29 +738,20 @@ local function placeShoppingTile(tile, grid, measures)
 		tile.name:Hide()
 		tile.lowest:Hide()
 		local nameLeft = rowIconSize + 12
-		local nameWidth = math.max(40, grid.compact.nameRight - nameLeft)
-		local nameText = tile.compactName
-		local lines = Style.LineCount(measures.caption, nameText, nameWidth)
-		topHeight = math.max(compactMinHeight, lines * compactLineHeight + 10)
+		topHeight = compactHeight
 		middle = topHeight / 2
-		tile.smallName:SetText(nameText)
-		tile.smallName:SetWidth(nameWidth)
-		tile.smallName:SetHeight(lines * compactLineHeight)
+		tile.smallName:SetText(tile.compactName)
+		tile.smallName:SetWidth(math.max(40, grid.compact.nameRight - nameLeft))
 		tile.smallName:ClearAllPoints()
-		tile.smallName:SetPoint("LEFT", tile, "TOPLEFT", nameLeft, -middle)
+		tile.smallName:SetPoint("BOTTOMLEFT", tile, "TOPLEFT", nameLeft, -middle + 1)
 		tile.smallName:Show()
+		tile.count:ClearAllPoints()
+		tile.count:SetPoint("TOPLEFT", nameLeft, -middle - 1)
 		tile.price:SetText(tile.priceText)
 		Style.SetTextColor(tile.price, "text")
 		tile.price:ClearAllPoints()
-		tile.count:ClearAllPoints()
-		if shoppingRow.buy > 0 then
-			tile.price:SetPoint("BOTTOMRIGHT", tile, "TOPLEFT", grid.compact.totalRight, -middle + 1)
-			tile.count:SetPoint("TOPRIGHT", tile, "TOPLEFT", grid.compact.totalRight, -middle - 1)
-		else
-			-- Bought this visit, held in place until the mouse leaves the list: "In mail" where Buy was.
-			tile.price:SetPoint("RIGHT", tile, "TOPLEFT", grid.width, -middle)
-			tile.count:Hide()
-		end
+		-- Bought this visit, held in place until the mouse leaves the list: "In mail" where Buy was.
+		tile.price:SetPoint("RIGHT", tile, "TOPLEFT", shoppingRow.buy > 0 and grid.compact.totalRight or grid.width, -middle)
 		local gap = tile.gap
 		tile.gapPill:SetShown(gap ~= nil)
 		tile.gapGold:SetShown(gap ~= nil)
@@ -771,7 +772,6 @@ local function placeShoppingTile(tile, grid, measures)
 		hideCompactParts(tile)
 		tile.name:Show()
 		tile.lowest:Show()
-		tile.count:Show()
 		local nameRight = grid.lowestRight - grid.lowestWidth - columnGap
 		local nameWidth = math.max(40, nameRight - (rowIconSize + 12))
 		local nameText = tile.name:GetText() or ""
@@ -779,12 +779,12 @@ local function placeShoppingTile(tile, grid, measures)
 		tile.name:SetWidth(nameWidth)
 		tile.name:SetHeight(lines * 20)
 		tile.count:ClearAllPoints()
-		tile.count:SetPoint("TOPLEFT", rowIconSize + 12, -(7 + lines * 20))
+		tile.count:SetPoint("TOPLEFT", rowIconSize + 12, -(6 + lines * 20))
 		if tile.madeFrom and tile.madeFrom:IsShown() then
 			tile.madeFrom:ClearAllPoints()
 			tile.madeFrom:SetPoint("LEFT", tile.count, "RIGHT", 8, 0)
 		end
-		topHeight = math.max(rowMinHeight, 7 + lines * 20 + 18 + 7)
+		topHeight = math.max(rowMinHeight, 6 + lines * 20 + 20 + 6)
 		middle = topHeight / 2
 		tile.lowest:SetText(tile.lowestText)
 		tile.lowest:ClearAllPoints()
@@ -794,7 +794,7 @@ local function placeShoppingTile(tile, grid, measures)
 		tile.price:ClearAllPoints()
 		tile.price:SetPoint("RIGHT", tile, "TOPLEFT", grid.totalRight, -middle)
 	end
-	if isCompact and shoppingRow.buy > 0 then tile.count:Show() end
+	tile.count:Show()
 	if tile.makeSwitch and tile.makeSwitch:IsShown() then
 		tile.makeSwitch:ClearAllPoints()
 		tile.makeSwitch:SetPoint("RIGHT", tile, "TOPLEFT", grid.width, -middle)
@@ -809,8 +809,8 @@ local function placeShoppingTile(tile, grid, measures)
 	tile.ahButton:SetPoint("RIGHT", tile, "TOPLEFT", grid.width, -middle)
 	-- Made on the first row that needs them: most rows never show the AH.
 	if tile.hasRowBuy and not tile.isOpen then
-		tile.rowBuy = tile.rowBuy or Planner.CreateRowBuy(tile, buyWidth)
-		tile.rowBuy:Fill(tile.shoppingRow, isCompact and compactBuyWidth or buyWidth)
+		tile.rowBuy = tile.rowBuy or Planner.CreateRowBuy(tile, compactBuyWidth, true)
+		tile.rowBuy:Fill(tile.shoppingRow)
 		tile.rowBuy:ClearAllPoints()
 		tile.rowBuy:SetPoint("RIGHT", tile, "TOPLEFT", grid.width, -middle)
 	elseif tile.rowBuy then
@@ -1080,6 +1080,8 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 			return
 		end
 		GameTooltip:SetItemByID(shoppingRow.itemID)
+		-- The item's own tooltip has no suffix, and at AH the row's name can be cut before it.
+		if shoppingRow.itemKey and shoppingRow.shownName then Style.AddTooltipBlock({ { shoppingRow.shownName, nil, "textDim" } }) end
 		-- The tile shows have and need, so the need gets lines only where it splits: Gear enchants ("Minor Speed 1"),
 		-- then the rest.
 		local lines, enchantNeed = {}, 0
@@ -1307,7 +1309,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		-- The groups: AH, Vendor, Favor, Craft and In your bags, one grid: the group's name heads its first column.
 		local tileIndex, groupRows = 0, {}
 		local lowestWidth, totalWidth, buyColumnWidth = lowestMinWidth, totalMinWidth, 0
-		-- At AH the AH rows are compact, with their own columns: total and have/need, then the gap.
+		-- At AH the AH rows are compact, with their own columns: total, then the gap.
 		local isCompact = Planner.isAuctionHouseOpen
 		local compactTotalWidth, compactGapWidth = compactTotalMinWidth, compactGapMinWidth
 		for groupIndex, shown in ipairs(info.groups) do
@@ -1320,7 +1322,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 				groupRows[groupIndex][#groupRows[groupIndex] + 1] = tile
 				if isCompact and shoppingRow.section == "ah" then
 					if shoppingRow.buy > 0 then
-						compactTotalWidth = math.max(compactTotalWidth, textWidth(measures.body, tile.priceText), textWidth(measures.caption, tile.count:GetText() or ""))
+						compactTotalWidth = math.max(compactTotalWidth, textWidth(measures.body, tile.priceText))
 					end
 					if tile.gap then
 						compactGapWidth = math.max(compactGapWidth, textWidth(measures.caption, tile.gap.percentText) + 6, textWidth(measures.caption, tile.gap.goldText))
@@ -1328,7 +1330,6 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 				else
 					lowestWidth = math.max(lowestWidth, textWidth(measures.body, tile.lowestText))
 					totalWidth = math.max(totalWidth, textWidth(measures.body, tile.priceText))
-					if tile.hasRowBuy then buyColumnWidth = math.max(buyColumnWidth, buyWidth) end
 				end
 				if tile.ahButton:IsShown() then buyColumnWidth = math.max(buyColumnWidth, tile.ahButton:GetWidth()) end
 				if tile.makeSwitch and tile.makeSwitch:IsShown() then buyColumnWidth = math.max(buyColumnWidth, tile.makeSwitch:GetWidth()) end
@@ -1336,7 +1337,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		end
 		local totalRight = width - (buyColumnWidth > 0 and buyColumnWidth + columnGap or 0)
 		local grid = { width = width, totalRight = totalRight, lowestRight = totalRight - totalWidth - columnGap, lowestWidth = lowestWidth }
-		-- While the list is held the columns keep their widths, so no name wraps anew under the mouse.
+		-- While the list is held the columns keep their widths, so nothing moves under the mouse.
 		local shownWidths = column.compactWidths
 		if isCompact and info.isHeld and shownWidths and shownWidths.width == width then
 			compactTotalWidth, compactGapWidth = shownWidths.total, shownWidths.gap
