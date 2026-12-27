@@ -839,7 +839,6 @@ function Planner.CreateFishingCast(parent)
 		local label = cast.button.label
 		label:SetText(text)
 		if shortText and label:GetStringWidth() > cast:GetWidth() - 80 then label:SetText(shortText) end
-		label:SetWidth(math.ceil(label:GetStringWidth()))
 		label:SetPoint("CENTER", 19, 0)
 		cast.button.itemIcon:SetIcon(icon)
 		cast.button.itemIcon:ClearAllPoints()

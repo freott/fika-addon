@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.294.4", date = "2026-12-27", entries = {
+		{ title = "Whole button labels", author = "Fredrik", text = "Button, chip and tab labels in Fika are no longer cut with \"...\" when there is room, like Open Fika Planner in the crafting notice.", addons = { "Fika Planner", "Fika" } },
+	} },
 	{ version = "3.294.3", date = "2026-12-27", entries = {
 		{ title = "Spare gear unlocked", author = "Fredrik", text = "Your bags lock only the one copy your gear plan needs, so spare crafts are for sale.", addons = { "Fika Planner" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.278.0", date = "2026-12-26", entries = {
 		{ title = "One tag per item", author = "Fredrik", text = "Every item in your bags has a tag: AH, V, a flask for consumables you use or a lock for kept items, and Alt-click keeps an item.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.277.0", date = "2026-12-26", entries = {
-		{ title = "Quick Buy buttons", author = "Viktor", text = "Quick Buy now opens from a button in the mini planner at AH and from Tools, not only with /fp buy.", addons = { "Fika Planner" } },
 	} },
 }

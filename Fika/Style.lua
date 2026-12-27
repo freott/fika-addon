@@ -114,13 +114,13 @@ local function fontObject(size, isSemibold)
 end
 Style.FontObject = fontObject
 
--- A whole, even width: a centered label then starts on a whole unit, not half a pixel off.
+-- A whole, even width for a button, chip or tab.
 local function evenWidth(width)
 	return 2 * math.ceil(width / 2)
 end
 Style.EvenWidth = evenWidth
 
--- The label of a button, chip or tab: flat, and as wide as its text in whole units.
+-- The label of a button, chip or tab: flat.
 local function pillLabel(parent, size, colorName, isSemibold)
 	local label = Style.Text(parent, size, colorName, isSemibold)
 	label:SetFontObject(fontObject(size, isSemibold))
@@ -128,12 +128,11 @@ local function pillLabel(parent, size, colorName, isSemibold)
 end
 Style.PillLabel = pillLabel
 
+-- Returns the room a label needs. The label itself never gets a width: a text draws a little wider at another window
+-- scale than it measured, and the game cuts one wider than its width with "...".
 local function fitLabel(label, text)
-	-- The game measures a text no wider than the width set before: a longer new text would be cut.
-	label:SetWidth(0)
 	label:SetText(text)
-	label:SetWidth(evenWidth(label:GetStringWidth()))
-	return label:GetWidth()
+	return evenWidth(label:GetStringWidth())
 end
 Style.FitLabel = fitLabel
 
@@ -641,7 +640,6 @@ function Style.Button(parent, text, kind, onClick, glyphName, height)
 		look = buttonColors[newKind]
 		self.kind = newKind
 		self.label:SetFontObject(fontObject(labelSize, look.isSemibold))
-		fitLabel(self.label, self.label:GetText() or "")
 		paint()
 	end
 	-- The glyph in its own color, whatever the label's: the Selling row's gold Post and red Cancel.
@@ -993,7 +991,7 @@ function Style.Segment(parent, labels, onSelect, isTabBar)
 			button.mark:SetColor("white", 0.10)
 			button.markBorder = Style.RoundedBorder(button, Style.radius.box, "white", 0)
 		end
-		-- Measured bold, so the label keeps its width when it becomes the picked one.
+		-- Measured bold, so the button keeps its width when it becomes the picked one.
 		button.label = pillLabel(button, labelSize, "textDim", true)
 		button.labelWidth = fitLabel(button.label, label)
 		button.label:SetFontObject(fontObject(labelSize, false))
@@ -1021,11 +1019,9 @@ function Style.Segment(parent, labels, onSelect, isTabBar)
 		self.selected = selectedIndex
 		for index, button in ipairs(self.buttons) do
 			local isSelected = index == selectedIndex
-			-- Measured bold again: at login the font file may not be loaded yet, which gives a width that cuts the label.
-			button.label:SetWidth(0)
+			-- Measured bold again: at login the font file may not be loaded yet, which makes the button too narrow.
 			button.label:SetFontObject(fontObject(labelSize, true))
 			button.labelWidth = math.max(button.labelWidth, evenWidth(button.label:GetStringWidth()))
-			button.label:SetWidth(button.labelWidth)
 			button.mark:SetShown(isSelected)
 			if button.markBorder then button.markBorder:SetColor("white", isSelected and 0.08 or 0) end
 			-- The tab bar keeps one weight, so no label moves on a click; a switch's pick is semibold.
