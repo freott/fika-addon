@@ -62,13 +62,13 @@ local repaintItemIDs
 -- "wellFed", "drink" or "food" by item id, false for anything else; from the use text, so it never changes.
 local foodKinds = {}
 
--- What the professions need (Planner.SellingProfessionNeeds), read once per sync. isSyncHeld: a repaint of every slot
+-- How many copies of an item the plans keep (Planner.KeptCounts), read once per sync. isSyncHeld: a repaint of every slot
 -- syncs once, before the first. waitingItemIDs: items without a tag because their data still loads.
-local professionNeeds
+local keptCounts, keptNames
 local isSyncHeld = false
 local waitingItemIDs = {}
 
-local saleCount
+local saleCount, countKept
 local function syncCaches()
 	if isSyncHeld then return end
 	-- auctionCountsVersion: the AH margin and the never-listed markup of the Professions settings.
@@ -79,7 +79,8 @@ local function syncCaches()
 	-- A set change bumps bagsVersion too. listedVersion: your auctions, which count with the bags (saleCount).
 	local isStockChanged = isPlanChanged or cacheKeys.bagsVersion ~= Planner.bagsVersion or cacheKeys.listedVersion ~= Planner.sellingListedVersion
 	if isStockChanged then
-		neededReasons, neededSlots, professionNeeds = nil, nil, Planner.SellingProfessionNeeds()
+		neededReasons, neededSlots = nil, nil
+		keptCounts, keptNames = countKept()
 		cacheKeys.planVersion, cacheKeys.bagsVersion, cacheKeys.professionNeedsVersion = Planner.planVersion, Planner.bagsVersion, Planner.professionNeedsVersion
 		cacheKeys.keepVersion = Planner.keepVersion
 		cacheKeys.auctionCountsVersion, cacheKeys.listedVersion = ForeverPlannerDB.auctionCountsVersion, Planner.sellingListedVersion
@@ -158,9 +159,9 @@ function Planner.CachedCarryRowsNow()
 end
 
 -- Why the logged-in character's plans keep an item, every copy of it: item id to { kind, text }. kind "use": a
--- consumable of its level range (Planner.KeptConsumableIDs); "keep": gear of its current and later bands, and the
--- reagents (or kits) of its Gear enchant choices and Enchant shop picks. What its professions need is a count
--- (Planner.SellingProfessionNeeds), here only the reagents of a route the Professions tab has not worked out yet.
+-- consumable of its level range (Planner.KeptConsumableIDs); "keep": random-suffix gear of its current and later bands,
+-- and the reagents (or kits) of its Gear enchant choices and Enchant shop picks. Other gear and what its professions need
+-- are a count (Planner.KeptCounts), here only the reagents of a route the Professions tab has not worked out yet.
 -- isUnlockable: Alt-click unlocks it (Planner.SetUnlocked).
 -- label: the short word under its icon in the Bags view.
 local useReason = { kind = "use", text = "in your consumables", label = "Consumables" }
@@ -169,41 +170,84 @@ local enchantReason = { kind = "keep", text = "for your enchants", label = "Ench
 local neverSoldReason = { kind = "keep", text = "never for sale", label = "Not for sale", isUnlockable = true }
 local reagentReason = { kind = "keep", text = "a class reagent", label = "Reagent", isUnlockable = true }
 -- The items of the plan's current and later gear bands: named picks, each slot's chosen option and the piece that makes it
--- done, and what the player picked or added. The costly part, so it is kept while your gear is the same: most bag
--- changes bring no gear.
+-- done, and what the player picked or added. counts: item id to how many copies stay in the bags, two when a band wears
+-- two, less the ones you wear. suffixIDs: items you have a random-suffix copy of; every copy stays, since the count cannot
+-- tell which suffix the plan wants. The costly part, so it is kept while your gear is the same: most bag changes bring no
+-- gear.
 local gearPlanCache = {}
-local function gearPlanItemIDs(plan, planSettings)
+local noGearNeeds = { counts = {}, suffixIDs = {} }
+local function gearPlanNeeds(plan, planSettings)
 	local bands = Planner.GearBands(plan.classFile, plan.specName)
-	if not bands then return {} end
+	if not bands then return noGearNeeds end
 	local ownership = Planner.CollectOwnership(plan)
 	local parts = { Planner.planVersion, Planner.itemDataVersion, UnitGUID("player") }
 	for _, piece in ipairs(ownership.pieces) do parts[#parts + 1] = piece.status .. (piece.link or piece.itemID) end
 	local key = table.concat(parts, ";")
-	if gearPlanCache.key == key then return gearPlanCache.itemIDs end
-	local itemIDs = {}
+	if gearPlanCache.key == key then return gearPlanCache.needs end
+	local wanted = {}
 	for _, band in ipairs(bands) do
 		if band.maxLevel >= plan.level then
-			local slots = Planner.BandSlots(band, ownership)
+			local slots, bandCounts = Planner.BandSlots(band, ownership), {}
 			for _, item in ipairs(band.items) do
-				if not Planner.IsSuffixPick(item) then itemIDs[item.itemID] = true end
-				local slot = slots[item]
-				if slot.chosen.kind ~= "any" then itemIDs[slot.chosen.itemID] = true end
-				if slot.isDone and slot.shown.kind ~= "any" then itemIDs[slot.shown.itemID] = true end
+				local slot, slotItemIDs = slots[item], {}
+				if not Planner.IsSuffixPick(item) then slotItemIDs[item.itemID] = true end
+				if slot.chosen.kind ~= "any" then slotItemIDs[slot.chosen.itemID] = true end
+				if slot.isDone and slot.shown.kind ~= "any" then slotItemIDs[slot.shown.itemID] = true end
+				for itemID in pairs(slotItemIDs) do bandCounts[itemID] = (bandCounts[itemID] or 0) + 1 end
 			end
+			for itemID, count in pairs(bandCounts) do wanted[itemID] = math.max(wanted[itemID] or 0, count) end
 		end
 	end
-	-- The gear you picked or added, also bought ahead for a later level: its item, whatever its suffix.
-	for _, rowTicks in pairs(planSettings.gearTicks or {}) do
+	-- The gear you picked or added, also bought ahead for a later level: its item, whatever its suffix, one per row
+	-- (Finger and Finger2).
+	local pickedRows, pickedCounts = {}, {}
+	local function pickIn(rowKey, itemID)
+		pickedRows[rowKey] = pickedRows[rowKey] or {}
+		if not pickedRows[rowKey][itemID] then
+			pickedRows[rowKey][itemID], pickedCounts[itemID] = true, (pickedCounts[itemID] or 0) + 1
+		end
+	end
+	for rowKey, rowTicks in pairs(planSettings.gearTicks or {}) do
 		for entryKey, isTicked in pairs(rowTicks) do
 			local itemID = isTicked and tonumber(entryKey:match("^item:(%d+)$") or entryKey:match("^listing:(%d+):"))
-			if itemID then itemIDs[itemID] = true end
+			if itemID then pickIn(rowKey, itemID) end
 		end
 	end
-	for _, added in pairs(planSettings.gearAdded or {}) do
-		for itemID in pairs(added) do itemIDs[itemID] = true end
+	for rowKey, added in pairs(planSettings.gearAdded or {}) do
+		for itemID in pairs(added) do pickIn(rowKey, itemID) end
 	end
-	gearPlanCache = { key = key, itemIDs = itemIDs }
-	return itemIDs
+	for itemID, count in pairs(pickedCounts) do wanted[itemID] = math.max(wanted[itemID] or 0, count) end
+	local needs = { counts = {}, suffixIDs = {} }
+	for _, piece in ipairs(ownership.pieces) do
+		if wanted[piece.itemID] and piece.link and Planner.IsSuffixLink(piece.link, piece.itemID) then needs.suffixIDs[piece.itemID] = true end
+	end
+	for itemID, count in pairs(wanted) do
+		local inBags = count - (ownership.equippedCounts[itemID] or 0)
+		if inBags > 0 and not needs.suffixIDs[itemID] then needs.counts[itemID] = inBags end
+	end
+	gearPlanCache = { key = key, needs = needs }
+	return needs
+end
+
+-- How many copies of an item the logged-in character's plans keep in the bags, and for what ("Cooking and Gear plan"):
+-- what its professions still take (Planner.SellingProfessionNeeds) and its gear plan's pieces. The rest is for sale.
+function countKept()
+	local plan = Planner.ResolvePlan(true)
+	local gearCounts = gearPlanNeeds(plan, Planner.PlanSettings(plan.characterGUID)).counts
+	local needs, needNames = Planner.SellingProfessionNeeds()
+	local counts, names, unlocked = {}, {}, Planner.UnlockedIDs()
+	for itemID, count in pairs(needs) do counts[itemID], names[itemID] = count, needNames[itemID] end
+	for itemID, count in pairs(gearCounts) do
+		if not unlocked[itemID] then
+			counts[itemID] = (counts[itemID] or 0) + count
+			names[itemID] = (names[itemID] and names[itemID] .. " and " or "") .. gearReason.label
+		end
+	end
+	return counts, names
+end
+function Planner.KeptCounts()
+	syncCaches()
+	return keptCounts, keptNames
 end
 
 local buildNeededReasons = Planner.Measured("marks:needed-items", function()
@@ -242,7 +286,7 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 			for _, reagent in ipairs(pick.entry.option.reagents) do needed[reagent.itemID] = enchantReason end
 		end
 	end
-	for itemID in pairs(gearPlanItemIDs(plan, planSettings)) do needed[itemID] = gearReason end
+	for itemID in pairs(gearPlanNeeds(plan, planSettings).suffixIDs) do needed[itemID] = gearReason end
 	for itemID in pairs(Planner.neverSoldIDs) do needed[itemID] = neverSoldReason end
 	local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
 	if consumablePlan then
@@ -286,10 +330,11 @@ end
 
 local function isCarried(bag) return bag >= 0 and bag <= NUM_BAG_SLOTS + 1 end
 
--- Whether this stack stays for a profession. The smallest stacks stay first, so of 6 and 20 with 6 needed the 20 goes; a
--- stack that holds more than what is still needed goes (its surplus is for sale). bag nil: the item as a whole.
+-- Whether this stack stays for a plan. A soulbound copy stays first, then the smallest stacks, so of 6 and 20 with 6 needed
+-- the 20 goes; a stack that holds more than what is still needed goes (its surplus is for sale). bag nil: the item as a
+-- whole.
 local function isNeededStack(itemID, bag, slot)
-	local need = professionNeeds[itemID]
+	local need = keptCounts[itemID]
 	if not need then return false end
 	local count = Planner.CountBagItems()[itemID] or 0
 	if bag and not isCarried(bag) then return need > count end
@@ -297,16 +342,17 @@ local function isNeededStack(itemID, bag, slot)
 	if not bag then return false end
 	if not neededSlots then
 		neededSlots = {}
-		local stacks, counts, needs = {}, Planner.CountBagItems(), professionNeeds
+		local stacks, counts, needs = {}, Planner.CountBagItems(), keptCounts
 		for bagIndex = 0, NUM_BAG_SLOTS + 1 do
 			for slotIndex = 1, C_Container.GetContainerNumSlots(bagIndex) do
 				local info = C_Container.GetContainerItemInfo(bagIndex, slotIndex)
 				if info and needs[info.itemID] and needs[info.itemID] < (counts[info.itemID] or 0) then
-					stacks[#stacks + 1] = { key = bagIndex * 1000 + slotIndex, itemID = info.itemID, count = info.stackCount }
+					stacks[#stacks + 1] = { key = bagIndex * 1000 + slotIndex, itemID = info.itemID, count = info.stackCount, isBound = info.isBound == true }
 				end
 			end
 		end
 		table.sort(stacks, function(first, second)
+			if first.isBound ~= second.isBound then return first.isBound end
 			if first.count ~= second.count then return first.count < second.count end
 			return first.key < second.key
 		end)
@@ -355,9 +401,9 @@ function saleCount(itemID, copyName)
 		count, boundCount = Planner.BagCopyCounts(itemID, copyName)
 		return math.max(1, count - boundCount + listed)
 	end
-	local need = professionNeeds[itemID] or 0
+	local need = keptCounts[itemID] or 0
 	count, boundCount = Planner.CountBagItems()[itemID] or 0, Planner.CountBoundBagItems()[itemID] or 0
-	-- Soulbound copies stay for a profession first.
+	-- Soulbound copies stay for a plan first.
 	local free = count - math.max(need, boundCount)
 	if free <= 0 then free = C_Item.GetItemCount(itemID, true) - math.max(need, boundCount) end
 	return math.max(1, math.max(0, free) + listed)
@@ -598,7 +644,7 @@ function Planner.TagTexts(itemLink, isBound, isQuestItem, bag, slot)
 		return kind, "Consumable: " .. (row and (row.have .. " of " .. row.need) or reason.text)
 	end
 	if reason then return kind, "Keep: " .. reason.text, (reason.isOwn or reason.isUnlockable) and "Alt-click: unlock" or nil end
-	local needs, needNames = Planner.SellingProfessionNeeds()
+	local needs, needNames = Planner.KeptCounts()
 	local needText = needs[itemID] and (needNames[itemID] .. " needs " .. needs[itemID])
 	if kind == "keep" then return kind, "Keep: " .. needText, "Alt-click: unlock" end
 	local copyName = Planner.IsSuffixLink(itemLink, itemID) and Planner.LinkName(itemLink) or nil
@@ -668,7 +714,7 @@ function onSlotClick(button, mouseButton)
 		Planner.SetUnlocked(itemID, false)
 		-- No plan keeps any copy any more: Keep it. By the item, not this slot: a spare stack of a profession's reagent is
 		-- for sale while the plan still keeps the rest.
-		if not Planner.KeepReason(itemID) and not Planner.SellingProfessionNeeds()[itemID] then Planner.SetKept(itemID, true) end
+		if not Planner.KeepReason(itemID) and not Planner.KeptCounts()[itemID] then Planner.SetKept(itemID, true) end
 	else
 		Planner.SetKept(itemID, true)
 	end
@@ -730,10 +776,10 @@ end
 -- { info, gain } per bag item to sell at the AH, most gold first, the total gain and the keys in order. Kept until the
 -- marks or Auctionator's bag items change, or while changed prices still give the same gain.
 local cachedEntries = {}
--- Not an item a profession needs some of: Auctionator would post those copies too.
+-- Not an item a plan keeps some of: Auctionator would post those copies too.
 local function auctionGain(info)
 	local kind, _, gain = Planner.BagTag(info.itemLink, false, false)
-	if kind ~= "ah" or Planner.SellingProfessionNeeds()[info.itemID] then return nil end
+	if kind ~= "ah" or Planner.KeptCounts()[info.itemID] then return nil end
 	return kind, gain
 end
 local function isSameEntries(view, rawItems)
@@ -858,7 +904,7 @@ end
 -- The bag stacks with a V (Planner.BagTag), gray ones too, one entry per item, a random-suffix copy its own: { key,
 -- itemID, link, quality, count, copper, isGear (green or better armor or weapon), slots = { { bag, slot } } (soulbound
 -- ones first) }, most gold first. count
--- leaves what a profession still needs: a stack that holds more than that has the V of its surplus. Read once per mark
+-- leaves what a plan still needs: a stack that holds more than that has the V of its surplus. Read once per mark
 -- version.
 local vendorCache = {}
 function Planner.VendorItems()
@@ -892,7 +938,7 @@ function Planner.VendorItems()
 	end
 	local result = {}
 	for _, item in pairs(byKey) do
-		if not item.isSuffix then item.count = math.min(item.count, (Planner.CountBagItems()[item.itemID] or 0) - (professionNeeds[item.itemID] or 0)) end
+		if not item.isSuffix then item.count = math.min(item.count, (Planner.CountBagItems()[item.itemID] or 0) - (keptCounts[item.itemID] or 0)) end
 		item.copper = item.count * item.price
 		if item.count > 0 and item.price > 0 then
 			table.sort(item.slots, function(first, second)
@@ -914,8 +960,8 @@ end
 -- The Bags view: every bag item with a tag, grouped by it: { groups = { { key ("ah", "vendor", "de", "use", "keep"),
 -- items, copper (the group's gold, when any; never for use and keep) } } }, only groups with items. Each item { key
 -- (unique: its group and item), itemID, link, quality, count, tag, bag, slot (a stack of it with this tag), whyText (set
--- when no stack shows why: the kept part of a stack a profession needs part of), copper (all its copies: AH after the
--- cut, vendor, disenchant), label, labelColor }; a random-suffix copy is its own item. A stack a profession needs part of
+-- when no stack shows why: the kept part of a stack a plan needs part of), copper (all its copies: AH after the
+-- cut, vendor, disenchant), label, labelColor }; a random-suffix copy is its own item. A stack a plan needs part of
 -- sells its surplus and keeps the rest. Read once per mark version; the same view while nothing shown changed.
 local bagsViewGroups = { "ah", "vendor", "de", "use", "keep" }
 local bagsViewGroupOf = { ah = "ah", noPrice = "ah", vendor = "vendor", de = "de", use = "use", keep = "keep" }
@@ -944,14 +990,14 @@ function Planner.BagsView()
 			end
 		end
 	end
-	-- A stack a profession needs part of: the need stays (KEEP), only the surplus sells. Collected first: no new key while
+	-- A stack a plan needs part of: the need stays (KEEP), only the surplus sells. Collected first: no new key while
 	-- the groups are walked.
-	local _, needNames = Planner.SellingProfessionNeeds()
+	local _, needNames = Planner.KeptCounts()
 	local splits = {}
 	for group, items in pairs(byGroup) do
 		if group ~= "keep" and group ~= "use" then
 			for itemKey, item in pairs(items) do
-				local need = not item.isSuffix and professionNeeds[item.itemID] or 0
+				local need = not item.isSuffix and keptCounts[item.itemID] or 0
 				if need > 0 then splits[#splits + 1] = { items = items, itemKey = itemKey, item = item, need = need } end
 			end
 		end
@@ -963,7 +1009,7 @@ function Planner.BagsView()
 		byGroup.keep = byGroup.keep or {}
 		local kept = byGroup.keep[split.itemKey] or { key = "keep:" .. split.itemKey, itemKey = split.itemKey, itemID = item.itemID, link = item.link, quality = item.quality, tag = "keep" }
 		kept.count = math.min(split.need, total)
-		kept.whyText = "Keep: " .. (needNames[item.itemID] or "a profession") .. " needs " .. split.need
+		kept.whyText = "Keep: " .. needNames[item.itemID] .. " needs " .. split.need
 		byGroup.keep[split.itemKey] = kept
 	end
 	local view, parts = { groups = {} }, {}

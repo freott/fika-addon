@@ -21,7 +21,7 @@ local overrideFooterHeight = 104
 -- The "To sell | Bags | Stats" switch at the top of the list.
 local switchHeight = 32
 -- The share bar: listed, to post, to vendor, to disenchant, and what stays in the bags.
-local shareColors = { listed = "gold", toPost = "text", toVendor = "sellVendor", toDisenchant = "sellDisenchant", keptCarry = "faint", keptProfession = "faint", kept = "faint" }
+local shareColors = { listed = "gold", toPost = "text", toVendor = "sellVendor", toDisenchant = "sellDisenchant", keptCarry = "faint", keptPlan = "faint", kept = "faint" }
 -- The right card's RESULTS tiles and auction blocks, and its PRICE chart.
 local resultTileHeight, maxStripBlocks = 58, 30
 local chartDays, chartHeight, chartLabelWidth = 15, 80, 60
@@ -239,7 +239,7 @@ local function showRowTooltip(frame, row)
 	if row.consumable then add(Planner.SellWhyText(row.consumable)) end
 	if row.planReason then add("Keep: " .. row.planReason) end
 	if row.carryKeep > 0 then add(row.carryKeep .. " stay in your bags: in your consumables") end
-	if row.professionKeep > 0 then add(row.professionKeep .. " stay in your bags for your Professions plan") end
+	if row.planKeep > 0 then add(row.planKeep .. (row.planKeep == 1 and " stays" or " stay") .. " in your bags for your " .. row.planName) end
 	if isLossAtAuction(row) then
 		for _, line in ipairs(Planner.SellingWorthLines(row.worth)) do add(line) end
 	elseif row.isUnderVendor and row.way == "ah" then
@@ -1325,7 +1325,7 @@ local function buildDetail(card, measures)
 	panel.shareBar = CreateFrame("Frame", nil, content)
 	panel.shareBar:SetHeight(10)
 	panel.shareParts = {}
-	for _, key in ipairs({ "listed", "toPost", "toVendor", "toDisenchant", "keptCarry", "keptProfession", "kept" }) do
+	for _, key in ipairs({ "listed", "toPost", "toVendor", "toDisenchant", "keptCarry", "keptPlan", "kept" }) do
 		panel.shareParts[key] = Style.Fill(panel.shareBar, "ARTWORK", shareColors[key], 1)
 	end
 	panel.legend = {}
@@ -1593,7 +1593,7 @@ local function buildDetail(card, measures)
 			hideShareBar()
 			local parts = { { "listed", row.ahCount, "listed" }, { "toPost", row.ahShare, "to post" }, { "toVendor", row.vendorCount, "to vendor" },
 				{ "toDisenchant", row.disenchantCount, "to disenchant" }, { "keptCarry", row.carryKeep, "kept, in your consumables" },
-				{ "keptProfession", row.professionKeep, "kept for Professions plan" }, { "kept", row.keepCount - row.carryKeep - row.professionKeep, "stay in bags" } }
+				{ "keptPlan", row.planKeep, "kept for " .. row.planName }, { "kept", row.keepCount - row.carryKeep - row.planKeep, "stay in bags" } }
 			local total = row.ahCount + row.ahShare + row.vendorCount + row.disenchantCount + row.keepCount
 			panel.shareBar:SetShown(total > 0)
 			panel.shareBar:ClearAllPoints()
@@ -1705,7 +1705,7 @@ local function buildDetail(card, measures)
 			end
 			y = y + 32 + 10
 			local taken = {}
-			if row.takenProfession > 0 then taken[#taken + 1] = "Takes " .. row.takenProfession .. " from your Professions plan" end
+			if row.takenPlan > 0 then taken[#taken + 1] = "Takes " .. row.takenPlan .. " from your " .. row.planName end
 			if row.takenCarry > 0 then taken[#taken + 1] = "Takes " .. row.takenCarry .. " from your consumables plan" end
 			if taken[1] then
 				panel.takenNote:SetText(table.concat(taken, "\n"))
@@ -2085,14 +2085,14 @@ end
 -- drop does. The zone takes the mouse only then, so everything under it stays clickable. A dropped item goes to AH
 -- (your own way, Planner.SetSellingWay) and is picked.
 ----------------------------------------------------------------------------------------------------
--- Why a drop does nothing: "Already in Selling", "Soulbound" or what keeps it ("Keep: in your gear plan", "Keep: Cooking
+-- Why a drop does nothing: "Already in Selling", "Soulbound" or what keeps it ("Keep: Gear plan needs 1", "Keep: Cooking
 -- needs 5"); nil when it goes.
 local function dropOffText(itemID)
 	if Planner.SellingHasRow(itemID) then return "Already in Selling" end
 	if Planner.SellingIsBound(itemID) then return "Soulbound" end
 	local reason = Planner.KeepReason(itemID)
 	if reason and not reason.isOwn then return "Keep: " .. reason.text end
-	local needs, needNames = Planner.SellingProfessionNeeds()
+	local needs, needNames = Planner.KeptCounts()
 	if (needs[itemID] or 0) >= (Planner.CountBagItems()[itemID] or 0) and needs[itemID] then return "Keep: " .. needNames[itemID] .. " needs " .. needs[itemID] end
 end
 

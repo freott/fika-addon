@@ -1657,16 +1657,22 @@ function Planner.ItemBagLocation(itemID, name)
 	end
 end
 
--- The bag and slot of an unlocked copy of an item, soulbound copies first (they can never be posted), for the
--- Disenchant button. Read once per bags version and item.
+-- The bag and slot of an unlocked copy of an item that no plan keeps (its tag), soulbound copies first (they can never be
+-- posted), for the Disenchant button. Read once per item until a tag can have changed.
 local slotByItem = {}
 function Planner.ItemBagSlot(itemID)
-	if slotByItem.bagsVersion ~= Planner.bagsVersion then slotByItem = { bagsVersion = Planner.bagsVersion } end
+	local markVersion = Planner.SellMarkVersion()
+	if slotByItem.bagsVersion ~= Planner.bagsVersion or slotByItem.markVersion ~= markVersion then
+		slotByItem = { bagsVersion = Planner.bagsVersion, markVersion = markVersion }
+	end
 	local found = slotByItem[itemID]
 	if found == nil then
 		found = false
 		for _, slot in ipairs(bagSlots({ [itemID] = true })) do
-			if not found or (slot.isBound and not found.isBound) then found = slot end
+			if (not found or (slot.isBound and not found.isBound))
+				and Planner.BagTag(slot.link, slot.isBound, false, slot.bag, slot.slot) ~= "keep" then
+				found = slot
+			end
 		end
 		slotByItem[itemID] = found
 	end

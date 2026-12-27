@@ -818,7 +818,7 @@ end
 -- nil. way: "ah", "vendor", "de" or "keep". At AH every copy that can be posted is the AH share; a soulbound one goes
 -- the rest way (to a vendor, or disenchanted). What the carry plan needs stays in the bags.
 -- source: { kind = "craft", "catch", "bag" (a bag item with a sell tag) or "consumable", consumable (its Consumables sell row), isPlanned,
--- professionNeed (what the logged-in character's Professions plans take, Planner.ProfessionNeeds) }.
+-- planNeed (how many the Professions and gear plans keep, Planner.KeptCounts), planName ("gear plan") }.
 local function rowState(itemID, bags, boundCount, source)
 	-- While a post or cancel waits, the row shows what it showed at the click: the bags, your auctions and the line
 	-- come in one by one, and the row changes once, when all are in (finishPending).
@@ -868,7 +868,7 @@ local function rowState(itemID, bags, boundCount, source)
 	local defaultWay, guessPrice, restWay, isUnpriced = ruleWay(itemID, copyName)
 	local isOverridden = isPostOverride and Planner.isAuctionHouseOpen
 	local ownWay = Planner.NeverSellIDs()[itemID] and "keep" or Planner.SellingOwnWay(itemID)
-	-- A set, the gear plan or an enchant keeps it, before your own way: the bags' tag says why. A consumable keeps every copy
+	-- A set, an enchant or the gear plan (random-suffix gear) keeps it, before your own way: the bags' tag says why. A consumable keeps every copy
 	-- below (planned).
 	local reason = Planner.KeepReason(itemID)
 	local planReason = reason and reason.kind == "keep" and not reason.isOwn and reason.text or nil
@@ -877,19 +877,19 @@ local function rowState(itemID, bags, boundCount, source)
 	if isAllBound and ownWay == "ah" then ownWay = nil end
 	if isAllBound and defaultWay == "ah" then defaultWay = restWay end
 	local way = planReason and "keep" or ownWay or defaultWay
-	-- A consumable of your level range stays, every copy; the Professions plan keeps its count, soulbound copies first:
+	-- A consumable of your level range stays, every copy; the Professions and gear plans keep their count, soulbound copies first:
 	-- they can be used, never posted.
 	local carryKeep = (way == "keep" or source.isPlanned) and bags or 0
-	local professionKeep = way == "keep" and 0 or math.min(bags - carryKeep, source.professionNeed or 0)
-	local free = bags - carryKeep - professionKeep
-	local freeBound = math.max(0, boundCount - carryKeep - professionKeep)
+	local planKeep = way == "keep" and 0 or math.min(bags - carryKeep, source.planNeed or 0)
+	local free = bags - carryKeep - planKeep
+	local freeBound = math.max(0, boundCount - carryKeep - planKeep)
 	local freeShare = way == "ah" and free - freeBound or 0
-	-- Every copy AH takes, also the ones the plans keep: a count above the free ones takes those, the Professions plan's first.
+	-- Every copy AH takes, also the ones the plans keep: a count above the free ones takes those, the counted plans' first.
 	local postable = way == "ah" and math.max(0, bags - boundCount) or 0
 	local takenCount = not isOverridden and math.max(0, math.min(postable, ownCounts[itemID] or 0) - freeShare) or 0
-	local takenProfession = math.min(takenCount, professionKeep)
-	local takenCarry = takenCount - takenProfession
-	carryKeep, professionKeep, free = carryKeep - takenCarry, professionKeep - takenProfession, free + takenCount
+	local takenPlan = math.min(takenCount, planKeep)
+	local takenCarry = takenCount - takenPlan
+	carryKeep, planKeep, free = carryKeep - takenCarry, planKeep - takenPlan, free + takenCount
 	local ahShare = freeShare + takenCount
 	-- The rest is disenchanted when that is the way (or AH's rest way); a soulbound copy only on a character that can
 	-- disenchant it (Planner.CanDisenchant), else it goes to a vendor.
@@ -906,9 +906,9 @@ local function rowState(itemID, bags, boundCount, source)
 	local isCommodity = isCommodityItem(itemID)
 	local row = { itemID = itemID, copyName = copyName, bags = bags, boundCount = boundCount, ahCount = ahCount, ownLowest = ownLowest, isCommodity = isCommodity, check = check,
 		isOverridden = isOverridden, canVendor = canVendor, vendorCount = vendorCount, keepCount = keepCount, ahShare = ahShare,
-		freeShare = freeShare, postable = postable, takenCarry = takenCarry, takenProfession = takenProfession,
+		freeShare = freeShare, postable = postable, takenCarry = takenCarry, takenPlan = takenPlan,
 		disenchantCount = disenchantCount, disenchantWorth = disenchantWorth, isDisenchantable = disenchantBand ~= nil, restWay = restWay,
-		carryKeep = way == "keep" and 0 or carryKeep, professionKeep = professionKeep, source = source.kind, consumable = source.consumable,
+		carryKeep = way == "keep" and 0 or carryKeep, planKeep = planKeep, planName = source.planName, source = source.kind, consumable = source.consumable,
 		way = way, defaultWay = defaultWay, isOwnWay = ownWay ~= nil and not planReason, planReason = planReason, isAllBound = isAllBound, perPost = perPostOf(itemID), endsAt = endsAt, auctions = auctions,
 		firstValue = not copyName and data.firstValues[itemID] or nil }
 	row.isSearched = ahShare > 0 or ahCount > 0
@@ -920,7 +920,7 @@ local function rowState(itemID, bags, boundCount, source)
 	elseif not row.isSearched then
 		if disenchantCount > 0 then row.kind = "disenchant"
 		elseif vendorCount > 0 then row.kind = "vendor"
-		elseif carryKeep + professionKeep > 0 then row.kind = "kept" end
+		elseif carryKeep + planKeep > 0 then row.kind = "kept" end
 	elseif check then
 		local firstOwn
 		for index, listing in ipairs(check.listings) do
@@ -1037,11 +1037,12 @@ function Planner.SellingProfessionNeeds()
 end
 
 -- What rowState needs to know of an item: where it comes from, its consumables row, whether your consumables keep it,
--- and what the Professions plans need of it.
+-- and what the Professions and gear plans keep of it.
 local function sourceOf(itemID, kind)
 	local consumableSells, planned = consumableState()
+	local planNeed, professionNeed = Planner.KeptCounts()[itemID], Planner.SellingProfessionNeeds()[itemID]
 	return { kind = kind or trackedItems()[itemID] or "consumable", consumable = consumableSells[itemID], isPlanned = planned[itemID] == true,
-		professionNeed = Planner.SellingProfessionNeeds()[itemID] }
+		planNeed = planNeed, planName = not professionNeed and "gear plan" or planNeed == professionNeed and "Professions plan" or "Professions and gear plans" }
 end
 
 -- What a row is worth: its copies to post at their price, else what it has at AH, else its disenchant.

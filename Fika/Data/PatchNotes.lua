@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.294.3", date = "2026-12-27", entries = {
+		{ title = "Spare gear unlocked", author = "Fredrik", text = "Your bags lock only the one copy your gear plan needs, so spare crafts are for sale.", addons = { "Fika Planner" } },
+	} },
 	{ version = "3.294.2", date = "2026-12-27", entries = {
 		{ title = "Daily settings backup", author = "Fredrik", text = "The update script now keeps a copy of your Fika settings for 14 days, in the FikaBackups folder.", addons = { "Fika Planner" } },
 	} },
@@ -90,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.277.0", date = "2026-12-26", entries = {
 		{ title = "Quick Buy buttons", author = "Viktor", text = "Quick Buy now opens from a button in the mini planner at AH and from Tools, not only with /fp buy.", addons = { "Fika Planner" } },
-	} },
-	{ version = "3.276.0", date = "2026-12-25", entries = {
-		{ title = "Warcraft Logs link", author = "Fredrik", text = "The copied Warcraft Logs link works again, and the General settings page lets you pick which raid it opens on.", addons = { "Fika Planner" } },
 	} },
 }
