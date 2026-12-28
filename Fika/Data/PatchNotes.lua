@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.304.3", entries = {
+		{ title = "Priest consumables from 1", author = "Fredrik", text = "The Consumables tab now has level 1 to 9 and 10 to 19 lists for priests, instead of starting at 20.", time = 1798419807, addons = { "Planner" } },
+	} },
 	{ version = "3.304.2", entries = {
 		{ title = "Real suffix stats", author = "Fredrik", text = "The tooltip of AH gear like Feral Cloak of the Tiger shows its real stats and compares them with what you wear.", time = 1798417808, addons = { "Planner" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	{ version = "3.289.0", entries = {
 		{ title = "Keep per character", author = "Fredrik", text = "Keep marks are now per character; marks you already have stay on every character until you Alt-click them there.", time = 1798379477, addons = { "Planner" } },
 		{ title = "Character menu in mini", author = "Fredrik", text = "The mini planner has a character menu, and Open Alchemy in the cooldown pop-up shows the craft that is ready for the character you play.", time = 1798379544, addons = { "Planner" } },
-	} },
-	{ version = "3.288.1", entries = {
-		{ title = "Bolts crafted ahead", author = "Fredrik", text = "Crafting your bolts ahead no longer makes the path look more expensive.", time = 1798378988, addons = { "Planner" } },
 	} },
 }
