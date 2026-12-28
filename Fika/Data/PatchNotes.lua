@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.314.0", entries = {
+		{ title = "Biome items in raids", author = "Fredrik", text = "Fika HUD: when you enter a raid and after every boss kill, a window shows the biome items in your bags for the bosses you can pull next, and what you still miss.", time = 1798466869, addons = { "HUD" } },
+	} },
 	{ version = "3.313.0", entries = {
 		{ title = "Snapping and stacked notices", author = "Fredrik", text = "Fika HUD and Fika Planner: parts snap to each other in edit mode, Settings keeps it open, Group buffs looks like Your buffs, and notices stack instead of covering each other.", time = 1798465698, addons = { "Planner", "HUD" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.299.0", entries = {
 		{ title = "Times in What's new", author = "Fredrik", text = "Every change in What's new says how long ago it came, like 12 min ago. The gold dots and frames for unread versions are gone.", time = 1798395342, addons = { "Fika" } },
-	} },
-	{ version = "3.298.0", entries = {
-		{ title = "Fika mug button", author = "Fredrik", text = "Restart the game after this update. The mug in the title bar opens the Fika window on What's new, where the versions you have not read have a gold frame.", time = 1798394116, addons = { "Fika" } },
 	} },
 }

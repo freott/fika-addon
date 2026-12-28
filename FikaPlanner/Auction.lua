@@ -262,6 +262,9 @@ function Planner.SearchItemAtAuction(itemID, name)
 	return true
 end
 
+-- For the items on Fika HUD's pages.
+Fika.SearchItemAtAuction = Planner.SearchItemAtAuction
+
 -- For an item frame with no right-click of its own. getItemID(frame): the item it shows now, as frames are reused;
 -- without it the frame's own itemID.
 local function searchOwnItem(self, button)

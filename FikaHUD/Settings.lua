@@ -1,5 +1,5 @@
--- The addon's pages: Your buffs (the buff reminder), Group buffs (combat reminders), Consumable bar and Pet status. They are
--- pages in the Fika window, built at their first show.
+-- The addon's pages: Your buffs (the buff reminder), Group buffs (combat reminders), Biome items (BiomeItemsPage.lua),
+-- Consumable bar and Pet status. They are pages in the Fika window, built at their first show.
 local _, hud = ...
 local Style = Fika.Style
 
@@ -372,7 +372,7 @@ local barPage = Style.SettingsPage("Consumable bar", function(page)
     end
 end)
 
-local pages = { reminderPage, combatReminderPage, barPage }
+local pages = { reminderPage, combatReminderPage, hud.biomeItemsPage, barPage }
 -- Only for the classes with a pet that fights.
 if hud.HasPetStatus() then pages[#pages + 1] = petPage end
 for _, page in ipairs(pages) do Fika.RegisterPage("FikaHUD", page.name, page) end

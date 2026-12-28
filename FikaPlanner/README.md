@@ -2,7 +2,7 @@ Last checked: 2026-12-24
 
 # Fika Planner
 
-An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the reminders for your buffs and your group's and the consumable bar; Fika QoL holds small changes to the game's own UI; Fika Addon Tweaks holds small changes to other addons; Fika Media holds sounds; Fika holds What's new and what they share, and turns each of them on or off.
+An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the reminders for your buffs and your group's, biome items in raids and the consumable bar; Fika QoL holds small changes to the game's own UI; Fika Addon Tweaks holds small changes to other addons; Fika Media holds sounds; Fika holds What's new and what they share, and turns each of them on or off.
 
 Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Cooking and First Aid (1 to 300), and Fishing. Gear plans: Enhancement Shaman, Affliction Warlock, Arcane Mage, Beast Mastery Hunter, Fury Warrior, Subtlety Rogue, Shadow Priest, Feral Druid, Retribution Paladin. Consumables: Shaman, Rogue, Druid, Priest, Warlock, Mage, Hunter, Warrior, Paladin. Talents: every class but Rogue. Other professions show "No path yet", other classes an empty plan.
 
@@ -69,9 +69,9 @@ The character picker left of the tabs plans for another of your characters or a 
 
 "Scale" in the title bar sets the window size. Settings: the menu button at the top left.
 
-## Fika HUD: your buffs, group buffs and consumable bar
+## Fika HUD: your buffs, group buffs, biome items and consumable bar
 
-Icons above your action bars for buffs you are missing and carry an item for, also in a fight. Click one to use it. In a fight, icons for the buffs and debuffs your group should keep up (pick them first). Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: the Fika window (`/fika`). [How it works](../spec/fika-hud.md)
+Icons above your action bars for buffs you are missing and carry an item for, also in a fight. Click one to use it. In a fight, icons for the buffs and debuffs your group should keep up (pick them first). In a raid, a window with the items in your bags that are better on the next bosses, and what you still miss. Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: the Fika window (`/fika`). [How it works](../spec/fika-hud.md)
 
 ## Fika QoL
 

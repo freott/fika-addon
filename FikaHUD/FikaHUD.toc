@@ -2,12 +2,13 @@
 ## Title: Fika HUD
 ## Group: Fika
 ## IconTexture: Interface\AddOns\Fika\media\icon
-## Notes: Your missing buffs to click, what your group should keep up, a consumable bar and a pet status bar.
-## Version: 1.46.0
+## Notes: Your missing buffs to click, what your group should keep up, your biome items in raids, a consumable bar and a pet status bar.
+## Version: 1.47.0
 ## Dependencies: Fika
 ## SavedVariables: FikaHUDDB
 
 Data\Reminder.lua
+Data\BiomeItems.lua
 Reminder.lua
 MovableRow.lua
 ReminderBar.lua
@@ -17,4 +18,7 @@ PetStatus.lua
 CombatReminder.lua
 GroupBuffOutOfCombat.lua
 ConsumableBar.lua
+BiomeItems.lua
+BiomeReminder.lua
+BiomeItemsPage.lua
 Settings.lua

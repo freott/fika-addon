@@ -53,7 +53,7 @@ local kindSettings = { food = "isReminderFoodOn", elixir = "isReminderBuffsOn", 
 local defaults = { isReminderShown = true, isReminderFoodOn = true, isReminderBuffsOn = true,
     isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true,
     isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetStatusOn = true,
-    isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false, isReminderInCombat = true }
+    isReminderAmmoOn = true, isConsumableBarShown = true, isBiomeReminderShown = true, isCombatReminderShown = false, isReminderInCombat = true }
 local movedKeys = { "isReminderShown", "reminderWhere", "isReminderFoodOn", "isReminderBuffsOn", "isReminderStonesOn",
     "isReminderExpiringOn", "reminderPosition", "reminderSnoozes" }
 
@@ -102,12 +102,12 @@ function hud.LoadReminderSettings()
     end
 end
 
--- The settings of Your buffs and Group buffs, per character. A character that never changed one has the value every
+-- The settings of Your buffs, Group buffs and Biome items, per character. A character that never changed one has the value every
 -- character shared before.
 local groupBuffKeys = { isCombatReminderShown = true, combatReminderPlaces = true, combatReminderWarningSeconds = true,
     combatReminderDelaySeconds = true, combatReminderPosition = true, combatReminderSize = true }
 local characterKeys = { isReminderShown = true, reminderPlaces = true, reminderWarningSeconds = true, isReminderInCombat = true, reminderPosition = true,
-    reminderSnoozeMinutes = true, reminderSnoozes = true }
+    reminderSnoozeMinutes = true, reminderSnoozes = true, isBiomeReminderShown = true, biomeReminderPosition = true, biomeReminderHiddenMap = true }
 for key in pairs(groupBuffKeys) do characterKeys[key] = true end
 
 local function ownReminderSettings()
@@ -118,7 +118,9 @@ end
 
 function hud.SetReminderSetting(key, value)
     ownReminderSettings()[key] = value
-    if groupBuffKeys[key] then hud.ApplyCombatReminders() else hud.RequestReminderRefresh() end
+    if groupBuffKeys[key] then hud.ApplyCombatReminders()
+    elseif key == "isBiomeReminderShown" then hud.ApplyBiomeReminder()
+    elseif key ~= "biomeReminderPosition" and key ~= "biomeReminderHiddenMap" then hud.RequestReminderRefresh() end
 end
 
 -- One place's value in a setting that has one per place (reminderPlaces, reminderWarningSeconds and Group buffs' own two).
