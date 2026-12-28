@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.307.2", entries = {
+		{ title = "Crusader for rogue off hand", author = "Fredrik", text = "Fika Planner: the Gear tab now puts Crusader first for a rogue's off hand; it does the same damage as 15 Agility and is cheaper.", time = 1798458734, addons = { "Planner" } },
+	} },
 	{ version = "3.307.1", entries = {
 		{ title = "Caster weapon scores", author = "Fredrik", text = "Gear upgrades now rank caster weapons from AH by their real spell power.", time = 1798457821, addons = { "Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.294.0", entries = {
 		{ title = "New addon: Fika QoL", author = "Fredrik", text = "Restart the game after this update. Fika QoL hides the Raid Manager and the unspent talent points bubble, each with its own check box in the Fika window.", time = 1798388744, addons = { "QoL", "Fika" } },
-	} },
-	{ version = "3.293.1", entries = {
-		{ title = "Craft from druid forms", author = "Fredrik", text = "Druids: one click on Craft leaves your form and starts crafting.", time = 1798385432, addons = { "Planner" } },
 	} },
 }
