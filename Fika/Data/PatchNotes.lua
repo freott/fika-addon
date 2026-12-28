@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.305.2", entries = {
+		{ title = "Updater log keeps errors", author = "Fredrik", text = "The update watcher keeps a log with times, so we can see why it stopped.", time = 1798454701, addons = { "Planner" } },
+	} },
 	{ version = "3.305.1", entries = {
 		{ title = "Consumables right-click search", author = "Fredrik", text = "Right-click an item in the Consumables tab to search it at AH, and click a count to mark the whole number.", time = 1798454470, addons = { "Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.291.0", entries = {
 		{ title = "Craft on beside Train", author = "Fredrik", text = "When it is time to train you can now craft on with a gray button beside Train, up to one skill below your max.", time = 1798381744, addons = { "Planner" } },
-	} },
-	{ version = "3.290.1", entries = {
-		{ title = "Clearer shopping counts", author = "Fredrik", text = "The shopping list shows what you have and need in white under every name, and at AH the Buy button shows how many it buys.", time = 1798381454, addons = { "Planner" } },
 	} },
 }

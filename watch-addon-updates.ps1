@@ -132,8 +132,10 @@ function Install-Update {
 	# With linked folders update-addon.ps1 only makes the daily backup of the saved data, and git updates the addons.
 	$backupOnly = if ($checkout) { " -BackupOnly" } else { "" }
 	# A child process: update-addon.ps1 ends with exit, and its errors must not stop the watcher.
-	$update = Start-Process powershell.exe -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $logFile -RedirectStandardError "$logFile.errors" `
+	# Start-Process overwrites its output files, so they go to their own files and are added to the log after.
+	$update = Start-Process powershell.exe -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput "$logFile.update" -RedirectStandardError "$logFile.update-errors" `
 		-ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$updateScript`" -AddOnsPath `"$AddOnsPath`"$backupOnly"
+	Get-Content "$logFile.update", "$logFile.update-errors" -ErrorAction SilentlyContinue | Add-Content $logFile
 	if ($checkout -and $update.ExitCode -gt 0) { Add-Content $logFile "$(Get-Date) Not pulled: the backup of the saved data failed." }
 	elseif ($checkout) { Update-LinkedCheckout $checkout }
 	$after = @{}
@@ -154,8 +156,11 @@ function Install-Update {
 	Show-Popup "Fika Planner $newVersion" (@($action) + $shownNotes)
 }
 
+# The log now only grows, so keep its last 500 lines.
+if ((Test-Path $logFile) -and @(Get-Content $logFile).Count -gt 1000) { Set-Content $logFile (Get-Content $logFile -Tail 500) }
+Add-Content $logFile "$(Get-Date) Watcher started."
 # Catches a release that came out while the PC was off.
-try { Install-Update } catch { Add-Content $logFile $_ }
+try { Install-Update } catch { Add-Content $logFile "$(Get-Date) $_" }
 
 Add-Type -AssemblyName System.Net.Http
 $client = New-Object System.Net.Http.HttpClient
@@ -173,12 +178,12 @@ while ($true) {
 			$ntfyEvent = $readLine.Result | ConvertFrom-Json
 			$since = $ntfyEvent.time
 			if ($ntfyEvent.event -eq "message") {
-				try { Install-Update } catch { Add-Content $logFile $_ }
+				try { Install-Update } catch { Add-Content $logFile "$(Get-Date) $_" }
 			}
 		}
 		$reader.Dispose()
 	} catch {
-		Add-Content $logFile $_
+		Add-Content $logFile "$(Get-Date) $_"
 	}
 	Start-Sleep -Seconds 30
 }
