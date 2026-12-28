@@ -35,16 +35,6 @@ local statLabels = {
 	{ "ITEM_MOD_SHADOW_RESISTANCE_SHORT", "Shadow resistance" }, { "ITEM_MOD_NATURE_RESISTANCE_SHORT", "Nature resistance" },
 	{ "ITEM_MOD_ARCANE_RESISTANCE_SHORT", "Arcane resistance" },
 }
-local function statsText(stats)
-	if not stats then return nil end
-	local parts = {}
-	if stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT then parts[1] = string.format("%.1f DPS", stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT) end
-	for _, stat in ipairs(statLabels) do
-		local amount = stats[stat[1]]
-		if amount then parts[#parts + 1] = "+" .. amount .. " " .. stat[2] end
-	end
-	return #parts > 0 and table.concat(parts, " · ") or "No stats"
-end
 -- The empty state's ghost tiles: a ring, its padding and the space to the text.
 local tileRingSize, tilePadding, tileTextGap = 44, 6, 8
 -- A weapon slot says what the piece is: "Two-Hand" when the chosen piece (itemID) is a two-handed weapon.
@@ -87,63 +77,11 @@ local function optionName(option)
 	return name or option.entry.name, quality
 end
 
--- "+3 or +4", "+5 to +7" or "+3": the amounts a suffix pick can have.
-local function amountRangeText(amounts)
-	return #amounts == 0 and "" or #amounts == 1 and ("+" .. amounts[1])
-		or #amounts == 2 and ("+" .. amounts[1] .. " or +" .. amounts[2]) or ("+" .. amounts[1] .. " to +" .. amounts[#amounts])
-end
-
--- "Level 9 · +2 spell damage · +3 Spirit", "Level 6 to 9 · +3 or +4 Shadow damage",
--- "Level 35 to 39 · +12 or +13 Intellect, +7 Spirit, +6 or +7 spell power", or "No stats".
-local function optionDetail(option, band)
-	local stats, requiredLevel
-	if option.kind == "any" then
-		local suffix = option.suffix
-		local levelText = suffix.minLevel == band.maxLevel and ("Level " .. suffix.minLevel) or ("Level " .. suffix.minLevel .. " to " .. band.maxLevel)
-		local names = {}
-		for _, stat in ipairs(statLabels) do
-			if suffix.stats[stat[1]] then names[#names + 1] = stat end
-		end
-		-- A suffix with stats of different sizes ("of the Elder") shows each stat with its own amounts.
-		if ((Planner.suffixAmounts or {})[suffix.name] or {}).stats then
-			local parts = {}
-			for _, stat in ipairs(names) do
-				local amountText = amountRangeText(Planner.SuffixAmountRange(suffix, option.entry.slot, suffix.minLevel, band.maxLevel, stat[1]))
-				if amountText ~= "" then parts[#parts + 1] = amountText .. " " .. stat[2] end
-			end
-			return levelText .. (#parts > 0 and (" · " .. table.concat(parts, ", ")) or "")
-		end
-		local amountText = amountRangeText(Planner.SuffixAmountRange(suffix, option.entry.slot, suffix.minLevel, band.maxLevel))
-		local labels = {}
-		for _, stat in ipairs(names) do labels[#labels + 1] = stat[2] end
-		return levelText .. (amountText ~= "" and (" · " .. amountText .. " " .. table.concat(labels, " and ")) or "")
-	elseif option.kind == "listing" then
-		stats, requiredLevel = option.stats, option.requiredLevel
-	else
-		local _, link, _, _, level = C_Item.GetItemInfo(option.link or option.itemID)
-		requiredLevel = level
-		stats = option.stats or (link and C_Item.GetItemStats(link))
-	end
-	local parts = {}
-	if requiredLevel and requiredLevel > 1 then parts[1] = "Level " .. requiredLevel end
-	parts[#parts + 1] = statsText(stats)
-	return table.concat(parts, " · ")
-end
-
 -- The game's tooltip of an option, and for a random-suffix one what counts. slotItem: the plan's piece of the slot.
 local function showOptionTooltip(owner, option, slotItem, anchor)
 	GameTooltip:SetOwner(owner, anchor or "ANCHOR_LEFT")
-	if option.link then
-		GameTooltip:SetHyperlink(option.link)
-	elseif option.itemKey and GameTooltip.SetItemKey then
-		GameTooltip:SetItemKey(option.itemKey.itemID, option.itemKey.itemLevel, option.itemKey.itemSuffix)
-	else
-		GameTooltip:SetItemByID(option.itemID)
-	end
+	Planner.SetPieceTooltip(option)
 	if option.kind == "any" or option.kind == "listing" then
-		-- The game's tooltip of an AH group has no suffix stats; the planner's amounts stand in.
-		local rows = option.kind == "listing" and { { statsText(option.stats), nil, "green" } } or {}
-		Style.AddTooltipBlock(rows)
 		local anyText = Planner.IsSuffixPick(slotItem) and slotItem.suffix.name == option.suffix.name and anyName(slotItem) or ("Any piece " .. option.suffix.phrase)
 		-- A weapon's own type and damage matter, so a weapon listing has no such line.
 		if not (option.kind == "listing" and slotItem.slot == "MainHand") then
@@ -699,15 +637,7 @@ local function buildTimeline(parent, handlers)
 		end)
 		block:HookScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			if self.link then
-				GameTooltip:SetHyperlink(self.link)
-			elseif self.itemKey and GameTooltip.SetItemKey then
-				-- A listing: the game's tooltip of an AH group has no suffix stats; the planner's amounts stand in.
-				GameTooltip:SetItemKey(self.itemKey.itemID, self.itemKey.itemLevel, self.itemKey.itemSuffix)
-				Style.AddTooltipBlock({ { statsText(self.stats), nil, "green" } })
-			else
-				GameTooltip:SetItemByID(self.itemID)
-			end
+			Planner.SetPieceTooltip(self)
 			Style.AddTooltipBlock({ { self.finish > self.start and ("Level " .. self.start .. " to " .. self.finish) or ("Level " .. self.start), nil, "textDim" } })
 		end)
 		block:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -784,7 +714,7 @@ local function buildTimeline(parent, handlers)
 					blockCount = blockCount + 1
 					local block = blockAt(blockCount)
 					block.rowKey, block.entryKey, block.itemID, block.link = row.key, piece.entry.key, piece.entry.item.itemID, piece.entry.link
-					block.itemKey, block.stats = piece.entry.item.itemKey, piece.entry.item.stats
+					block.itemKey = piece.entry.item.itemKey
 					block.start, block.finish = piece.start, piece.finish
 					block:Show()
 					block:ClearAllPoints()
@@ -1699,7 +1629,7 @@ function Planner.BuildGearTab(panel)
 		end)
 		button:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			if self.piece.link then GameTooltip:SetHyperlink(self.piece.link) else GameTooltip:SetItemByID(self.piece.itemID) end
+			Planner.SetPieceTooltip(self.piece)
 			local stateText = self.piece.state == "done" and "Has it" or self.piece.state == "off" and "Skipped" or nil
 			if stateText then Style.AddTooltipBlock({ { stateText, nil, self.piece.state == "done" and "green" or "textDim" } }) end
 			GameTooltip:Show()

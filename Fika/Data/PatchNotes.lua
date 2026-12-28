@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.304.2", entries = {
+		{ title = "Real suffix stats", author = "Fredrik", text = "The tooltip of AH gear like Feral Cloak of the Tiger shows its real stats and compares them with what you wear.", time = 1798417808, addons = { "Planner" } },
+	} },
 	{ version = "3.304.1", entries = {
 		{ title = "Enhancement BiS list", author = "Fredrik", text = "The Enhancement BiS list no longer names a cloak and belt that lose DPS.", time = 1798414259, addons = { "Planner" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.288.1", entries = {
 		{ title = "Bolts crafted ahead", author = "Fredrik", text = "Crafting your bolts ahead no longer makes the path look more expensive.", time = 1798378988, addons = { "Planner" } },
-	} },
-	{ version = "3.288.0", entries = {
-		{ title = "Log checks hide", author = "Fredrik", text = "The green checks on copied Warcraft Logs links go 10 minutes after you close the group window or copy a link, and come back when you open it again.", time = 1798378590, addons = { "Planner" } },
 	} },
 }

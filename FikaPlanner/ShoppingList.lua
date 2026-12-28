@@ -1098,9 +1098,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 			Style.AddTooltipBlock({ { shoppingRow.priceText, nil, "gold" }, { source.npc .. ", " .. source.where, nil, "textDim" } })
 			return
 		end
-		GameTooltip:SetItemByID(shoppingRow.itemID)
-		-- The item's own tooltip has no suffix, and at AH the row's name can be cut before it.
-		if shoppingRow.itemKey and shoppingRow.shownName then Style.AddTooltipBlock({ { shoppingRow.shownName, nil, "textDim" } }) end
+		Planner.SetPieceTooltip(shoppingRow)
 		-- The tile shows have and need, so the need gets lines only where it splits: Gear enchants ("Minor Speed 1"),
 		-- then the rest.
 		local lines, enchantNeed = {}, 0
@@ -1243,7 +1241,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		chip.count:SetPoint("LEFT", chip.icon, "RIGHT", 5, 0)
 		chip:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetItemByID(self.itemID)
+			Planner.SetPieceTooltip(self)
 			Style.ShowTooltip()
 		end)
 		chip:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1259,7 +1257,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		local x, line = 20 + math.ceil(strip.label:GetStringWidth()) + 12, 0
 		for index, shoppingRow in ipairs(rows) do
 			local chip = boughtChip(strip, index)
-			chip.itemID = shoppingRow.itemID
+			chip.itemID, chip.itemKey = shoppingRow.itemID, shoppingRow.itemKey
 			chip.icon:SetTexture(shoppingRow.icon or C_Item.GetItemIconByID(shoppingRow.itemID) or 134400)
 			chip.count:SetText(shoppingRow.inMail > 0 and shoppingRow.inMail or shoppingRow.need)
 			local chipWidth = 2 + 20 + 5 + math.ceil(chip.count:GetStringWidth()) + 8

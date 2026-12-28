@@ -580,6 +580,24 @@ function Planner.SuffixStats(suffixID, itemID)
 	return base and suffixStats(Planner.randomSuffixes[suffixID], base.requiredLevel, slotOf(itemID), itemID)
 end
 
+-- The link of an AH listing with a random suffix: the suffix's bonus id makes the game show the piece's own stats.
+local function listingLink(itemKey)
+	local bonusID = Planner.randomSuffixes[itemKey.itemSuffix].bonusID
+	for _, variant in ipairs(Planner.suffixVariants) do
+		if variant.itemIDs:find("," .. itemKey.itemID .. ",", 1, true) then
+			bonusID = variant.bonusIDs:match("," .. itemKey.itemSuffix .. ":(%d+)") or bonusID
+		end
+	end
+	return "item:" .. itemKey.itemID .. "::::::::::::1:" .. bonusID
+end
+
+-- The game's tooltip of a piece ({ itemID, link, itemKey }) on GameTooltip. link: your own copy's. itemKey: only an AH
+-- listing with a random suffix has one.
+function Planner.SetPieceTooltip(piece)
+	local link = piece.link or piece.itemKey and listingLink(piece.itemKey)
+	if link then GameTooltip:SetHyperlink(link) else GameTooltip:SetItemByID(piece.itemID) end
+end
+
 local function listingOption(itemKey, price, slot, band, weights, classFile)
 	local suffix = Planner.randomSuffixes[itemKey.itemSuffix]
 	if not suffix or slotOf(itemKey.itemID) ~= slot then return nil end
@@ -2004,7 +2022,7 @@ function Planner.GearEnchantRows(range, ownership, choices, skips)
 			local key = Planner.GearPickKey(item.blockLevel, item)
 			local isWorn = slot.isDone and slot.place == "equipped"
 			local state = isWorn and ownership.wornEnchants[item.slot] == option.enchantID and "done" or skips[key] and "off" or "on"
-			row.pieces[#row.pieces + 1] = { key = key, itemID = piece.itemID, link = piece.link, rowKey = item.rowKey, state = state }
+			row.pieces[#row.pieces + 1] = { key = key, itemID = piece.itemID, link = piece.link, itemKey = piece.itemKey, rowKey = item.rowKey, state = state }
 			if state == "on" then row.count = row.count + 1 end
 		end
 	end
