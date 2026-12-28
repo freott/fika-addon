@@ -1,4 +1,4 @@
--- The planner's General page: window scale, the minimap button, the tooltip text size and lines, the ready notice and when the planner
+-- The planner's General page: the minimap button, the tooltip text size and lines, the ready notice and when the planner
 -- opens by itself. A page in the Fika window. Bound to
 -- FikaPlannerDB.settings.
 
@@ -32,10 +32,7 @@ local function buildGeneralPage(page)
 		return row
 	end
 
-	local window = Style.SettingsSection(content, "Window")
-	local scale
-	scale = window:Add(Style.SliderRow(content, "Window scale", 0.6, 1.25, 0.05, function(value) return math.floor(value * 100 + 0.5) .. "%" end,
-		function(value) save("windowScale", math.floor(value * 20 + 0.5) / 20, function(newScale) Planner.ApplyWindowScale(newScale, scale.slider) end) end))
+	local window = Style.SettingsSection(content, "Minimap")
 	checkRow(window, "isMinimapButtonHidden", "Hide the minimap button", "/fp still opens the planner.", Planner.SetMinimapButtonHidden)
 
 	local opens = Style.SettingsSection(content, nil, 2)
@@ -71,7 +68,6 @@ local function buildGeneralPage(page)
 	local sections = { window, opens, tooltips, warcraftLogs }
 	page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
 	function page:Render()
-		scale:SetValue(settings.windowScale)
 		textSize:SetValue(settings.tooltipTextSize)
 		for index, zoneID in ipairs(warcraftLogsZones) do
 			if zoneID == settings.warcraftLogsZone then zone.segment:Select(index) end

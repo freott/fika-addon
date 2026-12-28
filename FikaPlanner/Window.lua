@@ -517,19 +517,25 @@ local function knobOffset(slider, scale)
 	return slider:GetLeft() - mainFrame:GetLeft() + knobWidth / 2 + fraction * (slider:GetWidth() - knobWidth), centerY - mainFrame:GetTop()
 end
 
--- "Scale" in the title bar: the same setting as the game's Settings page. Each step applies at once, and the window
+-- "Scale" in the title bar: on every page. Each step applies at once, and the window
 -- grows or shrinks around the knob, so the knob stays under the mouse.
-local function createScaleControl(rightAnchor)
-	local valueText = Style.Text(content, Style.size.caption, "textDim")
+-- It is on the window itself, so every Fika page has it: left of the Tools button, or of the close button on a page
+-- without the planner's buttons (PlaceBeside).
+local function createScaleControl()
+	local valueText = Style.Text(mainFrame, Style.size.caption, "textDim")
 	valueText:SetWidth(40)
 	valueText:SetJustifyH("RIGHT")
-	valueText:SetPoint("RIGHT", rightAnchor, "LEFT", -12, 0)
-	local slider = Style.Slider(content)
+	local slider = Style.Slider(mainFrame)
+	function slider:PlaceBeside(button)
+		valueText:ClearAllPoints()
+		valueText:SetPoint("RIGHT", button, "LEFT", -12, 0)
+	end
+	slider:PlaceBeside(mainFrame.closeButton)
 	slider:SetWidth(96)
 	slider:SetPoint("RIGHT", valueText, "LEFT", -10, 0)
 	slider:SetMinMaxValues(minScale, maxScale)
 	slider:SetValueStep(0.05)
-	local label = Style.Text(content, Style.size.caption, "textDim")
+	local label = Style.Text(mainFrame, Style.size.caption, "textDim")
 	label:SetText("Scale")
 	label:SetPoint("RIGHT", slider, "LEFT", -10, 0)
 	slider.label = label
@@ -542,6 +548,8 @@ local function createScaleControl(rightAnchor)
 		if scale == FikaPlannerDB.settings.windowScale then return end
 		FikaPlannerDB.settings.windowScale = scale
 		animateScale(scale, knobOffset(self, scale))
+		-- The mini can be open beside another Fika page.
+		if ForeverPlannerMini then ForeverPlannerMini:SetScale(scale * Style.PixelScale()) end
 		Planner.RescaleNotices()
 	end)
 	slider:SetScript("OnMouseWheel", function(self, delta) self:SetValue(FikaPlannerDB.settings.windowScale + delta * 0.05) end)
@@ -793,7 +801,7 @@ local function createMainFrame()
 	end)
 	toolsButton:SetPoint("RIGHT", settingsButton, "LEFT", -4, 0)
 	Style.SetTooltip(toolsButton, function() return "Tools" end)
-	scaleSlider = createScaleControl(toolsButton)
+	scaleSlider = createScaleControl()
 
 	createHeader()
 	local function createTabSegment(order)
@@ -823,7 +831,9 @@ local function createMainFrame()
 		mainFrame:Raise()
 	end)
 	-- The planner comes into view: the window opens on it, or it takes the place of another Fika page.
+	content:SetScript("OnHide", function() scaleSlider:PlaceBeside(mainFrame.closeButton) end)
 	content:SetScript("OnShow", function()
+		scaleSlider:PlaceBeside(toolsButton)
 		Planner.windowOpenCount = Planner.windowOpenCount + 1
 		Planner.HideMini()
 		Planner.RefreshWindow()
@@ -1024,16 +1034,6 @@ function Planner.CloseWith(source)
 		if Planner.IsWindowShown() then mainFrame:Hide() end
 	end
 	Planner.CloseMiniWith(source)
-end
-
--- From the General page, which is in the window: the setting is saved already. The window grows or shrinks around the
--- page's slider knob, so the knob stays under the mouse.
-function Planner.ApplyWindowScale(scale, slider)
-	if ForeverPlannerMini then ForeverPlannerMini:SetScale(scale * Style.PixelScale()) end
-	Planner.RescaleNotices()
-	if not mainFrame then return end
-	animateScale(scale, knobOffset(slider, scale))
-	scaleSlider:SetValue(scale)
 end
 
 -- Whether the window shows and its tab reads one of these reasons of Planner.RequestRefresh (a set). The mini planner

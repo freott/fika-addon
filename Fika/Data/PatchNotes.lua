@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.312.1", entries = {
+		{ title = "Scale on every page", author = "Fredrik", text = "Fika Planner: Scale is now in the title bar of every page, also What's new and the settings.", time = 1798464434, addons = { "Planner", "Fika" } },
+	} },
 	{ version = "3.312.0", entries = {
 		{ title = "Cooldown shopping list", author = "Fredrik", text = "Fika Planner: the Cooldowns tab lists the reagents your crafters miss, with one Buy button at AH.", time = 1798464194, addons = { "Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.296.0", entries = {
 		{ title = "Profession hammer tag", author = "Fredrik", text = "What a profession needs has a yellow hammer in your bags, also on stacks with a few to spare.", time = 1798393515, addons = { "Planner" } },
-	} },
-	{ version = "3.295.0", entries = {
-		{ title = "New addon folder names", author = "Fredrik", text = "The addon folders now start with Fika and your settings come along. Restart the game after this update. An addon you had switched off is on again: switch it off once more in the Fika window.", time = 1798392661, addons = { "Fika" } },
 	} },
 }
