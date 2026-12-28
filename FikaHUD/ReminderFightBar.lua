@@ -5,12 +5,15 @@
 -- gone while the buff is up, and back when it falls off.
 -- A stone, poison or imbue: the container cannot tell two of them on one weapon apart. Our code reads the weapon when
 -- the game says its enchants changed, and hides the icon; the spot itself still takes a click until the fight ends.
+-- A right click: only the game's secure code may hide a button in a fight. It cannot touch the button itself (what hangs on
+-- the container is off limits to it: SecureHandlers.lua, CheckForbidden), so the button's right click sets an attribute on
+-- its spot, and the spot hides itself for the rest of the fight.
 
 local _, hud = ...
 
 local iconSize, iconGap, edgeSize = hud.reminderIconSize, hud.reminderIconGap, 2
 hud.reminderFightWeaponSeconds = 0.2
-local AMBER = Fika.Style.color.amber
+local AMBER, GOLD = Fika.Style.color.amber, Fika.Style.color.gold
 local cells, shownCells, buttonCount, weaponTimer = {}, {}, 0, nil
 
 local row = CreateFrame("Frame", "ForeverHUDReminderFightBar", UIParent)
@@ -25,13 +28,16 @@ local function showTooltip(button)
     if button.cell.isUp then return end
     GameTooltip:SetOwner(button.cell, "ANCHOR_TOPRIGHT")
     if button.cell.icon.itemID then GameTooltip:SetItemByID(button.cell.icon.itemID) else GameTooltip:SetSpellByID(button.cell.icon.spellID) end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), GOLD[1], GOLD[2], GOLD[3])
     GameTooltip:Show()
 end
 
 local function hideTooltip() GameTooltip:Hide() end
 
 local function buildCell(icon)
-    local cell = CreateFrame("Frame", nil, row)
+    local cell = CreateFrame("Frame", nil, row, "SecureHandlerAttributeTemplate")
+    cell:SetAttribute("_onattributechanged", [[ if name == "is-put-away" and value then self:Hide() end ]])
     cell:SetSize(iconSize, iconSize)
     buttonCount = buttonCount + 1
     local button = CreateFrame("Button", "ForeverHUDReminderFightButton" .. buttonCount, cell,
@@ -61,7 +67,16 @@ local function buildCell(icon)
     cell.count:SetPoint("BOTTOMRIGHT", look, "BOTTOMRIGHT", -3, 3)
     button:SetScript("OnEnter", showTooltip)
     button:SetScript("OnLeave", hideTooltip)
-    button:HookScript("OnClick", hideTooltip)
+    button:SetAttribute("*type2", "attribute")
+    button:SetAttribute("attribute-frame", cell)
+    button:SetAttribute("attribute-name", "is-put-away")
+    button:SetAttribute("attribute-value", true)
+    -- The game acts on the down or the up half; the spot is gone after the one that counts.
+    button:HookScript("OnClick", function(_, mouseButton)
+        GameTooltip:Hide()
+        -- An empty weapon spot goes, but nothing is snoozed: there was no icon to hide.
+        if mouseButton == "RightButton" and not cell:IsShown() and not cell.isUp then hud.SnoozeReminderSlot(cell.icon.slot.key, time()) end
+    end)
     return cell
 end
 
@@ -97,6 +112,7 @@ function hud.PrepareFightBar(icons)
             if cell.spells and cell.spells ~= spells then hud.SetAuraContainerSpells(cell, icon.spellIDs) end
             cell.spells = spells
             hud.SetReminderAction(cell.button, icon)
+            cell:SetAttribute("is-put-away", nil)
             cell.texture:SetTexture(hud.ReminderIconTexture(icon))
             cell.texture:SetDesaturated(false)
             cell.count:SetText(icon.count or "")

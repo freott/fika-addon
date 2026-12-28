@@ -7,7 +7,7 @@ hud.fontFile = Fika.Style.fontFiles.regular
 local data = hud.reminderData
 for itemID, item in pairs(Fika.weaponBuffs) do data.items[itemID] = item end
 
-hud.reminderSnoozeSeconds = 15 * 60
+hud.reminderMinSnoozeMinutes, hud.reminderMaxSnoozeMinutes, hud.reminderSnoozeStepMinutes = 5, 120, 5
 hud.reminderWarningSeconds = 30
 -- In a raid a buff that runs out mid-pull costs the whole fight, so it warns before the next pull.
 hud.raidWarningSeconds = 6 * 60
@@ -31,7 +31,8 @@ local kindSettings = { food = "isReminderFoodOn", elixir = "isReminderBuffsOn", 
 local defaults = { isReminderShown = true, reminderWhere = "notInCities", isReminderFoodOn = true, isReminderBuffsOn = true,
     isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true, isReminderExpiringOn = true,
     isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetStatusOn = true,
-    isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false, isReminderInCombat = true }
+    isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false, isReminderInCombat = true,
+    reminderSnoozeMinutes = 15 }
 local movedKeys = { "isReminderShown", "reminderWhere", "isReminderFoodOn", "isReminderBuffsOn", "isReminderStonesOn",
     "isReminderExpiringOn", "reminderPosition", "reminderSnoozes" }
 
@@ -60,12 +61,17 @@ function hud.LoadReminderSettings()
 end
 
 -- The bar's own settings, per character. A character that never changed one has the value every character shared before.
-local characterKeys = { isReminderShown = true, reminderWhere = true, isReminderInCombat = true, isReminderExpiringOn = true, reminderPosition = true }
+local characterKeys = { isReminderShown = true, reminderWhere = true, isReminderInCombat = true, isReminderExpiringOn = true, reminderPosition = true,
+    reminderSnoozeMinutes = true, reminderSnoozes = true }
 
-function hud.SetReminderSetting(key, value)
+local function ownReminderSettings()
     local guid = UnitGUID("player") or "player"
     FikaHUDDB.reminderSettings[guid] = FikaHUDDB.reminderSettings[guid] or {}
-    FikaHUDDB.reminderSettings[guid][key] = value
+    return FikaHUDDB.reminderSettings[guid]
+end
+
+function hud.SetReminderSetting(key, value)
+    ownReminderSettings()[key] = value
     hud.RequestReminderRefresh()
 end
 
@@ -780,13 +786,22 @@ function hud.ReminderNextCheck(state, settings, clockTime)
     return nextCheck
 end
 
--- Saved by slot key, so a snooze lasts over a reload. Old snoozes were saved by item id; those are dropped.
+-- How long a right-click hides an icon: "15 min", "1 h", "1 h 30 min".
+function hud.SnoozeTimeText(minutes)
+    minutes = minutes or hud.ReminderSettings().reminderSnoozeMinutes
+    local hours, rest = math.floor(minutes / 60), minutes % 60
+    if hours == 0 then return rest .. " min" end
+    return hours .. " h" .. (rest > 0 and " " .. rest .. " min" or "")
+end
+
+-- Saved by slot key per character, so a snooze lasts over a reload.
 function hud.SnoozeReminderSlot(slotKey, clockTime)
-    local snoozes = FikaHUDDB.reminderSnoozes
-    for snoozedKey, snoozedUntil in pairs(snoozes) do
-        if snoozedUntil <= clockTime or type(snoozedKey) == "number" then snoozes[snoozedKey] = nil end
+    local own = ownReminderSettings()
+    own.reminderSnoozes = own.reminderSnoozes or {}
+    for snoozedKey, snoozedUntil in pairs(own.reminderSnoozes) do
+        if snoozedUntil <= clockTime then own.reminderSnoozes[snoozedKey] = nil end
     end
-    snoozes[slotKey] = clockTime + hud.reminderSnoozeSeconds
+    own.reminderSnoozes[slotKey] = clockTime + hud.ReminderSettings().reminderSnoozeMinutes * 60
 end
 
 function hud.ReminderRuleText(slotKey, level, isClassBuff)

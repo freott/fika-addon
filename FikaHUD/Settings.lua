@@ -127,6 +127,9 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
         "The icons stay when a fight starts. One goes when its buff is on, and comes when a buff is lost. No food, pet or ammo in a fight.", true)
     checkRow("isReminderExpiringOn", "Buffs with less than 30 seconds left",
         "Out of combat, shows the icon again with the time or charges left. In a raid: 6 minutes.", true)
+    local snooze = main:Add(Style.SliderRow(content, "Right-click hides an icon for", hud.reminderMinSnoozeMinutes, hud.reminderMaxSnoozeMinutes,
+        hud.reminderSnoozeStepMinutes, function(value) return hud.SnoozeTimeText(math.floor(value + 0.5)) end,
+        function(value) hud.SetReminderSetting("reminderSnoozeMinutes", math.floor(value + 0.5)) end), true)
     local renderPlace = addPlaceRows(main, content, hud.MoveReminderBar, hud.ResetReminderPosition)
 
     -- Rows: your class's own reminders, the basics, then each slot group of Data/Reminder.lua.
@@ -185,6 +188,8 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
             if settings.reminderWhere == key then where.segment:Select(index) end
         end
         where:SetEnabled(isShown)
+        snooze:SetValue(settings.reminderSnoozeMinutes)
+        snooze:SetEnabled(isShown)
         for _, chip in ipairs(slotChips) do chip:SetOn(hud.IsReminderSlotChosen(FikaHUDDB, chip.slots[1])) end
         chipRow:SetEnabled(isShown)
         renderPlace(isShown, not settings.reminderPosition)

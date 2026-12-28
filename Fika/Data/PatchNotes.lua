@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.306.0", entries = {
+		{ title = "Right-click hide time", author = "Fredrik", text = "Fika HUD: a right click hides a buff reminder in fights too, and you choose for how long.", time = 1798456220, addons = { "Planner", "HUD" } },
+	} },
 	{ version = "3.305.2", entries = {
 		{ title = "Updater log keeps errors", author = "Fredrik", text = "The update watcher keeps a log with times, so we can see why it stopped.", time = 1798454701, addons = { "Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.292.0", entries = {
 		{ title = "Scan cooldowns in Trends", author = "Fredrik", text = "Profit per day in Trends has its own Scan cooldowns button, and the group titles in the left list light up under the mouse.", time = 1798383542, addons = { "Planner" } },
-	} },
-	{ version = "3.291.0", entries = {
-		{ title = "Craft on beside Train", author = "Fredrik", text = "When it is time to train you can now craft on with a gray button beside Train, up to one skill below your max.", time = 1798381744, addons = { "Planner" } },
 	} },
 }

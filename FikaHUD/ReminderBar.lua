@@ -46,7 +46,7 @@ local function showImbueTooltip(button)
         GameTooltip:AddLine(hud.ReminderTimeText(icon.expiresAt - GetTime()) .. " left", AMBER[1], AMBER[2], AMBER[3])
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Right-click: hide 15 min", ACCENT[1], ACCENT[2], ACCENT[3])
+    GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), ACCENT[1], ACCENT[2], ACCENT[3])
     GameTooltip:Show()
 end
 
@@ -60,7 +60,7 @@ local function showClassBuffTooltip(button)
         GameTooltip:AddLine(hud.ReminderTimeText(icon.expiresAt - GetTime()) .. " left", AMBER[1], AMBER[2], AMBER[3])
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Right-click: hide 15 min", ACCENT[1], ACCENT[2], ACCENT[3])
+    GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), ACCENT[1], ACCENT[2], ACCENT[3])
     GameTooltip:Show()
 end
 
@@ -77,7 +77,7 @@ local function showPetTooltip(button)
         GameTooltip:AddLine("Uses 1 Soul Shard (you have " .. icon.soulShards .. ")", DIM[1], DIM[2], DIM[3])
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Right-click: hide 15 min", ACCENT[1], ACCENT[2], ACCENT[3])
+    GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), ACCENT[1], ACCENT[2], ACCENT[3])
     GameTooltip:Show()
 end
 
@@ -96,7 +96,7 @@ local function showHealthstoneTooltip(button)
         GameTooltip:AddLine("Uses 1 Soul Shard (you have " .. icon.soulShards .. ")", DIM[1], DIM[2], DIM[3])
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Right-click: hide 15 min", ACCENT[1], ACCENT[2], ACCENT[3])
+    GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), ACCENT[1], ACCENT[2], ACCENT[3])
     GameTooltip:Show()
 end
 
@@ -110,7 +110,7 @@ local function showManaGemTooltip(button)
         GameTooltip:AddLine("Then: " .. table.concat(icon.missingNames, ", ", 2), DIM[1], DIM[2], DIM[3], true)
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Right-click: hide 15 min", ACCENT[1], ACCENT[2], ACCENT[3])
+    GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), ACCENT[1], ACCENT[2], ACCENT[3])
     GameTooltip:Show()
 end
 
@@ -137,7 +137,7 @@ local function showFirestoneTooltip(button)
         GameTooltip:AddLine(hud.ReminderTimeText(icon.expiresAt - GetTime()) .. " left", AMBER[1], AMBER[2], AMBER[3])
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Right-click: hide 15 min", ACCENT[1], ACCENT[2], ACCENT[3])
+    GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), ACCENT[1], ACCENT[2], ACCENT[3])
     GameTooltip:Show()
 end
 
@@ -158,7 +158,7 @@ local function showAmmoTooltip(button)
         GameTooltip:AddLine("Click at a vendor: buy " .. hud.NumberText(buyCount), 1, 1, 1)
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Right-click: hide 15 min", ACCENT[1], ACCENT[2], ACCENT[3])
+    GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), ACCENT[1], ACCENT[2], ACCENT[3])
     GameTooltip:Show()
 end
 
@@ -182,7 +182,7 @@ local function showTooltip(button)
     end
     if icon.chargesLeft then GameTooltip:AddLine(icon.chargesLeft .. " charges left", AMBER[1], AMBER[2], AMBER[3]) end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Right-click: hide 15 min", ACCENT[1], ACCENT[2], ACCENT[3])
+    GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), ACCENT[1], ACCENT[2], ACCENT[3])
     GameTooltip:Show()
 end
 
