@@ -5,8 +5,8 @@ local _, Planner = ...
 local Style = Planner.Style
 local columnHead = Planner.SimColumnHead
 local gap = Style.gap
-local setWidth, setRowHeight, itemRowHeight, noteHeight = 680, 40, 52, 36
-local chanceWidth = 64
+local setWidth, setRowHeight, itemRowHeight, noteHeight = 720, 40, 52, 36
+local chanceWidth, behindWidth = 100, 64
 
 local function itemName(item)
 	return Planner.GearItemName(item.itemID) .. (item.suffix and " " .. item.suffix or "")
@@ -58,7 +58,7 @@ function Planner.BuildBisView(parent, viewSwitch)
 	day:SetPoint("LEFT", dps, "RIGHT", 6, 0)
 
 	Style.Caption(setCard, "BiS set"):SetPoint("TOPLEFT", 16, -18)
-	columnHead(setCard, "Drop", 16, chanceWidth)
+	columnHead(setCard, "Drop chance", 16, chanceWidth)
 	local setArea = Style.ScrollArea(setCard)
 	setArea:SetPoint("TOPLEFT", 8, -44)
 	setArea:SetPoint("BOTTOMRIGHT", -12, 12)
@@ -96,8 +96,8 @@ function Planner.BuildBisView(parent, viewSwitch)
 
 	local rankingCaption = Style.Caption(rankingCard, "Head")
 	rankingCaption:SetPoint("TOPLEFT", 16, -18)
-	columnHead(rankingCard, "Drop", 16, chanceWidth)
-	columnHead(rankingCard, "DPS", 16 + chanceWidth, chanceWidth, "What the BiS set loses with this item in the slot instead.")
+	columnHead(rankingCard, "Drop chance", 16, chanceWidth)
+	columnHead(rankingCard, "DPS", 16 + chanceWidth, behindWidth, "What the BiS set loses with this item in the slot instead.")
 	local rankingArea = Style.ScrollArea(rankingCard)
 	rankingArea:SetPoint("TOPLEFT", 8, -44)
 	rankingArea:SetPoint("BOTTOMRIGHT", -12, 12)
@@ -134,7 +134,7 @@ function Planner.BuildBisView(parent, viewSwitch)
 		row.behind:SetPoint("RIGHT", -(4 + chanceWidth), 0)
 		row.wornChip = Style.Chip(row, "neutral")
 		row.wornChip:Set("neutral", "Worn")
-		row.wornChip:SetPoint("RIGHT", -(4 + 2 * chanceWidth), 0)
+		row.wornChip:SetPoint("RIGHT", -(4 + chanceWidth + behindWidth), 0)
 		rankingRows[index] = row
 		return row
 	end

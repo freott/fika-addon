@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.304.4", entries = {
+		{ title = "Drop chance column", author = "Fredrik", text = "In BiS and Upgrades the last column now says Drop chance, and every BiS list is simmed again.", time = 1798451916, addons = { "Planner" } },
+	} },
 	{ version = "3.304.3", entries = {
 		{ title = "Priest consumables from 1", author = "Fredrik", text = "The Consumables tab now has level 1 to 9 and 10 to 19 lists for priests, instead of starting at 20.", time = 1798419807, addons = { "Planner" } },
 	} },
@@ -88,9 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.289.1", entries = {
 		{ title = "Skilling profit without cooldowns", author = "Fredrik", text = "Profit so far on Skill up no longer counts crafts with a cooldown such as Mooncloth and transmutes; you find them under Gold making, Crafted.", time = 1798379875, addons = { "Planner" } },
-	} },
-	{ version = "3.289.0", entries = {
-		{ title = "Keep per character", author = "Fredrik", text = "Keep marks are now per character; marks you already have stay on every character until you Alt-click them there.", time = 1798379477, addons = { "Planner" } },
-		{ title = "Character menu in mini", author = "Fredrik", text = "The mini planner has a character menu, and Open Alchemy in the cooldown pop-up shows the craft that is ready for the character you play.", time = 1798379544, addons = { "Planner" } },
 	} },
 }
