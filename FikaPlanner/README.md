@@ -43,7 +43,7 @@ Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Cooking and 
 | `/fp buy` | Opens Quick Buy: pick an item, a price and how many you want. At AH each press of its button or key searches, or buys what is under the price. Set the key in Options > Keybindings > Fika. |
 | `/fp perf` | Opens a performance report to copy (Ctrl+C) and paste in the AI chat. |
 | `/fp perf reset` | Starts the counts of `/fp perf` again from zero. |
-| `/fp listings` | At the AH: opens a report of the gear listings seen this visit and which ones the Gear tab shows, to copy and paste in the AI chat. |
+| `/fp listings` | At the AH: opens a report of the gear listings seen this visit and how the gear plan scores them, to copy and paste in the AI chat. |
 | `/fp ah` | Opens a list of the last messages to AH to copy and paste in the AI chat: what was sent, by which addon, and when AH was ready again. For when AH hangs. |
 | `/fp dump` | Opens a layout report of the open window's tab to copy and paste in the AI chat: cut texts and texts out of place. |
 | `/fe` | Exports your character as text to paste into an AI chat. |

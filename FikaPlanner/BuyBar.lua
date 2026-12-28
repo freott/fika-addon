@@ -20,7 +20,7 @@ function Planner.CreateBuyBar(parent)
 	bar.button = Style.Button(bar, "", "primary", function()
 		local state = bar.state
 		if not state or not state.isEnabled then return end
-		Planner.StartPurchase(state.purchase)
+		if state.mode == "vendor" then Planner.BuyFromMerchant(state.offers) else Planner.StartPurchase(state.purchase) end
 		Planner.RefreshWindow()
 	end, nil, 40)
 	bar.button:SetPoint("BOTTOMRIGHT")
@@ -48,7 +48,10 @@ function Planner.CreateBuyBar(parent)
 		local left = GetMoney() - toBuy
 		local texts = { left < 0 and Style.Colorize("redHi", "-" .. Style.GoldText(-left, "plain")) or Style.GoldText(left),
 			Style.GoldText(toBuy) .. (unpriced > 0 and Style.Colorize("amber", " + " .. unpriced .. " no price") or ""), Style.GoldText(GetMoney()) }
-		local state = Planner.HoldBuyTarget(bar, rows and Planner.BuyActionBarState(rows))
+		local newState = rows and Planner.BuyActionBarState(rows)
+		-- A vendor pattern goes first in Professions; here it does not hold up what AH sells.
+		if newState and newState.mode == "away" and newState.second and newState.second.mode == "ah" then newState = newState.second end
+		local state = Planner.HoldBuyTarget(bar, newState)
 		local right = state and buttonWidth + amountGap or 0
 		for index, amount in ipairs(bar.amounts) do
 			amount.value:SetText(texts[index])
@@ -72,8 +75,8 @@ function Planner.CreateBuyBar(parent)
 		bar.button:SetLabel(label, priceText)
 		bar.button:SetWidth(buttonWidth)
 		bar.button:SetEnabled(state.isEnabled)
-		bar.tooltip = state.blocker
-		bar.tooltipTitle = (label ~= state.label or state.blocker) and state.label or nil
+		bar.tooltip = state.blocker or not state.isEnabled and state.title or nil
+		bar.tooltipTitle = (label ~= state.label or bar.tooltip) and state.label or nil
 	end
 	return bar
 end

@@ -160,7 +160,7 @@ end
 
 -- Why the logged-in character's plans keep an item, every copy of it: item id to { kind, text }. kind "use": a
 -- consumable of its level range (Planner.KeptConsumableIDs); "profession": a reagent; "keep": random-suffix gear of its current and later bands,
--- and the reagents (or kits) of its Gear enchant choices and Enchants view picks. Other gear and what its professions need
+-- and the reagents (or kits) of its Enchants view picks. Other gear and what its professions need
 -- are a count (Planner.KeptCounts), here only the reagents of a route the Professions tab has not worked out yet.
 -- isUnlockable: Alt-click unlocks it (Planner.SetUnlocked).
 -- label: the short word under its icon in the Bags view.
@@ -170,7 +170,7 @@ local enchantReason = { kind = "keep", text = "for your enchants", label = "Ench
 local neverSoldReason = { kind = "keep", text = "never for sale", label = "Not for sale", isUnlockable = true }
 local reagentReason = { kind = "keep", text = "a class reagent", label = "Reagent", isUnlockable = true }
 -- The items of the plan's current and later gear bands: named picks, each slot's chosen option and the piece that makes it
--- done, what the player picked or added, and the pieces of the upgrade groups. counts: item id to how many copies stay in the bags, two when a band wears
+-- done, what the player picked, and the pieces of the upgrade groups. counts: item id to how many copies stay in the bags, two when a band wears
 -- two, less the ones you wear. suffixIDs: items you have a random-suffix copy of; every copy stays, since the count cannot
 -- tell which suffix the plan wants. The costly part, so it is kept while your gear is the same: most bag changes bring no
 -- gear.
@@ -199,23 +199,15 @@ local function gearPlanNeeds(plan, planSettings)
 			for itemID, count in pairs(bandCounts) do wanted[itemID] = math.max(wanted[itemID] or 0, count) end
 		end
 	end
-	-- The gear you picked or added, also bought ahead for a later level: its item, whatever its suffix, one per row
-	-- (Finger and Finger2).
-	local pickedRows, pickedCounts = {}, {}
-	local function pickIn(rowKey, itemID)
-		pickedRows[rowKey] = pickedRows[rowKey] or {}
-		if not pickedRows[rowKey][itemID] then
-			pickedRows[rowKey][itemID], pickedCounts[itemID] = true, (pickedCounts[itemID] or 0) + 1
+	-- The gear you picked in the Leveling view, also bought ahead for a later level: its item, whatever its suffix, one per row
+	-- (Finger and Finger2). A pick you wore already ("worn") stays kept too.
+	local pickedCounts = {}
+	for _, rowTicks in pairs(planSettings.gearTicks or {}) do
+		local isSeen = {}
+		for pickKey in pairs(rowTicks) do
+			local itemID = tonumber(pickKey:match("^item:(%d+)$") or pickKey:match("^listing:(%d+):"))
+			if itemID and not isSeen[itemID] then isSeen[itemID], pickedCounts[itemID] = true, (pickedCounts[itemID] or 0) + 1 end
 		end
-	end
-	for rowKey, rowTicks in pairs(planSettings.gearTicks or {}) do
-		for entryKey, isTicked in pairs(rowTicks) do
-			local itemID = isTicked and tonumber(entryKey:match("^item:(%d+)$") or entryKey:match("^listing:(%d+):"))
-			if itemID then pickIn(rowKey, itemID) end
-		end
-	end
-	for rowKey, added in pairs(planSettings.gearAdded or {}) do
-		for itemID in pairs(added) do pickIn(rowKey, itemID) end
 	end
 	for itemID, count in pairs(pickedCounts) do wanted[itemID] = math.max(wanted[itemID] or 0, count) end
 	for itemID in pairs(groupItemIDs) do wanted[itemID] = math.max(wanted[itemID] or 0, 1) end
@@ -294,21 +286,7 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 			end
 		end
 	end
-	-- A choice or listing the player made for the gear plan: its enchants first, then the pieces.
 	local planSettings = Planner.PlanSettings(plan.characterGUID)
-	-- A Gear enchant choice is a spell id, or "kit:<item id>" (the kit is what you buy).
-	local chosenSpellIDs = {}
-	for _, choice in pairs(planSettings.gearEnchants or {}) do
-		local kitID = tonumber(tostring(choice):match("^kit:(%d+)$"))
-		if kitID then needed[kitID] = enchantReason else chosenSpellIDs[choice] = true end
-	end
-	if next(chosenSpellIDs) then
-		for _, enchant in pairs(Planner.gearEnchants or {}) do
-			if chosenSpellIDs[enchant.spellID] then
-				for _, reagent in ipairs(enchant.reagents) do needed[reagent.itemID] = enchantReason end
-			end
-		end
-	end
 	-- Only a character with picks builds the enchant entries.
 	if planSettings.enchantShopPicks then
 		for _, pick in ipairs(Planner.EnchantPicks(planSettings)) do

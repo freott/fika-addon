@@ -1161,7 +1161,8 @@ end
 -- An item name in its quality color, the text color without one.
 function Style.SetQualityColor(fontString, quality)
 	local qualityColor = quality and ITEM_QUALITY_COLORS[quality]
-	if qualityColor then fontString:SetTextColor(qualityColor.r, qualityColor.g, qualityColor.b)
+	if quality == 3 then Style.SetTextColor(fontString, "rareName")
+	elseif qualityColor then fontString:SetTextColor(qualityColor.r, qualityColor.g, qualityColor.b)
 	else Style.SetTextColor(fontString, "text") end
 end
 

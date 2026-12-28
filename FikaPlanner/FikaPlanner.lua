@@ -213,6 +213,7 @@ local function loadSavedData()
 		end
 		settings.hasSimsView = true
 	end
+	for guid, planSettings in pairs(settings.plans) do Planner.MoveOldGearPicks(planSettings, FikaPlannerDB.characters and FikaPlannerDB.characters[guid]) end
 	-- The old spare reagents slider: off stays off.
 	if settings.spareReagentChance == 0 then settings.buysSpareReagents = false end
 	settings.spareReagentChance = nil
@@ -542,6 +543,7 @@ readStateWhenDue = Planner.Measured("timer:state", function()
 	Planner.CheckSimUpgrades()
 	Planner.CheckSimGroups()
 	Planner.CheckAppliedEnchants()
+	Planner.NoteWornGearPicks()
 	Planner.RequestRefresh("plan")
 end)
 -- The last piece of an upgrade group in the bags (SimNotice.lua): one look after a burst of bag events.
@@ -759,6 +761,7 @@ local function onEvent(_, event, ...)
 			Planner.CheckSimUpgrades()
 			Planner.CheckSimGroups()
 			Planner.CheckAppliedEnchants()
+			Planner.NoteWornGearPicks()
 			-- Before the pop-up: it says what your AH character has for you.
 			if not InCombatLockdown() then Planner.CooldownSupply(time()) end
 			Planner.StartReadyNotices()

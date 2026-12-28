@@ -306,13 +306,6 @@ local function categoryFor(classID, subClassID, inventoryType)
 	return deepest(AuctionCategories, "")
 end
 
--- The item's AH category as Auctionator keys it ("Armor/Cloth/Wrist"). Nil before the AH has been opened.
-function Planner.AuctionCategoryKey(itemID)
-	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
-	local inventoryType = C_Item.GetItemInventoryTypeByID and C_Item.GetItemInventoryTypeByID(itemID)
-	return select(2, categoryFor(classID, subClassID, inventoryType))
-end
-
 -- For a browse that ignores armor type: the slot's filters of each armor subclass. A slot no armor type has (a neck,
 -- a ring) keeps the item's own category. Nil before the AH has been opened.
 function Planner.AuctionSlotFilters(itemID, armorSubClassIDs)

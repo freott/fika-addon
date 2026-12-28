@@ -1,15 +1,20 @@
 -- The upgrades of the planned character (spec/gear.md, Upgrades): per slot every piece that beats the worn one, for its level
 -- and the next five, and the best buy of each slot. The Upgrades view (UpgradesView.lua) and the mini planner show them.
 -- A full AH has thousands of pieces a class can wear, so they are compared in the background, a few ms per frame; prices are
--- then read for the ones that beat what you wear.
+-- then read for the ones that beat what you wear. The Leveling view (GearLeveling.lua) takes the pieces of all levels from
+-- the same work, and shows them the same way.
 
 local _, Planner = ...
 
 local compareMs, nextLevels, soonLevels = 4, 5, 3
+-- The scan's pieces are scored up to this far above your level, so a level up seldom scores them again.
+local scannedLevels = 12
 -- A best buy is more than this better; a smaller one is a small upgrade, and one under the last value is noise.
 local bestGain, smallGain, listedGain, soonGain = 0.10, 0.02, 0.005, 0.25
 -- An empty slot, or a worn piece with almost no stats, counts as a plain white item: this share of a full green.
 local whiteShare = 0.15
+-- The Leveling view lists the pieces of this many levels below yours too.
+local levelsBelow = 9
 -- All your gold weighs as much as this many full greens in a big slot (Head), so a cheaper piece that is as good wins and a
 -- dear one has to be worth it. A point of ranged DPS weighs as much as this many points of the best stat.
 local goldInGreens, dpsInStatPoints = 1.28, 1.67
@@ -38,10 +43,11 @@ local function bestPoint(weights)
 end
 
 -- Every named piece of a plan, once: { key (its item id), slot, itemID, item, source, dps, firstBandIndex, scores }. Suffix picks
--- ("any green") stand for the listings AH has, so they are left out.
+-- ("any green") stand for the listings AH has, so they are left out. The second value: the same by "slot:item id".
 local planPiecesByBands = setmetatable({}, { __mode = "k" })
 local function planPiecesOf(bands)
-	if planPiecesByBands[bands] then return planPiecesByBands[bands] end
+	local kept = planPiecesByBands[bands]
+	if kept then return kept.pieces, kept.bySlotAndID end
 	local pieces, bySlotAndID = {}, {}
 	for bandIndex, band in ipairs(bands) do
 		for _, list in ipairs({ band.items, band.alternatives or {} }) do
@@ -60,8 +66,8 @@ local function planPiecesOf(bands)
 			end
 		end
 	end
-	planPiecesByBands[bands] = pieces
-	return pieces
+	planPiecesByBands[bands] = { pieces = pieces, bySlotAndID = bySlotAndID }
+	return pieces, bySlotAndID
 end
 
 -- The level from which a plan puts a one-hander in the off hand; nil for a class that does not.
@@ -119,22 +125,18 @@ local function whiteScore(job, slot, level)
 	return bySlot[level]
 end
 
--- How much better a piece is than the worn one of a row, at the level it is worn first or yours: 0.44 is 44% better. Nil when
--- it is not. A ranged weapon or wand is its DPS.
-local function gainOver(job, row, piece)
-	local level = math.max(job.level, piece.start)
-	local bandIndex = job.bandByLevel[level]
-	local score, had = piece.score, wornScore(row, bandIndex, job.weightsByBand)
+-- How much better a piece is than what a row has on at a level: 0.44 is 44% better, below 0 is worse. had, hadDps: the score
+-- and DPS of what it has on, 0 without. A ranged weapon or wand is its DPS.
+local function gainOver(job, row, piece, level, had, hadDps)
+	local score = piece.score
 	if row.slot == "Ranged" and piece.dps then
-		local wornDps = row.worn and dpsOf(row.worn) or 0
-		-- No upgrade within 10% DPS of a worn one with better stats.
-		if piece.dps <= wornDps + scoreRounding or wornDps >= piece.dps * 0.9 and had > score + scoreRounding then return nil end
-		return piece.dps / math.max(wornDps, piece.dps * whiteShare) - 1
+		local gain = piece.dps / math.max(hadDps, piece.dps * whiteShare) - 1
+		-- No upgrade within 10% DPS of one with better stats.
+		if piece.dps <= hadDps + scoreRounding or hadDps >= piece.dps * 0.9 and had > score + scoreRounding then return math.min(0, gain) end
+		return gain
 	end
-	-- A two-hander takes the off hand's place too.
-	if row.key == "MainHand" and piece.isTwoHand and job.rowByKey.OffHand then had = had + wornScore(job.rowByKey.OffHand, bandIndex, job.weightsByBand) end
-	if score <= had + scoreRounding then return nil end
-	return score / math.max(had, whiteScore(job, row.slot, level)) - 1
+	local gain = score / math.max(had, whiteScore(job, row.slot, level)) - 1
+	return score <= had + scoreRounding and math.min(0, gain) or gain
 end
 
 -- One for either hand, not a main hand one.
@@ -143,8 +145,24 @@ local function isOneHandWeapon(itemID) return select(4, C_Item.GetItemInfoInstan
 -- A piece: { key, itemID, start, score (at the level it is worn first or yours), dps, isTwoHand }, and source for one that AH
 -- did not list. Its place in the lists: row.pieces and row.gains, one entry each, so thousands stay small.
 local function compareInRow(job, row, piece)
-	local gain = gainOver(job, row, piece)
-	if gain and gain > listedGain then row.pieces[#row.pieces + 1], row.gains[#row.gains + 1] = piece, gain end
+	local level = math.max(job.level, piece.start)
+	local bandIndex = job.bandByLevel[level]
+	local had = wornScore(row, bandIndex, job.weightsByBand)
+	-- A two-hander takes the off hand's place too.
+	if row.key == "MainHand" and piece.isTwoHand and job.rowByKey.OffHand then had = had + wornScore(job.rowByKey.OffHand, bandIndex, job.weightsByBand) end
+	local gain = gainOver(job, row, piece, level, had, row.worn and dpsOf(row.worn) or 0)
+	if job.isLeveling then
+		-- Far below your level only what beats the worn one: the rest is out of date.
+		if gain <= listedGain and piece.start < job.level - levelsBelow then return end
+		local pieces = row.piecesByLevel[level]
+		if not pieces then
+			pieces = {}
+			row.piecesByLevel[level] = pieces
+		end
+		pieces[#pieces + 1] = piece
+	elseif gain > listedGain then
+		row.pieces[#row.pieces + 1], row.gains[#row.gains + 1] = piece, gain
+	end
 end
 local comparePiece
 function comparePiece(job, slot, piece)
@@ -161,24 +179,32 @@ function comparePiece(job, slot, piece)
 		and isOneHandWeapon(piece.itemID) then comparePiece(job, "OffHand", piece) end
 end
 
-local function comparePlanPiece(job, piece)
-	-- Far above the levels shown: no item data is asked for it.
-	if job.bands[piece.firstBandIndex].minLevel > job.to + nextLevels or not Planner.GearFitsClassSlot(piece.itemID, piece.slot, job.classFile) then return end
+-- A plan piece as a piece, or nil when the character can not get it. plan: a comparison or the upgrades.
+local function planPieceOf(plan, piece)
 	local source = piece.source
 	-- A craft that binds on pickup needs the profession.
-	if source.kind == "crafted" and not job.professionRanks[source.profession] and not Planner.IsSoldAtAuction(piece.itemID, source) then return end
-	local start = planPieceStart(piece, job.bands, job.classFile)
-	if start > job.to then return end
-	comparePiece(job, piece.slot, { key = piece.key, itemID = piece.itemID, start = start, score = Planner.GearScoreAt(piece, job.bandByLevel[math.max(job.level, start)]),
-		dps = piece.dps, isTwoHand = Planner.IsTwoHander(piece.itemID), source = source, item = piece.item })
+	if source.kind == "crafted" and not plan.ownership.professionRanks[source.profession] and not Planner.IsSoldAtAuction(piece.itemID, source) then return nil end
+	local start = planPieceStart(piece, plan.bands, plan.classFile)
+	if start > plan.to then return nil end
+	return { key = piece.key, itemID = piece.itemID, start = start, score = Planner.GearScoreAt(piece, plan.bandByLevel[math.max(plan.level, start)]), dps = piece.dps,
+		isTwoHand = Planner.IsTwoHander(piece.itemID), source = source, item = piece.item, scores = piece.scores, firstBandIndex = piece.firstBandIndex }
+end
+local function comparePlanPiece(job, planPiece)
+	-- Far above the levels shown: no item data is asked for it.
+	if job.bands[planPiece.firstBandIndex].minLevel > job.to + nextLevels or not Planner.GearFitsClassSlot(planPiece.itemID, planPiece.slot, job.classFile) then return end
+	-- The Leveling view shops: no quests, drops or vendors.
+	if job.isLeveling and planPiece.source.kind ~= "ah" and planPiece.source.kind ~= "crafted" then return end
+	local piece = planPieceOf(job, planPiece)
+	if piece then comparePiece(job, planPiece.slot, piece) end
 end
 
 local function compareVisitListing(job, listing)
-	local slot, candidate = Planner.VisitGearCandidate(listing, job.bands, job.extras)
-	if not candidate or candidate.start > job.to or candidate.bestScore <= 0 and not candidate.option.dps then return end
-	comparePiece(job, slot, { key = (listing.itemKey.itemSuffix or 0) == 0 and listing.itemKey.itemID or listing.key, itemID = listing.itemKey.itemID,
-		start = candidate.start, score = candidate.scores[job.bandByLevel[math.max(job.level, candidate.start)]] or candidate.bestScore,
-		dps = candidate.option.dps, isTwoHand = candidate.isTwoHand })
+	local itemKey = listing.itemKey
+	local suffixID = itemKey.itemSuffix or 0
+	local slot, start, score, dps = Planner.GearListingPiece(itemKey.itemID, suffixID, job.bands, job.extras, job.level)
+	if not slot or start > job.to or score <= 0 and not dps then return end
+	comparePiece(job, slot, { key = suffixID == 0 and itemKey.itemID or listing.key, itemID = itemKey.itemID, start = start, score = score, dps = dps,
+		isTwoHand = Planner.IsTwoHander(itemKey.itemID) })
 end
 
 -- The random suffix of an AH piece's key ("item id:item level:suffix id") as an AH item key, nil for a named one.
@@ -187,9 +213,10 @@ local function itemKeyOf(key)
 	local itemID, itemLevel, suffixID = key:match("^(%d+):(%d+):(%d+)$")
 	return itemID and { itemID = tonumber(itemID), itemLevel = tonumber(itemLevel), itemSuffix = tonumber(suffixID), battlePetSpeciesID = 0 } or nil
 end
-local function placeOf(piece, ownership)
-	local itemKey = itemKeyOf(piece.key)
-	return Planner.GearPlace({ itemID = piece.itemID, itemKey = itemKey, listingSuffix = itemKey and Planner.randomSuffixes[itemKey.itemSuffix] }, ownership)
+-- Where you have the piece of a key: Planner.GearPlace.
+local function placeOf(itemID, key, ownership)
+	local itemKey = itemKeyOf(key)
+	return Planner.GearPlace({ itemID = itemID, itemKey = itemKey, listingSuffix = itemKey and Planner.randomSuffixes[itemKey.itemSuffix] }, ownership)
 end
 
 -- A piece in the bags or bank that no list named (a quest reward you did not put on yet).
@@ -203,7 +230,8 @@ local function compareOwnPiece(job, owned)
 	local weights = job.weightsByBand[job.bandByLevel[math.max(job.level, start)]]
 	local ownPiece = { key = "own:" .. (owned.link or owned.itemID), itemID = owned.itemID, link = owned.link, start = start,
 		score = Planner.GearScore(stats, weights) - (slot == "Ranged" and dpsOf(owned) * (weights.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or 0) or 0),
-		dps = slot == "Ranged" and stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or nil, isTwoHand = Planner.IsTwoHander(owned.itemID), source = {}, place = owned.status }
+		dps = slot == "Ranged" and stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or nil, isTwoHand = Planner.IsTwoHander(owned.itemID), source = {}, place = owned.status,
+		stats = stats }
 	local isSuffixCopy = owned.link ~= nil and Planner.IsSuffixLink(owned.link, owned.itemID)
 	-- Whether a listed piece is this copy: the same item, and of a random-suffix one the same suffix.
 	local function isThisCopy(piece)
@@ -214,19 +242,27 @@ local function compareOwnPiece(job, owned)
 	end
 	local rows = {}
 	for _, row in ipairs(job.rowsBySlot[slot]) do rows[#rows + 1] = row end
-	if slot == "MainHand" and job.offHandWeaponLevel and job.level >= job.offHandWeaponLevel and isOneHandWeapon(owned.itemID) then rows[#rows + 1] = job.rowByKey.OffHand end
+	if slot == "MainHand" and job.offHandWeaponLevel and math.max(job.level, start) >= job.offHandWeaponLevel and isOneHandWeapon(owned.itemID) then rows[#rows + 1] = job.rowByKey.OffHand end
 	for _, row in ipairs(rows) do
 		local isListed = false
-		for _, piece in ipairs(row.pieces) do isListed = isListed or isThisCopy(piece) end
+		for _, piece in ipairs(job.isLeveling and row.piecesByLevel[math.max(job.level, start)] or row.pieces or {}) do isListed = isListed or isThisCopy(piece) end
 		if not isListed then compareInRow(job, row, ownPiece) end
 	end
+end
+
+-- What counts as had without being on you, item id to place. A class plan is nobody's gear, but what you bought for it is bought.
+local function mailedGear(ownership)
+	if not ownership.isClassPlan then return ownership.mailPlaces or {} end
+	local bought = {}
+	for itemID, place in pairs(ownership.mailPlaces or {}) do if place == "bought" then bought[itemID] = place end end
+	return bought
 end
 
 -- The pieces that are only in the mail: bought, they are gone from AH's lists. Of a random-suffix item only the suffixes bought
 -- here are known.
 local function mailListings(ownership)
 	local listings = {}
-	for itemID in pairs(not ownership.isClassPlan and ownership.mailPlaces or {}) do
+	for itemID in pairs(mailedGear(ownership)) do
 		if Planner.GearSlotOf(itemID) then
 			local suffixes = ownership.mailPlaces[itemID] == "bought" and Planner.SuffixesInMail(itemID) or {}
 			if not next(suffixes) then listings[#listings + 1] = { key = "item:" .. itemID, itemKey = { itemID = itemID, itemLevel = 0, itemSuffix = 0 } } end
@@ -241,7 +277,7 @@ end
 
 -- The lists to walk, each with what compares one of its elements. Your own pieces last: they check the others.
 local function listsOf(job)
-	local lists = { { planPiecesOf(job.bands), comparePlanPiece }, { mailListings(job.ownership), compareVisitListing },
+	local lists = { { (planPiecesOf(job.bands)), comparePlanPiece }, { mailListings(job.ownership), compareVisitListing },
 		{ Planner.VisitGearListings(), compareVisitListing } }
 	for slot, pieces in pairs(job.scannedPieces) do
 		lists[#lists + 1] = { pieces, function(_, piece) comparePiece(job, slot, piece) end }
@@ -250,12 +286,13 @@ local function listsOf(job)
 	return lists
 end
 
--- The finished comparison, and the one being worked out.
-local finished, job
-local function stepJob()
+-- Per view the finished comparison, and the one being worked out: "upgrades" for the levels it shows, "leveling" for all.
+local comparisons = { upgrades = {}, leveling = {} }
+local function stepComparison(view)
+	local job = view.job
 	if not job then return end
 	if InCombatLockdown() then
-		C_Timer.After(1, stepJob)
+		C_Timer.After(1, view.step)
 		return
 	end
 	local stopAt, steps = debugprofilestop() + compareMs, 0
@@ -270,17 +307,19 @@ local function stepJob()
 		end
 		steps = steps + 1
 		if steps % 10 == 0 and debugprofilestop() >= stopAt then
-			C_Timer.After(0, stepJob)
+			C_Timer.After(0, view.step)
 			return
 		end
 	end
-	finished, job = job, nil
-	finished.lists, finished.seenKeys, finished.scannedPieces = nil, nil, nil
+	local isFirst = not (view.finished and view.finished.bands == job.bands)
+	view.finished, view.job = job, nil
+	job.lists, job.seenKeys, job.scannedPieces = nil, nil, nil
 	Planner.gearUpgradesVersion = Planner.gearUpgradesVersion + 1
-	Planner.RequestRefresh("listings")
+	Planner.RequestRefresh(isFirst and "layout" or "listings")
 	-- The mini planner counts them on its Gear switch.
 	Planner.RequestRefresh("prices")
 end
+for _, view in pairs(comparisons) do view.step = function() stepComparison(view) end end
 Planner.gearUpgradesVersion = 0
 
 -- What the comparison reads of the character: its gear by link, its professions, class and level. Not the bags' other items:
@@ -292,7 +331,7 @@ local function gearText(plan, ownership)
 	end
 	for _, profession in ipairs(plan.professions or {}) do parts[#parts + 1] = profession.name end
 	local inMail = {}
-	for itemID, place in pairs(not ownership.isClassPlan and ownership.mailPlaces or {}) do
+	for itemID, place in pairs(mailedGear(ownership)) do
 		if Planner.GearSlotOf(itemID) then
 			inMail[#inMail + 1] = place .. itemID
 			for suffixID in pairs(place == "bought" and Planner.SuffixesInMail(itemID) or {}) do inMail[#inMail + 1] = itemID .. ":" .. suffixID end
@@ -304,24 +343,26 @@ local function gearText(plan, ownership)
 end
 
 -- The comparison for a plan, or the one before it for the same character while a new one is worked out. Nil before the first.
-local function comparisonOf(plan, bands, ownership)
+local function comparisonOf(viewKey, plan, bands, ownership)
+	local view, isLeveling = comparisons[viewKey], viewKey == "leveling"
 	local extras = { classFile = plan.classFile, weights = ownership.weights, level = plan.level }
-	local _, scannedPieces, isScanPending = Planner.ScannedGear(bands, extras)
+	local lastLevel = Planner.lastGearLevel
+	local level = math.max(bands[1].minLevel, math.min(lastLevel, plan.level))
+	local scannedPieces, isScanPending = Planner.ScannedGear(bands, extras, isLeveling and lastLevel or math.min(lastLevel, level + scannedLevels))
 	local gear = gearText(plan, ownership)
 	local function isCurrent(other)
 		-- A running one ends first when only a new listing came: Check AH brings some with every page.
-		return other and other.bands == bands and other.gear == gear and other.scanned == scannedPieces and (other == job or other.seenGearVersion == Planner.seenGearVersion)
+		return other and other.bands == bands and other.gear == gear and other.scanned == scannedPieces and (other == view.job or other.seenGearVersion == Planner.seenGearVersion)
 			and other.visit == Planner.auctionVisit and other.itemDataVersion == Planner.itemDataVersion
 	end
 	-- Without the scan's pieces the lists would show and then change: they wait for it.
-	if not isScanPending and not isCurrent(finished) and not isCurrent(job) then
-		local isRunning = job ~= nil
-		local lastLevel = bands[#bands].maxLevel
-		local level = math.max(bands[1].minLevel, math.min(lastLevel, plan.level))
-		job = { bands = bands, gear = gear, scanned = scannedPieces, scannedPieces = scannedPieces, seenGearVersion = Planner.seenGearVersion, visit = Planner.auctionVisit,
-			itemDataVersion = Planner.itemDataVersion, characterKey = Planner.GearPlanKey(plan), classFile = plan.classFile, specName = plan.specName, ownership = ownership,
-			extras = extras, professionRanks = ownership.professionRanks, level = level, to = math.min(lastLevel, level + nextLevels), bandByLevel = {}, weightsByBand = {},
-			whiteScores = {}, rows = {}, rowByKey = {}, rowsBySlot = {}, seenKeys = {}, listAt = 1, at = 1 }
+	if not isScanPending and not isCurrent(view.finished) and not isCurrent(view.job) then
+		local isRunning = view.job ~= nil
+		local job = { isLeveling = isLeveling, bands = bands, gear = gear, scanned = scannedPieces, scannedPieces = scannedPieces, seenGearVersion = Planner.seenGearVersion,
+			visit = Planner.auctionVisit, itemDataVersion = Planner.itemDataVersion, characterKey = Planner.GearPlanKey(plan), classFile = plan.classFile,
+			specName = plan.specName, ownership = ownership, extras = extras, level = level, to = isLeveling and lastLevel or math.min(lastLevel, level + nextLevels),
+			bandByLevel = {}, weightsByBand = {}, whiteScores = {}, rows = {}, rowByKey = {}, rowsBySlot = {}, seenKeys = {}, listAt = 1, at = 1 }
+		view.job = job
 		for shownLevel = level, job.to do job.bandByLevel[shownLevel] = Planner.CurrentBandIndex(bands, shownLevel) or 1 end
 		for bandIndex, band in ipairs(bands) do job.weightsByBand[bandIndex] = Planner.BandWeights(band, ownership) or {} end
 		local wornByRow = {}
@@ -330,9 +371,10 @@ local function comparisonOf(plan, bands, ownership)
 			if rowKey then wornByRow[rowKey] = piece end
 		end
 		for _, rowKey in ipairs(rowKeys) do
-			-- With a two-hander in the main hand there is no off hand to buy for.
-			if not (rowKey == "OffHand" and wornByRow.MainHand and Planner.IsTwoHander(wornByRow.MainHand.itemID)) then
-				local row = { key = rowKey, slot = slotOfRow(rowKey), worn = wornByRow[rowKey], wornScores = {}, pieces = {}, gains = {} }
+			-- With a two-hander in the main hand there is no off hand to buy for now; a later level can have one.
+			if isLeveling or not (rowKey == "OffHand" and wornByRow.MainHand and Planner.IsTwoHander(wornByRow.MainHand.itemID)) then
+				local row = { key = rowKey, slot = slotOfRow(rowKey), worn = wornByRow[rowKey], wornScores = {} }
+				if isLeveling then row.piecesByLevel = {} else row.pieces, row.gains = {}, {} end
 				job.rows[#job.rows + 1], job.rowByKey[rowKey] = row, row
 				job.rowsBySlot[row.slot] = job.rowsBySlot[row.slot] or {}
 				table.insert(job.rowsBySlot[row.slot], row)
@@ -340,8 +382,9 @@ local function comparisonOf(plan, bands, ownership)
 		end
 		job.offHandWeaponLevel = job.rowByKey.OffHand and offHandWeaponLevelOf(bands)
 		job.lists = listsOf(job)
-		if not isRunning then C_Timer.After(0, stepJob) end
+		if not isRunning then C_Timer.After(0, view.step) end
 	end
+	local finished = view.finished
 	local isSamePlan = finished and finished.bands == bands and finished.characterKey == Planner.GearPlanKey(plan) and finished.specName == plan.specName
 	return isSamePlan and finished or nil, gear
 end
@@ -352,7 +395,7 @@ end
 -- The upgrades of a plan: { plan, ownership, level, to, rows }, a row per slot { key, slot, worn, pieces, gains (each piece that
 -- beats the worn one and by how much) }. Kept until the comparison, your gear or a price it read changes. Nil without a gear plan.
 -- isReady false: still being worked out.
-local kept
+local keptByView = {}
 -- Whether no price the upgrades read changed since: at AH other prices come all the time.
 local function arePricesKept(upgrades)
 	if upgrades.priceVersion == Planner.priceVersion and upgrades.searchCount == Planner.priceSearchCount then return true end
@@ -362,23 +405,32 @@ local function arePricesKept(upgrades)
 	upgrades.priceVersion, upgrades.searchCount = Planner.priceVersion, Planner.priceSearchCount
 	return true
 end
--- What you have of the things the crafts take, and the recipes you know.
+-- What you have of the things the crafts take.
 local function craftStock(upgrades, ownership)
 	local counts = {}
 	for index, itemID in ipairs(upgrades.craftItemIDs) do
 		counts[index] = (ownership.carriedBags[itemID] or 0) + (ownership.bank[itemID] or 0) + (ownership.inMail[itemID] or 0)
 	end
-	return table.concat(counts, ",") .. tostring(ownership.knownRecipes)
+	return table.concat(counts, ",")
 end
-function Planner.GearUpgrades(plan)
+-- Learned recipes join the saved table in place, so each craft remembers whether its own was known.
+local function areRecipesKept(upgrades, ownership)
+	for _, craft in ipairs(upgrades.crafts) do
+		local isKnown = ownership.knownCraftItems[craft.itemID] or craft.recipe and ownership.knownRecipes[craft.recipe.spellID]
+		if (isKnown and true or false) ~= craft.isKnown then return false end
+	end
+	return true
+end
+local function upgradesOf(viewKey, plan)
 	local bands = Planner.GearBands(plan.classFile, plan.specName)
 	if not bands then return nil end
 	local ownership = Planner.CollectOwnership(plan)
-	local comparison, gear = comparisonOf(plan, bands, ownership)
+	local comparison, gear = comparisonOf(viewKey, plan, bands, ownership)
 	if not comparison then return { plan = plan, ownership = ownership, level = plan.level, rows = {}, rowByKey = {}, isReady = false } end
 	local favor = Planner.PlanFavor(plan)
 	local key = table.concat({ Planner.gearListingsVersion, Planner.itemDataVersion, tostring(favor) }, ":")
-	if kept and kept.comparison == comparison and kept.key == key and arePricesKept(kept) then
+	local kept = keptByView[viewKey]
+	if kept and kept.comparison == comparison and kept.key == key and arePricesKept(kept) and areRecipesKept(kept, ownership) then
 		-- Other bags with the same gear: only the crafts read them.
 		if kept.ownership ~= ownership and comparison.gear == gear and craftStock(kept, ownership) == craftStock(kept, kept.ownership) then kept.ownership = ownership end
 		if kept.ownership == ownership then return kept end
@@ -387,13 +439,20 @@ function Planner.GearUpgrades(plan)
 	-- The items you have, so only their pieces are looked at closer.
 	local ownedIDs = {}
 	for _, piece in ipairs(not ownership.isClassPlan and ownership.pieces or {}) do ownedIDs[piece.itemID] = true end
-	for itemID in pairs(not ownership.isClassPlan and ownership.mailPlaces or {}) do ownedIDs[itemID] = true end
+	for itemID in pairs(mailedGear(ownership)) do ownedIDs[itemID] = true end
 	kept = { comparison = comparison, ownership = ownership, key = key, plan = plan, level = comparison.level, to = comparison.to, rows = comparison.rows,
-		rowByKey = comparison.rowByKey, bandByLevel = comparison.bandByLevel, weightsByBand = comparison.weightsByBand, isReady = true, ownedIDs = ownedIDs,
+		rowByKey = comparison.rowByKey, bandByLevel = comparison.bandByLevel, weightsByBand = comparison.weightsByBand, whiteScores = comparison.whiteScores,
+		bands = bands, classFile = plan.classFile, extras = comparison.extras, offHandWeaponLevel = comparison.offHandWeaponLevel, isReady = true, ownedIDs = ownedIDs,
 		scannedNamed = scan and scan.named or {}, scannedSuffixed = scan and scan.suffixed or {}, favor = favor,
-		priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount, readItemIDs = {}, craftItemIDs = {}, planPrices = {}, offersByRow = {} }
+		priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount, readItemIDs = {}, craftItemIDs = {}, crafts = {}, planPrices = {}, offersByRow = {} }
+	keptByView[viewKey] = kept
 	return kept
 end
+function Planner.GearUpgrades(plan) return upgradesOf("upgrades", plan) end
+
+-- For the Leveling view: the same shape for every level to come, but row.piecesByLevel (the level it is worn first, or yours, to a
+-- list of pieces) in place of row.pieces and row.gains.
+function Planner.GearLevelingPieces(plan) return upgradesOf("leveling", plan) end
 
 -- The items a craft buys at AH: its reagents, its pattern, and every crate and its fill for missing Favor.
 local function craftItemIDs(craft)
@@ -427,6 +486,7 @@ local function planPriceOf(upgrades, piece)
 			upgrades.readItemIDs[itemID] = true
 			upgrades.craftItemIDs[#upgrades.craftItemIDs + 1] = itemID
 		end
+		upgrades.crafts[#upgrades.crafts + 1] = { itemID = piece.itemID, recipe = known.craft.recipe, isKnown = known.craft.isKnown and true or false }
 	elseif source.kind == "vendor" or piece.item and Planner.IsHardToGet(piece.item) then
 		known.kind = source.kind
 	end
@@ -443,6 +503,12 @@ local function priceOf(upgrades, piece)
 	local key, price = piece.key, nil
 	if type(key) == "number" then
 		price = Planner.NamedGearPrices()[key] or upgrades.scannedNamed[key]
+		-- A picked one that no scan has: the last search of it.
+		if not price and piece.isPick then
+			local searchedPrice, _, isNoneListed = Planner.NamedGearPrice(key)
+			price = not isNoneListed and searchedPrice or nil
+			upgrades.readItemIDs[key] = true
+		end
 	else
 		local listing = Planner.GearListings()[key]
 		price = listing and listing.price or upgrades.scannedSuffixed[key]
@@ -451,7 +517,7 @@ local function priceOf(upgrades, piece)
 end
 
 local function ownPlaceOf(upgrades, piece)
-	return upgrades.ownedIDs[piece.itemID] and (piece.place or placeOf(piece, upgrades.ownership)) or nil
+	return upgrades.ownedIDs[piece.itemID] and (piece.place or placeOf(piece.itemID, piece.key, upgrades.ownership)) or nil
 end
 
 -- A piece as the views show it: { rowKey, slot, key, itemID, itemKey, listingSuffix, link, planItem, source, start, isNext, gain, price,
@@ -473,6 +539,17 @@ local function offerOf(upgrades, row, piece, gain)
 	return offer
 end
 
+-- What GearLeveling.lua reads of a piece.
+Planner.GearPieces = { siblingRows = siblingRows, dpsOf = dpsOf, WornScore = wornScore, WhiteScore = whiteScore, GainOver = gainOver, PlanPieces = planPiecesOf, PlanPiece = planPieceOf,
+	PriceOf = priceOf, PlaceOf = ownPlaceOf, KeyPlace = placeOf, OfferOf = offerOf, CraftItemIDs = craftItemIDs }
+
+-- The value of a copper, and of a point of ranged DPS, in score: a buy is worth its score less its cost.
+local function buyWeights(upgrades)
+	local point = bestPoint(upgrades.weightsByBand[upgrades.bandByLevel[upgrades.level]])
+	return goldInGreens * Planner.GreenGearPoints("Head", upgrades.level) * point / math.max(1, GetMoney()), dpsInStatPoints * point
+end
+Planner.GearPieces.BuyWeights = buyWeights
+
 -- Every upgrade of a row that can be had or is yours. One you wear in the other ring's or hand's place is no piece to get.
 function Planner.GearRowOffers(upgrades, row)
 	local offers = {}
@@ -493,9 +570,8 @@ function Planner.GearBestBuys(upgrades, maxCopper)
 	if known and known.money == money and known.maxCopper == maxCopper then return known.groups end
 	local level = upgrades.level
 	local bandIndex = upgrades.isReady and upgrades.bandByLevel[level]
-	local point = bandIndex and bestPoint(upgrades.weightsByBand[bandIndex]) or 0
-	-- The value of a copper, and of a point of ranged DPS, in score.
-	local copperWeight, dpsWeight = goldInGreens * Planner.GreenGearPoints("Head", level) * point / money, dpsInStatPoints * point
+	local copperWeight, dpsWeight = 0, 0
+	if bandIndex then copperWeight, dpsWeight = buyWeights(upgrades) end
 	local groups, takenKeys = { best = {}, soon = {}, small = {}, none = {} }, {}
 	local ownedIDs, browsedNamed, scannedNamed, listings, scannedSuffixed = upgrades.ownedIDs, Planner.NamedGearPrices(), upgrades.scannedNamed,
 		Planner.GearListings(), upgrades.scannedSuffixed
@@ -630,6 +706,29 @@ function Planner.GearUpgradeRequests(upgrades)
 		{ itemIDs = itemIDs, rows = browsedRows, wearLevel = upgrades.to, from = math.max(1, upgrades.level - 9), to = upgrades.to })
 end
 
+-- Check AH on a gear view: { label, shortLabel, isEnabled, GetTooltip(), Start() }. checkOwner: the view, so each shows only its
+-- own progress. getRequests: gives the searches (Planner.GearCheckRequests), asked for at the hover and the click; nil while
+-- there is nothing to check yet.
+function Planner.GearCheckState(checkOwner, getRequests)
+	local answered, total = Planner.GearCheckProgress(checkOwner)
+	local isChecking = answered ~= nil and answered < total
+	return { label = isChecking and ("Checking " .. answered .. " / " .. total) or "Check AH",
+		shortLabel = isChecking and (answered .. " / " .. total) or "Check AH", isEnabled = Planner.isAuctionHouseOpen == true and getRequests ~= nil and not isChecking,
+		GetTooltip = function()
+			if not Planner.isAuctionHouseOpen then return "Open the Auction House" end
+			local requests = getRequests and getRequests()
+			if not requests or #requests.itemIDs + #requests.browses == 0 then return "Nothing to check for these levels" end
+			return string.format("Searches %d %s and %s.", #requests.itemIDs, #requests.itemIDs == 1 and "item" or "items",
+				#requests.browses == 1 and "browses 1 slot" or ("browses " .. #requests.browses .. " slots"))
+		end,
+		Start = function()
+			if Planner.StartGearCheck(getRequests(), checkOwner) then
+				Planner.RefreshWindow()
+				Planner.RefreshMini()
+			end
+		end }
+end
+
 -- What Buy buys: that piece once, with its suffix.
 function Planner.GearOfferPurchase(offer, name)
 	return { itemID = offer.itemID, itemKey = offer.itemKey, name = name, count = 1, shownTotal = offer.price, bagsVersion = Planner.bagsVersion }
@@ -704,7 +803,8 @@ end
 -- "+44%", and "200%+" at most: over an empty slot or a poor piece the number says nothing more.
 function Planner.GearGainText(gain)
 	if gain >= 2 then return "200%+" end
-	return "+" .. math.floor(gain * 100 + 0.5) .. "%"
+	local percent = math.floor(gain * 100 + 0.5)
+	return (percent < 0 and "-" or "+") .. math.abs(percent) .. "%"
 end
 
 -- An upgrade's name in two parts, its item quality: the suffix of a listing ("of Agility") tells the stats, so a name that

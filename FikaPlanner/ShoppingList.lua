@@ -1280,7 +1280,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 	-- groups: { key, rows, total, toBuy, inMail, unpriced } each; highlighted: the item ids the button acts on.
 	function column.Refresh(info)
 		column.stock = info.stock
-		local width = info.cardWidth - 32 - (column.footerWidth and column.footerWidth + 24 or 0)
+		local width = info.cardWidth - 32
 		-- The head: the total to buy, and the crafts stepper beside it or under it when they do not fit.
 		local crafts = info.crafts
 		column.crafts, column.onCraftLimit = crafts, info.onCraftLimit
@@ -1559,7 +1559,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		end
 		column.watch:SetShown(Planner.isAuctionHouseOpen)
 		-- Right of the caption: too narrow, the bar goes first, then the count.
-		local headWidth = info.cardWidth - 32 - (column.footerWidth and column.footerWidth + 24 or 0)
+		local headWidth = info.cardWidth - 32
 		if Planner.isAuctionHouseOpen then column.watch:Fill(headWidth - math.ceil(column.caption:GetStringWidth()) - 16) end
 		barState = Planner.HoldBuyTarget(column, barState)
 		local highlighted = {}
@@ -1575,19 +1575,6 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		column.RefreshFooter(barState, info.cardWidth - 32)
 	end
 
-	function column.RefreshFooter(state, width) footer.Refresh(state, column.footerWidth or width, column.stock) end
-	-- A wide card: the button column stands on the right of the tiles, footerWidth wide, instead of under them.
-	function column.SetFooterBeside(footerWidth)
-		column.footerWidth = footerWidth
-		-- Over the rows, clear of the button column (Gear's Check AH sits over it).
-		column.watch:ClearAllPoints()
-		column.watch:SetPoint("RIGHT", header, "TOPRIGHT", -(footerWidth + 24), -8)
-		footer:ClearAllPoints()
-		footer:SetPoint("BOTTOMRIGHT", -16, 16)
-		footer:SetWidth(footerWidth)
-		area:ClearAllPoints()
-		area:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-		area:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -(16 + footerWidth + 24), 16)
-	end
+	function column.RefreshFooter(state, width) footer.Refresh(state, width, column.stock) end
 	return column
 end

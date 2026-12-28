@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.320.0", entries = {
+		{ title = "Leveling gear plan", author = "Fredrik", text = "Fika Planner: the Leveling view of the Gear tab is new. It shows good gear to buy for every level to 60, picks it all with one click and buys it from a shopping list.", time = 1798498279, addons = { "Planner" } },
+	} },
 	{ version = "3.319.0", entries = {
 		{ title = "Sell crafts step", author = "Fredrik", text = "Fika Planner: the cooldown pop-up posts your crafts at AH, and the Cooldowns tab refreshes AH prices by itself; Stock per crafter is gone.", time = 1798494034, addons = { "Planner" } },
 		{ title = "Gear upgrades view", author = "Fredrik", text = "Fika Planner: the Gear tab opens on Upgrades, what to buy now for each slot with a Buy on every row.", time = 1798494212, addons = { "Planner" } },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.304.0", entries = {
 		{ title = "Combat reminders page", author = "Fredrik", text = "Fika HUD: combat reminders get their own page with a delay, where they show, more class buffs and debuffs, and your own totems.", time = 1798413753, addons = { "HUD" } },
-	} },
-	{ version = "3.303.1", entries = {
-		{ title = "One totem row", author = "Fredrik", text = "Fika HUD: the combat reminder totems sit in one row, Totems; each tooltip says when it counts.", time = 1798410719, addons = { "HUD" } },
 	} },
 }

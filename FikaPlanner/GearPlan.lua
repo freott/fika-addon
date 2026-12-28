@@ -17,7 +17,7 @@ Planner.gearPlans = setmetatable({}, { __index = function(plans, classFile)
 	for _, bands in pairs(classPlans) do
 		local first = bands[1]
 		if first and first.minLevel > 1 then
-			table.insert(bands, 1, { minLevel = 1, maxLevel = first.minLevel - 1, weights = first.weights, items = {}, alternatives = {}, enchants = {} })
+			table.insert(bands, 1, { minLevel = 1, maxLevel = first.minLevel - 1, weights = first.weights, items = {}, alternatives = {} })
 		end
 	end
 	plans[classFile] = classPlans
@@ -208,18 +208,8 @@ local scoreRounding = 0.0501
 local replaceMargin = 2
 
 -- The key of a slot's saved choice: band, slot and the plan's piece, so two ring slots stay apart.
--- A piece of a timeline row keeps its choice per block: the block's first level stands in for the band's.
 function Planner.GearPickKey(bandMinLevel, item)
-	return (item.blockLevel or bandMinLevel) .. ":" .. item.slot .. ":" .. item.itemID
-end
-
--- A saved choice of a slot: by its timeline block, else the one saved for the plan's band before the timeline.
-local function storedChoice(choices, band, item)
-	local stored = choices[Planner.GearPickKey(band.minLevel, item)]
-	if stored == nil and item.blockLevel and band.baseBand then
-		stored = choices[band.baseBand.minLevel .. ":" .. item.slot .. ":" .. item.itemID]
-	end
-	return stored
+	return bandMinLevel .. ":" .. item.slot .. ":" .. item.itemID
 end
 
 -- An item's slot never changes: false for an item without one.
@@ -275,7 +265,7 @@ end
 function Planner.SuffixPickStandIns(band, ownership)
 	local plannedIDs, picks = {}, {}
 	for _, item in ipairs(band.items) do
-		if Planner.IsSuffixPick(item) then picks[#picks + 1] = item elseif not item.itemKey then plannedIDs[item.itemID] = true end
+		if Planner.IsSuffixPick(item) then picks[#picks + 1] = item else plannedIDs[item.itemID] = true end
 	end
 	local standIns = {}
 	if #picks == 0 then return standIns end
@@ -353,8 +343,7 @@ function Planner.IsUniqueItem(itemID)
 	return isUnique
 end
 
--- Whether the character has the plan's piece itself (not a stand-in): worn, in the bags, the bank or the mail.
--- Where a listing piece of the timeline is yours: a piece of its base item with its suffix worn, in the bags or the bank
+-- Where a listing's piece is yours: a piece of its base item with its suffix worn, in the bags or the bank
 -- (by its link), else its base item bought at AH or waiting in the mail. Another suffix of the base does not count.
 local function listingPlace(ownership, item)
 	for _, piece in ipairs(ownership.pieces or {}) do
@@ -478,27 +467,6 @@ local function suffixStats(suffixID, requiredLevel, slot, itemID)
 		if amount > 0 then stats[key] = amount end
 	end
 	return stats
-end
-
--- The amounts a suffix gives in a slot from one level to another, lowest first, each once: { 3, 4 }. statKey picks the
--- stat of a table with one amount per stat.
-function Planner.SuffixAmountRange(suffix, slot, minLevel, maxLevel, statKey)
-	local amounts, seen = {}, {}
-	local rows = (Planner.suffixAmounts or {})[suffix.name] or {}
-	local statIndex = 1
-	for index, key in ipairs(rows.stats or {}) do
-		if key == statKey then statIndex = index end
-	end
-	for _, row in ipairs(rows) do
-		local amount = row.amounts[slot]
-		if type(amount) == "table" then amount = amount[statIndex] end
-		if amount and row.maxLevel >= minLevel and row.minLevel <= maxLevel and not seen[amount] then
-			seen[amount] = true
-			amounts[#amounts + 1] = amount
-		end
-	end
-	table.sort(amounts)
-	return amounts
 end
 
 -- The key of the planner's own AH browse for a random-suffix slot: the suffix, the slot and the levels.
@@ -655,7 +623,6 @@ function Planner.SetPieceTooltip(piece)
 	if link then GameTooltip:SetHyperlink(link) else GameTooltip:SetItemByID(piece.itemID) end
 end
 
--- The second value: true while the game has not loaded the piece's stats.
 local function listingOption(itemKey, price, slot, band, weights, classFile)
 	local suffix = Planner.randomSuffixes[itemKey.itemSuffix]
 	if not suffix or slotOf(itemKey.itemID) ~= slot then return nil end
@@ -665,24 +632,13 @@ local function listingOption(itemKey, price, slot, band, weights, classFile)
 	-- A bow, gun or crossbow with a suffix is no wand: its suffix stats and DPS are not scored here.
 	if requiredLevel > band.maxLevel or not canUseListing(itemKey.itemID, slot, classFile, band.minLevel) then return nil end
 	local stats = suffixStats(itemKey.itemSuffix, requiredLevel, slot, itemKey.itemID)
-	if not stats then return nil, variantBonusID(itemKey.itemID, itemKey.itemSuffix) ~= nil end
+	if not stats then return nil end
 	local isWand = slot == "Ranged"
 	local baseDps = (isWand or slot == "MainHand") and baseDpsOf(itemKey.itemID, baseLink) or nil
 	if slot == "MainHand" then stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or baseDps end
 	return { key = "listing:" .. itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix, kind = "listing", itemID = itemKey.itemID,
 		itemKey = itemKey, suffix = suffix, requiredLevel = requiredLevel, stats = stats, score = weights and Planner.GearScore(stats, weights) or 0,
 		dps = isWand and baseDps or nil, isSold = true, price = price, isChecked = price ~= nil }
-end
-
--- The option of a listing piece of the timeline (an item with an itemKey): its price while this AH visit has seen it.
-local function listingItemOption(item, ownership)
-	local itemKey = item.itemKey
-	local key = itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
-	local listing = Planner.GearListings()[key]
-	local price = listing and listing.price or Planner.ScannedPrice(key)
-	return { key = "listing:" .. key, kind = "listing", itemID = item.itemID, itemKey = itemKey, suffix = item.listingSuffix,
-		requiredLevel = item.requiredLevel, stats = item.stats, score = item.score or 0, dps = item.dps, isSold = true, price = price,
-		isChecked = price ~= nil, place = listingPlace(ownership, item) }
 end
 
 local kindOrder = { pick = 1, any = 1, alt = 2, craft = 3, listing = 4, own = 5 }
@@ -765,24 +721,19 @@ local function buildSlot(item, band, ownership, context)
 	if isSuffixPick then
 		pickOption = { key = "any", kind = "any", itemID = item.itemID, entry = item, source = item.source, suffix = item.suffix, score = item.score or 0,
 			dps = item.dps, isSold = true }
-	elseif item.itemKey then
-		pickOption = listingItemOption(item, ownership)
 	else
 		pickOption = namedOption(item, "pick", ownership)
 	end
-	-- A suffix pick's item is only an example base, and a listing's base has other suffixes: a piece with that id can be
-	-- your own.
-	local namedIDs = { [item.itemID] = not (isSuffixPick or item.itemKey) or nil }
+	-- A suffix pick's item is only an example base: a piece with that id can be your own.
+	local namedIDs = { [item.itemID] = not isSuffixPick or nil }
 	-- A Unique piece the other ring (or trinket) slot has chosen is no option here.
 	if context.excludedIDs[item] then namedIDs[context.excludedIDs[item]] = true end
 	-- A crafted piece that binds on pickup is an option only for a character with its profession.
 	local function canHave(option)
 		return option.isSold or option.source.kind ~= "crafted" or ownership.professionRanks[option.source.profession] ~= nil or option.place ~= nil
 	end
-	-- A timeline level offers only the ticked piece: alternatives and the other ring's piece are picked by a tick, not here.
-	local isTimelineLevel = band.baseBand ~= nil
 	local others = {}
-	for _, alternative in ipairs(isTimelineLevel and {} or band.alternatives or {}) do
+	for _, alternative in ipairs(band.alternatives or {}) do
 		if alternative.slot == item.slot and not namedIDs[alternative.itemID] then
 			namedIDs[alternative.itemID] = true
 			local option = namedOption(alternative, "alt", ownership)
@@ -790,29 +741,24 @@ local function buildSlot(item, band, ownership, context)
 		end
 	end
 	-- Two ring or trinket slots: each offers the other's piece too, unless the game marks it Unique.
-	for _, other in ipairs(isTimelineLevel and {} or context.pairItems[item.slot] or {}) do
+	for _, other in ipairs(context.pairItems[item.slot] or {}) do
 		if other ~= item and not namedIDs[other.itemID] and not Planner.IsSuffixPick(other) and not Planner.IsUniqueItem(other.itemID) then
 			namedIDs[other.itemID] = true
 			local option = namedOption(other, "alt", ownership)
 			if canHave(option) then others[#others + 1] = option end
 		end
 	end
-	local storedKey = storedChoice(ownership.choices, band, item)
+	local storedKey = ownership.choices[Planner.GearPickKey(band.minLevel, item)]
 	if storedKey == true then storedKey = "own" end
 	-- A listing shows only when it scores (a wand: has DPS) and no cheaper listing has as much score and wand DPS. The chosen
 	-- one always shows.
 	local hasListingOfPick, candidates = false, {}
-	-- On a timeline level only a suffix pick offers listings.
-	local listings = (not isTimelineLevel or isSuffixPick) and slotListingOptions(band, item.slot, weights, ownership.classFile) or {}
-	for _, option in ipairs(listings) do
-		-- On a timeline level a listing is only a piece of the ticked "any" pick's suffix.
-		if not (isTimelineLevel and not (isSuffixPick and option.suffix.name == item.suffix.name)) then
-			if isSuffixPick and option.suffix.name == item.suffix.name then hasListingOfPick = true end
-			if option.key == storedKey then
-				others[#others + 1] = copyOf(option)
-			elseif option.score > 0 or option.dps then
-				candidates[#candidates + 1] = option
-			end
+	for _, option in ipairs(slotListingOptions(band, item.slot, weights, ownership.classFile)) do
+		if isSuffixPick and option.suffix.name == item.suffix.name then hasListingOfPick = true end
+		if option.key == storedKey then
+			others[#others + 1] = copyOf(option)
+		elseif option.score > 0 or option.dps then
+			candidates[#candidates + 1] = option
 		end
 	end
 	local kept = {}
@@ -855,7 +801,6 @@ local function buildSlot(item, band, ownership, context)
 		if itemID then
 			local option = listingOption({ itemID = tonumber(itemID), itemLevel = tonumber(itemLevel), itemSuffix = tonumber(suffixID) },
 				Planner.ScannedPrice(itemID .. ":" .. itemLevel .. ":" .. suffixID), item.slot, band, weights, ownership.classFile)
-			if option and isTimelineLevel and not (isSuffixPick and option.suffix.name == item.suffix.name) then option = nil end
 			if option then
 				option.place = ownedPlace(ownership, option.itemID)
 				others[#others + 1] = option
@@ -905,8 +850,7 @@ local function buildSlot(item, band, ownership, context)
 	-- option for sale less than 2 below the plan's piece, else the best one for sale, else the plan's piece.
 	local pickScore = pickOption.score
 	local chosen = storedKey and optionByKey[storedKey]
-	-- What you picked is to get until you have it, whatever you wear: a click must never do nothing.
-	if not chosen and not item.isPicked and bestOwned and optionByKey[bestOwned.key] and bestOwned.score + scoreRounding >= pickScore then chosen = bestOwned end
+	if not chosen and bestOwned and optionByKey[bestOwned.key] and bestOwned.score + scoreRounding >= pickScore then chosen = bestOwned end
 	if not chosen then
 		local cheapest, best
 		for _, option in ipairs(options) do
@@ -920,7 +864,7 @@ local function buildSlot(item, band, ownership, context)
 	-- Done: you have the chosen option, or anything at least as good.
 	local shown, isDone = chosen, chosen.place ~= nil
 	if not isDone and chosen.kind == "any" and own and own.isStandIn then shown, isDone = own, true end
-	if not isDone and not item.isPicked and bestOwned and bestOwned.score + scoreRounding >= chosen.score then shown, isDone = bestOwned, true end
+	if not isDone and bestOwned and bestOwned.score + scoreRounding >= chosen.score then shown, isDone = bestOwned, true end
 	return { item = item, options = options, chosen = chosen, shown = shown, isDone = isDone, own = own,
 		place = isDone and shown.place or nil, isChosenByClick = storedKey ~= nil and optionByKey[storedKey] == chosen }
 end
@@ -946,7 +890,7 @@ function Planner.BandSlots(band, ownership)
 	-- The pieces you have by slot, best first, worn before bags before bank; the band's named pieces stay with their slot.
 	local plannedIDs = {}
 	for _, item in ipairs(band.items) do
-		if not Planner.IsSuffixPick(item) and not item.itemKey then plannedIDs[item.itemID] = true end
+		if not Planner.IsSuffixPick(item) then plannedIDs[item.itemID] = true end
 	end
 	for _, piece in ipairs(ownership.pieces or {}) do
 		local slot = slotOf(piece.itemID)
@@ -1014,36 +958,6 @@ function Planner.BandSlots(band, ownership)
 	return slots
 end
 
--- Slots done, slots planned, and whether every slot that is not optional is done. A hidden off hand does not count.
-function Planner.BandProgress(band, ownership)
-	local doneCount, plannedCount, isDone = 0, 0, true
-	local slots = Planner.BandSlots(band, ownership)
-	for _, item in ipairs(band.items) do
-		if not slots[item].isHidden then
-			plannedCount = plannedCount + 1
-			if slots[item].isDone then
-				doneCount = doneCount + 1
-			elseif not item.optional then
-				isDone = false
-			end
-		end
-	end
-	return doneCount, plannedCount, isDone
-end
-
--- What the band still costs: the chosen options for sale of the shown slots not done, and how many of them have no price.
-function Planner.BandToBuy(band, ownership)
-	local total, unpriced = 0, 0
-	local slots = Planner.BandSlots(band, ownership)
-	for _, item in ipairs(band.items) do
-		local slot = slots[item]
-		if not slot.isDone and not slot.isHidden then
-			if slot.chosen.price and not slot.chosen.isNoneListed then total = total + slot.chosen.price else unpriced = unpriced + 1 end
-		end
-	end
-	return total, unpriced
-end
-
 -- The band for a level: the one it falls in, or the last one below it. Nil below the first band.
 function Planner.CurrentBandIndex(bands, level)
 	local currentIndex
@@ -1052,25 +966,6 @@ function Planner.CurrentBandIndex(bands, level)
 	end
 	return currentIndex
 end
-
--- The band the tab opens on: the first one from your level on that is not done yet.
-function Planner.StartBandIndex(bands, level, ownership)
-	for bandIndex, band in ipairs(bands) do
-		if band.maxLevel >= level and not select(3, Planner.BandProgress(band, ownership)) then return bandIndex end
-	end
-	return Planner.CurrentBandIndex(bands, level) or 1
-end
-
-----------------------------------------------------------------------------------------------------
--- The timeline: per sheet row the pieces you tick over all levels. At a level the ticked piece with the highest first
--- level at or below it is the row's piece.
-----------------------------------------------------------------------------------------------------
--- Row keys: the slot, "Finger2" and "Trinket2" for the second ring and trinket.
-local function rowKeyOf(slot, ordinal)
-	return ordinal > 1 and (slot .. ordinal) or slot
-end
-local rowOrder = { Head = 1, Neck = 2, Shoulder = 3, Back = 4, Chest = 5, Wrist = 6, Hands = 7, Waist = 8, Legs = 9, Feet = 10,
-	Finger = 11, Finger2 = 12, Trinket = 13, Trinket2 = 14, MainHand = 15, OffHand = 16, Ranged = 17 }
 
 local rowKeyByInventorySlot = { [1] = "Head", [2] = "Neck", [3] = "Shoulder", [15] = "Back", [5] = "Chest", [9] = "Wrist",
 	[10] = "Hands", [6] = "Waist", [7] = "Legs", [8] = "Feet", [11] = "Finger", [12] = "Finger2", [13] = "Trinket", [14] = "Trinket2",
@@ -1101,159 +996,30 @@ end
 
 Planner.VisitGearListings = visitListings -- for GearUpgrades.lua
 
--- The ticked named pieces ("item:ID") as listings without a price: one AH no longer shows stays while it is ticked. Every
--- change of a tick moves planVersion.
-local tickedNamedCache = setmetatable({}, { __mode = "k" })
-local function tickedNamedListings(ticks)
-	local kept = tickedNamedCache[ticks]
-	if kept and kept.planVersion == Planner.planVersion then return kept.list end
-	local list = {}
-	for rowKey, rowTicks in pairs(ticks) do
-		for entryKey, isTicked in pairs(rowTicks) do
-			local itemID = isTicked and tonumber(entryKey:match("^item:(%d+)$"))
-			if itemID then
-				list[#list + 1] = { key = entryKey, slot = (rowKey:gsub("2$", "")), isTicked = true, itemKey = { itemID = itemID, itemLevel = 0, itemSuffix = 0 } }
-			end
-		end
-	end
-	tickedNamedCache[ticks] = { planVersion = Planner.planVersion, list = list }
-	return list
-end
+-- The gear views go to this level, also with a plan that ends before it: its last band's weights count on.
+Planner.lastGearLevel = 60
 
--- The pieces you wear and the ones you added (plans[guid].gearAdded[rowKey][itemID]), per row: they join the plan's
--- pieces on the timeline; and the AH's gear listings, this visit's and the ones ticked
--- in ticks (plans[guid].gearTicks). key changes when one of them does.
-function Planner.GearExtras(ownership, addedByRow, ticks)
-	local rows, parts = {}, {}
-	-- A class plan is nobody's gear: what you wear is not on its timeline.
-	for _, piece in ipairs(ownership.isClassPlan and {} or ownership.pieces or {}) do
-		local rowKey = piece.status == "equipped" and rowKeyByInventorySlot[piece.inventorySlot]
-		if rowKey and slotOf(piece.itemID) then
-			rows[rowKey] = rows[rowKey] or {}
-			table.insert(rows[rowKey], { itemID = piece.itemID, link = piece.link, stats = piece.stats, isWorn = true })
-			parts[#parts + 1] = rowKey .. "=" .. tostring(piece.link or piece.itemID)
-		end
-	end
-	for rowKey, added in pairs(addedByRow or {}) do
-		for itemID in pairs(added) do
-			rows[rowKey] = rows[rowKey] or {}
-			table.insert(rows[rowKey], { itemID = itemID, isAdded = true })
-			parts[#parts + 1] = rowKey .. "+" .. itemID
-		end
-	end
-	-- AH listings: this visit's, and each ticked one, also after the AH closes (without a price, or the last full scan's).
-	local listings, seenListings, tickedListings = visitListings(), Planner.GearListings(), {}
-	local isCopied = false
-	for _, rowTicks in pairs(ticks or {}) do
-		for entryKey, isTicked in pairs(rowTicks) do
-			local itemID, itemLevel, suffixID = tostring(entryKey):match("^listing:(%d+):(%d+):(%d+)$")
-			local key = itemID and (itemID .. ":" .. itemLevel .. ":" .. suffixID)
-			if key and isTicked then tickedListings[key] = true end
-			if key and isTicked and not seenListings[key] then
-				if not isCopied then
-					local copy = {}
-					for index, listing in ipairs(listings) do copy[index] = listing end
-					listings, isCopied, seenListings = copy, true, setmetatable({}, { __index = seenListings })
-				end
-				seenListings[key] = true
-				listings[#listings + 1] = { key = key, itemKey = { itemID = tonumber(itemID), itemLevel = tonumber(itemLevel),
-					itemSuffix = tonumber(suffixID), battlePetSpeciesID = 0 }, price = Planner.ScannedPrice(key) }
-				parts[#parts + 1] = "ticked=" .. entryKey
-			end
-		end
-	end
-	if listings[1] then parts[#parts + 1] = "listings=" .. Planner.gearListingsVersion end
-	parts[#parts + 1] = "level=" .. tostring(ownership.level)
-	table.sort(parts)
-	return { rows = rows, key = table.concat(parts, ","), weights = ownership.weights, listings = listings,
-		tickedListings = tickedListings, tickedNamed = ticks and tickedNamedListings(ticks) or nil, classFile = ownership.classFile, level = ownership.level }
-end
-
-local function rounded(value) return math.floor((value or 0) * 100 + 0.5) end
--- A listing as a piece of its slot over the bands: { option, named, scores (per band the class can use it in), bestScore,
--- startIndex, start }, or nil; and whether that is final (false: item data is still to load). The price is not in it.
-local function buildCandidate(listing, slot, bands, extras)
-	local itemID, classFile = listing.itemKey.itemID, extras.classFile
-	local isNamed = (listing.itemKey.itemSuffix or 0) == 0
+-- A listing (suffixID 0: a named one) as a piece of its slot: the slot, the level it is worn from, its score in the band of that
+-- level, or of yours (level) when that is later, and in the Ranged slot its DPS. Nil when the class never wears it or its
+-- item data is still to load.
+function Planner.GearListingPiece(itemID, suffixID, bands, extras, level)
+	local slot, classFile = slotOf(itemID), extras.classFile
+	if not slot or not fitsClassSlot(itemID, slot, classFile) then return nil end
+	local isNamed = suffixID == 0
 	-- A named bow or wand has its own DPS; fitsClassSlot checked its type.
-	local function canUse(level) return isNamed and slot == "Ranged" or canUseListing(itemID, slot, classFile, level) end
+	local function canUse(bandIndex) return isNamed and slot == "Ranged" or canUseListing(itemID, slot, classFile, bands[bandIndex].minLevel) end
 	-- No item data is asked for a piece the class never wears.
-	if not canUse(bands[#bands].maxLevel) then return nil, true end
-	local named = isNamed and namedPieceOf(itemID) or nil
-	if isNamed and not named then return nil end
-	local base = not isNamed and gearBaseOf(itemID)
-	if not (named or base) then return nil end
-	local requiredLevel = (named or base).requiredLevel
-	local isForClass = not (named and named.classes and not named.classes:find(LOCALIZED_CLASS_NAMES_MALE[classFile] or "", 1, true))
-	local firstIndex = isForClass and requiredLevel <= bands[#bands].maxLevel
-		and Planner.CurrentBandIndex(bands, math.max(bands[1].minLevel, requiredLevel))
-	local option, isStatsUnread
-	if firstIndex and named then
-		option = { key = "item:" .. itemID, itemID = itemID, stats = named.stats }
-		if slot == "Ranged" then
-			-- A ranged weapon ranks by its DPS; its score is its other stats, like the plan's.
-			option.dps, option.stats = named.stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT, {}
-			for stat, amount in pairs(named.stats) do if stat ~= "ITEM_MOD_DAMAGE_PER_SECOND_SHORT" then option.stats[stat] = amount end end
-		end
-	elseif firstIndex then
-		option, isStatsUnread = listingOption(listing.itemKey, nil, slot, bands[#bands], bands[firstIndex].weights or extras.weights, classFile)
-	end
-	local candidate = { option = option, named = named, scores = {}, bestScore = 0 }
-	-- The stats are the same in every band; the weights and, for armor, the types the class wears change (mail from a band
-	-- at 40: a level 37 mail piece is a piece from there).
-	for index = option and firstIndex or #bands + 1, #bands do
-		if canUse(bands[index].minLevel) then
-			local score = Planner.GearScore(option.stats, bands[index].weights or extras.weights or {})
-			candidate.scores[index] = score
-			candidate.startIndex = candidate.startIndex or index
-			candidate.bestScore = math.max(candidate.bestScore, score)
-		end
-	end
-	if candidate.startIndex then
-		candidate.start = math.max(bands[candidate.startIndex].minLevel, requiredLevel)
-		-- What the comparisons with other listings read, worked out once.
-		candidate.points, candidate.dpsPoints, candidate.isTwoHand = {}, rounded(option.dps), isTwoHander(itemID)
-		for index, score in pairs(candidate.scores) do candidate.points[index] = rounded(score) end
-	else
-		candidate = nil
-	end
-	-- A piece whose stats or DPS the game has not read yet is worked out again.
-	return candidate, not isStatsUnread and not (option and not isNamed and (slot == "MainHand" or slot == "Ranged") and not baseDpsByItemID[itemID])
-end
-
-
--- Kept per plan and AH visit: every browse page builds the timeline again.
-local listingCandidates = setmetatable({}, { __mode = "k" })
-local function listingCandidate(listing, slot, bands, extras)
-	if listing.candidate then return listing.candidate end
-	local kept = listingCandidates[bands]
-	if not (kept and kept.weights == extras.weights and kept.classFile == extras.classFile and kept.isAtAuctionHouse == Planner.isAuctionHouseOpen) then
-		kept = { weights = extras.weights, classFile = extras.classFile, isAtAuctionHouse = Planner.isAuctionHouseOpen, byKey = {} }
-		listingCandidates[bands] = kept
-	end
-	local candidate = kept.byKey[listing.key]
-	if candidate == nil then
-		local isFinal
-		candidate, isFinal = buildCandidate(listing, slot, bands, extras)
-		if isFinal then kept.byKey[listing.key] = candidate or false end
-	end
-	return candidate or nil
-end
-
--- A listing of this AH visit: its slot and its candidate, kept for the visit.
-function Planner.VisitGearCandidate(listing, bands, extras)
-	local itemID = listing.itemKey.itemID
-	local slot = slotOf(itemID)
-	if not slot or not fitsClassSlot(itemID, slot, extras.classFile) then return nil end
-	return slot, listingCandidate(listing, slot, bands, extras)
-end
-
--- For the full scan (GearScan.lua): the slot and the candidate, not kept.
-function Planner.GearListingCandidate(listing, bands, extras)
-	local itemID = listing.itemKey.itemID
-	local slot = isKnownListing(listing.itemKey) and slotOf(itemID)
-	if not slot or not fitsClassSlot(itemID, slot, extras.classFile) then return nil end
-	return slot, (buildCandidate(listing, slot, bands, extras))
+	if not canUse(#bands) then return nil end
+	local kept
+	if isNamed then kept = namedPieceOf(itemID) else kept = gearBaseOf(itemID) end
+	if not kept or kept.requiredLevel > Planner.lastGearLevel then return nil end
+	-- The armor types change with the level (mail from a band at 40: a level 37 mail piece is a piece from there).
+	local bandIndex = Planner.CurrentBandIndex(bands, math.max(bands[1].minLevel, kept.requiredLevel))
+	while not canUse(bandIndex) do bandIndex = bandIndex + 1 end
+	local start = math.max(bands[bandIndex].minLevel, kept.requiredLevel)
+	local scoredSlot, score, dps = Planner.GearListingScore(itemID, suffixID, bands[Planner.CurrentBandIndex(bands, math.max(level, start))], extras)
+	if not scoredSlot then return nil end
+	return slot, start, score, dps
 end
 
 -- A listing's slot, its score in one band and, in the Ranged slot, its DPS; nil when the class cannot use it. Without a
@@ -1283,195 +1049,6 @@ function Planner.GearListingScore(itemID, suffixID, band, extras)
 	return slot, score, slot == "Ranged" and dps or nil
 end
 
--- Whether cheaper listings of the slot beat one: from no later level, two-handed when it is, as much score in every band and
--- as much wand DPS. Two rings (or trinkets) are worn: one stays until two are as good, with a named one among them.
--- spare: how many more must beat it.
-function Planner.IsGearListingBeaten(candidate, cheaperOnes, isPaired, spare)
-	local beatenBy, isOneNamed = 0, candidate.named ~= nil
-	local points, dpsPoints, isTwoHand, start = candidate.points, candidate.dpsPoints, candidate.isTwoHand, candidate.start
-	local mostNeeded = (isPaired and 2 or 1) + spare
-	for _, cheaper in ipairs(cheaperOnes) do
-		if cheaper.start <= start and cheaper.dpsPoints >= dpsPoints and cheaper.isTwoHand == isTwoHand then
-			local cheaperPoints, isAsGood = cheaper.points, true
-			for index, score in pairs(points) do
-				if (cheaperPoints[index] or 0) < score then
-					isAsGood = false
-					break
-				end
-			end
-			if isAsGood then
-				beatenBy, isOneNamed = beatenBy + 1, isOneNamed or cheaper.named ~= nil
-				if beatenBy >= mostNeeded then return true end
-			end
-		end
-	end
-	return beatenBy >= (isPaired and isOneNamed and 2 or 1) + spare
-end
-
--- Every piece of each row over the plan's bands, once (kept per plan table and extras): a plan piece from the first band
--- that lists it, then the extras (Planner.GearExtras) from the level they need. scores: the piece's score in each band
--- that lists it. isDefault: ticked without a tick of yours: only what you wear and what you added. The plan never picks
--- a piece for you.
-local timelineCache = setmetatable({}, { __mode = "k" })
-function Planner.GearTimeline(bands, extras)
-	local kept = timelineCache[bands]
-	local extrasKey = extras and extras.key or ""
-	local scanned = extras and Planner.ScannedGear(bands, extras) or {}
-	if kept and kept.planVersion == Planner.planVersion and kept.extrasKey == extrasKey
-		and (kept.scanned == scanned and kept.listingsVersion == Planner.gearListingsVersion or not scanned[1] and not kept.scanned[1])
-		and (extrasKey == "" or kept.itemDataVersion == Planner.itemDataVersion) then return kept end
-	local rows, byKey = {}, {}
-	local function rowOf(rowKey, slot)
-		local row = byKey[rowKey]
-		if not row then
-			row = { key = rowKey, slot = slot, entries = {}, byKey = {} }
-			byKey[rowKey] = row
-			rows[#rows + 1] = row
-		end
-		return row
-	end
-	local function addEntry(rowKey, key, item, bandIndex, isPick)
-		local row = rowOf(rowKey, item.slot)
-		local entry = row.byKey[key]
-		if not entry then
-			entry = { key = key, item = item, firstBandIndex = bandIndex, scores = {} }
-			row.byKey[key] = entry
-			row.entries[#row.entries + 1] = entry
-		end
-		entry.scores[bandIndex] = entry.scores[bandIndex] or item.score or 0
-		if isPick and not entry.isPick then entry.isPick, entry.item = true, item end
-		return entry
-	end
-	for bandIndex, band in ipairs(bands) do
-		local ordinals = {}
-		for _, item in ipairs(band.items) do
-			ordinals[item.slot] = (ordinals[item.slot] or 0) + 1
-			local key = Planner.IsSuffixPick(item) and ("any:" .. band.minLevel .. ":" .. item.suffix.name) or ("item:" .. item.itemID)
-			addEntry(rowKeyOf(item.slot, ordinals[item.slot]), key, item, bandIndex, true)
-		end
-		for _, alternative in ipairs(band.alternatives or {}) do
-			local count = (alternative.slot == "Finger" or alternative.slot == "Trinket") and 2 or 1
-			for ordinal = 1, count do
-				addEntry(rowKeyOf(alternative.slot, ordinal), "item:" .. alternative.itemID, alternative, bandIndex, false)
-			end
-		end
-	end
-	for rowKey, pieces in pairs(extras and extras.rows or {}) do
-		for _, piece in ipairs(pieces) do
-			local key = "item:" .. piece.itemID
-			-- The row's own slot: a one-hander worn in the off hand is an OffHand piece (a plan with no picks has no row yet).
-			local row = rowOf(rowKey, (rowKey:gsub("2$", "")))
-			local entry = row.byKey[key]
-			if not entry then
-				local name, link, quality, _, requiredLevel, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(piece.link or piece.itemID)
-				if not name then Planner.RequestItemData(piece.itemID) end
-				local stats = piece.stats or (link and C_Item.GetItemStats(link))
-				local start = math.max(bands[1].minLevel, requiredLevel or 1)
-				local bandIndex = Planner.CurrentBandIndex(bands, start) or 1
-				-- A piece that binds when worn can be at AH; one that binds on pickup is had some other way.
-				local item = { itemID = piece.itemID, slot = row.slot, name = name or ("item " .. piece.itemID), source = bindType == 2 and { kind = "ah" } or {},
-					dps = stats and stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT }
-				entry = { key = key, item = item, firstBandIndex = bandIndex, scores = {}, fixedStart = start, quality = quality }
-				for index, band in ipairs(bands) do entry.scores[index] = Planner.GearScore(stats, band.weights or extras.weights or {}) end
-				item.score = entry.scores[bandIndex]
-				row.byKey[key] = entry
-				row.entries[#row.entries + 1] = entry
-			end
-			if piece.isWorn then
-				entry.isWorn, entry.link = true, piece.link
-				-- You wear it now, also when the plan lists it only for later levels.
-				local requiredLevel = select(5, C_Item.GetItemInfo(piece.link or piece.itemID))
-				entry.fixedStart = math.max(bands[1].minLevel, requiredLevel or 1)
-			end
-			if piece.isAdded then entry.isAdded = true end
-			entry.isDefault = true
-		end
-	end
-	-- AH listings, with a random suffix or named (the plan's page names only the best few pieces per slot and band, and
-	-- quests and drops fill those places): a piece of its row from the level it needs, when it scores there (a wand: has
-	-- DPS) and no cheaper listing of the slot needs no more level and has as much score and DPS there. A ticked one
-	-- always.
-	local listingsBySlotKey = {}
-	local function addListing(listing)
-		local itemID = listing.itemKey.itemID
-		local isNamed = (listing.itemKey.itemSuffix or 0) == 0
-		-- The plan's, worn or added piece itself: AH only fills the bands the plan does not name it in.
-		local slot = isNamed and listing.slot or isKnownListing(listing.itemKey) and slotOf(itemID)
-		local isInRows = false
-		if slot and isNamed then
-			local row, secondRow = byKey[slot], byKey[slot .. "2"]
-			isInRows = row and row.byKey["item:" .. itemID] ~= nil or secondRow and secondRow.byKey["item:" .. itemID] ~= nil or false
-			if isInRows and not listing.price then slot = nil end
-		end
-		-- Only a row the plan has, and a piece the class can use there (a hunter has no wand).
-		if slot and not (byKey[slot] and fitsClassSlot(itemID, slot, extras.classFile)) then slot = nil end
-		local candidate = slot and listingCandidate(listing, slot, bands, extras)
-		local isTicked = listing.isTicked or extras.tickedListings[listing.key]
-		if candidate and (isTicked or candidate.bestScore > 0 or candidate.option.dps) then
-			local list = listingsBySlotKey[slot] or {}
-			listingsBySlotKey[slot] = list
-			list[#list + 1] = { listing = listing, option = candidate.option, named = candidate.named, scores = candidate.scores,
-				points = candidate.points, dpsPoints = candidate.dpsPoints, isTwoHand = candidate.isTwoHand,
-				startIndex = candidate.startIndex, start = candidate.start, isTicked = isTicked, isInRows = isInRows }
-		end
-	end
-	local seenKeys = {}
-	for _, listing in ipairs(extras and extras.listings or {}) do
-		seenKeys[listing.key] = true
-		addListing(listing)
-	end
-	-- The last full scan's good deals, at the price now known; this visit's own listing of a piece goes first.
-	for _, offer in ipairs(scanned) do
-		local price = not seenKeys[offer.key] and Planner.ScannedPrice(offer.scanKey)
-		if price then addListing({ key = offer.key, itemKey = offer.itemKey, price = price, candidate = offer.candidate }) end
-	end
-	for _, listing in ipairs(extras and extras.tickedNamed or {}) do addListing(listing) end
-	for slot, list in pairs(listingsBySlotKey) do
-		table.sort(list, function(left, right)
-			if (left.listing.price or math.huge) ~= (right.listing.price or math.huge) then
-				return (left.listing.price or math.huge) < (right.listing.price or math.huge)
-			end
-			return left.option.key < right.option.key
-		end)
-		local keptListings, isPaired = {}, slot == "Finger" or slot == "Trinket"
-		for _, candidate in ipairs(list) do
-			local isBeaten = not candidate.isInRows and Planner.IsGearListingBeaten(candidate, keptListings, isPaired, 0)
-			-- One already in the rows can be yours or a vendor's: it hides no other.
-			if candidate.listing.price and not isBeaten and not candidate.isInRows then keptListings[#keptListings + 1] = candidate end
-			if candidate.isTicked or not isBeaten then
-				local option, named = candidate.option, candidate.named
-				local item
-				if named then
-					item = { itemID = option.itemID, slot = slot, name = named.name, source = { kind = "ah" }, dps = option.dps,
-						score = candidate.scores[candidate.startIndex] }
-				else
-					local name = C_Item.GetItemInfo(option.itemID)
-					item = { itemID = option.itemID, slot = slot, name = (name or ("item " .. option.itemID)) .. " " .. option.suffix.phrase,
-						source = { kind = "ah" }, itemKey = option.itemKey, listingSuffix = option.suffix, requiredLevel = option.requiredLevel,
-						stats = option.stats, dps = option.dps, score = candidate.scores[candidate.startIndex] }
-				end
-				for ordinal = 1, isPaired and 2 or 1 do
-					local row = rowOf(rowKeyOf(slot, ordinal), slot)
-					local entry = row.byKey[option.key]
-					if entry then
-						for index, score in pairs(named and candidate.scores or {}) do entry.scores[index] = entry.scores[index] or score end
-					elseif not candidate.isInRows then
-						entry = { key = option.key, item = item, firstBandIndex = candidate.startIndex, scores = candidate.scores,
-							fixedStart = candidate.start, quality = named and named.quality or 2, isListing = true }
-						row.byKey[option.key] = entry
-						row.entries[#row.entries + 1] = entry
-					end
-				end
-			end
-		end
-	end
-	table.sort(rows, function(left, right) return (rowOrder[left.key] or 99) < (rowOrder[right.key] or 99) end)
-	kept = { rows = rows, byKey = byKey, bands = bands, level = extras and extras.level, classFile = extras and extras.classFile, scanned = scanned,
-		listingsVersion = Planner.gearListingsVersion, planVersion = Planner.planVersion, extrasKey = extrasKey, itemDataVersion = Planner.itemDataVersion }
-	timelineCache[bands] = kept
-	return kept
-end
-
 -- A piece's score in a band: its own score there, else in the last band before it that lists it, else in its first.
 local function scoreAt(entry, bandIndex)
 	for index = bandIndex, 1, -1 do
@@ -1481,279 +1058,12 @@ local function scoreAt(entry, bandIndex)
 end
 Planner.GearScoreAt = scoreAt
 
--- The first level of a piece: its band's first level, or the level it needs when that is higher. A piece from AH starts
--- at the level it needs also when the plan names it only later: better pieces fill the plan's places before.
-function Planner.GearEntryStart(timeline, entry)
-	if entry.fixedStart then return entry.fixedStart end
-	local band, item = timeline.bands[entry.firstBandIndex], entry.item
-	if Planner.IsSuffixPick(item) then return band.minLevel end
-	local requiredLevel = select(5, C_Item.GetItemInfo(item.itemID))
-	if not requiredLevel then Planner.RequestItemData(item.itemID) end
-	if requiredLevel and requiredLevel < band.minLevel and (item.source or {}).kind == "ah" and timeline.classFile
-		and (item.slot == "Ranged" or canUseListing(item.itemID, item.slot, timeline.classFile, requiredLevel)) then
-		return math.max(timeline.bands[1].minLevel, requiredLevel)
-	end
-	return math.max(band.minLevel, requiredLevel or 0)
-end
-
--- Ticked: your tick or untick, else its default (what you wear or added).
-function Planner.IsGearTicked(entry, rowTicks)
-	local tick = rowTicks and rowTicks[entry.key]
-	if tick ~= nil then return tick end
-	return entry.isDefault == true
-end
-
--- Ticks a piece of a row, or takes the tick back; one that matches the default again is no longer saved.
-function Planner.ToggleGearTick(guid, rowKey, entry, isTicked)
-	local planSettings = Planner.PlanSettings(guid)
-	planSettings.gearTicks = planSettings.gearTicks or {}
-	local rowTicks = planSettings.gearTicks[rowKey] or {}
-	planSettings.gearTicks[rowKey] = rowTicks
-	if isTicked == (entry.isDefault == true) then rowTicks[entry.key] = nil else rowTicks[entry.key] = isTicked end
-	Planner.planVersion = Planner.planVersion + 1
-	-- The sell marks keep what you picked.
-	Planner.RequestRefresh("plan")
-end
-
--- Whether a piece beats another in a band: a ranged weapon or wand by its DPS, then its score; any other by its score.
-function Planner.IsGearBetter(entry, other, bandIndex)
-	local dps, otherDps = entry.item.dps or 0, other.item.dps or 0
-	if entry.item.slot == "Ranged" and math.abs(dps - otherDps) > scoreRounding then return dps > otherDps end
-	return scoreAt(entry, bandIndex) > scoreAt(other, bandIndex) + scoreRounding
-end
-
--- A row's blocks: { entry, start, finish } per ticked piece, by first level. Two with the same first level: the one that
--- scores more. A worn piece gives way to a better one you picked that needs no higher level, at your level. The last one lasts to the
--- plan's last level.
-function Planner.GearRowBlocks(timeline, row, rowTicks)
-	local ticked = {}
-	for _, entry in ipairs(row.entries) do
-		if Planner.IsGearTicked(entry, rowTicks) then
-			local start = Planner.GearEntryStart(timeline, entry)
-			local bandIndex = Planner.CurrentBandIndex(timeline.bands, start) or 1
-			ticked[#ticked + 1] = { entry = entry, start = start, score = scoreAt(entry, bandIndex) }
-		end
-	end
-	for index = #ticked, 1, -1 do
-		local worn = ticked[index]
-		if worn.entry.isWorn then
-			local bandIndex = Planner.CurrentBandIndex(timeline.bands, math.max(worn.start, timeline.level or 0)) or 1
-			for _, other in ipairs(ticked) do
-				if other ~= worn and not other.entry.isWorn and other.start <= worn.start
-					and Planner.IsGearBetter(other.entry, worn.entry, bandIndex) then
-					table.remove(ticked, index)
-					break
-				end
-			end
-		end
-	end
-	table.sort(ticked, function(left, right)
-		if left.start ~= right.start then return left.start < right.start end
-		if left.score ~= right.score then return left.score < right.score end
-		return left.entry.key < right.entry.key
-	end)
-	local blocks, lastLevel = {}, timeline.bands[#timeline.bands].maxLevel
-	for index, block in ipairs(ticked) do
-		local nextBlock = ticked[index + 1]
-		if not (nextBlock and nextBlock.start == block.start) then
-			block.finish = nextBlock and nextBlock.start - 1 or lastLevel
-			blocks[#blocks + 1] = block
-		end
-	end
-	return blocks
-end
-
--- Every row's blocks by row key, kept until the plan, your ticks or the item data change.
-function Planner.GearAllBlocks(timeline, ticks)
-	local kept = timeline.allBlocks
-	if kept and kept.planVersion == Planner.planVersion and kept.itemDataVersion == Planner.itemDataVersion and kept.ticks == ticks then
-		return kept.byRow
-	end
-	local byRow = {}
-	for _, row in ipairs(timeline.rows) do byRow[row.key] = Planner.GearRowBlocks(timeline, row, ticks and ticks[row.key]) end
-	timeline.allBlocks = { planVersion = Planner.planVersion, itemDataVersion = Planner.itemDataVersion, ticks = ticks, byRow = byRow }
-	return byRow
-end
-
--- The block of a row at a level, or nil before its first one.
-function Planner.GearBlockAt(blocks, level)
-	local found
-	for _, block in ipairs(blocks) do
-		if block.start <= level then found = block end
-	end
-	return found
-end
-
--- The plan at one level as a band: per row the ticked piece of that level, the level's band for weights, enchants and
--- alternatives (its own picks join them). Kept per plan, level and plan version.
-local levelBandCache = setmetatable({}, { __mode = "k" })
-function Planner.LevelBand(bands, level, ticks, extras)
-	local byLevel = levelBandCache[bands]
-	if not byLevel then
-		byLevel = {}
-		levelBandCache[bands] = byLevel
-	end
-	local kept = byLevel[level]
-	local extrasKey = extras and extras.key or ""
-	local timeline = Planner.GearTimeline(bands, extras)
-	if kept and kept.planVersion == Planner.planVersion and kept.itemDataVersion == Planner.itemDataVersion
-		and kept.extrasKey == extrasKey and kept.timeline == timeline then
-		return kept.band
-	end
-	local baseIndex = Planner.CurrentBandIndex(bands, level) or 1
-	local base = bands[baseIndex]
-	local items, shownIDs = {}, {}
-	local blocksByRow = Planner.GearAllBlocks(timeline, ticks)
-	for _, row in ipairs(timeline.rows) do
-		local block = Planner.GearBlockAt(blocksByRow[row.key], level)
-		if block then
-			local item = {}
-			for field, value in pairs(block.entry.item) do item[field] = value end
-			item.isPicked = not block.entry.isWorn and ticks ~= nil and ticks[row.key] ~= nil and ticks[row.key][block.entry.key] == true
-			item.score, item.blockLevel, item.blockFinish, item.rowKey, item.link = scoreAt(block.entry, baseIndex), block.start, block.finish, row.key,
-				block.entry.link
-			items[#items + 1] = item
-			shownIDs[item.itemID] = true
-		end
-	end
-	local alternatives = {}
-	for _, alternative in ipairs(base.alternatives or {}) do alternatives[#alternatives + 1] = alternative end
-	for _, item in ipairs(base.items) do
-		if not shownIDs[item.itemID] and not Planner.IsSuffixPick(item) then alternatives[#alternatives + 1] = item end
-	end
-	local band = { minLevel = level, maxLevel = level, weights = base.weights, enchants = base.enchants, items = items,
-		alternatives = alternatives, baseBand = base }
-	byLevel[level] = { planVersion = Planner.planVersion, itemDataVersion = Planner.itemDataVersion, extrasKey = extrasKey, timeline = timeline, band = band }
-	return band
-end
-
--- The levels from..to as one shopping range: per row every ticked block in it, each as the slot of the band
--- (Planner.LevelBand) of its last level in the range, so a piece you wear later in the range can need that level.
--- Returns { isRange, from, to, entries = { { item, slot, band } } } without the slots hidden by a two-hander.
-function Planner.GearRange(bands, from, to, ticks, extras, ownership)
-	local timeline = Planner.GearTimeline(bands, extras)
-	local levels, seen = {}, {}
-	local blocksByRow = Planner.GearAllBlocks(timeline, ticks)
-	for _, blocks in pairs(blocksByRow) do
-		for _, block in ipairs(blocks) do
-			local last = math.min(block.finish, to)
-			if block.start <= to and block.finish >= from and not seen[last] then
-				seen[last] = true
-				levels[#levels + 1] = last
-			end
-		end
-	end
-	table.sort(levels)
-	local entries = {}
-	for _, level in ipairs(levels) do
-		local band = Planner.LevelBand(bands, level, ticks, extras)
-		local slots = Planner.BandSlots(band, ownership)
-		for _, item in ipairs(band.items) do
-			if math.min(item.blockFinish, to) == level then
-				-- An off hand hidden by a later two-hander still counts at the last level of the block a one-hander shows it.
-				-- The main hand changes only where its block or the plan's band ends, so only those levels are checked.
-				local shownAt, shownItem, shownBand, shownSlots = level, item, band, slots
-				if slots[item].isHidden then
-					local low, candidates, isCandidate = math.max(item.blockLevel, from), {}, {}
-					local function addCandidate(candidate)
-						if candidate >= low and candidate < level and not isCandidate[candidate] then
-							isCandidate[candidate] = true
-							candidates[#candidates + 1] = candidate
-						end
-					end
-					for _, block in ipairs(blocksByRow.MainHand or {}) do addCandidate(block.finish) end
-					for _, planBand in ipairs(bands) do addCandidate(planBand.maxLevel) end
-					table.sort(candidates, function(left, right) return left > right end)
-					for _, candidate in ipairs(candidates) do
-						local candidateBand = Planner.LevelBand(bands, candidate, ticks, extras)
-						local candidateSlots = Planner.BandSlots(candidateBand, ownership)
-						for _, candidateItem in ipairs(candidateBand.items) do
-							if candidateItem.rowKey == item.rowKey and not candidateSlots[candidateItem].isHidden then
-								shownAt, shownItem, shownBand, shownSlots = candidate, candidateItem, candidateBand, candidateSlots
-							end
-						end
-						if shownAt == candidate then break end
-					end
-				end
-				if not shownSlots[shownItem].isHidden then
-					entries[#entries + 1] = { item = shownItem, slot = shownSlots[shownItem], band = shownBand, level = shownAt, order = #entries }
-				end
-			end
-		end
-	end
-	table.sort(entries, function(left, right)
-		if left.level ~= right.level then return left.level < right.level end
-		return left.order < right.order
-	end)
-	return { isRange = true, from = from, to = to, entries = entries }
-end
-
--- The slots of a band or a range (Planner.GearRange) as { item, slot, band }; a band's hidden slots too (slot.isHidden).
+-- The slots of a band, or of a list of them ({ isRange, entries }), as { item, slot, band }; a band's hidden slots too (slot.isHidden).
 local function slotEntries(bandOrRange, ownership)
 	if bandOrRange.isRange then return bandOrRange.entries end
 	local slots, entries = Planner.BandSlots(bandOrRange, ownership), {}
 	for _, item in ipairs(bandOrRange.items) do entries[#entries + 1] = { item = item, slot = slots[item], band = bandOrRange } end
 	return entries
-end
-
--- A timeline piece as an option: its price, whether the AH sells it and where you have it.
-function Planner.GearEntryOption(entry, ownership)
-	local item = entry.item
-	if Planner.IsSuffixPick(item) then
-		return { key = "any", kind = "any", itemID = item.itemID, entry = item, source = item.source, suffix = item.suffix, score = item.score or 0, isSold = true }
-	end
-	if item.itemKey then return listingItemOption(item, ownership) end
-	return namedOption(item, "alt", ownership)
-end
-
--- What a piece gives over another (nil: nothing to compare to) in a band: the score gain, the gain as a part of the other's
--- score, and whether both are DPS. A ranged weapon or wand is its DPS: its stats are a few points beside it. Over
--- something that scores 0 (only armor) or nothing any gain is endless: math.huge. alsoLost: score lost with the other one.
-function Planner.GearUpgrade(entry, other, bandIndex, alsoLost)
-	local score, otherScore, isByDps = scoreAt(entry, bandIndex), other and scoreAt(other, bandIndex) or 0, false
-	if entry.item.slot == "Ranged" and entry.item.dps and (not other or other.item.dps) then
-		score, otherScore, isByDps = entry.item.dps, other and other.item.dps or 0, true
-	end
-	otherScore = otherScore + (alsoLost or 0)
-	local upgrade = score - otherScore
-	return upgrade, otherScore > 0 and upgrade / otherScore or upgrade > 0 and math.huge or 0, isByDps
-end
-
--- A row's popover list: every piece by first level, then best first, ticked or not. Each one's upgrade is against the
--- ticked piece above it in the list (with none above, the ticked one of its own level, else what you wear), both scored
--- in the band of its own first level, or of yours (level) when that is later: upgrade (score) and percent.
-function Planner.GearRowChoices(timeline, row, rowTicks, level)
-	local choices = {}
-	for _, entry in ipairs(row.entries) do
-		local start = Planner.GearEntryStart(timeline, entry)
-		local bandIndex = Planner.CurrentBandIndex(timeline.bands, math.max(start, level or 0)) or 1
-		choices[#choices + 1] = { entry = entry, start = start, bandIndex = bandIndex, isTicked = Planner.IsGearTicked(entry, rowTicks),
-			score = scoreAt(entry, bandIndex) }
-	end
-	table.sort(choices, function(left, right)
-		if left.start ~= right.start then return left.start < right.start end
-		if left.score ~= right.score then return left.score > right.score end
-		return left.entry.key < right.entry.key
-	end)
-	local tickedAbove, wornChoice
-	for _, choice in ipairs(choices) do
-		if choice.entry.isWorn and choice.isTicked then wornChoice = wornChoice or choice end
-	end
-	for _, choice in ipairs(choices) do
-		local compared = tickedAbove
-		if not compared then
-			for _, other in ipairs(choices) do
-				if other.isTicked and other ~= choice and other.start == choice.start then compared = compared or other end
-			end
-			if not compared and choice ~= wornChoice then compared = wornChoice end
-		end
-		if compared then
-			choice.above = compared
-			choice.upgrade, choice.percent, choice.isByDps = Planner.GearUpgrade(choice.entry, compared.entry, choice.bandIndex)
-		end
-		if choice.isTicked then tickedAbove = choice end
-	end
-	return choices
 end
 
 -- One row per reagent of one craft of a gear piece, shaped like Planner.ReagentRows for the shopping list.
@@ -2023,107 +1333,6 @@ local function armorKitOptions()
 			reagents = { { itemID = kit.itemID, name = kit.name, count = 1 } } }
 	end
 	return kitOptions
-end
-
--- The enchants a slot of a band can take: the plan's enchants best first (a two-hand one only on a two-hander, itemID the
--- chosen main hand), then for the chest, legs, hands and feet the armor kits, best first by the band's weights. Each has
--- key (the spell id, or "kit:<item id>"), name, effect, enchantID and reagents.
-function Planner.GearEnchantOptions(band, slotName, itemID)
-	local options = {}
-	local isTwoHander = slotName == "MainHand" and itemID and select(4, C_Item.GetItemInfoInstant(itemID)) == "INVTYPE_2HWEAPON"
-	for _, enchant in ipairs(band.enchants and band.enchants[slotName] or {}) do
-		if not enchant.twoHand or isTwoHander then
-			enchant.key = enchant.spellID
-			options[#options + 1] = enchant
-		end
-	end
-	if kitSlots[slotName] then
-		local kits = {}
-		for _, kit in ipairs(armorKitOptions()) do kits[#kits + 1] = kit end
-		local weights = band.weights or {}
-		table.sort(kits, function(left, right)
-			local leftScore, rightScore = Planner.GearScore(left.stats, weights), Planner.GearScore(right.stats, weights)
-			if leftScore ~= rightScore then return leftScore > rightScore end
-			return left.requiredLevel > right.requiredLevel
-		end)
-		for _, kit in ipairs(kits) do options[#options + 1] = kit end
-	end
-	return options
-end
-
--- The enchant chosen per slot for the planned character (a spell id or "kit:<item id>"). A choice saved per piece before
--- (keptEnchants) becomes the slot's choice once.
-function Planner.GearEnchantChoices(planSettings)
-	planSettings.gearEnchants = planSettings.gearEnchants or {}
-	if planSettings.keptEnchants then
-		for pickKey, spellID in pairs(planSettings.keptEnchants) do
-			local slotName = pickKey:match("^%d+:([^:]+):")
-			if slotName and spellID ~= "none" and planSettings.gearEnchants[slotName] == nil then planSettings.gearEnchants[slotName] = spellID end
-		end
-		planSettings.keptEnchants = nil
-	end
-	return planSettings.gearEnchants
-end
-
--- The range's slots for the Enchant link and the enchant popover: per slot the latest entry whose piece takes an enchant
--- (entryBySlot), and in timeline order the slots that take one and have no row (a choice that fits no piece has none).
-function Planner.GearEnchantSlots(range, enchantRows)
-	local rowBySlot, entryBySlot, order, hasChosen = {}, {}, {}, {}
-	for _, row in ipairs(enchantRows) do rowBySlot[row.slotName] = row end
-	for _, slotEntry in ipairs(range.entries) do
-		local slotName = slotEntry.item.slot
-		local piece = slotEntry.slot.isDone and slotEntry.slot.shown or slotEntry.slot.chosen
-		local options = Planner.GearEnchantOptions(slotEntry.band, slotName, piece.itemID)
-		-- An entry that offers the row's enchant (a two-hand one only on the two-hander) wins over a later one.
-		local offersChosen = false
-		for _, option in ipairs(options) do
-			offersChosen = offersChosen or (rowBySlot[slotName] ~= nil and option.key == rowBySlot[slotName].option.key)
-		end
-		if #options > 0 and (offersChosen or not hasChosen[slotName]) then
-			if not entryBySlot[slotName] then order[#order + 1] = slotName end
-			entryBySlot[slotName], hasChosen[slotName] = slotEntry, offersChosen or nil
-		end
-	end
-	local addable = {}
-	for _, slotName in ipairs(order) do
-		if not rowBySlot[slotName] then addable[#addable + 1] = slotName end
-	end
-	return addable, entryBySlot
-end
-
--- The enchants of a shopping range: one row per slot with a chosen enchant, in timeline order, with the pieces of the range
--- it goes on. A piece: { key, itemID, link, rowKey, state }, state "done" (worn with the enchant), "off" (you skipped
--- it, skips[key]) or "on"; a kit only on a piece of its item level, for a level the kit allows. count: the pieces "on".
-function Planner.GearEnchantRows(range, ownership, choices, skips)
-	local rows, rowByKey = {}, {}
-	for _, slotEntry in ipairs(range.entries) do
-		local item, slot = slotEntry.item, slotEntry.slot
-		local choice = choices[item.slot]
-		local piece = slot.isDone and slot.shown or slot.chosen
-		local option
-		if choice then
-			for _, candidate in ipairs(Planner.GearEnchantOptions(slotEntry.band, item.slot, piece.itemID)) do
-				if candidate.key == choice then option = candidate end
-			end
-		end
-		local itemLevel = option and option.isKit and select(4, C_Item.GetItemInfo(piece.link or piece.itemID))
-		local fits = option and (not option.isKit or (math.min(item.blockFinish or range.to, range.to) >= option.requiredLevel
-			and (itemLevel or 0) >= option.minItemLevel))
-		if fits then
-			local row = rowByKey[item.slot]
-			if not row then
-				row = { option = option, slotName = item.slot, pieces = {}, count = 0, ownership = ownership }
-				rowByKey[item.slot] = row
-				rows[#rows + 1] = row
-			end
-			local key = Planner.GearPickKey(item.blockLevel, item)
-			local isWorn = slot.isDone and slot.place == "equipped"
-			local state = isWorn and ownership.wornEnchants[item.slot] == option.enchantID and "done" or skips[key] and "off" or "on"
-			row.pieces[#row.pieces + 1] = { key = key, itemID = piece.itemID, link = piece.link, itemKey = piece.itemKey, rowKey = item.rowKey, state = state }
-			if state == "on" then row.count = row.count + 1 end
-		end
-	end
-	return rows
 end
 
 -- An enchant's cost: its reagents at their price, owned ones too, like a craft (Planner.CraftCost). total is nil while a
@@ -2480,118 +1689,8 @@ function Planner.EnchantPickRows(picks)
 	return rows
 end
 
--- The alt kit of a class: guides/alt-kit.md, Planner.altKit. Its spec, picked like GearBands; nil when it has none.
-local function altKitOfClass(classFile, specName)
-	local classKits = Planner.altKit and Planner.altKit.classes[classFile]
-	if not classKits then return nil end
-	if specName and classKits[specName] then return classKits[specName] end
-	local specNames = {}
-	for name in pairs(classKits) do specNames[#specNames + 1] = name end
-	table.sort(specNames)
-	return classKits[specNames[1]]
-end
-
--- Who else has each item: the other saved characters, by item id, the first one by name (worn, bags, bank, mail).
--- Kept until the bags move again.
-local holdersCache = {}
-local function itemHolders(ownGUID)
-	if holdersCache.bagsVersion == Planner.bagsVersion and holdersCache.ownGUID == ownGUID then return holdersCache.holders end
-	local holders = {}
-	local guids = {}
-	for guid in pairs(FikaPlannerDB.characters or {}) do
-		if guid ~= ownGUID then guids[#guids + 1] = guid end
-	end
-	table.sort(guids, function(left, right)
-		return Planner.CharacterName(FikaPlannerDB.characters[left]) < Planner.CharacterName(FikaPlannerDB.characters[right])
-	end)
-	for _, guid in ipairs(guids) do
-		local record = FikaPlannerDB.characters[guid]
-		for _, place in ipairs({ { record.equipment, "worn" }, { record.bags, "bags" }, { record.bank, "bank" }, { record.mail, "mail" } }) do
-			for _, item in ipairs(place[1] or {}) do
-				if item.id and not holders[item.id] then holders[item.id] = { name = Planner.CharacterName(record), place = place[2] } end
-			end
-		end
-	end
-	holdersCache.bagsVersion, holdersCache.ownGUID, holdersCache.holders = Planner.bagsVersion, ownGUID, holders
-	return holders
-end
-
--- The weapon skill a kit weapon needs, by weapon subclass.
-local kitWeaponSkills = { [1] = "Two-Handed Axes", [10] = "Staves" }
-
--- The alt kit rows of a plan: white pieces with no bind line, enchanted once and mailed from alt to alt. One row per piece
--- of the class's role (and the shared ones, and its weapon), in the block's order: { key, piece, options, option, state,
--- holder, weaponSkill }. weaponSkill: the skill a weapon needs when the class trains it (at any level). options: the piece's enchants in the plan's order (the last band's, best first),
--- option: the chosen one (choices[key], else the best). state: "done" (worn with one of its enchants), "worn" (worn
--- without), "bagsEnchanted", "bags", "bankEnchanted", "bank", "mail", "other" (another saved character has it, holder),
--- or "missing". nil when the class has no kit.
--- Whether the class (and spec) has an alt kit.
-function Planner.HasAltKit(classFile, specName)
-	return altKitOfClass(classFile, specName) ~= nil
-end
-
--- Kept per ownership (which follows the bags and the plan), level and plan version: a choice bumps the plan version.
-local altKitCache = {}
-function Planner.AltKitRows(plan, ownership, bands, choices)
-	if altKitCache.ownership == ownership and altKitCache.level == plan.level and altKitCache.planVersion == Planner.planVersion
-		and altKitCache.bands == bands and altKitCache.choices == choices then
-		return altKitCache.rows
-	end
-	local classKit = altKitOfClass(plan.classFile, plan.specName)
-	if not classKit or not bands then return nil end
-	local band = bands[#bands]
-	local holders = itemHolders(plan.characterGUID or UnitGUID("player"))
-	local rows = {}
-	for _, piece in ipairs(Planner.altKit.pieces) do
-		local fits
-		if piece.slot == "MainHand" then fits = piece.role == classKit.weaponRole
-		else fits = piece.role == "shared" or piece.role == classKit.role end
-		if fits then
-			local allowed = {}
-			for _, spellID in ipairs(piece.spellIDs) do allowed[spellID] = true end
-			local options, enchantIDs = {}, {}
-			for _, option in ipairs(Planner.GearEnchantOptions(band, piece.slot, piece.itemID)) do
-				if not option.isKit and allowed[option.spellID] then
-					options[#options + 1] = option
-					enchantIDs[option.enchantID] = true
-				end
-			end
-			local key = piece.role .. ":" .. piece.slot
-			local option = options[1]
-			for _, candidate in ipairs(options) do
-				if candidate.key == choices[key] then option = candidate end
-			end
-			-- Where the planned character has it: worn first, then enchanted in bags or bank, then without the enchant.
-			local state
-			local rank = 99
-			local ranks = { equipped = { 1, "done", 3, "worn" }, bags = { 2, "bagsEnchanted", 4, "bags" }, bank = { 2.5, "bankEnchanted", 4.5, "bank" } }
-			for _, owned in ipairs(ownership.pieces or {}) do
-				local placeRanks = owned.itemID == piece.itemID and ranks[owned.status]
-				if placeRanks then
-					local hasEnchant = enchantIDs[Planner.LinkEnchantID(owned.link)] == true
-					local ownedRank, ownedState = placeRanks[hasEnchant and 1 or 3], placeRanks[hasEnchant and 2 or 4]
-					if ownedRank < rank then rank, state = ownedRank, ownedState end
-				end
-			end
-			local holder
-			if not state then
-				local mailPlace = ownership.mailPlaces and ownership.mailPlaces[piece.itemID]
-				if mailPlace and mailPlace ~= "carried" then state = "mail"
-				elseif holders[piece.itemID] then state, holder = "other", holders[piece.itemID]
-				else state = "missing" end
-			end
-			local trains = piece.slot == "MainHand" and classKit.trainSkill
-			rows[#rows + 1] = { key = key, piece = piece, options = options, option = option, state = state, holder = holder,
-				weaponSkill = trains and kitWeaponSkills[select(7, C_Item.GetItemInfoInstant(piece.itemID))] or nil }
-		end
-	end
-	altKitCache.ownership, altKitCache.level, altKitCache.planVersion, altKitCache.bands, altKitCache.choices, altKitCache.rows =
-		ownership, plan.level, Planner.planVersion, bands, choices, rows
-	return rows
-end
-
--- /fp listings: what the AH's browse results hold and why each gear listing with a random suffix is or is not a piece
--- of the planned character's slot popover, to copy into the AI chat.
+-- /fp listings: what AH's browse results hold and why each gear listing is or is not a piece of the planned character, to copy
+-- into the AI chat.
 function Planner.GearListingsReport()
 	local plan = Planner.ResolvePlan()
 	local report = { version = Planner.addonVersion, isAuctionHouseOpen = Planner.isAuctionHouseOpen == true, browse = {}, listings = {} }
@@ -2606,48 +1705,22 @@ function Planner.GearListingsReport()
 				name or false, quality or false, requiredLevel or false }
 		end
 	end
-	if not plan then
+	local bands = plan and Planner.GearBands(plan.classFile, plan.specName)
+	if not bands then
 		report.plan = "none"
 		return report
 	end
 	report.plan = { plan.classFile, plan.specName, plan.level }
-	local bands = Planner.GearBands(plan.classFile, plan.specName)
-	local ownership = Planner.CollectOwnership(plan)
-	local settings = Planner.PlanSettings(Planner.GearPlanKey(plan))
-	local extras = Planner.GearExtras(ownership, settings.gearAdded, settings.gearTicks)
-	local timeline = bands and Planner.GearTimeline(bands, extras)
-	local shownKeys = {}
-	for _, row in ipairs(timeline and timeline.rows or {}) do
-		for _, entry in ipairs(row.entries) do
-			if entry.key:find("^listing:") or entry.key:find("^item:") then shownKeys[entry.key] = (shownKeys[entry.key] and (shownKeys[entry.key] .. ",") or "") .. row.key end
-		end
+	local extras = { classFile = plan.classFile, weights = Planner.GearWeights(plan.classFile, plan.specName) }
+	local listings = visitListings()
+	report.listingCount = #listings
+	for index = 1, math.min(40, #listings) do
+		local listing = listings[index]
+		local itemID, suffix = listing.itemKey.itemID, Planner.randomSuffixes[listing.itemKey.itemSuffix]
+		local classID, subClassID = select(6, C_Item.GetItemInfoInstant(itemID))
+		local slot, start, score = Planner.GearListingPiece(itemID, listing.itemKey.itemSuffix or 0, bands, extras, plan.level)
+		report.listings[index] = { listing.key, listing.price, suffix and suffix.phrase or "named", slotOf(itemID) or "no slot", classID or false, subClassID or false,
+			start or false, slot and score or "no piece" }
 	end
-	local count = 0
-	local reported = {}
-	for _, listing in ipairs(visitListings()) do reported[#reported + 1] = listing end
-	for _, listing in ipairs(bands and Planner.ScannedGear(bands, extras) or {}) do reported[#reported + 1] = listing end
-	for _, listing in ipairs(reported) do
-		local key = listing.key
-		count = count + 1
-		if count <= 40 and bands then
-			local itemKey = listing.itemKey
-			local suffix = Planner.randomSuffixes[itemKey.itemSuffix]
-			local slot = slotOf(itemKey.itemID)
-			local named = (itemKey.itemSuffix or 0) == 0 and namedPieceOf(itemKey.itemID) or nil
-			local requiredLevel = named and named.requiredLevel or select(5, C_Item.GetItemInfo(itemKey.itemID))
-			local classID, subClassID = select(6, C_Item.GetItemInfoInstant(itemKey.itemID))
-			local stats = named and named.stats or suffix and slot and requiredLevel and suffixStats(itemKey.itemSuffix, requiredLevel, slot, itemKey.itemID)
-			if stats and not named and slot == "MainHand" and not stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT then
-				local baseStats = C_Item.GetItemStats(select(2, C_Item.GetItemInfo(itemKey.itemID)))
-				stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = baseStats and baseStats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
-			end
-			local bandIndex = requiredLevel and Planner.CurrentBandIndex(bands, math.max(bands[1].minLevel, requiredLevel))
-			local weights = bandIndex and (bands[bandIndex].weights or extras.weights)
-			report.listings[#report.listings + 1] = { key, listing.price, suffix and suffix.phrase or itemKey.itemSuffix == 0 and "named" or "unknown suffix", slot or "no slot",
-				classID or false, subClassID or false, requiredLevel or false, stats and weights and Planner.GearScore(stats, weights) or "no score",
-				slot and timeline and timeline.byKey[slot] and "row" or "no row", shownKeys["listing:" .. key] or shownKeys[key] or "not shown" }
-		end
-	end
-	report.listingCount = count
 	return report
 end

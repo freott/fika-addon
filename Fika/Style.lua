@@ -67,6 +67,7 @@ Style.color = {
 	upgradeMedium = { 0.169, 0.557, 1.000 }, -- #2B8EFF
 	upgradeLarge = { 0.714, 0.357, 1.000 }, -- #B65BFF
 	upgradeHuge = { 1.000, 0.502, 0.000 }, -- #FF8000
+	rareName = { 0.439, 0.706, 1.000 }, -- #70B4FF, the game's blue is too dark on gold and gray
 	worse = { 0.898, 0.282, 0.302 }, -- #E5484D
 	-- The Trends chart lines: apart for color-blind eyes too, on the dark card.
 	trendSell = { 0.118, 0.620, 0.553 }, -- #1E9E8D

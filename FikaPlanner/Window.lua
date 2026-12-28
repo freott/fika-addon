@@ -69,7 +69,7 @@ function Planner.SelectPlan(characterGUID, classFile)
 	-- The picked steps and bands were for the other plan.
 	local windowState = Planner.WindowState()
 	windowState.stepByRoute = {}
-	windowState.gearLevel, windowState.gearTimelineFrom, windowState.consumablesBandMinLevel = nil, nil, nil
+	windowState.gearLevel, windowState.consumablesBandMinLevel = nil, nil
 	windowState.simPlace, windowState.simSlot, windowState.simGroup = nil, nil, nil
 	local character = characterGUID and FikaPlannerDB.characters[characterGUID]
 	-- Gear for the planned character goes in the mail to them, unless the player typed another name: only an empty
