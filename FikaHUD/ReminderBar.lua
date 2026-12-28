@@ -13,7 +13,7 @@ local iconSize, iconGap, edgeSize = hud.reminderIconSize, hud.reminderIconGap, 2
 local flyoutIconSize, flyoutGap = 36, 4
 local buttons, flyoutButtons = {}, {}
 local isDriverOn, isRefreshPending = false, false
-local nextCheckTimer, countdownTicker, mover
+local nextCheckTimer, countdownTicker
 
 local bar = CreateFrame("Frame", "ForeverHUDReminderBar", UIParent)
 bar:SetSize(iconSize, iconSize)
@@ -489,7 +489,7 @@ local function refreshNow()
     local settings = hud.ReminderSettings()
     if nextCheckTimer then nextCheckTimer:Cancel() end
     nextCheckTimer = nil
-    -- Placed also when off: the combat reminders, the pet status fallback and the mover anchor to the bar.
+    -- Placed also when off: the combat reminders and the pet status fallback anchor to the bar.
     placeBar()
     if not settings.isReminderShown then
         if isDriverOn then UnregisterStateDriver(bar, "visibility") end
@@ -508,7 +508,10 @@ local function refreshNow()
         local bagCounts = hud.ReminderBagCounts()
         local state = hud.ReadReminderState(bagCounts)
         -- A secret value (auras restricted here): keep the bar as it is.
-        if not state then return end
+        if not state then
+            Fika.RefreshEditMode()
+            return
+        end
         local clockTime = time()
         local iconsForFight, otherIcons = {}, {}
         for _, icon in ipairs(hud.ReminderIcons(state, bagCounts, settings, clockTime, nil, not isPlace)) do
@@ -527,6 +530,7 @@ local function refreshNow()
     end
     applyIcons(icons)
     hud.PrepareFightBar(fightIcons)
+    Fika.RefreshEditMode()
     return true
 end
 
@@ -543,72 +547,39 @@ function hud.RequestReminderRefresh()
     end)
 end
 
--- Move the bar: an outline to drag, and Done. Out of combat only, because the bar is a secure frame.
-local function createMover()
-    mover = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    mover:SetFrameStrata("DIALOG")
-    mover:SetMovable(true)
-    mover:EnableMouse(true)
-    mover:RegisterForDrag("LeftButton")
-    mover:SetClampedToScreen(true)
-    mover:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    mover:SetBackdropColor(ACCENT[1], ACCENT[2], ACCENT[3], 0.10)
-    mover:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-    local label = mover:CreateFontString(nil, "OVERLAY")
-    label:SetFont(hud.fontFile, 16, "")
-    label:SetPoint("CENTER")
-    label:SetText("Your buffs: drag to move")
-    local doneButton = CreateFrame("Button", nil, mover, "BackdropTemplate")
-    doneButton:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    doneButton:SetBackdropColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-    doneButton:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-    doneButton:SetHighlightTexture(WHITE)
-    doneButton:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
-    doneButton.text = doneButton:CreateFontString(nil, "OVERLAY")
-    doneButton.text:SetFont(hud.fontFile, 14, "")
-    doneButton.text:SetTextColor(0.05, 0.05, 0.05)
-    doneButton.text:SetPoint("CENTER")
-    doneButton.text:SetText("Done")
-    doneButton:SetSize(doneButton.text:GetStringWidth() + 24, 28)
-    doneButton:SetScript("OnClick", function()
-        mover:Hide()
-        if mover.onDone then mover.onDone() end
-    end)
-    doneButton:SetPoint("TOP", mover, "BOTTOM", 0, -8)
-    mover:SetScript("OnDragStart", mover.StartMoving)
-    mover:SetScript("OnDragStop", function()
-        mover:StopMovingOrSizing()
-        local x, y = mover:GetCenter()
-        hud.SetReminderSetting("reminderPosition", { x = math.floor(x + 0.5), y = math.floor(y + 0.5) })
-    end)
-end
-
-local function placeMover()
-    mover:ClearAllPoints()
-    mover:SetPoint("CENTER", bar, "CENTER")
-    mover:SetSize(math.max(bar:GetWidth(), 4 * (iconSize + iconGap) - iconGap) + 16, iconSize + 16)
-end
-
--- onDone: runs on Done, the settings page opening again.
-function hud.MoveReminderBar(onDone)
-    if InCombatLockdown() then
-        print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move your buffs after combat.")
-        return
+-- The icons of the first slots picked, for edit mode while no buff is missing.
+local function previewIcons()
+    if buttons[1] and buttons[1]:IsShown() then return nil end
+    local icons, isAdded = {}, {}
+    local classFile = select(2, UnitClass("player"))
+    for _, slot in ipairs(hud.reminderData.slots) do
+        if #icons < 4 and (not slot.classFile or slot.classFile == classFile) and hud.IsReminderSlotChosen(FikaHUDDB, slot) then
+            local icon = hud.ReminderSlotIcon(slot)
+            if icon and not isAdded[icon] then
+                icons[#icons + 1] = icon
+                isAdded[icon] = true
+            end
+        end
     end
-    if not mover then createMover() end
-    refreshNow()
-    placeMover()
-    mover.onDone = onDone
-    mover:Show()
+    return icons, iconSize
 end
 
-function hud.ResetReminderPosition()
-    -- false, not nil: nil is the place every character shared before.
-    hud.SetReminderSetting("reminderPosition", false)
-    if InCombatLockdown() then return end
-    refreshNow()
-    if mover and mover:IsShown() then placeMover() end
-end
+Fika.RegisterMovable({
+    name = "Your buffs", folder = "FikaHUD", pageName = "Your buffs",
+    isOn = function() return hud.ReminderSettings().isReminderShown end,
+    readPlace = function() return hud.ReminderSettings().reminderPosition or nil end,
+    writePlace = function(place)
+        -- false, not nil: nil is the place every character shared before.
+        hud.SetReminderSetting("reminderPosition", place or false)
+        refreshNow()
+    end,
+    placeOf = hud.CenterOf,
+    startEditing = function()
+        refreshNow()
+        return bar
+    end,
+    previewIcons = previewIcons,
+})
 
 -- In combat the bar listens only for combat to end: it is hidden then, and UNIT_AURA alone fires many times a
 -- second in a fight. PLAYER_REGEN_DISABLED comes before the lockdown, so the events can change there.
@@ -644,7 +615,6 @@ bar:SetScript("OnEvent", function(_, event, ...)
         if countdownTicker then countdownTicker:Cancel() end
         if nextCheckTimer then nextCheckTimer:Cancel() end
         countdownTicker, nextCheckTimer = nil, nil
-        if mover then mover:Hide() end
         -- Before the lockdown: a list left open would show again, stale, when combat ends.
         hideFlyout()
         -- The state driver hides the bar too, a moment later: hidden here, the two are never on screen together.

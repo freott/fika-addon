@@ -63,22 +63,11 @@ local function buildGeneralPage(page)
 		"Item tooltips compare today's AH price with the usual price and show craft cost. Craft saving compares with buying at AH. Craft profit and disenchant value account for the 5% cut. Press Shift for each material.",
 		Planner.HookDisenchantTooltip)
 
-	local notices = Style.SettingsSection(content, "Notices")
-	notices:Add(Style.ButtonRow(content, "Ready notice", "Test and move", function()
-		-- In combat the test only prints why: the window stays.
-		if InCombatLockdown() then
-			Planner.TestNotices()
-			return
-		end
-		Fika.CloseWindow()
-		Planner.TestNotices()
-	end, "Shows the ready notice with your crafts as an example. Drag it where you want it."))
-
 	local warcraftLogs = Style.SettingsSection(content, "Warcraft Logs link", "wide")
 	local zone = warcraftLogs:Add(Style.SegmentRow(content, "Opens on", warcraftLogsZoneNames,
 		function(index) save("warcraftLogsZone", warcraftLogsZones[index]) end))
 
-	local sections = { window, opens, tooltips, notices, warcraftLogs }
+	local sections = { window, opens, tooltips, warcraftLogs }
 	page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
 	function page:Render()
 		scale:SetValue(settings.windowScale)
@@ -97,6 +86,7 @@ function Planner.RegisterSettings()
 	local fishKey = Planner.FishingKeyPage()
 	Fika.RegisterPage("FikaPlanner", "General", general)
 	Fika.RegisterPage("FikaPlanner", "Fish key", fishKey)
+	Fika.ClosePlanner = Planner.CloseWindow
 	Fika.OpenPlanner = function()
 		-- The planner stands under the Fika window.
 		Fika.CloseWindow()

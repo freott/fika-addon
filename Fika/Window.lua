@@ -4,6 +4,8 @@
 local _, fika = ...
 local Style = fika.Style
 local WIDTH, HEIGHT, SIDEBAR, PAD, PAGE_ROW = 1000, 740, 280, 16, 36
+-- Where the addon rows start: under What's new, Edit mode and a hairline.
+local LIST_TOP = 64 + PAGE_ROW + 8 + PAGE_ROW + 24
 
 local window, pageArea, closeButton, whatsNewRow, reloadButton, divider, showAtLogin
 local addonRows = {}
@@ -140,9 +142,12 @@ local function createWindow()
     whatsNewRow:SetPoint("TOPRIGHT", -PAD, -64)
     local glyph = Style.Glyph(whatsNewRow, "info", 16, "textDim")
     glyph:SetPoint("LEFT", 14, 0)
+    local editModeButton = Style.Button(sidebar, "Edit mode", "outline", function() fika.StartEditMode() end, nil, PAGE_ROW)
+    editModeButton:SetPoint("TOPLEFT", PAD, -64 - PAGE_ROW - 8)
+    editModeButton:SetPoint("TOPRIGHT", -PAD, -64 - PAGE_ROW - 8)
     divider = Style.Hairline(sidebar)
-    divider:SetPoint("TOPLEFT", PAD + 8, -64 - PAGE_ROW - 12)
-    divider:SetPoint("TOPRIGHT", -PAD - 8, -64 - PAGE_ROW - 12)
+    divider:SetPoint("TOPLEFT", PAD + 8, 12 - LIST_TOP)
+    divider:SetPoint("TOPRIGHT", -PAD - 8, 12 - LIST_TOP)
 
     for _, addon in ipairs(fika.addons) do addonRows[#addonRows + 1] = createAddonRow(sidebar, addon) end
 
@@ -159,7 +164,7 @@ end
 render = function()
     if not window then return end
     whatsNewRow:Paint()
-    local y, changes = 64 + PAGE_ROW + 24, 0
+    local y, changes = LIST_TOP, 0
     local isShownPageListed = shownPage == whatsNewPage
     for _, row in ipairs(addonRows) do
         local isOn, isLoaded = stateOf(row.addon.folder)
@@ -277,6 +282,7 @@ end
 -- /fika, the mug in Fika Planner's title bar and the Open Fika button. folder and pageName open that page; without
 -- them the page shown last, as it was left, else What's new.
 function fika.OpenWindow(folder, pageName)
+    if fika.LeaveEditModeForWindow(folder, pageName) then return end
     if not window then createWindow() end
     local page = folder and findPage(folder, pageName) or shownPage or pageOfLastSession() or whatsNewPage
     window:SetScale(Style.PixelScale() * Style.WindowScale())
@@ -297,6 +303,9 @@ function fika.ToggleWindow()
     if window and window:IsShown() then window:Hide() else fika.OpenWindow() end
 end
 
+-- Returns true when it was open.
 function fika.CloseWindow()
-    if window then window:Hide() end
+    if not (window and window:IsShown()) then return false end
+    window:Hide()
+    return true
 end

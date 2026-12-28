@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.309.0", entries = {
+		{ title = "Wowhead BiS lists", author = "Fredrik", text = "The BiS page can switch between wowsims' and Wowhead's list, and says how old each one is.", time = 1798461581, addons = { "Planner" } },
+		{ title = "Edit mode for the HUD", author = "Fredrik", text = "Fika and Fika HUD: the new Edit mode button in the Fika window shows Your buffs, Group buffs, the Consumable bar and Notices in boxes you drag, with Save and Exit.", time = 1798461836, addons = { "HUD", "Fika" } },
+	} },
 	{ version = "3.308.0", entries = {
 		{ title = "Cooldowns tab", author = "Fredrik", text = "Fika Planner: a new Cooldowns tab shows when every craft cooldown on your account is ready next, on one timeline, with your profit per day under it.", time = 1798461094, addons = { "Planner" } },
 	} },
@@ -88,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.294.2", entries = {
 		{ title = "Daily settings backup", author = "Fredrik", text = "The update script now keeps a copy of your Fika settings for 14 days, in the FikaBackups folder.", time = 1798390480, addons = { "Planner" } },
-	} },
-	{ version = "3.294.1", entries = {
-		{ title = "Addon switches work", author = "Fredrik", text = "The switches in the Fika window stay where you put them and show a Reload button. An addon you clicked before this update may be off now: switch it back on there.", time = 1798390030, addons = { "Fika" } },
 	} },
 }

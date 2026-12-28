@@ -5,30 +5,17 @@ local Style = Fika.Style
 
 local reminderWhereKeys = { "everywhere", "notInCities", "dungeonsOnly" }
 
--- A Position row (Move, Reset) and, with a sizeRange, a Size slider for something the player places: Reset is off at the default spot.
-local function addPlaceRows(section, content, move, reset, sizeRange, readSize, saveSize)
-    local position = section:Add(Style.ButtonRow(content, "Position", "Reset", function()
-        reset()
-        section.page:Render()
-    end), true)
-    position:AddButton("Move", function()
-        -- In combat move only prints why: the window stays. Done opens this page again.
-        if not InCombatLockdown() then Fika.CloseWindow() end
-        move(function() Fika.OpenWindow("FikaHUD", section.page.name) end)
-    end)
-    -- Your buffs have no size.
-    local size = sizeRange and section:Add(Style.SliderRow(content, "Size", sizeRange[1], sizeRange[2], 1,
+-- A Size slider. Returns the function that draws it.
+local function addSizeRow(section, content, minSize, maxSize, readSize, saveSize)
+    local size = section:Add(Style.SliderRow(content, "Size", minSize, maxSize, 1,
         function(value) return math.floor(value + 0.5) .. " px" end, function(value) saveSize(math.floor(value + 0.5)) end), true)
-    return function(isOn, isAtDefault)
-        position:SetEnabled(isOn)
-        position.button:SetEnabled(isOn and not isAtDefault)
-        if not size then return end
+    return function(isOn)
         size:SetValue(readSize())
         size:SetEnabled(isOn)
     end
 end
 
--- Your buffs, the buff reminder: Show with where, in combat, the 30 seconds rule and the place; the picks in one card, a chip per slot.
+-- Your buffs, the buff reminder: Show with where, in combat, and the 30 seconds rule; the picks in one card, a chip per slot.
 -- What a slot's tooltip says when it has no items of its own to list.
 local slotTooltips = {
     food = "Well Fed food.",
@@ -60,7 +47,7 @@ local function ShowSlotTooltip(chip)
 end
 
 -- A slot's picture: the spell it casts, else its best item.
-local function slotIcon(slot)
+function hud.ReminderSlotIcon(slot)
     local rank = slot.ranks and slot.ranks[#slot.ranks]
     if slot.emptyTexture then return slot.emptyTexture end
     if rank and rank.itemID then return C_Item.GetItemIconByID(rank.itemID) end
@@ -87,7 +74,6 @@ local reminderPage = Style.SettingsPage("Your buffs", function(page)
     end
 
     local main = Style.SettingsSection(content, nil, "wide", true)
-    main.page = page
     -- The whole page is per character, so it stands once, beside the title.
     local perCharacter = Style.Text(page, Style.size.caption, "faint")
     -- Clear of the Fika window's close button, which covers the last 46.
@@ -115,7 +101,6 @@ local reminderPage = Style.SettingsPage("Your buffs", function(page)
     local snooze = main:Add(Style.SliderRow(content, "Right-click hides an icon for", hud.reminderMinSnoozeMinutes, hud.reminderMaxSnoozeMinutes,
         hud.reminderSnoozeStepMinutes, function(value) return hud.SnoozeTimeText(math.floor(value + 0.5)) end,
         function(value) hud.SetReminderSetting("reminderSnoozeMinutes", math.floor(value + 0.5)) end), true)
-    local renderPlace = addPlaceRows(main, content, hud.MoveReminderBar, hud.ResetReminderPosition)
 
     -- Rows: your class's own reminders, the basics, then each slot group of Data/Reminder.lua.
     local slotChips, groups = {}, {}
@@ -125,7 +110,7 @@ local reminderPage = Style.SettingsPage("Your buffs", function(page)
         local chip = Style.ToggleChip(content, function(self)
             for _, slot in ipairs(self.slots) do hud.SetReminderSlotChosen(slot, not self.isOn) end
             page:Render()
-        end, slotIcon(slots[1]) or 134400)
+        end, hud.ReminderSlotIcon(slots[1]) or 134400)
         chip.key, chip.slots = key, slots
         chip:SetLabel(label)
         chip:SetScript("OnEnter", ShowSlotTooltip)
@@ -177,12 +162,11 @@ local reminderPage = Style.SettingsPage("Your buffs", function(page)
         snooze:SetEnabled(isShown)
         for _, chip in ipairs(slotChips) do chip:SetOn(hud.IsReminderSlotChosen(FikaHUDDB, chip.slots[1])) end
         chipRow:SetEnabled(isShown)
-        renderPlace(isShown, not settings.reminderPosition)
         Style.LayoutSettings(self, sections)
     end
 end)
 
--- Group buffs, the combat reminders: Show, the delay, where, the place; the picks in two cards, buffs on you and debuffs on the boss.
+-- Group buffs, the combat reminders: Show, the delay, where, the size; the picks in two cards, buffs on you and debuffs on the boss.
 local function ShowCombatReminderTooltip(chip)
     GameTooltip:SetOwner(chip, "ANCHOR_RIGHT")
     GameTooltip:AddLine(chip.buff.label, 1, 1, 1)
@@ -222,7 +206,6 @@ end
 local combatReminderPage = Style.SettingsPage("Group buffs", function(page)
     local content = page.content
     local main = Style.SettingsSection(content, nil, "wide", true)
-    main.page = page
     local show = main:Add(Style.CheckRow(content, "Show", function(isChecked)
         FikaHUDDB.isCombatReminderShown = isChecked
         hud.ApplyCombatReminders()
@@ -236,8 +219,8 @@ local combatReminderPage = Style.SettingsPage("Group buffs", function(page)
         hud.SetCombatReminderPlace(placeKey, isOn)
         page:Render()
     end), true)
-    local renderPlace = addPlaceRows(main, content, hud.MoveCombatReminders, hud.ResetCombatReminderPosition,
-        { hud.combatReminderMinSize, hud.combatReminderMaxSize }, function() return FikaHUDDB.combatReminderSize or hud.combatReminderDefaultSize end,
+    local renderSize = addSizeRow(main, content, hud.combatReminderMinSize, hud.combatReminderMaxSize,
+        function() return FikaHUDDB.combatReminderSize or hud.combatReminderDefaultSize end,
         hud.SetCombatReminderSize)
 
     -- A row per class that gives the buff, in the order of the list. Your own totems only on a shaman.
@@ -289,7 +272,7 @@ local combatReminderPage = Style.SettingsPage("Group buffs", function(page)
         delay:SetEnabled(isOn)
         for _, chip in ipairs(places.chips) do chip:SetOn(FikaHUDDB.combatReminderPlaces[chip.placeKey]) end
         places:SetEnabled(isOn)
-        renderPlace(isOn, FikaHUDDB.combatReminderPosition == nil)
+        renderSize(isOn)
         for _, chip in ipairs(chips) do chip:SetOn(hud.IsCombatReminderChosen(FikaHUDDB, chip.buff)) end
         onYouChips:SetEnabled(isOn)
         onBossChips:SetEnabled(isOn)
@@ -314,23 +297,22 @@ local petPage = Style.SettingsPage("Pet status", function(page)
     end
 end)
 
--- Consumable bar: on or off, its place and icon size, the same for every character.
+-- Consumable bar: on or off and its icon size, the same for every character.
 local barPage = Style.SettingsPage("Consumable bar", function(page)
     local content = page.content
     local bar = Style.SettingsSection(content, "Bar", "wide", true)
-    bar.page = page
     local show = bar:Add(Style.CheckRow(content, "Show", function(isChecked)
         hud.SetConsumableBarShown(isChecked)
         page:Render()
     end, "Your best drink, food, potions, bandage and Healthstone. Also in combat."))
-    local renderPlace = addPlaceRows(bar, content, hud.MoveConsumableBar, hud.ResetConsumableBarPosition,
-        { hud.consumableBarMinSize, hud.consumableBarMaxSize }, function() return FikaHUDDB.consumableBarSize or hud.consumableBarDefaultSize end,
+    local renderSize = addSizeRow(bar, content, hud.consumableBarMinSize, hud.consumableBarMaxSize,
+        function() return FikaHUDDB.consumableBarSize or hud.consumableBarDefaultSize end,
         hud.SetConsumableBarSize)
     local sections = { bar }
     page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
     function page:Render()
         show:SetChecked(FikaHUDDB.isConsumableBarShown)
-        renderPlace(FikaHUDDB.isConsumableBarShown, FikaHUDDB.consumableBarPosition == nil)
+        renderSize(FikaHUDDB.isConsumableBarShown)
         Style.LayoutSettings(self, sections)
     end
 end)

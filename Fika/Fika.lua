@@ -129,6 +129,7 @@ events:SetScript("OnEvent", function(_, event)
         if not hasLoadingScreenEvent then C_Timer.After(5, fika.CheckWhatsNew) end
     elseif event == "PLAYER_LOGOUT" then
         fika.SaveWindowPlace()
+        fika.RestorePlaces()
     elseif event == "LOADING_SCREEN_DISABLED" then
         -- The first loading screen only.
         events:UnregisterEvent("LOADING_SCREEN_DISABLED")

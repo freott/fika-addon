@@ -264,13 +264,18 @@ local function placeAtNoticeSpot(frame)
 		left, top = math.floor((screenWidth - frame:GetWidth() * pixelsPerUnit) / 2), screenHeight - 140
 	end
 	frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left / pixelsPerUnit, top / pixelsPerUnit)
+	if frame == toast then Fika.RefreshEditMode() end
 end
 Planner.PlaceAtNoticeSpot = placeAtNoticeSpot
 
+local function noticeSpotOf(frame)
+	local pixelsPerUnit = noticePixelsPerUnit()
+	return { left = math.floor(frame:GetLeft() * pixelsPerUnit + 0.5), top = math.floor(frame:GetTop() * pixelsPerUnit + 0.5) }
+end
+
 -- A notice dropped after a drag: its top left corner is the spot of every notice from now on.
 function Planner.SaveNoticeSpot(frame)
-	local pixelsPerUnit = noticePixelsPerUnit()
-	FikaPlannerDB.settings.noticePosition = { left = math.floor(frame:GetLeft() * pixelsPerUnit + 0.5), top = math.floor(frame:GetTop() * pixelsPerUnit + 0.5) }
+	FikaPlannerDB.settings.noticePosition = noticeSpotOf(frame)
 	placeAtNoticeSpot(frame)
 end
 
@@ -322,19 +327,6 @@ local function createToast()
 		Planner.ShowCooldowns()
 	end)
 	toast.openButton:SetPoint("BOTTOMLEFT", 16, 16)
-	-- The test: a line that says what to do, Done and Reset position in place of Open Cooldowns.
-	toast.testHint = Style.Text(toast, Style.size.caption, "goldHover")
-	toast.testHint:SetPoint("BOTTOMRIGHT", -16, 24)
-	toast.testHint:SetText("Drag to move")
-	toast.doneButton = Style.Button(toast, "Done", "primary", function() endNoticeTest() end)
-	toast.doneButton:SetPoint("BOTTOMLEFT", 16, 16)
-	toast.resetButton = Style.Button(toast, "Reset position", "quiet", function()
-		FikaPlannerDB.settings.noticePosition = nil
-		placeAtNoticeSpot(toast)
-	end)
-	toast.resetButton:SetPoint("LEFT", toast.doneButton, "RIGHT", 8, 0)
-	Style.SetTooltip(toast.resetButton, function() return "Reset position", "Back to the top middle of the screen." end)
-	for _, region in ipairs({ toast.testHint, toast.doneButton, toast.resetButton }) do region:Hide() end
 	toast.rows = {}
 end
 
@@ -451,18 +443,14 @@ end
 
 function endNoticeTest()
 	toast.isTesting = false
-	for _, region in ipairs({ toast.testHint, toast.doneButton, toast.resetButton }) do region:Hide() end
-	toast.openButton:Show()
 	toast:Hide()
 end
 
--- "Test and move notices": the ready toast with this account's tracked crafts (or Transmute when none is tracked),
--- to drag where it should go. Out of combat only.
-function Planner.TestNotices()
-	if InCombatLockdown() then
-		Planner.Print("test the notices after combat.")
-		return false
-	end
+-- The ready toast with this account's tracked crafts (or Transmute when none is tracked), to place every notice in Fika's
+-- edit mode. Out of combat only.
+local isRealNoticeCovered = false
+local function showNoticeTest()
+	isRealNoticeCovered = toast ~= nil and toast:IsShown() and not toast.isTesting
 	local samples = {}
 	for _, cooldown in ipairs(Planner.AccountCooldowns(time())) do
 		if #samples < 3 then samples[#samples + 1] = cooldown end
@@ -476,10 +464,26 @@ function Planner.TestNotices()
 	end
 	showToast(samples, true)
 	toast.isTesting = true
-	toast.openButton:Hide()
-	for _, region in ipairs({ toast.testHint, toast.doneButton, toast.resetButton }) do region:Show() end
-	return true
+	return toast
 end
+
+Fika.RegisterMovable({
+	name = "Notices", folder = "FikaPlanner", pageName = "General",
+	isOn = function() return true end,
+	readPlace = function() return FikaPlannerDB.settings.noticePosition end,
+	writePlace = function(place)
+		FikaPlannerDB.settings.noticePosition = place
+		-- The notices hold secure buttons. In a fight they take the place at their next show.
+		if not InCombatLockdown() then Planner.RescaleNotices() end
+	end,
+	placeOf = noticeSpotOf,
+	startEditing = showNoticeTest,
+	stopEditing = function()
+		if not toast.isTesting then return end
+		endNoticeTest()
+		if isRealNoticeCovered then Planner.CheckReadyCooldowns(true) end
+	end,
+})
 
 local function nameAndCraft(cooldown)
 	local character = cooldown.character

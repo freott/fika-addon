@@ -657,8 +657,7 @@ local function fillSettingsMenu(menu)
 			if not isPlacedBeside then placeHome() end
 		end)
 	end
-	menu:AddCaption("Notices")
-	menu:AddButton("Test and move notices", Planner.TestNotices)
+	menu:AddButton("Edit mode", Fika.StartEditMode)
 	menu:AddButton("All settings", Planner.OpenSettings)
 end
 

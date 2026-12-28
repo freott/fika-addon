@@ -984,7 +984,7 @@ SlashCmdList.FOREVERPLANNER = function(message)
 	elseif message == "buy" then
 		Planner.ShowQuickBuy()
 	elseif message == "notices" then
-		Planner.TestNotices()
+		Fika.StartEditMode()
 	elseif message == "perf" then
 		showPerformance()
 	elseif message == "dump" then

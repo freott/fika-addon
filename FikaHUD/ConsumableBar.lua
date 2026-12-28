@@ -269,7 +269,6 @@ bar:Hide()
 
 local buttons = {}
 local isRefreshPending, isCountsPending, isListening = false, false, false
-local mover
 
 -- The key binding uses this button. It does the same as the bar's mana button. It is shown but invisible and off
 -- screen: the key did nothing while it was hidden.
@@ -491,6 +490,7 @@ local function refreshNow()
     end
     applyPicks(hud.PickConsumables(hud.ScanConsumables(), select(2, UnitClass("player"))))
     bar:Show()
+    Fika.RefreshEditMode()
     if hud.isConsumableScanIncomplete and loadRetries < loadRetryLimit and not isLoadRetryPending then
         loadRetries, isLoadRetryPending = loadRetries + 1, true
         C_Timer.After(loadRetrySeconds, function()
@@ -545,72 +545,29 @@ function hud.SetConsumableBarSize(size)
     hud.RequestConsumableBarRefresh()
 end
 
--- Move the bar: an outline to drag, and Done. Out of combat only, because the bar is a secure frame.
-local function placeMover()
-    mover:ClearAllPoints()
-    mover:SetPoint("CENTER", bar, "CENTER")
-    mover:SetSize(math.max(bar:GetWidth(), 5 * (iconSize() + iconGap) - iconGap) + 16, iconSize() + 16)
-end
+-- For edit mode with none of them in the bags: a bandage, a healing potion and a Healthstone.
+local previewItemIDs = { 1251, 118, 5512 }
 
-local function createMover()
-    mover = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    mover:SetFrameStrata("DIALOG")
-    mover:SetMovable(true)
-    mover:EnableMouse(true)
-    mover:RegisterForDrag("LeftButton")
-    mover:SetClampedToScreen(true)
-    mover:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    mover:SetBackdropColor(ACCENT[1], ACCENT[2], ACCENT[3], 0.10)
-    mover:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-    local label = mover:CreateFontString(nil, "OVERLAY")
-    label:SetFont(hud.fontFile, 16, "")
-    label:SetPoint("CENTER")
-    label:SetText("Consumable bar: drag to move")
-    local doneButton = CreateFrame("Button", nil, mover, "BackdropTemplate")
-    doneButton:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    doneButton:SetBackdropColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-    doneButton:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-    doneButton:SetHighlightTexture(WHITE)
-    doneButton:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
-    doneButton.text = doneButton:CreateFontString(nil, "OVERLAY")
-    doneButton.text:SetFont(hud.fontFile, 14, "")
-    doneButton.text:SetTextColor(0.05, 0.05, 0.05)
-    doneButton.text:SetPoint("CENTER")
-    doneButton.text:SetText("Done")
-    doneButton:SetSize(doneButton.text:GetStringWidth() + 24, 28)
-    doneButton:SetScript("OnClick", function()
-        mover:Hide()
-        if mover.onDone then mover.onDone() end
-    end)
-    doneButton:SetPoint("TOP", mover, "BOTTOM", 0, -8)
-    mover:SetScript("OnDragStart", mover.StartMoving)
-    mover:SetScript("OnDragStop", function()
-        mover:StopMovingOrSizing()
-        local x, y = mover:GetCenter()
-        FikaHUDDB.consumableBarPosition = { x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+Fika.RegisterMovable({
+    name = "Consumable bar", folder = "FikaHUD", pageName = "Consumable bar",
+    isOn = function() return FikaHUDDB.isConsumableBarShown end,
+    readPlace = function() return FikaHUDDB.consumableBarPosition end,
+    writePlace = function(place)
+        FikaHUDDB.consumableBarPosition = place
         refreshNow()
-    end)
-end
-
--- onDone: runs on Done, the settings page opening again.
-function hud.MoveConsumableBar(onDone)
-    if InCombatLockdown() then
-        print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the consumable bar after combat.")
-        return
-    end
-    if not mover then createMover() end
-    refreshNow()
-    placeMover()
-    mover.onDone = onDone
-    mover:Show()
-end
-
-function hud.ResetConsumableBarPosition()
-    FikaHUDDB.consumableBarPosition = nil
-    if InCombatLockdown() then return end
-    refreshNow()
-    if mover and mover:IsShown() then placeMover() end
-end
+    end,
+    placeOf = hud.CenterOf,
+    startEditing = function()
+        refreshNow()
+        return bar
+    end,
+    previewIcons = function()
+        if buttons[1] and buttons[1]:IsShown() then return nil end
+        local icons = {}
+        for index, itemID in ipairs(previewItemIDs) do icons[index] = C_Item.GetItemIconByID(itemID) end
+        return icons, iconSize()
+    end,
+})
 
 bar:RegisterEvent("PLAYER_LOGIN")
 bar:SetScript("OnEvent", function(_, event)
@@ -618,7 +575,6 @@ bar:SetScript("OnEvent", function(_, event)
         hud.LoadReminderSettings()
         updateListening()
     elseif event == "PLAYER_REGEN_DISABLED" then
-        if mover then mover:Hide() end
         return
     elseif event == "PLAYER_REGEN_ENABLED" and not FikaHUDDB.isConsumableBarShown then
         -- Switched off in combat: hide now, a timer could land in the next fight.

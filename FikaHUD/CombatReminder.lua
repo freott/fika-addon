@@ -216,7 +216,7 @@ local function sizeCell(cell, size)
     return width, height
 end
 
--- Lays out the row out of combat: one spot per counting buff (in Move mode every pick), in the order of the list.
+-- Lays out the row out of combat: one spot per counting buff (in edit mode every pick), in the order of the list.
 -- Returns the row's width and height for MovableRow's ApplyLook. In a fight it waits for combat end.
 local function layout(size)
     local width, height = cellSizeFor(size)
@@ -226,7 +226,7 @@ local function layout(size)
     end
     isLayoutWaiting = false
     local buffs
-    if frame.isMoving then
+    if frame.isEditing then
         buffs = {}
         local playerClass = select(2, UnitClass("player"))
         for _, buff in ipairs(hud.combatReminderBuffs) do
@@ -247,8 +247,8 @@ local function layout(size)
         cell:SetAlpha(1)
         cell.clip:SetAlpha(1)
         cell:Show()
-        -- In Move mode every pick shows as missing: without its group the container stays 1 px wide.
-        hud.SetAuraContainerOn(cell, not frame.isMoving)
+        -- In edit mode every pick shows as missing: without its group the container stays 1 px wide.
+        hud.SetAuraContainerOn(cell, not frame.isEditing)
         shownCells[#shownCells + 1] = cell
         if buff.unit == "boss" then bossCells[#bossCells + 1] = cell end
         if buff.totemSlot then totemCells[#totemCells + 1] = cell end
@@ -263,30 +263,26 @@ local function layout(size)
     return math.max(1, #buffs) * width, height
 end
 
-frame = hud.CreateMovableRow({ frameName = "ForeverHUDCombatReminders", label = "Group buffs",
-    positionKey = "combatReminderPosition", sizeKey = "combatReminderSize", layoutContent = layout,
-    minSize = hud.combatReminderMinSize, maxSize = hud.combatReminderMaxSize, defaultSize = hud.combatReminderDefaultSize,
-    onStopMoving = function() frame.ApplyLook() end,
-    anchor = function(row) row:SetPoint("BOTTOM", ForeverHUDReminderBar, "TOP", 0, 40) end })
-hud.MoveCombatReminders = frame.Move
-
 local function isFighting()
     return isInFight or InCombatLockdown()
 end
 
--- The row hangs on the game's aura frames, which may refuse a move in a fight: in one the new place and size are saved
--- and the row moves at combat end.
-function hud.ResetCombatReminderPosition()
-    if not isFighting() then return frame.ResetPosition() end
-    FikaHUDDB.combatReminderPosition = nil
-    isLayoutWaiting = true
+-- The first buffs of the list, for edit mode while none is picked.
+local function previewIcons(size)
+    if #shownCells > 0 then return nil end
+    local icons = {}
+    for index = 1, 3 do icons[index] = C_Spell.GetSpellTexture(hud.combatReminderBuffs[index].iconSpellID) or 134400 end
+    return icons, size
 end
 
-function hud.SetCombatReminderSize(size)
-    if not isFighting() then return frame.SetRowSize(size) end
-    FikaHUDDB.combatReminderSize = math.max(hud.combatReminderMinSize, math.min(hud.combatReminderMaxSize, math.floor(size + 0.5)))
-    isLayoutWaiting = true
-end
+frame = hud.CreateMovableRow({ frameName = "ForeverHUDCombatReminders", pageName = "Group buffs",
+    positionKey = "combatReminderPosition", sizeKey = "combatReminderSize", layoutContent = layout,
+    minSize = hud.combatReminderMinSize, maxSize = hud.combatReminderMaxSize, defaultSize = hud.combatReminderDefaultSize,
+    isOn = function() return FikaHUDDB.isCombatReminderShown end, isFighting = isFighting,
+    onFightChange = function() isLayoutWaiting = true end, previewIcons = previewIcons,
+    anchor = function(row) row:SetPoint("BOTTOM", ForeverHUDReminderBar, "TOP", 0, 40) end })
+
+hud.SetCombatReminderSize = frame.SetRowSize
 
 -- Saved only: the next fight reads it.
 function hud.SetCombatReminderDelay(seconds)
@@ -345,7 +341,7 @@ function hud.ApplyCombatReminders()
     if not isOn() then
         frame:UnregisterEvent("GROUP_ROSTER_UPDATE")
         frame:UnregisterEvent("PLAYER_ENTERING_WORLD")
-        if not frame.isMoving then frame:Hide() end
+        if not frame.isEditing then frame:Hide() end
         if isFighting() then
             if delayTimer then delayTimer:Cancel() end
             delayTimer = nil
@@ -370,8 +366,8 @@ frame:SetScript("OnEvent", function(_, event)
         hud.LoadReminderSettings()
         hud.ApplyCombatReminders()
     elseif event == "PLAYER_REGEN_DISABLED" then
-        -- Move mode ends first, so the row it previewed is laid out again before the fight.
-        frame.StopMoving()
+        -- Edit mode ends first, so the row it previewed is laid out again before the fight.
+        frame.StopEditing()
         isInFight = true
         stopTimers()
         if not isOn() or #shownCells == 0 then return end

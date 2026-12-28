@@ -280,7 +280,9 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 			local windowState = Planner.WindowState()
 			-- Without an upgrade: the slot's ranking in the BiS view.
 			if #self.slot.entries == 0 then
-				windowState.gearView, windowState.bisSlot = "bis", self.slot.name
+				windowState.gearView, windowState.bisSlot, windowState.isBisGuide = "bis", self.slot.name, nil
+				-- The character's build, not the one looked at last.
+				Planner.PickBisBuild(state.plan.classFile, nil)
 			else
 				windowState.upgradeSlot = (windowState.upgradeGroup or windowState.upgradeSlot ~= self.slot.name) and self.slot.name or nil
 				windowState.upgradeGroup = nil

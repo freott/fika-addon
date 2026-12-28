@@ -1,30 +1,55 @@
--- The BiS lists of wowsims' builds (Data/BisLists.lua, new every night): per slot the best item and the next best ones, the
--- same whatever you wear. The view is BisView.lua; UpgradeGroups.lua tries their pieces against a worn set bonus.
+-- The BiS lists (Data/BisLists.lua, new every night), the same whatever you wear: the set wowsims has for each build with what other
+-- items sim in it, and the set and ranks of Wowhead's gear guide. The view is BisView.lua; UpgradeGroups.lua tries the pieces of
+-- wowsims' set against a worn set bonus.
 
 local _, Planner = ...
 local sim = Planner.simParts
 
--- A build of the data, its string read once: { name, date, dps, talents, slots = { { name, items = { { itemID, behind
--- (DPS behind the best), suffix ("of the Tiger"), isBis (a piece of the BiS set) }, ... } }, ... }, slotByName }.
+-- "Head=*278488:0,278237:-13.3;..." read into { { name, items }, ... } and the same by name. readItem(text after the id) gives an
+-- item's own fields; isBis: a piece of the BiS set.
+local function readSlots(text, readItem)
+	local slots, slotByName = {}, {}
+	for slotName, list in text:gmatch("([^=;]+)=([^;]*)") do
+		local slot = { name = slotName, items = {} }
+		for mark, itemID, rest in list:gmatch("(%*?)(%d+):([^,]*)") do
+			local item = readItem(rest)
+			item.itemID, item.isBis = tonumber(itemID), mark == "*"
+			slot.items[#slot.items + 1] = item
+		end
+		slots[#slots + 1], slotByName[slotName] = slot, slot
+	end
+	return slots, slotByName
+end
+
+local function readSimmedItem(rest)
+	local gain, suffix = rest:match("^([%-%d%.]+):?(.*)$")
+	return { gain = tonumber(gain), suffix = suffix ~= "" and suffix or nil }
+end
+
+local function readRankedItem(rest)
+	local rankText, suffix = rest:match("^([^:]*):?(.*)$")
+	return { rankText = rankText, suffix = suffix ~= "" and suffix or nil }
+end
+
+-- The builds of a class, their strings read once: { name, simmedAt, dps, talents, slots = { { name, items = { { itemID, gain (DPS the set
+-- gains with it), suffix ("of the Tiger"), isBis }, ... } best first }, ... }, slotByName, guide = { updated (a day), readAt, slots with
+-- { itemID, rankText ("Great"), suffix, isBis }, slotByName } or nil }.
 local buildsByClass, dataByClass, noBuilds = {}, {}, {}
-local pairedSlots = { Ring = 2, Trinket = 2 }
 -- The ranking's length. The data has the armor set's pieces from further down too, for the upgrade groups.
 local rankedCount = 8
 function Planner.BisBuilds(classFile)
 	local classData = Planner.bisLists[classFile] or noBuilds
 	if dataByClass[classFile] == classData then return buildsByClass[classFile] end
+	local guideByName = {}
+	for _, data in ipairs(Planner.bisGuides[classFile] or noBuilds) do
+		local guide = { updated = data[2], readAt = data[3] }
+		guide.slots, guide.slotByName = readSlots(data[4], readRankedItem)
+		guideByName[data[1]] = guide
+	end
 	local builds = {}
 	for index, data in ipairs(classData) do
-		local build = { name = data[1], date = data[2], dps = data[3], talents = data[4], slots = {}, slotByName = {} }
-		for slotName, list in data[5]:gmatch("([^=;]+)=([^;]*)") do
-			local slot = { name = slotName, items = {} }
-			for itemID, behind, suffix in list:gmatch("(%d+):([%d%.]+):?([^,]*)") do
-				local item = { itemID = tonumber(itemID), behind = tonumber(behind), suffix = suffix ~= "" and suffix or nil }
-				item.isBis = #slot.items < (pairedSlots[slotName] or 1)
-				slot.items[#slot.items + 1] = item
-			end
-			build.slots[#build.slots + 1], build.slotByName[slotName] = slot, slot
-		end
+		local build = { name = data[1], simmedAt = data[2], dps = data[3], talents = data[4], guide = guideByName[data[1]] }
+		build.slots, build.slotByName = readSlots(data[5], readSimmedItem)
 		builds[index] = build
 	end
 	buildsByClass[classFile], dataByClass[classFile] = builds, classData
@@ -118,28 +143,32 @@ local function bisSetCounts(build)
 end
 Planner.BisSetCounts = bisSetCounts
 
--- A build's list for the views: { build, slots = { { name, items = { { itemID, suffix, behind, rank, isBis, isOwned, isWorn, source = { who,
--- place, kind, chance } }, ... }, setName, bonusLostFrom (the BiS piece counts with its armor set's bonus, and every item from
--- this one on breaks it) }, ... }, slotByName }. nil without a build. A class plan is nobody's gear: nothing is owned or worn.
+-- The list of a build or of its guide for the views: { slots = { { name, items = { { itemID, suffix, gain, rankText, rank, isBis, isOwned,
+-- isWorn, source = { who, place, kind, chance } }, ... }, setName, bonusLostFrom (a build's BiS piece counts with its armor set's bonus,
+-- and every item from this one on breaks it) }, ... }, slotByName }. nil without one. A class plan is nobody's gear: nothing is owned or worn.
 local sourcesCache = {}
-function Planner.BisList(plan, ownership, build)
-	if not build then return nil end
-	if sourcesCache.build ~= build then
+function Planner.BisList(plan, ownership, buildOrGuide)
+	if not buildOrGuide then return nil end
+	if sourcesCache.list ~= buildOrGuide then
 		local items = {}
-		for _, slot in ipairs(build.slots) do
+		for _, slot in ipairs(buildOrGuide.slots) do
 			for _, item in ipairs(slot.items) do items[#items + 1] = item end
 		end
-		sourcesCache = { build = build, sources = sim.sourcesOf(items) }
+		sourcesCache = { list = buildOrGuide, sources = sim.sourcesOf(items) }
 	end
 	local isWorn = {}
 	if not plan.isClassPlan then
 		for _, itemID in ipairs(sim.wornGear(plan)) do isWorn[itemID] = true end
 	end
-	local list = { build = build, slots = {}, slotByName = {} }
-	for slotIndex, slot in ipairs(build.slots) do
+	local list = { slots = {}, slotByName = {} }
+	for slotIndex, slot in ipairs(buildOrGuide.slots) do
 		local shown, itemCount = { name = slot.name, items = {} }, math.min(rankedCount, #slot.items)
-		local setName = Planner.ArmorSetName(slot.items[1].itemID)
-		if setName and bisSetCounts(build)[setName] then
+		local setName
+		for index, item in ipairs(slot.items) do
+			if item.isBis then setName, itemCount = setName or Planner.ArmorSetName(item.itemID), math.max(itemCount, index) end
+		end
+		-- A guide's ranks per slot leave the set bonuses out.
+		if setName and slot.items[1].gain and bisSetCounts(buildOrGuide)[setName] then
 			-- After the set's last piece (also a crafted one), so nothing with the bonus stands under the line.
 			for index = 1, itemCount do
 				if Planner.ArmorSetName(slot.items[index].itemID) == setName then shown.bonusLostFrom = index + 1 end
@@ -157,7 +186,8 @@ function Planner.BisList(plan, ownership, build)
 			local source = sim.bestSource(sourcesCache.sources[item.itemID])
 			-- The chance and the copy you have can be of another suffix.
 			if item.suffix then source.chance = nil end
-			shown.items[index] = { itemID = item.itemID, suffix = item.suffix, behind = item.behind, rank = above and above.behind == item.behind and above.rank or index,
+			shown.items[index] = { itemID = item.itemID, suffix = item.suffix, gain = item.gain, rankText = item.rankText,
+				rank = item.gain and above and above.gain == item.gain and above.rank or index,
 				isBis = item.isBis, source = source, isWorn = not item.suffix and isWorn[item.itemID] == true,
 				isOwned = not item.suffix and not plan.isClassPlan and Planner.IsGearOwned({ itemID = item.itemID }, ownership) }
 		end

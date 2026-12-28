@@ -1,29 +1,33 @@
--- A row the player can move and size (FikaHUDDB[positionKey], FikaHUDDB[sizeKey]), the same for every character. No secure
--- frame of its own, so it can show and hide in a fight, and clicks go through it. Move mode is out of combat only;
--- combat start ends it.
+-- A row the player can place and size (FikaHUDDB[positionKey], FikaHUDDB[sizeKey]), the same for every character. No secure
+-- frame of its own, so it can show and hide in a fight, and clicks go through it. Its place is set in Fika's edit mode.
 
 local _, hud = ...
 
-local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ACCENT = Fika.Style.color.gold
+-- The place of a part of the HUD: its center in UIParent units.
+function hud.CenterOf(frame)
+    local x, y = frame:GetCenter()
+    return { x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+end
 
--- options: frameName, label, positionKey, sizeKey, minSize, maxSize, defaultSize, layoutContent(size) lays the row out and
--- returns its width and height, anchor(frame) gives the place it has without a saved one, onStopMoving() runs when Move
--- ends. Returns the frame with ApplyLook, Move, StopMoving, ResetPosition, SetRowSize and isMoving.
+-- options: frameName, pageName (its page in the Fika window, also its name in edit mode), positionKey, sizeKey, minSize,
+-- maxSize, defaultSize, layoutContent(size) lays the row out and returns its width and height, anchor(frame) gives the
+-- place it has without a saved one, isOn(), isFighting(): the row may hang on the game's aura frames, which may refuse a
+-- move in a fight, so a new place or size is then only saved and onFightChange() runs. previewIcons(size): see
+-- Fika.RegisterMovable. Returns the frame with ApplyLook, StopEditing, SetRowSize and isEditing.
 function hud.CreateMovableRow(options)
-    local frame = CreateFrame("Frame", options.frameName, UIParent, "BackdropTemplate")
+    local frame = CreateFrame("Frame", options.frameName, UIParent)
     frame:SetSize(1, 1)
     frame:SetFrameStrata("HIGH")
-    frame:SetMovable(true)
     frame:SetClampedToScreen(true)
     frame:EnableMouse(false)
     frame:Hide()
-    local moveHint, doneButton
-    frame.isMoving = false
+    frame.isEditing = false
+
+    local function rowSize() return FikaHUDDB and FikaHUDDB[options.sizeKey] or options.defaultSize end
 
     -- Size and place, from the saved settings: centered where the player put it, else the default anchor.
     function frame.ApplyLook()
-        frame:SetSize(options.layoutContent(FikaHUDDB and FikaHUDDB[options.sizeKey] or options.defaultSize))
+        frame:SetSize(options.layoutContent(rowSize()))
         local position = FikaHUDDB and FikaHUDDB[options.positionKey]
         frame:ClearAllPoints()
         if position then
@@ -31,80 +35,42 @@ function hud.CreateMovableRow(options)
         else
             options.anchor(frame)
         end
+        Fika.RefreshEditMode()
     end
 
-    function frame.StopMoving()
-        if not frame.isMoving then return end
-        frame.isMoving = false
-        frame:EnableMouse(false)
-        frame:SetBackdrop(nil)
-        moveHint:Hide()
-        doneButton:Hide()
+    local function applyChange()
+        if options.isFighting() then options.onFightChange() else frame.ApplyLook() end
+    end
+
+    function frame.StopEditing()
+        if not frame.isEditing then return end
+        frame.isEditing = false
         frame:Hide()
-        options.onStopMoving()
-    end
-
-    local function createMoveParts()
-        moveHint = frame:CreateFontString(nil, "OVERLAY")
-        moveHint:SetFont(hud.fontFile, 14, "")
-        moveHint:SetTextColor(1, 1, 1)
-        moveHint:SetPoint("TOP", frame, "BOTTOM", 0, -6)
-        moveHint:SetText("Drag to move")
-        doneButton = CreateFrame("Button", nil, frame, "BackdropTemplate")
-        doneButton:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-        doneButton:SetBackdropColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-        doneButton:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-        doneButton:SetHighlightTexture(WHITE)
-        doneButton:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.08)
-        doneButton.text = doneButton:CreateFontString(nil, "OVERLAY")
-        doneButton.text:SetFont(hud.fontFile, 14, "")
-        doneButton.text:SetTextColor(0.05, 0.05, 0.05)
-        doneButton.text:SetPoint("CENTER")
-        doneButton.text:SetText("Done")
-        doneButton:SetSize(doneButton.text:GetStringWidth() + 24, 28)
-        doneButton:SetPoint("TOP", moveHint, "BOTTOM", 0, -6)
-        doneButton:SetScript("OnClick", function()
-            frame.StopMoving()
-            if frame.onDone then frame.onDone() end
-        end)
-        frame:RegisterForDrag("LeftButton")
-        frame:SetScript("OnDragStart", frame.StartMoving)
-        frame:SetScript("OnDragStop", function()
-            frame:StopMovingOrSizing()
-            local x, y = frame:GetCenter()
-            FikaHUDDB[options.positionKey] = { x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
-            frame.ApplyLook()
-        end)
-    end
-
-    -- onDone: runs on Done, not when combat ends Move, the settings page opening again.
-    function frame.Move(onDone)
-        if InCombatLockdown() then
-            print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the " .. options.label:lower() .. " after combat.")
-            return
-        end
-        if not moveHint then createMoveParts() end
-        frame.onDone = onDone
-        frame.isMoving = true
-        frame.ApplyLook()
-        frame:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-        frame:SetBackdropColor(ACCENT[1], ACCENT[2], ACCENT[3], 0.10)
-        frame:SetBackdropBorderColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-        frame:EnableMouse(true)
-        moveHint:Show()
-        doneButton:Show()
-        frame:Show()
-    end
-
-    function frame.ResetPosition()
-        FikaHUDDB[options.positionKey] = nil
         frame.ApplyLook()
     end
 
     function frame.SetRowSize(size)
         FikaHUDDB[options.sizeKey] = math.max(options.minSize, math.min(options.maxSize, math.floor(size + 0.5)))
-        frame.ApplyLook()
+        applyChange()
     end
+
+    Fika.RegisterMovable({
+        name = options.pageName, folder = "FikaHUD", pageName = options.pageName, isOn = options.isOn,
+        readPlace = function() return FikaHUDDB[options.positionKey] end,
+        writePlace = function(place)
+            FikaHUDDB[options.positionKey] = place
+            applyChange()
+        end,
+        placeOf = hud.CenterOf,
+        startEditing = function()
+            frame.isEditing = true
+            frame.ApplyLook()
+            frame:Show()
+            return frame
+        end,
+        stopEditing = frame.StopEditing,
+        previewIcons = function() return options.previewIcons(rowSize()) end,
+    })
 
     return frame
 end

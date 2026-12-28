@@ -94,21 +94,24 @@ function Planner.UpgradeGroupPieces(plan, ownership)
 	local setSlots = target.slots
 	local ownedBySlot = ownedPieces(plan, ownership, setSlots, gear)
 	local function isOwned(itemID) return Planner.IsGearOwned({ itemID = itemID }, ownership) end
-	-- The list's pieces for a slot, best first. One with a random suffix is left out: AH rarely has that suffix.
+	-- The list's pieces for a slot, the BiS set's first, then best first. One with a random suffix is left out: AH rarely has
+	-- that suffix.
 	local function listedItems(slotIndex)
 		local listed = {}
 		local slot = build.slotByName[sim.slots[slotIndex][1]]
-		for _, item in ipairs(slot and slot.items or {}) do
-			if not item.suffix and item.itemID ~= gear[slotIndex] then listed[#listed + 1] = item end
+		for _, isBis in ipairs({ true, false }) do
+			for _, item in ipairs(slot and slot.items or {}) do
+				if item.isBis == isBis and not item.suffix and item.itemID ~= gear[slotIndex] then listed[#listed + 1] = item end
+			end
 		end
 		return listed
 	end
 	local itemsBySlot, isPicked = {}, {}
-	local function pick(slotIndex, itemID, behind)
+	local function pick(slotIndex, itemID, gain)
 		if isPicked[itemID] or itemID == gear[slotIndex] then return end
 		isPicked[itemID] = true
 		itemsBySlot[slotIndex] = itemsBySlot[slotIndex] or {}
-		table.insert(itemsBySlot[slotIndex], { itemID = itemID, behind = behind or math.huge, isOwned = isOwned(itemID) })
+		table.insert(itemsBySlot[slotIndex], { itemID = itemID, gain = gain or -math.huge, isOwned = isOwned(itemID) })
 	end
 	-- Of the listed pieces of one set the best one, or the one you have: a raid set's pieces are also crafted.
 	local function setVersion(listed, setName)
@@ -122,17 +125,19 @@ function Planner.UpgradeGroupPieces(plan, ownership)
 		local listed = listedItems(slotIndex)
 		local setName = listed[1] and Planner.ArmorSetName(listed[1].itemID)
 		local best = setName and setVersion(listed, setName) or listed[1]
-		if best then pick(slotIndex, best.itemID, best.behind) end
+		if best then pick(slotIndex, best.itemID, best.gain) end
 	end
 	for slotIndex = 1, armorSlotCount do
 		if setSlots[slotIndex] then
 			pickBest(slotIndex)
 			-- The best piece you have comes along: the best listed one, else the highest one the list does not name.
 			local bestOwned
-			for _, item in ipairs(listedItems(slotIndex)) do bestOwned = bestOwned or isOwned(item.itemID) and item or nil end
+			for _, item in ipairs(listedItems(slotIndex)) do
+				if isOwned(item.itemID) and (not bestOwned or item.gain > bestOwned.gain) then bestOwned = item end
+			end
 			local highest = (ownedBySlot[slotIndex] or {})[1]
 			if bestOwned then
-				pick(slotIndex, bestOwned.itemID, bestOwned.behind)
+				pick(slotIndex, bestOwned.itemID, bestOwned.gain)
 			elseif highest and highest.itemLevel >= (itemLevelOf(gear[slotIndex]) or 0) - itemLevelRoom then
 				pick(slotIndex, highest.itemID)
 			end
@@ -144,7 +149,7 @@ function Planner.UpgradeGroupPieces(plan, ownership)
 		for setName in pairs(Planner.BisSetCounts(build)) do
 			local setPiece = Planner.ArmorSetName(gear[slotIndex]) ~= setName and setVersion(listedItems(slotIndex), setName)
 			if setPiece then
-				pick(slotIndex, setPiece.itemID, setPiece.behind)
+				pick(slotIndex, setPiece.itemID, setPiece.gain)
 				for _, item in ipairs(itemsBySlot[slotIndex] or {}) do item.isSetPiece = item.isSetPiece or item.itemID == setPiece.itemID end
 			end
 		end
@@ -154,13 +159,13 @@ function Planner.UpgradeGroupPieces(plan, ownership)
 		for _, items in pairs(itemsBySlot) do combinations = combinations * (#items + 1) end
 		return combinations
 	end
-	-- Too many for one run: a piece you do not have and that is of no set goes first, the furthest behind.
+	-- Too many for one run: a piece you do not have and that is of no set goes first, the worst one.
 	local function keepRank(item) return item.isSetPiece and 2 or item.isOwned and 1 or 0 end
 	while countCombinations() > maxCombinations do
 		local worstSlot, worstIndex, worst
 		for slotIndex = 1, armorSlotCount do
 			for index, item in ipairs(itemsBySlot[slotIndex] or {}) do
-				if not worst or keepRank(item) < keepRank(worst) or keepRank(item) == keepRank(worst) and item.behind > worst.behind then
+				if not worst or keepRank(item) < keepRank(worst) or keepRank(item) == keepRank(worst) and item.gain < worst.gain then
 					worstSlot, worstIndex, worst = slotIndex, index, item
 				end
 			end

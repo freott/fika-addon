@@ -1,12 +1,15 @@
--- The Gear tab's BiS view: the best set of a wowsims build, the same whatever you wear (left), and the ranking of the picked
--- slot (right). The logic is BisList.lua.
+-- The Gear tab's BiS view: the best set of a build, the same whatever you wear (left), and the ranking of the picked slot (right).
+-- A switch on top: wowsims' set with its sims, or the one of Wowhead's guide with its ranks. The logic is BisList.lua.
 
 local _, Planner = ...
 local Style = Planner.Style
 local columnHead = Planner.SimColumnHead
 local gap = Style.gap
 local setWidth, setRowHeight, itemRowHeight, noteHeight = 720, 40, 52, 36
-local chanceWidth, behindWidth = 100, 64
+local chanceWidth, gainWidth, guideRankWidth = 100, 72, 150
+local lineHeight = 18
+-- The room of the ranking's rows: the window has one size.
+local rankingWidth = 1400 - 2 * gap - setWidth - gap - 20
 
 local function itemName(item)
 	return Planner.GearItemName(item.itemID) .. (item.suffix and " " .. item.suffix or "")
@@ -52,12 +55,21 @@ function Planner.BuildBisView(parent, viewSwitch)
 	end)
 	buildMenu:SetSize(320, 32)
 	buildMenu:SetPoint("LEFT", viewSwitch, "RIGHT", 16, 0)
-	local dps = Style.Text(view, Style.size.body, "text", true)
-	dps:SetPoint("LEFT", buildMenu, "RIGHT", 16, 0)
-	local day = Style.Text(view, Style.size.body, "textDim")
-	day:SetPoint("LEFT", dps, "RIGHT", 6, 0)
+	local sourceSwitch = Style.Segment(view, { "wowsims", "Wowhead" }, function(index)
+		Planner.WindowState().isBisGuide = index == 2 or nil
+		Planner.RefreshWindow()
+	end)
+	sourceSwitch:SetPoint("LEFT", buildMenu, "RIGHT", 16, 0)
+	-- How old the list is.
+	local status = CreateFrame("Frame", nil, view)
+	status:SetSize(1, 32)
+	status:SetPoint("LEFT", sourceSwitch, "RIGHT", 16, 0)
+	status.dps = Style.Text(status, Style.size.body, "text", true)
+	status.dps:SetPoint("LEFT")
+	status.age = Style.Text(status, Style.size.body, "textDim")
 
-	Style.Caption(setCard, "BiS set"):SetPoint("TOPLEFT", 16, -18)
+	local setCaption = Style.Caption(setCard, "BiS set")
+	setCaption:SetPoint("TOPLEFT", 16, -18)
 	columnHead(setCard, "Drop chance", 16, chanceWidth)
 	local setArea = Style.ScrollArea(setCard)
 	setArea:SetPoint("TOPLEFT", 8, -44)
@@ -97,7 +109,9 @@ function Planner.BuildBisView(parent, viewSwitch)
 	local rankingCaption = Style.Caption(rankingCard, "Head")
 	rankingCaption:SetPoint("TOPLEFT", 16, -18)
 	columnHead(rankingCard, "Drop chance", 16, chanceWidth)
-	columnHead(rankingCard, "DPS", 16 + chanceWidth, behindWidth, "What the BiS set loses with this item in the slot instead.")
+	local gainHead = columnHead(rankingCard, "DPS", 16 + chanceWidth, gainWidth,
+		"What wowsims' set gains or loses with this item instead, of two rings the better swap. One item at a time: two gains do not add up.")
+	local guideHead = columnHead(rankingCard, "Rank", 16 + chanceWidth, guideRankWidth, "What the guide calls it. Its ranks leave set bonuses out.")
 	local rankingArea = Style.ScrollArea(rankingCard)
 	rankingArea:SetPoint("TOPLEFT", 8, -44)
 	rankingArea:SetPoint("BOTTOMRIGHT", -12, 12)
@@ -112,6 +126,10 @@ function Planner.BuildBisView(parent, viewSwitch)
 	bonusNoteLine:SetPoint("TOPLEFT", 8, -4)
 	bonusNoteLine:SetPoint("TOPRIGHT", -4, -4)
 	Style.SetTooltip(bonusNote, function() return bonusNote.label:GetText(), "The BiS set wears the whole armor set. An item from here on also costs its bonus, so compare these with each other." end)
+	-- Hidden: counting lines writes each piece of the text into its font string.
+	local nameMeasure, detailMeasure = Style.Text(rankingCard, Style.size.body), Style.Text(rankingCard, Style.size.caption)
+	nameMeasure:Hide()
+	detailMeasure:Hide()
 	local rankingRows = {}
 	local function rankingRowAt(index)
 		if rankingRows[index] then return rankingRows[index] end
@@ -124,17 +142,21 @@ function Planner.BuildBisView(parent, viewSwitch)
 		row.rank:SetPoint("RIGHT", row, "LEFT", 26, 0)
 		row.icon = Planner.GearItemIcon(row, 36)
 		row.icon:SetPoint("LEFT", 38, 0)
-		row.name = Style.Text(row, Style.size.body)
+		row.name = Style.Wrap(Style.Text(row, Style.size.body), 2, 0)
 		row.name:SetPoint("TOPLEFT", 86, -6)
-		row.detail = Style.Text(row, Style.size.caption, "textDim")
-		row.detail:SetPoint("TOPLEFT", 86, -29)
+		row.detail = Style.Wrap(Style.Text(row, Style.size.caption, "textDim"), 2, 0)
+		row.detail:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
 		row.chance = Style.Text(row, Style.size.body, "textDim")
 		row.chance:SetPoint("RIGHT", -4, 0)
-		row.behind = Style.Text(row, Style.size.body, "text", true)
-		row.behind:SetPoint("RIGHT", -(4 + chanceWidth), 0)
+		row.gain = Style.Text(row, Style.size.body, "text", true)
+		row.percent = Style.Text(row, Style.size.caption, "faint")
+		row.percent:SetPoint("RIGHT", -(4 + chanceWidth), -10)
+		row.guideRank = Style.Wrap(Style.Text(row, Style.size.caption, "textDim"), 3, 0)
+		row.guideRank:SetPoint("RIGHT", -(4 + chanceWidth), 0)
+		row.guideRank:SetWidth(guideRankWidth)
+		row.guideRank:SetJustifyH("RIGHT")
 		row.wornChip = Style.Chip(row, "neutral")
 		row.wornChip:Set("neutral", "Worn")
-		row.wornChip:SetPoint("RIGHT", -(4 + chanceWidth + behindWidth), 0)
 		rankingRows[index] = row
 		return row
 	end
@@ -142,26 +164,48 @@ function Planner.BuildBisView(parent, viewSwitch)
 	local function draw(plan)
 		if shownPlan and shownPlan.classFile ~= plan.classFile then rankingArea:ScrollToTop() end
 		shownPlan = plan
-		local list = Planner.BisList(plan, Planner.CollectOwnership(plan), Planner.ShownBisBuild(plan))
-		for _, part in ipairs({ setCard, rankingCard, buildMenu, dps, day }) do part:SetShown(list ~= nil) end
-		emptyText:SetShown(list == nil)
-		if not list then return end
-		buildMenu:SetValue(list.build.name)
-		dps:SetText((BreakUpLargeNumbers and BreakUpLargeNumbers(list.build.dps) or list.build.dps) .. " DPS")
-		local year, month, dayOfMonth = list.build.date:match("(%d+)-(%d+)-(%d+)")
-		day:SetText("wowsims, " .. date("%d %b", time({ year = tonumber(year), month = tonumber(month), day = tonumber(dayOfMonth), hour = 12 })):gsub("^0", ""))
 		local windowState = Planner.WindowState()
+		local build = Planner.ShownBisBuild(plan)
+		-- The switch stays on Wowhead for the next build that has a guide.
+		local isGuide = windowState.isBisGuide == true and build ~= nil and build.guide ~= nil
+		local list = Planner.BisList(plan, Planner.CollectOwnership(plan), isGuide and build.guide or build)
+		buildMenu:SetShown(build ~= nil)
+		sourceSwitch:SetShown(build ~= nil)
+		for _, part in ipairs({ setCard, rankingCard, status }) do part:SetShown(list ~= nil) end
+		emptyText:SetShown(list == nil)
+		if build then
+			buildMenu:SetValue(build.name)
+			sourceSwitch:Select(isGuide and 2 or 1)
+			sourceSwitch:SetOff(2, not build.guide and "Wowhead has no gear guide for this build" or nil)
+		end
+		if not list then return end
+		setCaption:SetText(isGuide and "WOWHEAD'S BIS SET" or "WOWSIMS' BIS SET")
+		status.dps:SetShown(not isGuide)
+		status.dps:SetText((BreakUpLargeNumbers and BreakUpLargeNumbers(build.dps) or build.dps) .. " DPS")
+		status.age:ClearAllPoints()
+		status.age:SetPoint("LEFT", isGuide and status or status.dps, isGuide and "LEFT" or "RIGHT", isGuide and 0 or 6, 0)
+		if isGuide then
+			local year, month, dayOfMonth = build.guide.updated:match("(%d+)-(%d+)-(%d+)")
+			local updatedAt = time({ year = tonumber(year), month = tonumber(month), day = tonumber(dayOfMonth), hour = 12 })
+			status.age:SetText("guide from " .. date("%d %b", updatedAt):gsub("^0", "") .. ", fetched " .. Fika.AgoText(time() - build.guide.readAt))
+		else
+			status.age:SetText("· simmed " .. Fika.AgoText(time() - build.simmedAt))
+		end
+		gainHead:SetShown(not isGuide)
+		guideHead:SetShown(isGuide)
 		local picked = list.slotByName[windowState.bisSlot or ""] or list.slots[1]
 
 		local rowCount = 0
 		for _, slot in ipairs(list.slots) do
-			for index, item in ipairs(slot.items) do
+			local isFirst = true
+			for _, item in ipairs(slot.items) do
 				if item.isBis then
 					rowCount = rowCount + 1
 					local row = setRowAt(rowCount)
 					row.slot = slot
 					row.selection:SetShown(slot == picked)
-					row.slotName:SetText(index == 1 and slot.name or "")
+					row.slotName:SetText(isFirst and slot.name or "")
+					isFirst = false
 					Style.SetTextColor(row.slotName, slot == picked and "gold" or "textDim")
 					row.item = item
 					row.icon:SetItem(item.itemID)
@@ -198,12 +242,31 @@ function Planner.BuildBisView(parent, viewSwitch)
 			row.icon:SetOwned(item.isOwned and not item.isWorn)
 			row.name:SetText(itemName(item))
 			row.detail:SetText(Planner.ItemSourceText(item.source))
-			row.behind:SetText(item.isBis and "BiS" or item.behind == 0 and "0" or string.format("-%.1f", item.behind))
-			Style.SetTextColor(row.behind, item.isBis and "text" or "textDim")
+			local rankWidth = isGuide and guideRankWidth or gainWidth
+			local textRoom = rankingWidth - 86 - (4 + chanceWidth + rankWidth + 12)
+			local nameRoom = textRoom - (item.isWorn and row.wornChip:GetWidth() + 8 or 0)
+			row.name:SetWidth(nameRoom)
+			row.detail:SetWidth(textRoom)
+			row.wornChip:SetPoint("TOPRIGHT", -(4 + chanceWidth + rankWidth + 12), -6)
+			local hasPercent = item.gain ~= nil and item.gain ~= 0
+			row.gain:SetShown(not isGuide)
+			row.percent:SetShown(hasPercent)
+			row.guideRank:SetShown(isGuide)
+			row.gain:SetPoint("RIGHT", -(4 + chanceWidth), hasPercent and 8 or 0)
+			if isGuide then
+				row.guideRank:SetText(item.rankText)
+				Style.SetTextColor(row.guideRank, item.isBis and "text" or "textDim")
+			else
+				row.gain:SetText(item.isBis and "In set" or hasPercent and Planner.GainText(item.gain) or "0")
+				row.percent:SetText(string.format("%.1f%%", 100 * math.abs(item.gain) / build.dps))
+				Style.SetTextColor(row.gain, item.isBis and "text" or item.gain > 0 and "green" or "textDim")
+			end
+			local extraLines = Style.LineCount(nameMeasure, itemName(item), nameRoom) - 1 + Style.LineCount(detailMeasure, Planner.ItemSourceText(item.source), textRoom) - 1
+			row:SetHeight(itemRowHeight + extraLines * lineHeight)
 			row.chance:SetText(Planner.DropChanceText(item.source))
 			row.wornChip:SetShown(item.isWorn)
 			row:Show()
-			y = y + itemRowHeight
+			y = y + itemRowHeight + extraLines * lineHeight
 		end
 		for index = #picked.items + 1, #rankingRows do rankingRows[index]:Hide() end
 		rankingArea:SetContentHeight(y)
