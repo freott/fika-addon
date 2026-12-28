@@ -1,25 +1,9 @@
--- The addon's pages: Buff reminder, Combat reminders, Combat texts (Pet status, Aspect missing) and Consumable bar. They are
+-- The addon's pages: Your buffs (the buff reminder), Group buffs (combat reminders), Consumable bar and Pet status. They are
 -- pages in the Fika window, built at their first show.
 local _, hud = ...
 local Style = Fika.Style
 
 local reminderWhereKeys = { "everywhere", "notInCities", "dungeonsOnly" }
-
--- The class icons at the right of a row: the classes a row is for.
-local function addClassIcons(row, classFiles)
-    local x = 0
-    for _, classFile in ipairs(classFiles) do
-        local atlas = GetClassAtlas(classFile:lower())
-        if atlas and C_Texture.GetAtlasInfo(atlas) then
-            local icon = row:CreateTexture(nil, "ARTWORK")
-            icon:SetSize(20, 20)
-            icon:SetAtlas(atlas)
-            icon:SetPoint("TOPRIGHT", -x, -14)
-            x = x + 24
-        end
-    end
-    row.rightWidth = x
-end
 
 -- A Position row (Move, Reset) and, with a sizeRange, a Size slider for something the player places: Reset is off at the default spot.
 local function addPlaceRows(section, content, move, reset, sizeRange, readSize, saveSize)
@@ -32,7 +16,7 @@ local function addPlaceRows(section, content, move, reset, sizeRange, readSize, 
         if not InCombatLockdown() then Fika.CloseWindow() end
         move(function() Fika.OpenWindow("FikaHUD", section.page.name) end)
     end)
-    -- The buff reminder has no size.
+    -- Your buffs have no size.
     local size = sizeRange and section:Add(Style.SliderRow(content, "Size", sizeRange[1], sizeRange[2], 1,
         function(value) return math.floor(value + 0.5) .. " px" end, function(value) saveSize(math.floor(value + 0.5)) end), true)
     return function(isOn, isAtDefault)
@@ -44,7 +28,7 @@ local function addPlaceRows(section, content, move, reset, sizeRange, readSize, 
     end
 end
 
--- Buff reminder: Show with where, in combat, the 30 seconds rule and the place; the picks in one card, a chip per slot.
+-- Your buffs, the buff reminder: Show with where, in combat, the 30 seconds rule and the place; the picks in one card, a chip per slot.
 -- What a slot's tooltip says when it has no items of its own to list.
 local slotTooltips = {
     food = "Well Fed food.",
@@ -94,7 +78,7 @@ local function slotIcon(slot)
     return bestID and C_Item.GetItemIconByID(bestID)
 end
 
-local reminderPage = Style.SettingsPage("Buff reminder", function(page)
+local reminderPage = Style.SettingsPage("Your buffs", function(page)
     local content = page.content
     local checkRows = {}
     local function save(key, value)
@@ -198,7 +182,7 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
     end
 end)
 
--- Combat reminders: Show, the delay, where, the place; the picks in two cards, buffs on you and debuffs on the boss.
+-- Group buffs, the combat reminders: Show, the delay, where, the place; the picks in two cards, buffs on you and debuffs on the boss.
 local function ShowCombatReminderTooltip(chip)
     GameTooltip:SetOwner(chip, "ANCHOR_RIGHT")
     GameTooltip:AddLine(chip.buff.label, 1, 1, 1)
@@ -235,7 +219,7 @@ local function placeChipsRow(parent, onToggle)
     return row
 end
 
-local combatReminderPage = Style.SettingsPage("Combat reminders", function(page)
+local combatReminderPage = Style.SettingsPage("Group buffs", function(page)
     local content = page.content
     local main = Style.SettingsSection(content, nil, "wide", true)
     main.page = page
@@ -243,7 +227,7 @@ local combatReminderPage = Style.SettingsPage("Combat reminders", function(page)
         FikaHUDDB.isCombatReminderShown = isChecked
         hud.ApplyCombatReminders()
         page:Render()
-    end, "In a fight, an icon for each buff you picked that is missing. Nothing shows while they are all up."))
+    end, "In a fight, an icon for each buff and debuff you picked that your group should keep up and that is missing. Nothing to click."))
     local delay = main:Add(Style.SliderRow(content, "Show after combat starts", 0, hud.combatReminderMaxDelaySeconds, 1, function(value)
         local seconds = math.floor(value + 0.5)
         return seconds == 0 and "At once" or seconds .. " s"
@@ -313,36 +297,19 @@ local combatReminderPage = Style.SettingsPage("Combat reminders", function(page)
     end
 end)
 
--- Combat texts: Pet status (on or off; it sits under the pet frame) and Aspect missing with its place and size.
-local combatPage = Style.SettingsPage("Combat texts", function(page)
+-- Pet status: on or off; it sits under the pet frame.
+local petPage = Style.SettingsPage("Pet status", function(page)
     local content = page.content
-    local petStatus = Style.SettingsSection(content, "Pet status", 1, true)
-    petStatus.page = page
-    local petStatusShow = petStatus:Add(Style.CheckRow(content, "Show", function(isChecked)
+    local petStatus = Style.SettingsSection(content, nil, "wide", true)
+    local show = petStatus:Add(Style.CheckRow(content, "Show", function(isChecked)
         FikaHUDDB.isPetStatusOn = isChecked
         hud.ApplyPetStatus()
         page:Render()
-    end, "Warlock and hunter: a bar under your pet frame. What your pet does, the mob it attacks and its health. Amber when it stands idle on Passive in a fight."))
-    addClassIcons(petStatusShow, { "WARLOCK", "HUNTER" })
-
-    local aspect = Style.SettingsSection(content, "Aspect missing", 2, true)
-    aspect.page = page
-    local aspectShow = aspect:Add(Style.CheckRow(content, "Show", function(isChecked)
-        hud.SetAspectMissingOn(isChecked)
-        page:Render()
-    end, "Hunter, in combat: a text when no aspect is on. Cheetah and Pack count."))
-    addClassIcons(aspectShow, { "HUNTER" })
-    local renderAspect = addPlaceRows(aspect, content, hud.MoveAspectMissingText, hud.ResetAspectMissingPosition,
-        { hud.combatTextMinSize, hud.combatTextMaxSize }, function() return FikaHUDDB.aspectMissingSize or hud.combatTextDefaultSize end,
-        hud.SetAspectMissingSize)
-
-    local sections = { petStatus, aspect }
+    end, "A bar under your pet frame. What your pet does, the mob it attacks and its health. Amber when it stands idle on Passive in a fight."))
+    local sections = { petStatus }
     page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
     function page:Render()
-        petStatusShow:SetChecked(FikaHUDDB.isPetStatusOn ~= false)
-        local isAspectOn = FikaHUDDB.isAspectMissingOn ~= false
-        aspectShow:SetChecked(isAspectOn)
-        renderAspect(isAspectOn, FikaHUDDB.aspectMissingPosition == nil)
+        show:SetChecked(FikaHUDDB.isPetStatusOn ~= false)
         Style.LayoutSettings(self, sections)
     end
 end)
@@ -368,4 +335,7 @@ local barPage = Style.SettingsPage("Consumable bar", function(page)
     end
 end)
 
-for _, page in ipairs({ reminderPage, combatReminderPage, combatPage, barPage }) do Fika.RegisterPage("FikaHUD", page.name, page) end
+local pages = { reminderPage, combatReminderPage, barPage }
+-- Only for the classes with a pet that fights.
+if hud.HasPetStatus() then pages[#pages + 1] = petPage end
+for _, page in ipairs(pages) do Fika.RegisterPage("FikaHUD", page.name, page) end

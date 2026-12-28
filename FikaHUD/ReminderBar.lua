@@ -489,7 +489,7 @@ local function refreshNow()
     local settings = hud.ReminderSettings()
     if nextCheckTimer then nextCheckTimer:Cancel() end
     nextCheckTimer = nil
-    -- Placed also when off: Aspect missing, the pet status fallback and the mover anchor to the bar.
+    -- Placed also when off: the combat reminders, the pet status fallback and the mover anchor to the bar.
     placeBar()
     if not settings.isReminderShown then
         if isDriverOn then UnregisterStateDriver(bar, "visibility") end
@@ -557,7 +557,7 @@ local function createMover()
     local label = mover:CreateFontString(nil, "OVERLAY")
     label:SetFont(hud.fontFile, 16, "")
     label:SetPoint("CENTER")
-    label:SetText("Buff reminder: drag to move")
+    label:SetText("Your buffs: drag to move")
     local doneButton = CreateFrame("Button", nil, mover, "BackdropTemplate")
     doneButton:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     doneButton:SetBackdropColor(ACCENT[1], ACCENT[2], ACCENT[3], 1)
@@ -592,7 +592,7 @@ end
 -- onDone: runs on Done, the settings page opening again.
 function hud.MoveReminderBar(onDone)
     if InCombatLockdown() then
-        print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move the buff reminder after combat.")
+        print(Fika.Style.Colorize("gold", "Fika HUD:") .. " Move your buffs after combat.")
         return
     end
     if not mover then createMover() end

@@ -1,4 +1,4 @@
--- Buff reminder logic: one icon per slot whose buff is missing or running low and that the player can fill.
+-- Buff reminder logic (the page Your buffs): one icon per slot whose buff is missing or running low and that the player can fill.
 -- No frames here, so the offline test can run all of it.
 
 local _, hud = ...
@@ -31,8 +31,7 @@ local kindSettings = { food = "isReminderFoodOn", elixir = "isReminderBuffsOn", 
 local defaults = { isReminderShown = true, reminderWhere = "notInCities", isReminderFoodOn = true, isReminderBuffsOn = true,
     isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true, isReminderExpiringOn = true,
     isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetStatusOn = true,
-    isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false, isReminderInCombat = true,
-    reminderSnoozeMinutes = 15 }
+    isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false, isReminderInCombat = true }
 local movedKeys = { "isReminderShown", "reminderWhere", "isReminderFoodOn", "isReminderBuffsOn", "isReminderStonesOn",
     "isReminderExpiringOn", "reminderPosition", "reminderSnoozes" }
 
@@ -49,6 +48,8 @@ function hud.LoadReminderSettings()
     FikaHUDDB.reminderSlotChoices = FikaHUDDB.reminderSlotChoices or {}
     FikaHUDDB.combatReminderChoices = FikaHUDDB.combatReminderChoices or {}
     FikaHUDDB.reminderSettings = FikaHUDDB.reminderSettings or {}
+    -- Set at every login: the slider saves per character, so this shared value is only ever the default.
+    FikaHUDDB.reminderSnoozeMinutes = 30
     -- Old saves had raid only, or also a party with isCombatReminderInParty.
     if not FikaHUDDB.combatReminderPlaces then
         local isOldSave = FikaHUDDB.isCombatReminderInParty ~= nil

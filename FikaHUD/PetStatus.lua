@@ -7,6 +7,10 @@ local _, hud = ...
 hud.petStatusIdleDelaySeconds = 1
 hud.petStatusTargetSeconds = 0.25
 local petClasses = { WARLOCK = true, HUNTER = true }
+-- A class whose pet fights beside it.
+function hud.HasPetStatus()
+    return petClasses[select(2, UnitClass("player"))] or false
+end
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local HEIGHT = 22
 local AMBER = { 0.95, 0.76, 0.31 }
@@ -211,7 +215,7 @@ end
 
 -- On for a warlock or hunter with the setting on: then it listens to the pet, its target and its bar.
 function hud.ApplyPetStatus()
-    isOn = FikaHUDDB ~= nil and FikaHUDDB.isPetStatusOn ~= false and petClasses[select(2, UnitClass("player"))] == true
+    isOn = FikaHUDDB ~= nil and FikaHUDDB.isPetStatusOn ~= false and hud.HasPetStatus()
     if isOn then
         bar:RegisterUnitEvent("UNIT_TARGET", "pet")
         bar:RegisterUnitEvent("UNIT_PET", "player")

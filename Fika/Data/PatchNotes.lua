@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.307.0", entries = {
+		{ title = "Clearer HUD pages", author = "Fredrik", text = "Fika HUD: pages are now Your buffs, Group buffs and Pet status; the Aspect icon in Your buffs replaces the Aspect missing text; right click hides for 30 min.", time = 1798457425, addons = { "HUD" } },
+	} },
 	{ version = "3.306.1", entries = {
 		{ title = "Fika window remembers place", author = "Fredrik", text = "The Fika window opens on the page and scroll place where you closed it, and What's new tags only the addon a change is about.", time = 1798456989, addons = { "Fika" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.293.0", entries = {
 		{ title = "Fika is required", author = "Fredrik", text = "Restart the game after this update. Fika Planner, Fika HUD and Fika Addon Tweaks now need the Fika addon: keep it on in the AddOns list.", time = 1798385019, addons = { "Planner", "HUD", "Addon Tweaks" } },
-	} },
-	{ version = "3.292.1", entries = {
-		{ title = "Combat buff test", author = "Fredrik", text = "Fika HUD: type /fhud test to show a test row for Windfury, Grace of Air, Strength of Earth and Sunder Armor.", time = 1798384441, addons = { "HUD" } },
 	} },
 }

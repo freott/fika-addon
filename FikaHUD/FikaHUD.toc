@@ -2,8 +2,8 @@
 ## Title: Fika HUD
 ## Group: Fika
 ## IconTexture: Interface\AddOns\Fika\media\icon
-## Notes: A buff reminder, combat reminders, a consumable bar, a pet status bar and an Aspect missing text.
-## Version: 1.41.1
+## Notes: Your missing buffs to click, what your group should keep up, a consumable bar and a pet status bar.
+## Version: 1.42.0
 ## Dependencies: Fika
 ## SavedVariables: FikaHUDDB
 
@@ -12,9 +12,8 @@ Reminder.lua
 ReminderBar.lua
 MissingAura.lua
 ReminderFightBar.lua
-CombatText.lua
+MovableRow.lua
 PetStatus.lua
-AspectMissing.lua
 CombatReminder.lua
 ConsumableBar.lua
 Settings.lua

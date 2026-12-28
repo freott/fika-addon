@@ -167,7 +167,7 @@ hud.reminderData = {
         -- A hunter aspect, when none is on (player, 2026-12-07). Wowhead Forever spells read 2026-12-07: one aspect at a
         -- time, no duration. castSpellIDs: Hawk (level 10, the default), Falcon (60), Monkey (4), Beast (30); the one on
         -- last is cast. alsoCountSpellIDs: Cheetah (20), Pack (40) and Wild (46) count as on but are never cast.
-        -- notWhileMounted: no icon on a mount or a flight. AspectMissing.lua shows a text in combat from the same lists.
+        -- notWhileMounted: no icon on a mount or a flight.
         { key = "aspect", label = "Aspect", itemKind = "selfBuff", classFile = "HUNTER", castSpellIDs = { 13165, 469145, 13163, 13161 },
             remembersLast = true, alsoCountSpellIDs = { 5118, 13159, 20043 }, notWhileMounted = true },
         -- Hunter ammo (player, 2026-12-07): under lowCount in the ammo slot's ammo, or in a city (IsResting) while the

@@ -1,4 +1,4 @@
--- Combat reminders: in a fight, an icon for each picked buff that is missing (totems, shouts, auras and blessings on
+-- Combat reminders (the page Group buffs): in a fight, an icon for each picked buff that is missing (totems, shouts, auras and blessings on
 -- you, debuffs on the boss, and a shaman's own totems). These auras are secret in a fight, so no addon read works: the
 -- game's aura container shows "missing" by its width (MissingAura.lua; EverAuras does the same). We never learn which aura
 -- is up. A shaman's own totems put no aura on the player (Searing, Magma): their cells follow the totem slot instead,
@@ -217,7 +217,7 @@ local function sizeCell(cell, size)
 end
 
 -- Lays out the row out of combat: one spot per counting buff (in Move mode every pick), in the order of the list.
--- Returns the row's width and height for CombatText's ApplyLook. In a fight it waits for combat end.
+-- Returns the row's width and height for MovableRow's ApplyLook. In a fight it waits for combat end.
 local function layout(size)
     local width, height = cellSizeFor(size)
     if isInFight or InCombatLockdown() then
@@ -263,7 +263,7 @@ local function layout(size)
     return math.max(1, #buffs) * width, height
 end
 
-frame = hud.CreateCombatText({ frameName = "ForeverHUDCombatReminders", label = "Combat reminders",
+frame = hud.CreateMovableRow({ frameName = "ForeverHUDCombatReminders", label = "Group buffs",
     positionKey = "combatReminderPosition", sizeKey = "combatReminderSize", layoutContent = layout,
     minSize = hud.combatReminderMinSize, maxSize = hud.combatReminderMaxSize, defaultSize = hud.combatReminderDefaultSize,
     onStopMoving = function() frame.ApplyLook() end,
@@ -283,7 +283,7 @@ function hud.ResetCombatReminderPosition()
 end
 
 function hud.SetCombatReminderSize(size)
-    if not isFighting() then return frame.SetTextSize(size) end
+    if not isFighting() then return frame.SetRowSize(size) end
     FikaHUDDB.combatReminderSize = math.max(hud.combatReminderMinSize, math.min(hud.combatReminderMaxSize, math.floor(size + 0.5)))
     isLayoutWaiting = true
 end
