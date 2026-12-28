@@ -1,5 +1,5 @@
 -- The account's Profit / day by day, and the days a character gained or lost a cooldown, for the chart on the
--- Characters tab. No frames here, so the offline test can run all of it.
+-- Cooldowns tab. No frames here, so the offline test can run all of it.
 
 local _, Planner = ...
 
@@ -24,7 +24,7 @@ function Planner.ProfitDayTime(day)
 	return time({ year = parts.year, month = parts.month, day = parts.day, hour = 12 })
 end
 
--- The Characters tab saves what it shows: total = copper a day, kinds = cooldown key -> { copper, classes } with a
+-- total = copper a day, kinds = cooldown key -> { copper, classes } with a
 -- class file per character that has it. The last one of a day stays.
 local lastSignature
 function Planner.RecordProfitDay(total, kinds, clockNow)
@@ -41,6 +41,44 @@ function Planner.RecordProfitDay(total, kinds, clockNow)
 	for key, kind in pairs(kinds) do saved.kinds[key] = { copper = math.floor(kind.copper + 0.5), classes = kind.classes } end
 	log.days[parts[1]] = saved
 	Planner.profitLogVersion = Planner.profitLogVersion + 1
+end
+
+-- Saves the account's Profit / day of today: with every redraw of the Cooldowns tab, and by itself (CheckProfitDay) on the
+-- days nobody opens it. entries: Planner.AccountCooldownEntries.
+local savedKey
+-- What the profit reads: the prices, the recipes and skills (planVersion), and the cooldowns gained and lost.
+local function profitKey(clockNow)
+	return table.concat({ Planner.ProfitDay(clockNow), Planner.priceVersion, Planner.priceSearchCount, Planner.planVersion, Planner.profitLogVersion }, ":")
+end
+function Planner.SaveProfitDay(entries, clockNow)
+	local total, kinds = 0, {}
+	for _, entry in ipairs(entries) do
+		if entry.perDay then
+			local key = entry.place.cooldown.tracked.key
+			kinds[key] = kinds[key] or { copper = 0, classes = {} }
+			kinds[key].copper = kinds[key].copper + entry.perDay.copper
+			table.insert(kinds[key].classes, entry.classFile)
+			total = total + entry.perDay.copper
+		end
+	end
+	if next(kinds) then Planner.RecordProfitDay(total, kinds, clockNow) end
+	savedKey = profitKey(clockNow)
+end
+
+-- After a cooldown read (AH closing asks for one too): saves on the first of a day, and when the profit can have changed.
+-- Not before StartProfitLog: the skills are not filled in yet right after a login.
+local isStarted = false
+function Planner.CheckProfitDay()
+	-- At AH every answer changes a price: its closing asks once.
+	if not isStarted or InCombatLockdown() or Planner.isAuctionHouseOpen then return end
+	local clockNow = time()
+	if savedKey == profitKey(clockNow) then return end
+	Planner.SaveProfitDay(Planner.AccountCooldownEntries(clockNow), clockNow)
+end
+
+function Planner.StartProfitLog()
+	isStarted = true
+	Planner.CheckProfitDay()
 end
 
 -- The cooldowns that count in this character's Profit / day (Planner.CooldownCanEarn), and the Weekly, as sorted keys:

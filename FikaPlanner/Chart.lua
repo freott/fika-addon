@@ -1,4 +1,4 @@
--- Day charts, shared by the Trends tab and the Characters tab's profit chart: pools, sharp lines, the gold grid on the
+-- Day charts, shared by the Trends tab and the Cooldowns tab's profit chart: pools, sharp lines, the gold grid on the
 -- left and "how long ago" under the axis.
 
 local _, Planner = ...

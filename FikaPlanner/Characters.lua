@@ -1,4 +1,4 @@
--- The data of the Characters tab: gold, craft cooldowns and items of every saved character. No frames here, so the
+-- The data of the Characters and Cooldowns tabs: gold, craft cooldowns and items of every saved character. No frames here, so the
 -- offline test can run all of it.
 
 local _, Planner = ...
@@ -36,6 +36,9 @@ end
 
 -- Pix Xizzix's weekly in Booty Bay. Which quest is up this week is not known, so a turn-in of any counts.
 Planner.weekly = { questIDs = { 96076, 96075 }, name = "Weekly", title = "Booty Bay weekly", icon = "Interface\\Icons\\INV_Misc_Bag_10" }
+-- The weekly is ready all week and due in the last 2 days before the reset.
+local weeklyDueSeconds = 2 * 86400
+local maxLevel = 60
 
 -- Data older than this many days shows in amber.
 Planner.oldDataDays = 2
@@ -500,6 +503,55 @@ function Planner.CharacterCooldowns(record, clockNow)
 	return cooldowns
 end
 
+-- A character's cooldowns, and at 60 the weekly, as the Characters table and the Cooldowns timeline show them. profession is
+-- the learned one the cooldown belongs to; the weekly has no cooldown.
+function Planner.CooldownPlaces(character, clockNow)
+	local record, places = character.record, {}
+	local professionByName, primaryCount = {}, 0
+	for _, known in ipairs(character.isYou and Planner.ReadProfessions() or record.professions or {}) do
+		if known.isPrimary and primaryCount < 2 then professionByName[known.name], primaryCount = known, primaryCount + 1 end
+	end
+	for _, cooldown in ipairs(Planner.CharacterCooldowns(record, clockNow)) do
+		local tracked = cooldown.tracked
+		places[#places + 1] = { character = character, record = record, cooldown = cooldown, profession = professionByName[tracked.profession or ""],
+			name = tracked.name, icon = Planner.CooldownIcon(tracked), isReady = cooldown.isReady, isHeld = cooldown.isHeld, endTime = cooldown.endTime,
+			timeText = cooldown.isReady and "Ready" or cooldown.isHeld and "Wait for 300" or Planner.DurationText(cooldown.endTime - clockNow) }
+	end
+	if (character.isYou and UnitLevel("player") or record.level or 0) >= maxLevel then
+		local doneUntil = Planner.WeeklyDoneUntil(record, clockNow)
+		local place = { character = character, record = record, isWeekly = true, doneUntil = doneUntil, name = Planner.weekly.name, icon = Planner.weekly.icon }
+		if doneUntil then
+			place.isDone, place.endTime, place.timeText = true, doneUntil, "Done"
+		else
+			-- A client without the reset call has no deadline.
+			local secondsUntilReset = C_DateAndTime and C_DateAndTime.GetSecondsUntilWeeklyReset
+			local secondsLeft = secondsUntilReset and secondsUntilReset()
+			place.isReady = true
+			place.isDue = secondsLeft ~= nil and secondsLeft <= weeklyDueSeconds
+			place.timeText = place.isDue and (Planner.DurationText(secondsLeft) .. " left") or "Ready"
+		end
+		places[#places + 1] = place
+	end
+	return places
+end
+
+-- What a place's cooldown earns a day with its best known craft (CooldownTooltip's perDay), or nil. Worked out again only
+-- when prices, bags, the skill or the end changed.
+local perDayCache = setmetatable({}, { __mode = "k" })
+function Planner.CooldownPerDay(place, clockNow)
+	if not place.cooldown then return nil end
+	local tracked, record = place.cooldown.tracked, place.record
+	local version = table.concat({ Planner.priceVersion, Planner.priceSearchCount, Planner.bagsVersion, Planner.planVersion, Planner.itemDataVersion,
+		place.profession and place.profession.rank or "", place.endTime }, ":")
+	perDayCache[record] = perDayCache[record] or {}
+	local cached = perDayCache[record][tracked.key]
+	if not cached or cached.version ~= version then
+		cached = { version = version, perDay = Planner.CooldownTooltip(tracked, record, place.profession, clockNow).perDay }
+		perDayCache[record][tracked.key] = cached
+	end
+	return cached.perDay
+end
+
 -- Moonwells for Mooncloth, from basics/professions.md "Moonwells". allianceOnly: Alliance guards stand there.
 Planner.moonwells = {
 	{ zone = "Stormwind City", x = 35.5, y = 65.7, allianceOnly = true },
@@ -651,6 +703,59 @@ function Planner.CooldownGuide(character, tracked, profession, clockNow)
 	end
 	guide.craftName = best and best.name ~= tracked.name and (tracked.name .. ": " .. best.name) or tracked.makes and tracked.makes.name or tracked.name
 	return guide
+end
+
+-- Where the rest of a guide's item is.
+function Planner.GuideStepPlace(step)
+	return step.where == "bank" and "in the bank" or step.where == "mail" and "in the mail" or step.where == "bankAndMail" and "in the bank and mail"
+		or step.where == "none" and "Not owned" or ("Buy " .. step.buyCount .. " at AH")
+end
+
+-- What a ready craft still misses in the character's bags, as tooltip rows; empty when it can be made now. A row says where
+-- the rest is: the bank, the mail (also what you just bought) or AH.
+local missingCache = setmetatable({}, { __mode = "k" })
+function Planner.CooldownMissingRows(place, clockNow)
+	if not (place.isReady and place.cooldown) then return {} end
+	local tracked, record = place.cooldown.tracked, place.record
+	local bought = {}
+	if place.character.isYou then
+		for itemID, count in pairs(Planner.ItemsInMail()) do bought[#bought + 1] = itemID .. "x" .. count end
+		table.sort(bought)
+	end
+	local version = table.concat({ Planner.priceVersion, Planner.priceSearchCount, Planner.bagsVersion, Planner.planVersion, Planner.itemDataVersion,
+		place.profession and place.profession.rank or "", table.concat(bought, ",") }, ":")
+	missingCache[record] = missingCache[record] or {}
+	local cached = missingCache[record][tracked.key]
+	-- A read of the mailbox makes a new table; its time is to the second only.
+	if cached and cached.version == version and cached.mail == record.mail then return cached.rows end
+	local Style = Planner.Style
+	local guide, rows = Planner.CooldownGuide(place.character, tracked, place.profession, clockNow), {}
+	-- A profession's cooldown shows from its skill on, also before a recipe is learned.
+	if tracked.profession and not tracked.itemID and not guide.craftSpellID then
+		rows[1] = { name = "Recipe", count = Style.Colorize("amber", "Not known") }
+	end
+	for _, step in ipairs(guide.steps) do
+		if step.kind == "item" and not step.isDone then
+			rows[#rows + 1] = { icon = C_Item.GetItemIconByID(step.itemID), name = (step.need > 1 and step.need .. " " or "") .. step.name, count = Style.Colorize("amber", Planner.GuideStepPlace(step)) }
+		end
+	end
+	missingCache[record][tracked.key] = { version = version, mail = record.mail, rows = rows }
+	return rows
+end
+
+-- Every cooldown and weekly of the account for the timeline (CooldownTimeline.lua). profit is one craft's, not a day's.
+function Planner.AccountCooldownEntries(clockNow)
+	local entries = {}
+	for _, character in ipairs(Planner.AccountCharacters()) do
+		local name = character.isYou and Planner.PlayerFullName() or Planner.CharacterName(character.record)
+		local classFile = character.isYou and select(2, UnitClass("player")) or character.record.class
+		for _, place in ipairs(Planner.CooldownPlaces(character, clockNow)) do
+			local perDay = Planner.CooldownPerDay(place, clockNow)
+			entries[#entries + 1] = { guid = character.guid, name = name, classFile = classFile, place = place, perDay = perDay,
+				profit = perDay and perDay.copper * (perDay.hours or place.cooldown.tracked.hours) / 24 }
+		end
+	end
+	return entries
 end
 
 -- The tracked cooldowns of every character: { character, tracked, endTime, isReady }, this character's first.

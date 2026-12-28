@@ -267,7 +267,8 @@ end
 
 -- The plan picker, on the window's tab bar and at the top of the mini planner: the class icon, the name in its class
 -- color, the level, a chevron; a click opens the "Plan for" menu. Its tooltip has the level, the spec and when another
--- character was saved. maxWidth: for the mini, without the level, and a longer name ends in "...".
+-- character was saved. maxWidth: for the mini, without the level. The full window's follows its tabs (refreshHeader).
+local minPickerNameWidth, pickerLeft, tabGap = 60, 16, 8
 function Planner.CreatePlanPicker(parent, maxWidth)
 	local picker = CreateFrame("Button", nil, parent)
 	picker:SetHeight(28)
@@ -278,7 +279,8 @@ function Planner.CreatePlanPicker(parent, maxWidth)
 	picker.classIcon:SetPoint("LEFT", 6, 0)
 	picker.value = Style.Text(picker, Style.size.body, "text")
 	picker.value:SetPoint("LEFT", 30, 0)
-	picker.value.mayShorten = maxWidth ~= nil
+	picker.value.mayShorten = true
+	picker.maxWidth = maxWidth
 	if not maxWidth then
 		picker.level = Style.Text(picker, Style.size.body, "textDim")
 		picker.level:SetPoint("LEFT", picker.value, "RIGHT", 6, 0)
@@ -303,16 +305,19 @@ function Planner.CreatePlanPicker(parent, maxWidth)
 		if classColor then self.value:SetTextColor(classColor.r, classColor.g, classColor.b) else Style.SetTextColor(self.value, "text") end
 		-- A class plan has no spec.
 		self.tooltipTitle = levelClassText(plan.level, not planSettings.classFile and plan.specName or nil, pickerClass)
-		if maxWidth then
-			local fullWidth = math.ceil(self.value:GetStringWidth())
-			local nameWidth = math.min(fullWidth, maxWidth - 58)
-			self.value:SetWidth(nameWidth)
-			self:SetWidth(nameWidth + 58)
-			if nameWidth < fullWidth then self.tooltipTitle = name .. ": " .. self.tooltipTitle end
-		else
+		-- A name past the room (maxWidth, in the full window set by refreshHeader) ends in "...", the hover has it whole.
+		local otherWidth = 30 + 8 + 12 + 8
+		if self.level then
 			self.level:SetText(tostring(plan.level))
-			self:SetWidth(30 + math.ceil(self.value:GetStringWidth()) + 6 + math.ceil(self.level:GetStringWidth()) + 8 + 12 + 8)
+			otherWidth = otherWidth + 6 + math.ceil(self.level:GetStringWidth())
 		end
+		local fullWidth = math.ceil(self.value:GetStringWidth())
+		local nameWidth = math.min(fullWidth, math.max(minPickerNameWidth, self.maxWidth - otherWidth))
+		if nameWidth < fullWidth then
+			self.value:SetWidth(nameWidth)
+			self.tooltipTitle = name .. ": " .. self.tooltipTitle
+		end
+		self:SetWidth(nameWidth + otherWidth)
 		self.tooltipText = character and character.savedAt and ("Saved " .. Planner.SavedAgoText(character.savedAt)) or nil
 	end
 	return picker
@@ -331,7 +336,7 @@ local function createHeader()
 	baseLine:SetPoint("BOTTOMRIGHT", -16, 0)
 
 	header.planFor = Planner.CreatePlanPicker(header)
-	header.planFor:SetPoint("LEFT", 16, 0)
+	header.planFor:SetPoint("LEFT", pickerLeft, 0)
 
 	-- The AH scan, in the title bar left of "Scale": how old Auctionator's last full scan is, and at the AH a Scan
 	-- (one per 15 minutes); while it runs, its progress. The tab bar has no room for it.
@@ -397,6 +402,7 @@ end
 
 local function refreshHeader(plan)
 	Planner.RefreshAuctionScan()
+	header.planFor.maxWidth = mainFrame:GetWidth() - 2 - pickerLeft - tabGap - planTabSegment:GetWidth() - tabGap - accountTabSegment:GetWidth() - 2
 	header.planFor:Fill(plan)
 end
 
@@ -422,11 +428,13 @@ local tabDefinitions = {
 	{ name = "Trends", build = function(panel) return Planner.BuildTrendsTab(panel) end, reasons = { prices = true, priceLog = true, items = true, auctionResults = true, searchNames = true, auctionHouse = true, cooldownScan = true } },
 	{ name = "Tools", build = function(panel) return Planner.BuildToolsTab(panel) end,
 		reasons = { bags = true, macros = true, mail = true, mailbox = true } },
+	{ name = "Cooldowns", build = function(panel) return Planner.BuildCooldownsTab(panel) end,
+		reasons = { bags = true, prices = true, mail = true, cooldowns = true } },
 }
 local sharedReasons = { all = true, plan = true, items = true }
-local professionsTabIndex, gearTabIndex, consumablesTabIndex, sellingTabIndex, charactersTabIndex, peopleTabIndex, toolsTabIndex = 1, 2, 3, 4, 6, 7, 9
+local professionsTabIndex, gearTabIndex, consumablesTabIndex, sellingTabIndex, peopleTabIndex, toolsTabIndex, cooldownsTabIndex = 1, 2, 3, 4, 7, 9, 10
 -- The tab bar: the plan tabs after the plan picker, the account tabs on the right, Tools behind the title bar's wrench.
-local planTabOrder, accountTabOrder = { 1, 3, 2, 5 }, { 4, 6, 8, 7 }
+local planTabOrder, accountTabOrder = { 1, 3, 2, 5 }, { 4, 10, 6, 8, 7 }
 local function positionIn(order, tabIndex)
 	for position, orderTabIndex in ipairs(order) do
 		if orderTabIndex == tabIndex then return position end
@@ -434,8 +442,10 @@ local function positionIn(order, tabIndex)
 end
 local function setTabBadge(tabIndex, count)
 	accountTabSegment:SetBadge(positionIn(accountTabOrder, tabIndex), count)
+	-- A badge takes room from the plan picker's name.
+	if mainFrame:IsShown() then refreshHeader(Planner.ResolvePlan()) end
 end
--- How many cooldowns are ready, for the badge on the Characters tab (set before the window exists too).
+-- How many cooldowns are ready, for the badge on the Cooldowns tab (set before the window exists too).
 local readyCount = 0
 -- The Selling rows that need a post or cancel, for the badge on the Selling tab.
 local sellingBadgeCount = 0
@@ -731,10 +741,10 @@ local function createMainFrame()
 		return segment
 	end
 	planTabSegment = createTabSegment(planTabOrder)
-	planTabSegment:SetPoint("LEFT", header.planFor, "RIGHT", 8, 0)
+	planTabSegment:SetPoint("LEFT", header.planFor, "RIGHT", tabGap, 0)
 	accountTabSegment = createTabSegment(accountTabOrder)
 	accountTabSegment:SetPoint("RIGHT", -2, 0)
-	setTabBadge(charactersTabIndex, readyCount)
+	setTabBadge(cooldownsTabIndex, readyCount)
 	Planner.RefreshGearDot()
 
 	local body = CreateFrame("Frame", nil, mainFrame)
@@ -824,11 +834,11 @@ function Planner.ShowProfessions()
 	Planner.SelectTab(professionsTabIndex)
 end
 
--- The window on the Characters tab: from the ready notice and the minimap button.
-function Planner.ShowCharacters()
+-- The window on the Cooldowns tab: from the ready notice and the minimap button.
+function Planner.ShowCooldowns()
 	if not mainFrame then createMainFrame() end
 	if not mainFrame:IsShown() then showByPlayer() end
-	Planner.SelectTab(charactersTabIndex)
+	Planner.SelectTab(cooldownsTabIndex)
 end
 
 -- The window on Consumables, Carry, for this character: from the refill notice.
@@ -881,18 +891,19 @@ function Planner.SetGearDot(isShown)
 	button.dot:SetShown(isShown)
 end
 
--- The minimap button while something is ready: Characters, or closed when it shows Characters already.
-function Planner.ToggleCharacters()
-	if mainFrame and mainFrame:IsShown() and selectedTabIndex == charactersTabIndex then
+-- The minimap button while something is ready: Cooldowns, or closed when it shows Cooldowns already.
+function Planner.ToggleCooldowns()
+	if mainFrame and mainFrame:IsShown() and selectedTabIndex == cooldownsTabIndex then
 		mainFrame:Hide()
 	else
-		Planner.ShowCharacters()
+		Planner.ShowCooldowns()
 	end
 end
 
-function Planner.SetCharactersBadge(count)
+function Planner.SetCooldownsBadge(count)
+	if count == readyCount then return end
 	readyCount = count
-	if accountTabSegment then setTabBadge(charactersTabIndex, count) end
+	if accountTabSegment then setTabBadge(cooldownsTabIndex, count) end
 end
 
 -- The full window beside otherFrame, closing with it: the mini's expand, or AH after the player expanded the mini there.

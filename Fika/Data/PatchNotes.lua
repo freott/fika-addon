@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.308.0", entries = {
+		{ title = "Cooldowns tab", author = "Fredrik", text = "Fika Planner: a new Cooldowns tab shows when every craft cooldown on your account is ready next, on one timeline, with your profit per day under it.", time = 1798461094, addons = { "Planner" } },
+	} },
 	{ version = "3.307.2", entries = {
 		{ title = "Crusader for rogue off hand", author = "Fredrik", text = "Fika Planner: the Gear tab now puts Crusader first for a rogue's off hand; it does the same damage as 15 Agility and is cheaper.", time = 1798458734, addons = { "Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.294.1", entries = {
 		{ title = "Addon switches work", author = "Fredrik", text = "The switches in the Fika window stay where you put them and show a Reload button. An addon you clicked before this update may be off now: switch it back on there.", time = 1798390030, addons = { "Fika" } },
-	} },
-	{ version = "3.294.0", entries = {
-		{ title = "New addon: Fika QoL", author = "Fredrik", text = "Restart the game after this update. Fika QoL hides the Raid Manager and the unspent talent points bubble, each with its own check box in the Fika window.", time = 1798388744, addons = { "QoL", "Fika" } },
 	} },
 }

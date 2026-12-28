@@ -44,7 +44,7 @@ function Planner.CreateMinimapButton()
 	minimapButton:RegisterForClicks("LeftButtonUp")
 	minimapButton:RegisterForDrag("LeftButton")
 	minimapButton:SetScript("OnClick", function()
-		if #readyLines > 0 then Planner.ToggleCharacters() else Planner.ToggleWindow() end
+		if #readyLines > 0 then Planner.ToggleCooldowns() else Planner.ToggleWindow() end
 	end)
 	minimapButton:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", followCursor) end)
 	minimapButton:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
@@ -52,7 +52,7 @@ function Planner.CreateMinimapButton()
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 		GameTooltip:AddLine("Fika Planner")
 		for _, line in ipairs(readyLines) do GameTooltip:AddLine(line, Style.color.green[1], Style.color.green[2], Style.color.green[3]) end
-		if #readyLines > 0 then GameTooltip:AddLine("Click: open Characters", 1, 1, 1) end
+		if #readyLines > 0 then GameTooltip:AddLine("Click: open Cooldowns", 1, 1, 1) end
 		Style.ShowTooltip()
 	end)
 	minimapButton:SetScript("OnLeave", function() GameTooltip:Hide() end)

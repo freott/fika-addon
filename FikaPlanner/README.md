@@ -60,6 +60,7 @@ Open your bank and mailbox once on each character, so the planner knows what is 
 - **Gear**: the best piece per slot for each level band, its price and where to get it, and a shopping list that buys at the AH. [How it works](../spec/gear.md)
 - **Consumables**: what to carry per level band, with have/need per item and Buy. What you do not need shows up in Selling. [How it works](../spec/consumables.md)
 - **Talents**: the talent order for your class, and a glow on the next talent in the game's talent window. [How it works](../spec/talents.md)
+- **Cooldowns**: when every craft cooldown on your account is ready next, as a timeline, what is ready now, and your profit per day. [How it works](../spec/cooldowns.md)
 - **Characters**: level, gold, professions and craft cooldowns of every character on your account, and "Find an item". [How it works](../spec/characters.md)
 - **People**: players you want to remember, like a crafter with a rare recipe or a mage with portals: name, tags, a note and whether they are online (guild, friends, group, a Check button, or when you last saw them). Add with the Add button, or right-click a name and pick "Save to People". The list is shared with your guild and Battle.net friends who have the planner. [How it works](../spec/people.md)
 - **Tools**: export, bag sort, gear mail and macro find and replace. [How it works](../spec/window.md)

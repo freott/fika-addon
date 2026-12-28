@@ -462,6 +462,7 @@ local readCooldowns = Planner.Measured("timer:cooldowns", function()
 	if InCombatLockdown() then return end
 	if Planner.SaveCooldowns() then Planner.RequestRefresh("cooldowns") end
 	Planner.CheckReadyCooldowns()
+	Planner.CheckProfitDay()
 end)
 function Planner.RequestCooldownRead()
 	if isCooldownReadPending or InCombatLockdown() then return end
@@ -587,7 +588,7 @@ for _, optionalEvent in ipairs({
 	"AUCTION_MULTISELL_START", "AUCTION_MULTISELL_UPDATE", "AUCTION_MULTISELL_FAILURE",
 	-- The Selling checks (Selling.lua): your auctions, a cancel, the sold and expired notices.
 	"OWNED_AUCTIONS_UPDATED", "AUCTION_CANCELED", "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
-	-- The Characters tab: craft cooldowns, gold and the mailbox.
+	-- The Cooldowns and Characters tabs: craft cooldowns, gold and the mailbox.
 	"SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "PLAYER_MONEY", "MAIL_INBOX_UPDATE",
 	-- Gear mailed to a saved character (Auction.lua).
 	"MAIL_SEND_SUCCESS", "MAIL_FAILED",
@@ -694,6 +695,7 @@ local function onEvent(_, event, ...)
 			Planner.CheckUpgradeSims()
 			Planner.CheckUpgradeGroups()
 			Planner.StartReadyNotices()
+			Planner.StartProfitLog()
 		end)
 	elseif event == "QUEST_TURNED_IN" then
 		requestStateRead(2)
@@ -857,6 +859,8 @@ local function onEvent(_, event, ...)
 		if event == "AUCTION_HOUSE_CLOSED" then
 			-- Every reader of the AH's state reads its prices and purchases too.
 			Planner.RequestRefresh("auctionHouse")
+			-- The day's profit is saved with the visit's prices after this read.
+			Planner.RequestCooldownRead()
 		else
 			if isPriceChanged then Planner.RequestRefresh("prices") end
 			if not (event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED") or Planner.Purchase() then

@@ -1,5 +1,5 @@
 -- Ready craft cooldowns on any character: a toast at login and when one ends (with a button to use your own), one chat
--- line per end, and the count on the minimap button and Characters tab. Also "Refill 3" while resting. Nothing shows or hides in combat.
+-- line per end, and the count on the minimap button and Cooldowns tab. Also "Refill 3" while resting. Nothing shows or hides in combat.
 
 local _, Planner = ...
 local Style = Planner.Style
@@ -316,13 +316,13 @@ local function createToast()
 	toast.title:SetPoint("LEFT", toast.appIcon.icon, "RIGHT", 8, 0)
 	local closeButton = Style.GlyphButton(toast, "close", function() toast:Hide() end)
 	closeButton:SetPoint("TOPRIGHT", -8, -8)
-	toast.openButton = Style.Button(toast, "Open Characters", "primary", function()
+	toast.openButton = Style.Button(toast, "Open Cooldowns", "primary", function()
 		-- Your own ready craft still needs its row.
 		if #ownReadyCooldowns == 0 then toast:Hide() end
-		Planner.ShowCharacters()
+		Planner.ShowCooldowns()
 	end)
 	toast.openButton:SetPoint("BOTTOMLEFT", 16, 16)
-	-- The test: a line that says what to do, Done and Reset position in place of Open Characters.
+	-- The test: a line that says what to do, Done and Reset position in place of Open Cooldowns.
 	toast.testHint = Style.Text(toast, Style.size.caption, "goldHover")
 	toast.testHint:SetPoint("BOTTOMRIGHT", -16, 24)
 	toast.testHint:SetText("Drag to move")
@@ -606,7 +606,7 @@ function Planner.CheckReadyCooldowns(isAsked)
 	local minimapLines = {}
 	for _, cooldown in ipairs(readyCooldowns) do minimapLines[#minimapLines + 1] = "Ready: " .. nameAndCraft(cooldown) end
 	Planner.ShowReadyOnMinimap(minimapLines)
-	Planner.SetCharactersBadge(#readyCooldowns)
+	Planner.SetCooldownsBadge(#readyCooldowns)
 	scheduleNextCheck(cooldowns, clockNow)
 end
 

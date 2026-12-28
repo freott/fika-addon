@@ -1,11 +1,11 @@
--- The Characters tab's last row: the account's Profit / day by day (ProfitLog.lua), with an icon over the line on each
--- day a character gained (green edge) or lost (red edge) a cooldown, so a move shows whether prices or cooldowns did it.
+-- The Cooldowns tab's chart: the account's Profit / day by day (ProfitLog.lua), with an icon over the line on each day a character gained (green edge) or lost (red edge) a cooldown, so a move shows whether prices or cooldowns did it.
 
 local _, Planner = ...
 local Style = Planner.Style
 local Chart = Planner.Chart
 
-local headHeight, headGap, plotHeight, axisHeight, valueRoom = 32, 12, 180, 24, 64
+local headHeight, headGap, axisHeight, valueRoom = 32, 12, 24, 64
+local minPlotHeight, maxPlotHeight = 120, 260
 -- Room over the plot for the change icons of a high day.
 local markerRoom = 24
 -- A change icon: 26 px with a 2 px colored edge, two a line with 4 px between them, over a 14 px stem.
@@ -15,7 +15,7 @@ local badgeOverhang = 6
 local markerSize = markerIconSize + 2 * markerEdge
 local markerStep = markerSize + markerGap
 local rangeDays = { 7, 21, false }
-Planner.profitChartHeight = 24 + headHeight + headGap + markerRoom + plotHeight + axisHeight + 8
+local plotTop = headHeight + headGap + markerRoom
 
 local function cooldownLook(key)
 	if key == "weekly" then return Planner.weekly.icon, Planner.weekly.name end
@@ -115,17 +115,17 @@ end
 
 function Planner.CreateProfitChart(parent)
 	local chart = CreateFrame("Frame", nil, parent)
-	chart:SetHeight(Planner.profitChartHeight)
 	chart.rangeIndex = 2
 	local caption = Style.Caption(chart, "Profit per day")
-	caption:SetPoint("LEFT", chart, "TOPLEFT", 12, -24 - headHeight / 2)
+	caption:SetPoint("LEFT", chart, "TOPLEFT", 0, -headHeight / 2)
+	chart.todayTotal = Style.Text(chart, Style.size.heading, "text", true)
+	chart.todayTotal:SetPoint("LEFT", caption, "RIGHT", 12, 0)
 	chart.rangeSwitch = Style.Segment(chart, { "7 days", "21 days", "All" }, function(index)
 		chart.rangeIndex = index
 		Planner.RefreshWindow()
 	end)
 	chart.plot = CreateFrame("Frame", nil, chart)
-	chart.plot:SetPoint("TOPLEFT", valueRoom, -(24 + headHeight + headGap + markerRoom))
-	chart.plot:SetHeight(plotHeight)
+	chart.plot:SetPoint("TOPLEFT", valueRoom, -plotTop)
 	local plot = chart.plot
 	chart.lines = Chart.NewPool(function() return plot:CreateLine(nil, "ARTWORK") end)
 	chart.gridLines = Chart.NewPool(function() return plot:CreateLine(nil, "BACKGROUND") end)
@@ -158,17 +158,23 @@ function Planner.CreateProfitChart(parent)
 	chart.hoverDot:Hide()
 	chart.endDot = Chart.CreateDot(plot, "green")
 
-	-- Draws again only when the log, the day, the range or the width changed.
-	function chart:Draw(width, clockNow)
+	-- Fills the width, and of the height what the plot may take; returns the height it takes. Draws again only when the
+	-- log, the day, the range or the size changed.
+	function chart:Draw(width, height, clockNow)
+		local plotHeight = math.floor(math.max(minPlotHeight, math.min(maxPlotHeight, height - plotTop - axisHeight)))
+		local takenHeight = plotTop + plotHeight + axisHeight
 		local history = Planner.ProfitHistory(rangeDays[self.rangeIndex] or nil, clockNow)
-		local plotWidth = math.max(1, width - valueRoom - 16)
-		local key = table.concat({ tostring(history), self.rangeIndex, math.floor(plotWidth) }, ":")
-		if key == self.drawnKey then return end
+		local plotWidth = math.max(1, width - valueRoom - badgeOverhang)
+		local key = table.concat({ tostring(history), self.rangeIndex, math.floor(plotWidth), plotHeight }, ":")
+		if key == self.drawnKey then return takenHeight end
 		self.drawnKey, self.history = key, history
 		self.rangeSwitch:Select(self.rangeIndex)
 		self.rangeSwitch:ClearAllPoints()
-		self.rangeSwitch:SetPoint("RIGHT", self, "TOPLEFT", width, -24 - headHeight / 2)
-		self.plot:SetWidth(plotWidth)
+		self.rangeSwitch:SetPoint("RIGHT", self, "TOPLEFT", width, -headHeight / 2)
+		self:SetSize(width, takenHeight)
+		self.plot:SetSize(plotWidth, plotHeight)
+		local savedToday = history.days[history.today]
+		self.todayTotal:SetText(savedToday and Style.GoldText(savedToday.total, "profit") or "")
 		self.cursor:SetWidth(Style.PixelSize())
 
 		local firstDay, today = history.firstDay, history.today
@@ -224,7 +230,7 @@ function Planner.CreateProfitChart(parent)
 		end
 
 		-- Two icons a line from the bottom left; a lone icon stands on the stem. A stack at the plot's edge moves inside it,
-		-- so the table's clip never cuts an icon; its stem stays on the day.
+		-- so no icon leaves the card; its stem stays on the day.
 		for day, changes in pairs(history.changes) do
 			local sorted = sortedChanges(changes)
 			local baseX, baseY = x(day), y(valueOn(day))
@@ -259,6 +265,7 @@ function Planner.CreateProfitChart(parent)
 			end
 		end
 		self.hits:Finish()
+		return takenHeight
 	end
 	return chart
 end

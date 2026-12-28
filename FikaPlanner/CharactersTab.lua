@@ -1,5 +1,5 @@
--- The Characters tab: what comes up next on the account (a timeline of the cooldowns), then every character in one
--- table (level, gold, what the cooldowns made and make a day, professions with skill, and craft cooldowns as tiles),
+-- The Characters tab: every character in one table (level, gold, what the cooldowns made and make a day, professions
+-- with skill, and craft cooldowns as tiles),
 -- and "Find an item" over the bags, bank and mail of all of them. Names, ages, end times and profits are in tooltips;
 -- old data shows in amber. A click on a character plans for it in the other tabs; a drag puts it in another place.
 
@@ -25,7 +25,7 @@ local tileTextX = 3 + tileIconSize + 8
 local foldedIconSize, foldedIconStep, foldedIconMax = 28, 20, 6
 -- Room at the right end of a row for the fold and remove buttons.
 local rowButtonSize, rowButtonsRoom = 24, 60
-local maxLevel, maxSkill = 60, 300
+local maxSkill = 300
 -- Herbalism, Mining and Skinning by skill line: their ranks need other levels.
 local gatheringSkillLines = { [182] = true, [186] = true, [393] = true }
 -- The next rank by the skill's cap, and the level it needs (basics/professions.md, rank gates).
@@ -33,11 +33,6 @@ local craftingRanks = { [75] = { "Journeyman", 10 }, [150] = { "Expert", 20 }, [
 local gatheringRanks = { [75] = { "Journeyman" }, [150] = { "Expert", 10 }, [225] = { "Artisan", 25 } }
 -- The three secondaries on every row's second line.
 local secondaryProfessions = Planner.secondaryProfessions
--- The timeline shows at most the next 72 hours. A cooldown on it is its icon with the class icon on its corner.
-local timelineHours = 72
-local stripHeight, faceSize, badgeSize, readyPerLine = 104, 30, 18, 4
--- The weekly is ready all week and due (amber, a countdown) in the last 2 days before the reset.
-local weeklyDueSeconds = 2 * 86400
 local headHeight = 36
 -- Find an item: the popup's size, its category list and rows.
 local popupWidth, popupHeight, categoryListWidth, itemRowHeight = 620, 460, 170, 52
@@ -421,8 +416,8 @@ local function fillFoldedRow(row, data)
 	row.foldedChevron:SetRotation(data.isOpen and math.pi or 0)
 end
 
--- A character ({ kind = "character" }), the folded characters ({ kind = "folded" }), the gold total ({ kind = "total" })
--- or the profit chart. data.layout has the column places; every cell is centered on the row.
+-- A character ({ kind = "character" }), the folded characters ({ kind = "folded" }) or the gold total
+-- ({ kind = "total" }). data.layout has the column places; every cell is centered on the row.
 local function fillCharacterRow(row, data)
 	if not row.name then createCharacterRowParts(row) end
 	row.data = data
@@ -441,28 +436,6 @@ local function fillCharacterRow(row, data)
 	end
 	row.foldedCount:SetShown(isFoldedRow)
 	row.foldedChevron:SetShown(isFoldedRow)
-	-- The profit chart is one frame that moves into whichever list row shows it.
-	local isChart = data.kind == "chart"
-	if row.hostedChart and row.hostedChart.host == row and not isChart then
-		row.hostedChart:Hide()
-		row.hostedChart.host = nil
-	end
-	for _, region in ipairs({ row.gold, row.made, row.perDay }) do region:SetShown(not isChart) end
-	if isChart then
-		for _, region in ipairs({ row.portrait, row.name, row.goldHover, row.line, row.youFill, row.mailGold, row.totalLabel, row.totalLine,
-			row.madeHover, row.perDayHover }) do region:SetShown(false) end
-		for _, chip in ipairs(row.chips) do chip:Hide() end
-		for _, tile in ipairs(row.tiles) do tile:Hide() end
-		local chart = data.chart
-		chart:SetParent(row)
-		chart:ClearAllPoints()
-		chart:SetPoint("TOPLEFT")
-		chart:SetWidth(data.chartWidth)
-		chart:Show()
-		chart.host, row.hostedChart = row, chart
-		chart:Draw(data.chartWidth, data.clockNow)
-		return
-	end
 	for _, region in ipairs({ row.portrait, row.name }) do region:SetShown(isCharacter) end
 	row.goldHover:Show()
 	row.line:SetShown(not data.isLast and data.kind ~= "total")
@@ -531,217 +504,6 @@ local function fillCharacterRow(row, data)
 		fillCooldownTile(tile, place, layout.cooldownX + column * (layout.tileWidth + tileGap), tilesTop - line * (tileHeight + tileGap), layout.tileWidth)
 	end
 	for index = #data.tilePlaces + 1, #row.tiles do row.tiles[index]:Hide() end
-end
-
-----------------------------------------------------------------------------------------------------
--- The timeline: what is ready now, then a mark per cooldown that ends in the next 72 hours
-----------------------------------------------------------------------------------------------------
-local function createNextStrip(parent)
-	local strip = CreateFrame("Frame", nil, parent)
-	strip:SetHeight(stripHeight)
-	strip.readyBox = CreateFrame("Frame", nil, strip)
-	strip.readyBox:SetPoint("TOPLEFT")
-	strip.readyBox:SetPoint("BOTTOMLEFT")
-	Style.RoundedFill(strip.readyBox, Style.radius.card):SetColor("green", 0.1)
-	strip.readyCaption = Style.Text(strip.readyBox, Style.size.body, "green", true)
-	strip.readyCaption:SetText("Ready now")
-	strip.readyCaption:SetPoint("TOPLEFT", 16, -10)
-	strip.axis = CreateFrame("Frame", nil, strip)
-	strip.axisLine = Style.Fill(strip.axis, "BORDER", "white", 0.14)
-	strip.axisLine:SetHeight(Style.PixelSize())
-	strip.axisLine:SetPoint("TOPLEFT", 0, -50)
-	strip.axisLine:SetPoint("TOPRIGHT", 0, -50)
-	strip.measureClock, strip.measureLeft = Style.Text(strip, Style.size.caption), Style.Text(strip, Style.size.body, "text", true)
-	strip.measureClock:Hide()
-	strip.measureLeft:Hide()
-	strip.readyFaces, strip.days, strip.columns = {}, {}, {}
-	return strip
-end
-
--- A cooldown's icon with the character's class icon on its corner; the tooltip names both.
-local function createCooldownFace(parent)
-	local face = Style.Icon(parent, faceSize)
-	face.badge = CreateFrame("Frame", nil, face)
-	face.badge:SetSize(badgeSize, badgeSize)
-	face.badge:SetPoint("BOTTOMRIGHT", 6, -5)
-	face.badge:SetFrameLevel(face:GetFrameLevel() + 2)
-	face.classRing = createClassIcon(face.badge, badgeSize)
-	face.classRing:SetPoint("CENTER")
-	face:EnableMouse(true)
-	face:SetScript("OnEnter", function(self) showTooltip(self, self.title, self.lines) end)
-	face:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	return face
-end
-
-local function fillCooldownFace(face, entry, lines, x, y)
-	face:SetIcon(entry.place.icon)
-	face.classRing:SetClass(entry.classFile, entry.classColor)
-	face.title, face.lines = entry.name, lines
-	face:ClearAllPoints()
-	face:SetPoint("TOPLEFT", x, y)
-	face:Show()
-end
-
--- A ready cooldown: green edge and glow.
-local function readyFaceAt(strip, index)
-	local face = strip.readyFaces[index]
-	if face then return face end
-	face = createCooldownFace(strip.readyBox)
-	Style.SetBorderColor(face.border, "green", 1)
-	face.glow = strip.readyBox:CreateTexture(nil, "ARTWORK")
-	face.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-	face.glow:SetBlendMode("ADD")
-	face.glow:SetSize(faceSize * 1.75, faceSize * 1.75)
-	face.glow:SetPoint("CENTER", face, "CENTER")
-	local green = Style.color.green
-	face.glow:SetVertexColor(green[1], green[2], green[3], 0.6)
-	strip.readyFaces[index] = face
-	return face
-end
-
-local function dayAt(strip, index)
-	local day = strip.days[index]
-	if day then return day end
-	day = { line = Style.Fill(strip.axis, "BORDER", "white", 0.1), label = Style.Text(strip.axis, Style.size.caption, "textDim") }
-	day.line:SetWidth(Style.PixelSize())
-	strip.days[index] = day
-	return day
-end
-
--- A column: the icons of the cooldowns that end in one minute, a stem to the axis, the time left and the clock.
-local function columnAt(strip, index)
-	local column = strip.columns[index]
-	if column then return column end
-	column = CreateFrame("Frame", nil, strip.axis)
-	column:SetHeight(stripHeight)
-	column.stem = Style.Fill(column, "BORDER", "white", 0.14)
-	column.stem:SetSize(Style.PixelSize(), 6)
-	column.stem:SetPoint("TOP", 0, -44)
-	column.timeLeft = Style.Text(column, Style.size.body, "text", true)
-	column.timeLeft:SetPoint("TOP", 0, -56)
-	column.clock = Style.Text(column, Style.size.caption, "textDim")
-	column.clock:SetPoint("TOP", 0, -78)
-	column.faces = {}
-	strip.columns[index] = column
-	return column
-end
-
--- entries: { name, classFile, classColor, place } of every tile. Lays out the strip for its width.
-local function fillNextStrip(strip, entries, clockNow, stripWidth)
-	-- Ready now: the icons in lines of four (more when there are more than eight).
-	local ready = {}
-	for _, entry in ipairs(entries) do
-		if entry.place.isReady then ready[#ready + 1] = entry end
-	end
-	local perLine = math.max(readyPerLine, math.ceil(#ready / 2))
-	for index, entry in ipairs(ready) do
-		local column, line = (index - 1) % perLine, math.floor((index - 1) / perLine)
-		local face = readyFaceAt(strip, index)
-		local edge = entry.place.isDue and "amber" or "green"
-		fillCooldownFace(face, entry, { { entry.place.name .. (entry.place.isDue and (", " .. entry.place.timeText) or ""), edge } },
-			16 + column * (faceSize + 12), -34 - line * (faceSize + 6))
-		Style.SetBorderColor(face.border, edge, 1)
-		local rgb = Style.color[edge]
-		face.glow:SetVertexColor(rgb[1], rgb[2], rgb[3], 0.6)
-		face.glow:Show()
-	end
-	for index = #ready + 1, #strip.readyFaces do
-		strip.readyFaces[index]:Hide()
-		strip.readyFaces[index].glow:Hide()
-	end
-	local iconsWidth = math.min(#ready, perLine) * (faceSize + 12) - 12
-	local boxWidth = math.max(Style.StringWidth(strip.readyCaption, "Ready now"), iconsWidth) + 32
-	strip.readyBox:SetWidth(boxWidth)
-	strip.readyBox:SetShown(#ready > 0)
-	strip.axis:ClearAllPoints()
-	strip.axis:SetPoint("TOPLEFT", #ready > 0 and (boxWidth + 24) or 0, 0)
-	strip.axis:SetPoint("BOTTOMRIGHT")
-	local axisWidth = stripWidth - (#ready > 0 and (boxWidth + 24) or 0)
-
-	-- The axis ends a little after the last cooldown on it. Distance goes by the square root of the time left, so the
-	-- next hours get the most room.
-	local upcoming, lastSeconds = {}, 0
-	for _, entry in ipairs(entries) do
-		local seconds = not entry.place.isReady and not entry.place.isHeld and entry.place.endTime - clockNow
-		if seconds and seconds < timelineHours * 3600 then
-			upcoming[#upcoming + 1] = entry
-			lastSeconds = math.max(lastSeconds, seconds)
-		end
-	end
-	local span = math.max(3600, lastSeconds * 1.1)
-	local function xOf(seconds) return axisWidth * math.sqrt(math.max(0, seconds) / span) end
-
-	-- Day lines at each midnight; "Today" at the start while the first line leaves room for it.
-	local today = date("*t", clockNow)
-	local dayLabels = {}
-	for dayOffset = 1, 3 do
-		local midnight = time({ year = today.year, month = today.month, day = today.day + dayOffset, hour = 0 })
-		if midnight - clockNow < span then dayLabels[#dayLabels + 1] = { x = xOf(midnight - clockNow), text = date("%a", midnight), hasLine = true } end
-	end
-	if not dayLabels[1] or dayLabels[1].x > Style.StringWidth(strip.measureLeft, "Today") + 16 then table.insert(dayLabels, 1, { x = 0, text = "Today" }) end
-	for index, label in ipairs(dayLabels) do
-		local day = dayAt(strip, index)
-		day.line:ClearAllPoints()
-		day.line:SetPoint("TOPLEFT", label.x, -4)
-		day.line:SetPoint("BOTTOMLEFT", label.x, 4)
-		day.line:SetShown(label.hasLine == true)
-		-- A day near the axis end goes left of its line, so its name never runs out of the strip.
-		local labelX, labelWidth = label.x + (label.hasLine and 8 or 0), Style.StringWidth(strip.measureClock, label.text)
-		if label.hasLine and labelX + labelWidth > axisWidth then labelX = label.x - 8 - labelWidth end
-		day.label:ClearAllPoints()
-		day.label:SetPoint("TOPLEFT", labelX, -4)
-		day.label:SetText(label.text)
-		day.label:Show()
-	end
-	for index = #dayLabels + 1, #strip.days do
-		strip.days[index].line:Hide()
-		strip.days[index].label:Hide()
-	end
-
-	-- Columns: one per minute, soonest first. One that would overlap the one before moves right, and at the end of
-	-- the axis they move left, so none overlap.
-	table.sort(upcoming, function(left, right) return left.place.endTime < right.place.endTime end)
-	local columns = {}
-	for _, entry in ipairs(upcoming) do
-		local minute = math.floor(entry.place.endTime / 60)
-		local last = columns[#columns]
-		if last and last.minute == minute then
-			last.entries[#last.entries + 1] = entry
-		else
-			columns[#columns + 1] = { minute = minute, entries = { entry }, clockText = date("%H:%M", entry.place.endTime),
-				timeLeftText = Planner.DurationText(entry.place.endTime - clockNow), x = xOf(entry.place.endTime - clockNow) }
-		end
-	end
-	for index, columnData in ipairs(columns) do
-		local facesWidth = #columnData.entries * (faceSize + 10) - 10
-		columnData.facesWidth = facesWidth
-		columnData.width = math.max(facesWidth, Style.StringWidth(strip.measureClock, columnData.clockText), Style.StringWidth(strip.measureLeft, columnData.timeLeftText)) + 12
-		local before = columns[index - 1]
-		columnData.left = math.max(columnData.x - columnData.width / 2, before and (before.left + before.width + 6) or 0)
-	end
-	local rightLimit = axisWidth
-	for index = #columns, 1, -1 do
-		local columnData = columns[index]
-		columnData.left = math.min(columnData.left, rightLimit - columnData.width)
-		rightLimit = columnData.left - 6
-	end
-	for index, columnData in ipairs(columns) do
-		local column = columnAt(strip, index)
-		column:ClearAllPoints()
-		column:SetPoint("TOPLEFT", columnData.left, 0)
-		column:SetWidth(columnData.width)
-		for faceIndex, entry in ipairs(columnData.entries) do
-			local face = column.faces[faceIndex] or createCooldownFace(column)
-			column.faces[faceIndex] = face
-			fillCooldownFace(face, entry, { { entry.place.name, "text" }, { "Ready " .. Planner.ClockText(entry.place.endTime, clockNow) } },
-				(columnData.width - columnData.facesWidth) / 2 + (faceIndex - 1) * (faceSize + 10), -12)
-		end
-		for faceIndex = #columnData.entries + 1, #column.faces do column.faces[faceIndex]:Hide() end
-		column.clock:SetText(columnData.clockText)
-		column.timeLeft:SetText(columnData.timeLeftText)
-		column:Show()
-	end
-	for index = #columns + 1, #strip.columns do strip.columns[index]:Hide() end
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -822,229 +584,6 @@ local function fillItemRow(row, data)
 		local owner = row.owners[index]
 		for _, region in ipairs({ owner.classRing, owner.classRing.icon, owner.count }) do region:Hide() end
 	end
-end
-
--- Cooldown guide: what a cooldown still needs, in order, and for Mooncloth every moonwell you can use, closest first.
--- The well list shows 6 rows and scrolls for the rest.
-local guideWidth, guidePadding, guideRailWidth, guideWellRowHeight, guideWellRowsShown = 460, 16, 30, 44, 6
-
--- "640 yd", "3,200 yd": to 10 yards, or 100 past a thousand.
-function Planner.YardsText(yards)
-	local rounded = yards < 1000 and math.floor(yards / 10 + 0.5) * 10 or math.floor(yards / 100 + 0.5) * 100
-	local text = tostring(rounded)
-	while true do
-		local grouped, count = text:gsub("^(%d+)(%d%d%d)", "%1,%2")
-		text = grouped
-		if count == 0 then break end
-	end
-	return text .. " yd"
-end
-
-local function createGuidePopover(card)
-	local popover = CreateFrame("Frame", nil, card)
-	popover:SetFrameLevel(card:GetFrameLevel() + 60)
-	popover:EnableMouse(true)
-	popover:SetWidth(guideWidth)
-	Style.Popover(popover)
-	popover:Hide()
-	popover.icon = Style.Icon(popover, 36)
-	popover.icon:SetPoint("TOPLEFT", guidePadding, -guidePadding)
-	popover.title = Style.Text(popover, Style.size.title, "text", true)
-	popover.title:SetPoint("TOPLEFT", popover.icon, "TOPRIGHT", 12, 1)
-	popover.title:SetPoint("RIGHT", -48, 0)
-	popover.sub = Style.Text(popover, Style.size.caption, "textDim")
-	popover.sub:SetPoint("TOPLEFT", popover.title, "BOTTOMLEFT", 0, -2)
-	popover.sub:SetPoint("RIGHT", -guidePadding, 0)
-	popover.sub:SetWordWrap(true)
-	popover.closeButton = Style.GlyphButton(popover, "close", function() popover:Hide() end)
-	popover.closeButton:SetPoint("TOPRIGHT", -8, -8)
-	popover.lines = {}
-
-	-- One step: the state glyph on the rail, an optional item icon, the text, and the line down to the next step.
-	local function stepLine(index)
-		local line = popover.lines[index]
-		if line then return line end
-		line = CreateFrame("Frame", nil, popover)
-		line:SetHeight(24)
-		line.state = Style.Glyph(line, "ring", 18, "faint")
-		line.state:SetPoint("LEFT", guidePadding, 0)
-		line.rail = Style.Fill(line, "BORDER", "white", 0.12)
-		line.rail:SetWidth(2)
-		line.rail:SetPoint("TOP", line.state, "BOTTOM", 0, -4)
-		line.item = Style.Icon(line, 20)
-		line.item:SetPoint("LEFT", guidePadding + guideRailWidth, 0)
-		line.item:EnableMouse(true)
-		line.item:SetScript("OnEnter", function(self)
-			if not self.itemID then return end
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetItemByID(self.itemID)
-			GameTooltip:Show()
-		end)
-		line.item:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		Planner.SearchItemOnRightClick(line.item)
-		line.text = Style.Text(line, Style.size.body)
-		line.text:SetWordWrap(true)
-		popover.lines[index] = line
-		return line
-	end
-
-	-- A row of the well list (a scroll list row): the zone and its spot, and a pin with the distance.
-	local function fillWellRow(row, data)
-		if not row.pin then
-			row.frame = Style.RoundedBorder(row, Style.radius.control, "gold", 0)
-			row.line = Style.Hairline(row, 0.10)
-			row.line:SetPoint("TOPLEFT")
-			row.line:SetPoint("TOPRIGHT")
-			row.pin = Style.PinButton(row, function(self)
-				local well = self.well
-				Planner.PinPlace({ name = "Moonwell", zone = well.zone, x = well.x, y = well.y })
-			end)
-			row.pin:SetPoint("RIGHT", -8, 0)
-			row.zone = Style.Text(row, Style.size.body)
-			row.zone:SetPoint("LEFT", 12, 0)
-			row.zone:SetPoint("RIGHT", row.pin, "LEFT", -8, 0)
-			row.zone:SetWordWrap(true)
-			row.pin:HookScript("OnEnter", function(self)
-				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				GameTooltip:SetText("Moonwell, " .. self.well.zone)
-				GameTooltip:AddLine(string.format("%.1f, %.1f", self.well.x, self.well.y), 1, 1, 1)
-				GameTooltip:AddLine("Stand in the water to craft Mooncloth. A click pins it on the map.", nil, nil, nil, true)
-				Style.ShowTooltip()
-			end)
-		end
-		local entry = data.entry
-		-- The closest one is framed: it is the one to go to. No line under the frame.
-		row.frame:SetColor("gold", data.isFramed and 1 or 0)
-		row.line:SetShown(data.hasLine)
-		row.zone:SetText(entry.well.zone .. "  " .. Style.Colorize("textDim", string.format("%.1f, %.1f", entry.well.x, entry.well.y)))
-		row.pin.well = entry.well
-		row.pin:SetLabel(entry.yards and Planner.YardsText(entry.yards) or entry.continent or "Map")
-	end
-	popover.wellArea = CreateFrame("Frame", nil, popover)
-	local wellView = CreateScrollBoxListLinearView()
-	wellView:SetElementExtent(guideWellRowHeight)
-	wellView:SetElementInitializer("Frame", fillWellRow)
-	popover.wellList = Style.ScrollList(popover.wellArea, wellView)
-
-	function popover.Redraw()
-		local character = popover.character
-		if not character then return end
-		local guide = Planner.CooldownGuide(character, popover.tracked, popover.profession, time())
-		popover.icon:SetIcon(guide.icon)
-		popover.title:SetText(guide.title)
-		popover.sub:SetText(guide.sub or "")
-		local headHeight = math.max(36, popover.title:GetStringHeight() + 2 + (Style.HasText(popover.sub) and popover.sub:GetStringHeight() or 0))
-		local y = -(guidePadding + headHeight + 16)
-		local lineIndex, isCurrentShown, hasWells = 0, false, false
-		local function addLine(state, itemID, text)
-			lineIndex = lineIndex + 1
-			local line = stepLine(lineIndex)
-			line:ClearAllPoints()
-			line:SetPoint("TOPLEFT", 0, y)
-			line:SetPoint("TOPRIGHT", 0, y)
-			Style.SetGlyph(line.state, state == "done" and "check" or "ring", state == "done" and "green" or state == "now" and "gold" or "faint")
-			line.item:SetShown(itemID ~= nil)
-			line.item.itemID = itemID
-			if itemID then line.item:SetIcon(C_Item.GetItemIconByID(itemID)) end
-			line.text:ClearAllPoints()
-			line.text:SetPoint("LEFT", guidePadding + guideRailWidth + (itemID and 28 or 0), 0)
-			line.text:SetPoint("RIGHT", -guidePadding, 0)
-			line.text:SetText(text)
-			Style.SetTextColor(line.text, state == "todo" and "textDim" or "text")
-			local lineHeight = math.max(24, math.ceil(line.text:GetStringHeight()))
-			line:SetHeight(lineHeight)
-			line:Show()
-			y = y - lineHeight - 14
-			return line
-		end
-		-- Only a ready cooldown has a step to do now.
-		local function nextState(isDone)
-			if isDone then return "done" end
-			if isCurrentShown or not popover.isReady then return "todo" end
-			isCurrentShown = true
-			return "now"
-		end
-		for _, step in ipairs(guide.steps) do
-			if step.kind == "item" then
-				local where = step.isDone and Style.Colorize("textDim", "in bags")
-					or step.where == "bank" and Style.Colorize("amber", "in the bank")
-					or step.where == "mail" and Style.Colorize("amber", "in the mail")
-					or step.where == "bankAndMail" and Style.Colorize("amber", "in the bank and mail")
-					or step.where == "none" and Style.Colorize("amber", "Not owned")
-					or Style.Colorize("amber", "Buy " .. step.buyCount .. " at AH") .. (step.price and (" " .. Style.GoldText(step.price)) or "")
-				local countText = step.isDone and step.need or (step.inBags .. " / " .. step.need)
-				addLine(nextState(step.isDone), step.itemID, countText .. " " .. step.name .. "  " .. where)
-			elseif step.kind == "moonwell" then
-				addLine(nextState(false), nil, "Go to a moonwell")
-				y = y + 14 - 4
-				local elements, keys = {}, {}
-				local isFirstFramed = step.rows[1] and step.rows[1].yards ~= nil
-				for rowIndex, entry in ipairs(step.rows) do
-					local key = entry.well.zone .. entry.well.x .. "," .. entry.well.y
-					elements[#elements + 1] = { key = key, entry = entry, isFramed = rowIndex == 1 and isFirstFramed,
-						hasLine = rowIndex > 1 and not (rowIndex == 2 and isFirstFramed) }
-					keys[#keys + 1] = key
-				end
-				local listHeight = math.min(#elements, guideWellRowsShown) * guideWellRowHeight
-				popover.wellArea:ClearAllPoints()
-				popover.wellArea:SetPoint("TOPLEFT", guidePadding + guideRailWidth, y)
-				popover.wellArea:SetPoint("TOPRIGHT", -guidePadding, y)
-				popover.wellArea:SetHeight(listHeight)
-				hasWells = true
-				Style.ShowListData(popover.wellList, table.concat(keys, ";"), elements, function() return CreateDataProvider(elements) end, fillWellRow)
-				y = y - listHeight - 14
-			end
-		end
-		local craftLine = addLine(nextState(false), nil, guide.craftName)
-		craftLine.rail:Hide()
-		for index = 1, lineIndex - 1 do
-			local line = popover.lines[index]
-			line.rail:Show()
-			line.rail:ClearAllPoints()
-			line.rail:SetPoint("TOP", line.state, "BOTTOM", 0, -4)
-			line.rail:SetPoint("BOTTOM", popover.lines[index + 1].state, "TOP", 0, 4)
-		end
-		for index = lineIndex + 1, #popover.lines do popover.lines[index]:Hide() end
-		popover.wellArea:SetShown(hasWells)
-		popover:SetHeight(-y + guidePadding - 14)
-	end
-
-	-- Opens under the tile, or over it when the card has no room below; it stays put while the table redraws.
-	-- A second click on the same tile closes it.
-	function popover.Open(character, tracked, profession, isReady, tile)
-		if popover:IsShown() and popover.character == character and popover.tracked == tracked then
-			popover:Hide()
-			return
-		end
-		popover.character, popover.tracked, popover.profession, popover.isReady, popover.ownerTile = character, tracked, profession, isReady, tile
-		popover.Redraw()
-		popover:ClearAllPoints()
-		local cardLeft, cardTop, cardBottom = card:GetLeft(), card:GetTop(), card:GetBottom()
-		if tile and tile:GetLeft() and cardLeft then
-			local left = math.max(8, math.min(tile:GetLeft() - cardLeft, card:GetWidth() - guideWidth - 8))
-			local below = tile:GetBottom() - 6
-			if below - popover:GetHeight() < cardBottom and tile:GetTop() + 6 + popover:GetHeight() <= cardTop then
-				popover:SetPoint("BOTTOMLEFT", card, "TOPLEFT", left, tile:GetTop() + 6 - cardTop)
-			else
-				popover:SetPoint("TOPLEFT", card, "TOPLEFT", left, below - cardTop)
-			end
-		else
-			popover:SetPoint("TOP", card, "TOP", 0, -48)
-		end
-		popover:Show()
-	end
-	popover:SetScript("OnShow", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
-	popover:SetScript("OnHide", function(self)
-		self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
-		self.character, self.ownerTile = nil, nil
-	end)
-	-- The tile that opened it toggles it on its own click.
-	popover:SetScript("OnEvent", function(self)
-		if not self:IsMouseOver() and not (self.ownerTile and self.ownerTile:IsMouseOver()) then self:Hide() end
-	end)
-	Style.MakeMovable(popover)
-	card:HookScript("OnHide", function() popover:Hide() end)
-	return popover
 end
 
 local function createFindPopup(card, button)
@@ -1194,7 +733,7 @@ function Planner.BuildCharactersTab(panel)
 	end, "search")
 	findButton:SetLabel("Find an item")
 	findPopup = createFindPopup(tableCard, findButton)
-	local guidePopover = createGuidePopover(tableCard)
+	local guidePopover = Planner.CreateCooldownGuide(tableCard)
 	function Planner.OpenCooldownGuide(character, tracked, profession, isReady, tile)
 		guidePopover.Open(character, tracked, profession, isReady, tile)
 	end
@@ -1203,11 +742,6 @@ function Planner.BuildCharactersTab(panel)
 		Planner.RefreshWindow()
 	end)
 	sortButton:SetPoint("RIGHT", findButton, "LEFT", -8, 0)
-	local profitChart = Planner.CreateProfitChart(tableCard)
-	profitChart:Hide()
-	local strip = createNextStrip(tableCard)
-	strip:SetPoint("TOPLEFT", 16, -16)
-	strip:SetPoint("TOPRIGHT", -16, -16)
 
 	-- The table scrolls sideways when the window is narrower than its columns: heads and rows sit in body, the
 	-- scroll child, with a thin bar under it.
@@ -1368,32 +902,14 @@ function Planner.BuildCharactersTab(panel)
 		Planner.RefreshWindow()
 	end
 
-	-- The best known craft of each cooldown, with a tooltip row each. A cooldown's tooltip is built again only when
-	-- prices, bags, its skill or its end changed.
-	local perDayCache = setmetatable({}, { __mode = "k" })
-	local function perDayOf(record, tilePlaces, clockNow, classFile, kinds)
+	-- The best known craft of each cooldown, with a tooltip row each.
+	local function perDayOf(tilePlaces, clockNow)
 		local copper, rows = 0, {}
-		perDayCache[record] = perDayCache[record] or {}
 		for _, place in ipairs(tilePlaces) do
-			local perDay
-			if place.cooldown then
-				local tracked = place.cooldown.tracked
-				local version = table.concat({ Planner.priceVersion, Planner.priceSearchCount, Planner.bagsVersion, Planner.planVersion, Planner.itemDataVersion,
-					place.profession and place.profession.rank or "", place.cooldown.endTime }, ":")
-				local cached = perDayCache[record][tracked.key]
-				if not cached or cached.version ~= version then
-					cached = { version = version, perDay = Planner.CooldownTooltip(tracked, record, place.profession, clockNow).perDay }
-					perDayCache[record][tracked.key] = cached
-				end
-				perDay = cached.perDay
-			end
+			local perDay = Planner.CooldownPerDay(place, clockNow)
 			if perDay then
 				copper = copper + perDay.copper
 				rows[#rows + 1] = { icon = perDay.icon, name = place.name .. ": " .. perDay.name, count = Style.GoldText(perDay.copper, "profit") }
-				local key = place.cooldown.tracked.key
-				kinds[key] = kinds[key] or { copper = 0, classes = {} }
-				kinds[key].copper = kinds[key].copper + perDay.copper
-				table.insert(kinds[key].classes, classFile)
 			end
 		end
 		return #rows > 0 and copper or nil, rows
@@ -1420,9 +936,8 @@ function Planner.BuildCharactersTab(panel)
 	local function refresh(characters, clockNow, width)
 		local ordered, isCustomOrder = orderedCharacters(characters)
 		sortButton:SetShown(isCustomOrder)
-		local rows, entries, hasCooldowns, slotCount = {}, {}, false, 0
+		local rows, hasCooldowns, slotCount = {}, false, 0
 		local perDayTotal, madeTotal, perDayRows, madeRows, goldRows = 0, 0, {}, {}, {}
-		local perDayKinds = {}
 		local nameWidth, goldWidth, timeWidth = 0, widthOf(measureCaption, "Gold"), 0
 		-- Professions on one line: the secondaries start in the same column on every row.
 		local primaryColumns, secondaryColumns = 0, 0
@@ -1499,44 +1014,20 @@ function Planner.BuildCharactersTab(panel)
 				end
 				if group == 1 then primaryColumns = math.max(primaryColumns, #sorted) else secondaryColumns = math.max(secondaryColumns, #sorted) end
 			end
-			data.tilePlaces = {}
-			for _, cooldown in ipairs(Planner.CharacterCooldowns(record, clockNow)) do
+			data.tilePlaces = Planner.CooldownPlaces(character, clockNow)
+			for _, place in ipairs(data.tilePlaces) do
 				hasCooldowns = true
-				local tracked = cooldown.tracked
-				local place = { cooldown = cooldown, record = record, character = character, name = tracked.name, isReady = cooldown.isReady, isHeld = cooldown.isHeld, endTime = cooldown.endTime,
-					icon = Planner.CooldownIcon(tracked),
-					timeText = cooldown.isReady and "Ready" or cooldown.isHeld and "Wait for 300" or Planner.DurationText(cooldown.endTime - clockNow) }
-				if not cooldown.isReady and not cooldown.isHeld then
-					place.secondsLeft = cooldown.endTime - clockNow
-					place.swipeSeconds = swipeSeconds(tracked, place.secondsLeft)
+				if place.isDone then
+					place.secondsLeft, place.swipeSeconds = place.endTime - clockNow, 7 * 86400
+				elseif place.cooldown and not place.isReady and not place.isHeld then
+					place.secondsLeft = place.endTime - clockNow
+					place.swipeSeconds = swipeSeconds(place.cooldown.tracked, place.secondsLeft)
 				end
-				for _, profession in ipairs(primaries) do
-					if profession.name == tracked.profession then place.profession = profession end
+				local makes = place.cooldown and place.cooldown.tracked.makes
+				if makes then
+					place.reagentName = makes.reagents[1].name
+					place.reagentCount, place.reagentRows = Planner.AccountItemCount(makes.reagents[1].itemID, characters)
 				end
-				local reagent = tracked.makes and tracked.makes.reagents[1]
-				if reagent then
-					place.reagentName = reagent.name
-					place.reagentCount, place.reagentRows = Planner.AccountItemCount(reagent.itemID, characters)
-				end
-				data.tilePlaces[#data.tilePlaces + 1] = place
-			end
-			if level >= maxLevel then
-				hasCooldowns = true
-				local doneUntil = Planner.WeeklyDoneUntil(record, clockNow)
-				local place = { isWeekly = true, doneUntil = doneUntil, name = Planner.weekly.name, icon = Planner.weekly.icon }
-				if doneUntil then
-					place.isDone, place.endTime, place.timeText = true, doneUntil, "Done"
-					place.secondsLeft, place.swipeSeconds = doneUntil - clockNow, 7 * 86400
-				else
-					-- Ready all week; due (amber, the time left) in the last 2 days before the reset. A client without the
-					-- reset call has no deadline.
-					local secondsUntilReset = C_DateAndTime and C_DateAndTime.GetSecondsUntilWeeklyReset
-					local secondsLeft = secondsUntilReset and secondsUntilReset()
-					place.isReady = true
-					place.isDue = secondsLeft ~= nil and secondsLeft <= weeklyDueSeconds
-					place.timeText = place.isDue and (Planner.DurationText(secondsLeft) .. " left") or "Ready"
-				end
-				data.tilePlaces[#data.tilePlaces + 1] = place
 			end
 			-- Ready first, then the soonest, held last.
 			for index, place in ipairs(data.tilePlaces) do place.order = index end
@@ -1549,9 +1040,8 @@ function Planner.BuildCharactersTab(panel)
 			slotCount = math.max(slotCount, #data.tilePlaces)
 			for _, place in ipairs(data.tilePlaces) do
 				timeWidth = math.max(timeWidth, widthOf(measureName, place.timeText) + (place.isDue and 20 or 0))
-				entries[#entries + 1] = { name = data.name, classFile = classFile, classColor = data.classColor, place = place }
 			end
-			local perDay, perDayLines = perDayOf(record, data.tilePlaces, clockNow, classFile, perDayKinds)
+			local perDay, perDayLines = perDayOf(data.tilePlaces, clockNow)
 			local made, madeLines, madeSince = madeOf(record)
 			local noneText = #data.tilePlaces > 0 and Style.Colorize("faint", "–") or nil
 			data.perDayText, data.madeText = perDay and Style.GoldText(perDay, "profit") or noneText, made and Style.GoldText(made, "profit") or noneText
@@ -1618,24 +1108,13 @@ function Planner.BuildCharactersTab(panel)
 		sideRange = math.max(0, contentWidth - viewWidth)
 		body:SetWidth(viewWidth + sideRange)
 		sideScroll:ClearAllPoints()
-		local tableTop = hasCooldowns and (16 + stripHeight + 16) or 16
-		sideScroll:SetPoint("TOPLEFT", 16, -tableTop)
+		sideScroll:SetPoint("TOPLEFT", 16, -16)
 		sideScroll:SetPoint("BOTTOMRIGHT", -16, sideRange > 0 and 24 or 16)
 		body:SetHeight(sideScroll:GetHeight())
 		findButton:ClearAllPoints()
-		findButton:SetPoint("TOPRIGHT", -16, -tableTop - (headHeight - 32) / 2)
+		findButton:SetPoint("TOPRIGHT", -16, -16 - (headHeight - 32) / 2)
 		if sideScroll:GetHorizontalScroll() > sideRange then sideScroll:SetHorizontalScroll(sideRange) end
 		layoutSideThumb()
-
-		-- The strip only moves with the minute, the width or a cooldown: most redraws (bag and AH events) skip it.
-		strip:SetShown(hasCooldowns)
-		local stripParts = { math.floor(clockNow / 60), viewWidth }
-		for _, entry in ipairs(entries) do stripParts[#stripParts + 1] = entry.name .. entry.place.name .. (entry.place.endTime or "") .. (entry.place.isDue and entry.place.timeText or "") .. (entry.place.isHeld and "held" or "") end
-		local stripSignature = table.concat(stripParts, "|")
-		if hasCooldowns and strip.signature ~= stripSignature then
-			strip.signature = stripSignature
-			fillNextStrip(strip, entries, clockNow, viewWidth)
-		end
 
 		-- The folded characters sit in one row under the others; a click on it shows their rows under it.
 		local listRows, foldedRows = {}, {}
@@ -1688,12 +1167,6 @@ function Planner.BuildCharactersTab(panel)
 			total.madeTooltip = { title = "Total", sub = "", sections = { { caption = "CHARACTERS", head = "Earned", rows = madeRows } } }
 		end
 		rows[#rows + 1] = total
-		if #perDayRows > 0 then Planner.RecordProfitDay(perDayTotal, perDayKinds, clockNow) end
-		if Planner.HasProfitHistory() then
-			rows[#rows + 1] = { kind = "chart", key = "chart", height = Planner.profitChartHeight, layout = layout, chart = profitChart,
-				chartWidth = viewWidth - 14, clockNow = clockNow }
-			signatureParts[#signatureParts + 1] = "chart"
-		end
 		shownRows = rows
 		signatureParts[#signatureParts + 1] = table.concat({ layout.nameWidth, layout.goldRight, layout.professionX, layout.cooldownX, layout.perDayRight or 0, layout.tileWidth, layout.tilesPerLine }, ",")
 

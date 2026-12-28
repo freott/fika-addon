@@ -1,0 +1,317 @@
+-- The Cooldowns tab: the account's cooldowns as flags on a timeline (CooldownTimeline.lua says where each stands), and
+-- under it the profit chart. A click on a flag or a ready icon opens the cooldown guide.
+
+local _, Planner = ...
+local Style = Planner.Style
+local Chart = Planner.Chart
+local sizes = Planner.timelineSizes
+
+-- The timeline's room in its card: 16 at each side, and at most this high, so the chart keeps its room under it.
+local cardPadding, timelineMaxHeight = 16, 464
+local ringWidth = 2
+-- Shaman blue and warlock purple are too dark for a name on a card.
+local nameColors = { SHAMAN = { r = 0.353, g = 0.647, b = 0.969 }, WARLOCK = { r = 0.612, g = 0.616, b = 0.957 } }
+
+-- The text's center sits this much lower than a bigger text's beside it, so both stand on one line.
+local function baselineShift(bigSize, smallSize) return -math.floor((bigSize - smallSize) * 0.388 + 0.5) end
+
+local function setNameColor(fontString, classFile)
+	local classColor = nameColors[classFile] or RAID_CLASS_COLORS[classFile]
+	if classColor then fontString:SetTextColor(classColor.r, classColor.g, classColor.b) else Style.SetTextColor(fontString, "textDim") end
+end
+
+local function showEntryTooltip(owner)
+	local entry = owner.entry
+	local place, clockNow = entry.place, time()
+	local tooltip
+	if place.isWeekly then
+		tooltip = Planner.WeeklyTooltip(place.doneUntil, clockNow)
+		if place.isDue then tooltip.sub = Style.Colorize("amber", place.timeText) .. " · " .. tooltip.sub end
+	else
+		tooltip = Planner.CooldownTooltip(place.cooldown.tracked, place.record, place.profession, clockNow)
+	end
+	-- A long name is short on the timeline.
+	if not owner.hasWholeName then tooltip.sub = entry.name .. (tooltip.sub ~= "" and " · " or "") .. tooltip.sub end
+	if entry.isMissing then table.insert(tooltip.sections, 1, { caption = "MISSING", rows = entry.missingRows }) end
+	if entry.owners and #entry.owners > 1 then
+		local rows = {}
+		for index, name in ipairs(entry.owners) do rows[index] = { name = name, count = " " } end
+		table.insert(tooltip.sections, 1, { caption = "CHARACTERS", rows = rows })
+	end
+	Planner.ShowCooldownTooltip(owner, tooltip)
+end
+
+-- A button with an entry: its tooltip, its guide on a click (the weekly has none) and its item at AH on a right-click.
+local function createEntryButton(parent, openGuide)
+	local button = CreateFrame("Button", nil, parent)
+	button:RegisterForClicks("LeftButtonUp")
+	button:SetScript("OnEnter", showEntryTooltip)
+	button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	button:SetScript("OnClick", function(self)
+		local place = self.entry.place
+		if place.isWeekly then return end
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		GameTooltip:Hide()
+		openGuide(place, self)
+	end)
+	Planner.SearchItemOnRightClick(button, function(self)
+		local cooldown = self.entry.place.cooldown
+		return cooldown and cooldown.tracked.iconItemID
+	end)
+	return button
+end
+
+local function createTimeline(parent, openGuide)
+	local timeline = CreateFrame("Frame", nil, parent)
+	timeline.walls = Chart.NewPool(function() return Style.Fill(timeline, "BACKGROUND", "white", 0.14) end)
+	timeline.poles = Chart.NewPool(function() return Style.Fill(timeline, "BORDER", "white") end)
+	timeline.rails = Chart.NewPool(function() return Style.Fill(timeline, "ARTWORK", "white") end)
+	-- A stop on the line: a white pill, hollow but for the next one.
+	timeline.stops = Chart.NewPool(function()
+		local stop = CreateFrame("Frame", nil, timeline)
+		stop:SetHeight(sizes.stop)
+		Style.Pill(stop, sizes.stop, "text", 1, "ARTWORK")
+		stop.hole = CreateFrame("Frame", nil, stop)
+		stop.hole:SetPoint("TOPLEFT", 3, -3)
+		stop.hole:SetPoint("BOTTOMRIGHT", -3, 3)
+		Style.Pill(stop.hole, sizes.stop - 6, "panel2", 1, "ARTWORK")
+		return stop
+	end)
+	timeline.now = CreateFrame("Frame", nil, timeline)
+	timeline.now:SetSize(sizes.now, sizes.now)
+	Style.Pill(timeline.now, sizes.now, "green", 1, "ARTWORK")
+	timeline.flags = Chart.NewPool(function()
+		local flag = createEntryButton(timeline, openGuide)
+		flag.icon = Style.Icon(flag, 36)
+		flag.icon:SetPoint("LEFT")
+		flag.timeLeft = Style.Text(flag, Style.size.heading, "text", true)
+		flag.clock = Style.Text(flag, Style.size.caption, "textDim")
+		flag.name = Style.Text(flag, Style.size.caption, "text", true)
+		return flag
+	end)
+	timeline.owners = Chart.NewPool(function()
+		local owner = CreateFrame("Frame", nil, timeline)
+		owner.classRing = Planner.CreateClassIcon(owner, sizes.portrait)
+		owner.classRing:SetPoint("LEFT")
+		owner.name = Style.Text(owner, sizes.name, "text", true)
+		owner.name:SetPoint("LEFT", sizes.nameX, 0)
+		owner:EnableMouse(true)
+		-- The ring colors know only what the character had then.
+		owner:SetScript("OnEnter", function(self)
+			local character = self.entry.place.character
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(self.entry.name, 1, 1, 1)
+			if not character.isYou and character.record.savedAt then
+				local rgb = Style.color[Planner.IsOldData(character.record.savedAt) and "amber" or "textDim"]
+				GameTooltip:AddLine("Seen " .. Planner.SavedAgoText(character.record.savedAt), rgb[1], rgb[2], rgb[3])
+			end
+			Style.ShowTooltip()
+		end)
+		owner:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		return owner
+	end)
+	timeline.crafts = Chart.NewPool(function()
+		local craft = createEntryButton(timeline, openGuide)
+		craft.ring = Style.RoundedFill(craft, Style.radius.box)
+		craft.icon = Style.Icon(craft, 36)
+		craft.icon:SetPoint("CENTER")
+		return craft
+	end)
+	timeline.labels = Chart.NewPool(function()
+		local label = CreateFrame("Frame", nil, timeline)
+		label:SetHeight(20)
+		label.text = Style.Text(label, sizes.label, "text", true)
+		label.text:SetPoint("LEFT")
+		label.gold = Style.Text(label, sizes.gold, "green", true)
+		label.gold:SetPoint("LEFT", label.text, "RIGHT", sizes.goldGap, baselineShift(sizes.label, sizes.gold))
+		return label
+	end)
+	timeline.measures = {}
+	function timeline.WidthOf(text, size, isSemibold)
+		local key = size .. (isSemibold and "semibold" or "regular")
+		if not timeline.measures[key] then
+			timeline.measures[key] = Style.Text(timeline, size, "text", isSemibold)
+			timeline.measures[key]:Hide()
+		end
+		return Style.StringWidth(timeline.measures[key], text)
+	end
+	return timeline
+end
+
+local function drawTimeline(timeline, plan)
+	timeline:SetScale(plan.drawScale)
+	local function place(region, x, y, width, height)
+		region:ClearAllPoints()
+		region:SetPoint("TOPLEFT", x, -y)
+		region:SetSize(width, height)
+	end
+	local width, lineY = plan.width, plan.lineY
+	timeline:SetSize(width, plan.height)
+	local hasReady, hasLater = #plan.ready > 0, plan.hasLater
+
+	-- The line: green up to now, white today, gray after today, dashed after 48 hours.
+	local function rail(from, to, colorName)
+		if to <= from then return end
+		local part = timeline.rails:Take()
+		Chart.SetColor(part, colorName)
+		place(part, from, lineY - sizes.rail / 2, to - from, sizes.rail)
+	end
+	if hasReady then rail(0, plan.nowX, "green") end
+	rail(plan.nowX, plan.walls[1].x, "text")
+	rail(plan.walls[1].x, plan.lineEnd, "gray")
+	if hasLater then
+		for x = plan.lineEnd + 12, width - 8, 16 do rail(x, x + 8, "gray") end
+	end
+	timeline.rails:Finish()
+	for _, wall in ipairs(plan.walls) do
+		if wall.day or hasLater then place(timeline.walls:Take(), wall.x, 0, Style.PixelSize(), plan.height) end
+	end
+	timeline.walls:Finish()
+
+	if hasReady then
+		local pole = timeline.poles:Take()
+		Chart.SetColor(pole, "green")
+		place(pole, plan.nowX - 1, 0, 2, lineY)
+	end
+	for _, data in ipairs(plan.poles) do
+		local pole, stop = timeline.poles:Take(), timeline.stops:Take()
+		Chart.SetColor(pole, data.isNext and "text" or "gray")
+		place(pole, data.x, data.y, 2, lineY - data.y)
+		place(stop, data.x + 1 - sizes.stop / 2, lineY - sizes.stop / 2, data.stopWidth, sizes.stop)
+		stop.hole:SetShown(not data.isNext)
+	end
+	timeline.poles:Finish()
+	timeline.stops:Finish()
+	place(timeline.now, plan.nowX - sizes.now / 2, lineY - sizes.now / 2, sizes.now, sizes.now)
+
+	for _, data in ipairs(plan.flags) do
+		local flag, size, entry = timeline.flags:Take(), data.size, data.entry
+		flag.entry = entry
+		place(flag, data.x, data.y - data.grow, data.width, size.icon + 2 * data.grow)
+		flag.icon:SetSize(size.icon, size.icon)
+		flag.icon:SetIcon(entry.place.icon)
+		local textX, middle = size.icon + size.gap, data.grow + size.icon / 2
+		flag.timeLeft:SetFontObject(Style.FontObject(size.time, true))
+		flag.timeLeft:SetText(data.flag.timeText)
+		flag.timeLeft:ClearAllPoints()
+		flag.timeLeft:SetPoint("LEFT", flag, "TOPLEFT", textX, -math.floor(middle - size.time * 0.55 + 0.5))
+		flag.clock:SetFontObject(Style.FontObject(size.clock, false))
+		flag.clock:SetText(data.flag.clockText)
+		flag.clock:ClearAllPoints()
+		flag.clock:SetPoint("LEFT", flag.timeLeft, "RIGHT", sizes.clockGap, baselineShift(size.time, size.clock))
+		flag.name:SetFontObject(Style.FontObject(size.name, true))
+		flag.name:SetText(data.flag.name)
+		flag.hasWholeName = data.flag.name == entry.name
+		setNameColor(flag.name, entry.classFile)
+		flag.name:ClearAllPoints()
+		flag.name:SetPoint("LEFT", flag, "TOPLEFT", textX, -math.floor(middle + 3 + size.name / 2 + 0.5))
+	end
+	timeline.flags:Finish()
+
+	for _, data in ipairs(plan.ready) do
+		local owner, iconSize = timeline.owners:Take(), plan.size.icon
+		local classFile = data.entry.classFile
+		owner.entry = data.entry
+		place(owner, 0, data.y, sizes.nameX + data.nameWidth, iconSize)
+		owner.classRing:SetClass(classFile, RAID_CLASS_COLORS[classFile] or RAID_CLASS_COLORS.WARRIOR)
+		owner.name:SetText(data.name)
+		setNameColor(owner.name, classFile)
+		for _, craftData in ipairs(data.crafts) do
+			local craft, entry = timeline.crafts:Take(), craftData.entry
+			craft.entry, craft.hasWholeName = entry, data.name == entry.name
+			place(craft, craftData.x - ringWidth, data.y - ringWidth, iconSize + 2 * ringWidth, iconSize + 2 * ringWidth)
+			craft.ring:SetColor(entry.isMissing and "amber" or "green", 1)
+			craft.icon:SetSize(iconSize, iconSize)
+			craft.icon:SetIcon(entry.place.icon)
+		end
+	end
+	timeline.owners:Finish()
+	timeline.crafts:Finish()
+
+	for _, data in ipairs(plan.labels) do
+		local label = timeline.labels:Take()
+		place(label, data.x, 0, data.width, 20)
+		label.text:SetText(data.text)
+		Style.SetTextColor(label.text, data.color)
+		label.gold:SetText(data.goldText or "")
+	end
+	timeline.labels:Finish()
+end
+
+function Planner.BuildCooldownsTab(panel)
+	panel:SetScript("OnSizeChanged", function(self, width)
+		if self:IsShown() and self.filledWidth and self.filledWidth ~= width then Planner.RequestRefresh() end
+	end)
+	local guide = Planner.CreateCooldownGuide(panel)
+	local card = Style.Card(panel)
+	card:SetPoint("TOPLEFT")
+	card:SetPoint("TOPRIGHT")
+	local timeline = createTimeline(card, function(place, button)
+		guide.Open(place.character, place.cooldown.tracked, place.profession, place.isReady, button)
+	end)
+	local emptyText = Style.Text(card, Style.size.body, "textDim")
+	emptyText:SetPoint("TOPLEFT", cardPadding, -cardPadding)
+	emptyText:SetText("No cooldowns yet. A character shows here after a login: transmutes, Mooncloth, Salt Shaker, Dedicated Study.")
+	local chartCard = Style.Card(panel)
+	chartCard:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -Style.gap)
+	chartCard:SetPoint("TOPRIGHT", card, "BOTTOMRIGHT", 0, -Style.gap)
+	local chart = Planner.CreateProfitChart(chartCard)
+	chart:SetPoint("TOPLEFT", cardPadding, -cardPadding)
+
+	-- The times count down: one redraw a minute, only while the tab shows.
+	local ticker
+	panel:HookScript("OnShow", function()
+		ticker = C_Timer.NewTicker(60, function() if not InCombatLockdown() then Planner.RefreshWindow() end end)
+	end)
+	panel:HookScript("OnHide", function()
+		if ticker then ticker:Cancel() end
+		ticker = nil
+	end)
+
+	local drawnSignature, timelineHeight
+	return function()
+		local width, clockNow = panel:GetWidth(), time()
+		panel.filledWidth = width
+		local entries = Planner.AccountCooldownEntries(clockNow)
+		Planner.SaveProfitDay(entries, clockNow)
+		for _, entry in ipairs(entries) do
+			entry.missingRows = Planner.CooldownMissingRows(entry.place, clockNow)
+			entry.isMissing = #entry.missingRows > 0
+		end
+
+		-- The timeline moves only with the minute, the width or a cooldown: most redraws (bag and AH events) skip it.
+		local parts = { math.floor(clockNow / 60), width }
+		for _, entry in ipairs(entries) do
+			local place = entry.place
+			parts[#parts + 1] = table.concat({ entry.name, place.name, place.endTime or "", place.timeText, place.isHeld and "held" or "",
+				entry.profit and math.floor(entry.profit / 100 + 0.5) or "" }, ":")
+			for _, row in ipairs(entry.missingRows) do parts[#parts + 1] = row.name .. row.count end
+		end
+		local signature = table.concat(parts, "|")
+		if signature ~= drawnSignature then
+			drawnSignature = signature
+			local hasTimeline = false
+			for _, entry in ipairs(entries) do hasTimeline = hasTimeline or not entry.place.isHeld end
+			timeline:SetShown(hasTimeline)
+			emptyText:SetShown(not hasTimeline)
+			timelineHeight = 20
+			if hasTimeline then
+				local plan = Planner.LayOutCooldownTimeline(entries, clockNow, { width = width - 2 * cardPadding, height = timelineMaxHeight }, timeline.WidthOf)
+				drawTimeline(timeline, plan)
+				-- Anchors of a scaled frame are in its own units.
+				timeline:ClearAllPoints()
+				timeline:SetPoint("TOPLEFT", cardPadding / plan.drawScale, -cardPadding / plan.drawScale)
+				timelineHeight = math.ceil(plan.height * plan.drawScale)
+			end
+			card:SetHeight(timelineHeight + 2 * cardPadding)
+		end
+
+		local hasChart = Planner.HasProfitHistory()
+		chartCard:SetShown(hasChart)
+		if hasChart then
+			local room = panel:GetHeight() - timelineHeight - 4 * cardPadding - Style.gap
+			chartCard:SetHeight(chart:Draw(width - 2 * cardPadding, room, clockNow) + 2 * cardPadding)
+		end
+		if guide:IsShown() then guide.Redraw() end
+	end
+end
