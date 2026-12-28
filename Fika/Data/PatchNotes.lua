@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.312.2", entries = {
+		{ title = "Clearer cooldown hover", author = "Fredrik", text = "Fika Planner: hovering a cooldown on the Cooldowns tab starts with the character, big and in its class color, and the class icons show the whole picture.", time = 1798464839, addons = { "Planner" } },
+	} },
 	{ version = "3.312.1", entries = {
 		{ title = "Scale on every page", author = "Fredrik", text = "Fika Planner: Scale is now in the title bar of every page, also What's new and the settings.", time = 1798464434, addons = { "Planner", "Fika" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.297.0", entries = {
 		{ title = "Override keeps posting", author = "Fredrik", text = "Override post count posts its full count on every click, items with enough at AH move to ON AH, and Bags and On AH have their own columns.", time = 1798393817, addons = { "Planner" } },
-	} },
-	{ version = "3.296.0", entries = {
-		{ title = "Profession hammer tag", author = "Fredrik", text = "What a profession needs has a yellow hammer in your bags, also on stacks with a few to spare.", time = 1798393515, addons = { "Planner" } },
 	} },
 }

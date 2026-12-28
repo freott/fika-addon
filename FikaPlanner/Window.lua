@@ -125,6 +125,20 @@ function Planner.CreateClassIcon(parent, ringSize)
 	return ring
 end
 
+-- The same icon inside a text.
+function Planner.ClassIconText(classFile, size)
+	return "|T" .. Style.media .. "classes\\" .. (classFile or "warrior"):lower() .. ":" .. size .. ":" .. size .. "|t"
+end
+
+-- A character as a tooltip's first line: the class icon and the name in the class color. Shaman blue and warlock purple
+-- are lighter, for contrast.
+local titleColors = { SHAMAN = "ff5aa5f7", WARLOCK = "ff9c9df4" }
+function Planner.CharacterTitle(classFile, name)
+	local classColor = RAID_CLASS_COLORS[classFile] or { r = 1, g = 1, b = 1 }
+	local hex = titleColors[classFile] or string.format("ff%02x%02x%02x", classColor.r * 255 + 0.5, classColor.g * 255 + 0.5, classColor.b * 255 + 0.5)
+	return Planner.ClassIconText(classFile, 18) .. " |c" .. hex .. name .. "|r"
+end
+
 function Planner.SortedRouteKeys()
 	local routeKeys = {}
 	for routeKey in pairs(Planner.routes) do routeKeys[#routeKeys + 1] = routeKey end

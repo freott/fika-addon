@@ -317,7 +317,13 @@ function Planner.ShowCooldownTooltip(owner, tooltip)
 	local Style = Planner.Style
 	local dim, text, gold = Style.color.textDim, Style.color.text, Style.color.gold
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	-- characterTitle (Planner.CharacterTitle): whose cooldown it is, first and biggest.
+	if tooltip.characterTitle then
+		GameTooltip:AddLine(tooltip.characterTitle, 1, 1, 1)
+		Style.SetTooltipLineSize(Style.size.heading)
+	end
 	GameTooltip:AddDoubleLine(tooltip.title, tooltip.cooldown or " ", 1, 1, 1, dim[1], dim[2], dim[3])
+	if tooltip.characterTitle then Style.SetTooltipLineSize(Style.size.body) end
 	if tooltip.sub ~= "" then GameTooltip:AddLine(tooltip.sub, dim[1], dim[2], dim[3]) end
 	local hasProfitHead = false
 	for _, section in ipairs(tooltip.sections) do

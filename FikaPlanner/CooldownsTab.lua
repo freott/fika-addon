@@ -24,7 +24,7 @@ local function showEntryTooltip(owner)
 		tooltip = Planner.CooldownTooltip(place.cooldown.tracked, place.record, place.profession, clockNow)
 	end
 	-- The timeline shows the class only.
-	if not (entry.owners and #entry.owners > 1) then tooltip.sub = Style.Colorize("text", entry.name) .. (tooltip.sub ~= "" and " · " or "") .. tooltip.sub end
+	if not (entry.owners and #entry.owners > 1) then tooltip.characterTitle = Planner.CharacterTitle(entry.classFile, entry.name) end
 	local supply = entry.supply
 	if supply and supply.badge then
 		local rows = {}
@@ -138,7 +138,8 @@ local function createTimeline(parent, openGuide)
 		owner:SetScript("OnEnter", function(self)
 			local character = self.entry.place.character
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetText(self.entry.name, 1, 1, 1)
+			GameTooltip:SetText(Planner.CharacterTitle(self.entry.classFile, self.entry.name), 1, 1, 1)
+			Style.SetTooltipLineSize(Style.size.heading)
 			if not character.isYou and character.record.savedAt then
 				local rgb = Style.color[Planner.IsOldData(character.record.savedAt) and "amber" or "textDim"]
 				GameTooltip:AddLine("Seen " .. Planner.SavedAgoText(character.record.savedAt), rgb[1], rgb[2], rgb[3])

@@ -32,11 +32,6 @@ local function classColorText(classFile, text)
 	return string.format("|cff%02x%02x%02x%s|r", classColor.r * 255 + 0.5, classColor.g * 255 + 0.5, classColor.b * 255 + 0.5, text)
 end
 
-local function classMarkup(classFile, size)
-	local classAtlas = Planner.ClassAtlas(classFile)
-	return classAtlas and ("|A:" .. classAtlas .. ":" .. size .. ":" .. size .. "|a") or ""
-end
-
 -- Gains first, then losses, in the order they happened.
 local function sortedChanges(changes)
 	local sorted = {}
@@ -66,7 +61,7 @@ local function showDayTooltip(owner, history, day)
 					isFirst = false
 				end
 				local icon, name = cooldownLook(change.key)
-				GameTooltip:AddDoubleLine("|T" .. icon .. ":18:18|t " .. name, classMarkup(change.class, 18) .. " " .. classColorText(change.class, change.name),
+				GameTooltip:AddDoubleLine("|T" .. icon .. ":18:18|t " .. name, Planner.ClassIconText(change.class, 18) .. " " .. classColorText(change.class, change.name),
 					text[1], text[2], text[3], text[1], text[2], text[3])
 			end
 		end
@@ -80,7 +75,7 @@ local function showDayTooltip(owner, history, day)
 			if kind then
 				local icon, name = cooldownLook(tracked.key)
 				local classIcons = {}
-				for index, classFile in ipairs(kind.classes) do classIcons[index] = classMarkup(classFile, 16) end
+				for index, classFile in ipairs(kind.classes) do classIcons[index] = Planner.ClassIconText(classFile, 16) end
 				GameTooltip:AddDoubleLine("|T" .. icon .. ":18:18|t " .. name .. "  " .. table.concat(classIcons, " "), Style.GoldText(kind.copper),
 					text[1], text[2], text[3], text[1], text[2], text[3])
 			end
