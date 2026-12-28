@@ -421,15 +421,49 @@ end
 local statPointGroups = { Head = 1, Chest = 1, Legs = 1, Shoulder = 2, Hands = 2, Waist = 2, Feet = 2, Neck = 3, Wrist = 3, Back = 3,
 	Finger = 3, OffHand = 3, Ranged = 5 }
 
--- The stats of a green piece with a random suffix (Planner.randomSuffixes, by AH suffix id) at a required level in a
--- slot: each share of the suffix times the slot's points at the item level (required level + 5). Nil outside the data.
-local function suffixStats(suffix, requiredLevel, slot, itemID)
+-- The suffixes of an item in Planner.suffixVariants with their bonus ids: ",14314:12918,14315:12919,", or "" for others.
+local variantByItemID
+local function variantBonusIDs(itemID)
+	if not variantByItemID then
+		variantByItemID = {}
+		for _, variant in ipairs(Planner.suffixVariants) do
+			for variantItemID in variant.itemIDs:gmatch("%d+") do variantByItemID[tonumber(variantItemID)] = variant end
+		end
+	end
+	local variant = variantByItemID[itemID]
+	return variant and variant.bonusIDs or ""
+end
+local function variantBonusID(itemID, suffixID)
+	return variantBonusIDs(itemID):match("," .. suffixID .. ":(%d+)")
+end
+
+-- The item link of an AH listing with a random suffix: the suffix's bonus id makes the game give the piece's own stats.
+local function suffixLink(itemID, suffixID)
+	return "item:" .. itemID .. "::::::::::::1:" .. (variantBonusID(itemID, suffixID) or Planner.randomSuffixes[suffixID].bonusID)
+end
+
+-- The game's stats of an item whose suffixes have their own bonus ids, by link. Kept: the game can forget an item.
+local variantStatsByLink = {}
+local function variantStats(itemID, suffixID)
+	local link = suffixLink(itemID, suffixID)
+	if not variantStatsByLink[link] then
+		variantStatsByLink[link] = C_Item.GetItemStats(link)
+		if not variantStatsByLink[link] then Planner.WantGearItem(itemID) end
+	end
+	return variantStatsByLink[link]
+end
+
+-- The stats of a green piece with a random suffix (its AH suffix id) at a required level in a slot: each share of the
+-- suffix times the slot's points at the item level (required level + 5). Nil outside the data. An item whose suffixes
+-- have their own bonus ids has other shares and points, so the game says its stats; nil while it has not loaded them.
+local function suffixStats(suffixID, requiredLevel, slot, itemID)
+	if variantBonusID(itemID, suffixID) then return variantStats(itemID, suffixID) end
 	local group = statPointGroups[slot]
 	if slot == "MainHand" then group = isTwoHander(itemID) and 1 or 4 end
 	local points = (Planner.greenStatPoints[requiredLevel + 5] or {})[group]
 	if not points then return nil end
 	local stats = {}
-	for key, share in pairs(suffix.shares) do
+	for key, share in pairs(Planner.randomSuffixes[suffixID].shares) do
 		local amount = math.floor(points * share / 10000 + 0.5)
 		if amount > 0 then stats[key] = amount end
 	end
@@ -572,44 +606,36 @@ end
 function Planner.ReadGearItem(itemID)
 	if not C_Item.GetItemInfo(itemID) then return nil end
 	namedPieceOf(itemID)
+	for suffixID in variantBonusIDs(itemID):gmatch(",(%d+):") do variantStats(itemID, suffixID) end
 	return gearBaseOf(itemID).requiredLevel
 end
 
 function Planner.SuffixStats(suffixID, itemID)
 	local base = gearBaseOf(itemID)
-	return base and suffixStats(Planner.randomSuffixes[suffixID], base.requiredLevel, slotOf(itemID), itemID)
-end
-
--- The link of an AH listing with a random suffix: the suffix's bonus id makes the game show the piece's own stats.
-local function listingLink(itemKey)
-	local bonusID = Planner.randomSuffixes[itemKey.itemSuffix].bonusID
-	for _, variant in ipairs(Planner.suffixVariants) do
-		if variant.itemIDs:find("," .. itemKey.itemID .. ",", 1, true) then
-			bonusID = variant.bonusIDs:match("," .. itemKey.itemSuffix .. ":(%d+)") or bonusID
-		end
-	end
-	return "item:" .. itemKey.itemID .. "::::::::::::1:" .. bonusID
+	return base and suffixStats(suffixID, base.requiredLevel, slotOf(itemID), itemID)
 end
 
 -- The game's tooltip of a piece ({ itemID, link, itemKey }) on GameTooltip. link: your own copy's. itemKey: only an AH
 -- listing with a random suffix has one.
 function Planner.SetPieceTooltip(piece)
-	local link = piece.link or piece.itemKey and listingLink(piece.itemKey)
+	local link = piece.link or piece.itemKey and suffixLink(piece.itemKey.itemID, piece.itemKey.itemSuffix)
 	if link then GameTooltip:SetHyperlink(link) else GameTooltip:SetItemByID(piece.itemID) end
 end
 
+-- The second value: true while the game has not loaded the piece's stats.
 local function listingOption(itemKey, price, slot, band, weights, classFile)
 	local suffix = Planner.randomSuffixes[itemKey.itemSuffix]
 	if not suffix or slotOf(itemKey.itemID) ~= slot then return nil end
 	local base = gearBaseOf(itemKey.itemID)
 	if not base then return nil end
 	local baseLink, requiredLevel = base.link, base.requiredLevel
-	local stats = suffixStats(suffix, requiredLevel, slot, itemKey.itemID)
 	-- A bow, gun or crossbow with a suffix is no wand: its suffix stats and DPS are not scored here.
-	if not stats or requiredLevel > band.maxLevel or not canUseListing(itemKey.itemID, slot, classFile, band.minLevel) then return nil end
+	if requiredLevel > band.maxLevel or not canUseListing(itemKey.itemID, slot, classFile, band.minLevel) then return nil end
+	local stats = suffixStats(itemKey.itemSuffix, requiredLevel, slot, itemKey.itemID)
+	if not stats then return nil, variantBonusID(itemKey.itemID, itemKey.itemSuffix) ~= nil end
 	local isWand = slot == "Ranged"
 	local baseDps = (isWand or slot == "MainHand") and baseDpsOf(itemKey.itemID, baseLink) or nil
-	if slot == "MainHand" then stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = baseDps end
+	if slot == "MainHand" then stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or baseDps end
 	return { key = "listing:" .. itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix, kind = "listing", itemID = itemKey.itemID,
 		itemKey = itemKey, suffix = suffix, requiredLevel = requiredLevel, stats = stats, score = weights and Planner.GearScore(stats, weights) or 0,
 		dps = isWand and baseDps or nil, isSold = true, price = price, isChecked = price ~= nil }
@@ -1125,7 +1151,7 @@ local function buildCandidate(listing, slot, bands, extras)
 	local isForClass = not (named and named.classes and not named.classes:find(LOCALIZED_CLASS_NAMES_MALE[classFile] or "", 1, true))
 	local firstIndex = isForClass and requiredLevel <= bands[#bands].maxLevel
 		and Planner.CurrentBandIndex(bands, math.max(bands[1].minLevel, requiredLevel))
-	local option
+	local option, isStatsUnread
 	if firstIndex and named then
 		option = { key = "item:" .. itemID, itemID = itemID, stats = named.stats }
 		if slot == "Ranged" then
@@ -1134,7 +1160,7 @@ local function buildCandidate(listing, slot, bands, extras)
 			for stat, amount in pairs(named.stats) do if stat ~= "ITEM_MOD_DAMAGE_PER_SECOND_SHORT" then option.stats[stat] = amount end end
 		end
 	elseif firstIndex then
-		option = listingOption(listing.itemKey, nil, slot, bands[#bands], bands[firstIndex].weights or extras.weights, classFile)
+		option, isStatsUnread = listingOption(listing.itemKey, nil, slot, bands[#bands], bands[firstIndex].weights or extras.weights, classFile)
 	end
 	local candidate = { option = option, named = named, scores = {}, bestScore = 0 }
 	-- The stats are the same in every band; the weights and, for armor, the types the class wears change (mail from a band
@@ -1155,8 +1181,8 @@ local function buildCandidate(listing, slot, bands, extras)
 	else
 		candidate = nil
 	end
-	-- A weapon whose DPS the game has not read yet is worked out again.
-	return candidate, not (option and not isNamed and (slot == "MainHand" or slot == "Ranged") and not baseDpsByItemID[itemID])
+	-- A piece whose stats or DPS the game has not read yet is worked out again.
+	return candidate, not isStatsUnread and not (option and not isNamed and (slot == "MainHand" or slot == "Ranged") and not baseDpsByItemID[itemID])
 end
 
 
@@ -2481,8 +2507,8 @@ function Planner.GearListingsReport()
 			local named = (itemKey.itemSuffix or 0) == 0 and namedPieceOf(itemKey.itemID) or nil
 			local requiredLevel = named and named.requiredLevel or select(5, C_Item.GetItemInfo(itemKey.itemID))
 			local classID, subClassID = select(6, C_Item.GetItemInfoInstant(itemKey.itemID))
-			local stats = named and named.stats or suffix and slot and requiredLevel and suffixStats(suffix, requiredLevel, slot, itemKey.itemID)
-			if stats and not named and slot == "MainHand" then
+			local stats = named and named.stats or suffix and slot and requiredLevel and suffixStats(itemKey.itemSuffix, requiredLevel, slot, itemKey.itemID)
+			if stats and not named and slot == "MainHand" and not stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT then
 				local baseStats = C_Item.GetItemStats(select(2, C_Item.GetItemInfo(itemKey.itemID)))
 				stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = baseStats and baseStats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
 			end

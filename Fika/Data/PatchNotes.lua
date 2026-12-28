@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.307.1", entries = {
+		{ title = "Caster weapon scores", author = "Fredrik", text = "Gear upgrades now rank caster weapons from AH by their real spell power.", time = 1798457821, addons = { "Planner" } },
+	} },
 	{ version = "3.307.0", entries = {
 		{ title = "Clearer HUD pages", author = "Fredrik", text = "Fika HUD: pages are now Your buffs, Group buffs and Pet status; the Aspect icon in Your buffs replaces the Aspect missing text; right click hides for 30 min.", time = 1798457425, addons = { "HUD" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.293.1", entries = {
 		{ title = "Craft from druid forms", author = "Fredrik", text = "Druids: one click on Craft leaves your form and starts crafting.", time = 1798385432, addons = { "Planner" } },
-	} },
-	{ version = "3.293.0", entries = {
-		{ title = "Fika is required", author = "Fredrik", text = "Restart the game after this update. Fika Planner, Fika HUD and Fika Addon Tweaks now need the Fika addon: keep it on in the AddOns list.", time = 1798385019, addons = { "Planner", "HUD", "Addon Tweaks" } },
 	} },
 }
