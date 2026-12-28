@@ -524,6 +524,9 @@ function sendQueuedSearches()
 		end
 	end
 	local priceSort = { { sortOrder = Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } }
+	-- An item's listings by buyout, then bid, like Blizzard's item list: with bids on AH, by price alone they do not come in
+	-- the order of their buyouts.
+	local itemSort = { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false }, { sortOrder = Enum.AuctionHouseSortOrder.Bid, reverseSort = false } }
 	local index = 1
 	local isQuietHeld = Planner.IsAuctionBrowsing() or Planner.IsAuctionatorScanning() or Planner.isAuctionatorSearching
 	local hasRoom = not isQuietHeld and Planner.HasQuietSearchRoom()
@@ -531,8 +534,10 @@ function sendQueuedSearches()
 		-- A quiet search waits while a buy or sell view shows: its answer would replace the list there, and AH busy turns
 		-- Create Auction off. GetItemKeyInfo asks AH too for an item not loaded, so it waits as well.
 		local queuedID = searchQueue[index]
-		local isWaiting = quietItemIDs[queuedID] and not urgentItemIDs[queuedID] and (isQuietHeld or not hasRoom)
-		if isWaiting and not isQuietHeld then waitForRoom() end
+		-- Behind a Check you clicked too, also while that one waits for its key info.
+		local isBehindCheck = Planner.IsSellingCheckWaiting()
+		local isWaiting = quietItemIDs[queuedID] and not urgentItemIDs[queuedID] and (isQuietHeld or not hasRoom or isBehindCheck)
+		if isWaiting and not (isQuietHeld or isBehindCheck) then waitForRoom() end
 		local keyInfo = not isWaiting and auctionHouse.GetItemKeyInfo(auctionHouse.MakeItemKey(searchQueue[index]))
 		if not keyInfo then
 			index = index + 1
@@ -540,9 +545,9 @@ function sendQueuedSearches()
 			local itemID = table.remove(searchQueue, index)
 			-- Gear gets the sell search with item level and suffix cleared, like a purchase.
 			if keyInfo.isEquipment then
-				pcall(auctionHouse.SendSellSearchQuery, { itemID = itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, priceSort, false)
+				pcall(auctionHouse.SendSellSearchQuery, { itemID = itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }, itemSort, false)
 			else
-				pcall(auctionHouse.SendSearchQuery, auctionHouse.MakeItemKey(itemID), priceSort, false)
+				pcall(auctionHouse.SendSearchQuery, auctionHouse.MakeItemKey(itemID), keyInfo.isCommodity and priceSort or itemSort, false)
 			end
 			-- Some searches never get an answer, so after 10 seconds one counts as done. Only this search: the same item
 			-- searched again on the next AH visit waits for its own answer.

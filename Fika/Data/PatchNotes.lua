@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.316.1", entries = {
+		{ title = "Stuck Check fixed", author = "Fredrik", text = "Fika Planner: Check on the Selling tab no longer gets stuck on items that are on AH, and a check you click goes before the AH watch.", time = 1798490446, addons = { "Planner" } },
+	} },
 	{ version = "3.316.0", entries = {
 		{ title = "Buy ready cooldowns", author = "Fredrik", text = "Fika Planner: the Cooldowns shopping list buys only for ready cooldowns; click the cart on another one to add it.", time = 1798488729, addons = { "Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.302.0", entries = {
 		{ title = "Combat reminders", author = "Fredrik", text = "Fika HUD: new Combat reminders card on the Buff reminder page shows missing totems and Sunder Armor in raid fights.", time = 1798398084, addons = { "HUD" } },
-	} },
-	{ version = "3.301.0", entries = {
-		{ title = "New addon: Fika Media", author = "Fredrik", text = "Restart the game after this update. Fika Media adds the Jedi sound, spoken callouts and other short sounds to the sound menus of addons like EllesmereUI, and you can turn it off in the Fika window.", time = 1798397286, addons = { "Media", "Fika" } },
 	} },
 }

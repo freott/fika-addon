@@ -583,8 +583,8 @@ local function checkNext()
 		return
 	end
 	setStatus("live")
-	-- The checks wait while a post waits for its answer.
-	if isPostWaiting() or Planner.IsSellSending() or not isAuctionReady() or Planner.IsBlizzardSearchPending() then
+	-- The checks wait while a post waits for its answer, or a check you clicked: AH answers that one first.
+	if next(checkingAt) or isPostWaiting() or Planner.IsSellSending() or not isAuctionReady() or Planner.IsBlizzardSearchPending() then
 		scheduleTick(minGapSeconds)
 		return
 	end
@@ -1579,6 +1579,9 @@ function Planner.NoteSellSent()
 	for _, pending in pairs(pendingByItem) do pending.isQueued = nil end
 end
 
+-- AH has not answered a Check you clicked yet, for at most answerLimitSeconds.
+function Planner.IsSellingCheckWaiting() return next(checkingAt) ~= nil end
+
 -- Searches the item now, before the rest of the pass: a click on Check, or a pick of a row not checked yet.
 function Planner.CheckSellingItem(itemID)
 	if checkingAt[itemID] then return end
@@ -1591,6 +1594,8 @@ function Planner.CheckSellingItem(itemID)
 		if checkingAt[itemID] ~= startedAt then return end
 		checkingAt[itemID] = nil
 		changedAction(itemID)
+		-- What waited behind it.
+		if not InCombatLockdown() then Planner.SendQueuedSearches() end
 	end)
 	dirtyItems[itemID] = true
 end
@@ -2025,9 +2030,15 @@ local function readListings(itemID, itemKey)
 			local result = C_AuctionHouse.GetItemSearchResultInfo(itemKey, index)
 			-- Bid-only auctions have no buyout; they are not in line.
 			if result and result.buyoutAmount and (not copyName or Planner.LinkName(result.itemLink) == copyName) then
-				listings[#listings + 1] = { price = result.buyoutAmount, count = result.quantity, isOwn = result.containsOwnerItem }
-				if #listings == maxListings then break end
+				listings[#listings + 1] = { price = result.buyoutAmount, count = result.quantity, isOwn = result.containsOwnerItem, place = index }
 			end
+		end
+		-- With every listing here the order they came in does not matter: thrown away, the row would stay on Check.
+		if C_AuctionHouse.HasFullItemSearchResults(itemKey) then
+			table.sort(listings, function(left, right)
+				if left.price ~= right.price then return left.price < right.price end
+				return left.place < right.place
+			end)
 		end
 	end
 	-- Another search (Blizzard's list sorted by highest buyout) answers in its own order: only a line cheapest first is
@@ -2035,6 +2046,7 @@ local function readListings(itemID, itemKey)
 	for index = 2, #listings do
 		if listings[index].price < listings[index - 1].price then return end
 	end
+	for index = #listings, maxListings + 1, -1 do listings[index] = nil end
 	-- A click asked for it: drawn now, without the 2 s price wait.
 	if checkingAt[itemID] then
 		checkingAt[itemID] = nil
