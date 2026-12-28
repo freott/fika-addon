@@ -1,65 +1,33 @@
--- Ready craft cooldowns on any character: a toast at login and when one ends (with a button to use your own), one chat
--- line per end, and the count on the minimap button and Cooldowns tab. Also "Refill 3" while resting. Nothing shows or hides in combat.
+-- The cooldown pop-up: which crafts are ready on any character, at login and when one ends, and the round's next step where you
+-- stand (CooldownRound.lua), with one gold button. Also one chat line per end, the count on the minimap button and Cooldowns
+-- tab, and "Refill 3" while resting. Nothing shows or hides in combat.
 
 local _, Planner = ...
 local Style = Planner.Style
 local toast
-local toastHeadHeight, craftIconSize, classBadgeSize, stepIconSize = 56, 36, 20, 24
--- Where the row's texts start: right of the craft icon and its class badge.
-local textLeft = 12 + craftIconSize + 16
--- Notices: the header, then a card from this offset.
+-- Notices: the header, then a card from this offset; the cooldown pop-up has its button between them.
 local cardTop = 48
+local buttonHeight = 38
+local rowHeight, rowInset, rowPadding, wellButtonHeight = 50, 8, 8, 28
+local classIconSize, craftIconSize, stackIconSize, stackGap = 26, 31, 28, 14
 local isLoggedIn = false
 -- Asked for in combat (the login, the ready button): shown at the first check after it.
 local isToastAsked = false
 -- The logged-in character's own ready cooldowns, for the ready buttons.
 local ownReadyCooldowns = {}
--- A place the pop-up can help at opened while it was closed: it comes back once this visit when your own row has a
--- button to use there. Planner.RequestRefresh reads it.
+-- A place the pop-up can help at opened while it was closed: it comes back once this visit when there is a click to do
+-- there. Planner.RequestRefresh reads it.
 Planner.isReadyReturnDue = false
+-- The pop-up came by itself for a place, not for a ready craft.
+local isOpenForPlace = false
 -- The cooldown end the one waiting timer is for, so a check never starts a second timer for the same end.
 local timerEndTime
 
--- The first mail attachment of one of these items that the click can take (not cash on delivery): { mailIndex,
--- attachmentIndex, itemID, count }. The mailbox must be open.
-local function mailAttachment(itemIDs)
-	if not Planner.isMailboxOpen then return nil end
-	for mailIndex = 1, (GetInboxNumItems()) do
-		local _, _, _, _, _, codAmount, _, itemCount = GetInboxHeaderInfo(mailIndex)
-		if (codAmount or 0) == 0 and itemCount and itemCount > 0 then
-			for attachmentIndex = 1, ATTACHMENTS_MAX_RECEIVE do
-				local _, itemID, _, count = GetInboxItem(mailIndex, attachmentIndex)
-				if itemID and itemIDs[itemID] then return { mailIndex = mailIndex, attachmentIndex = attachmentIndex, itemID = itemID, count = count or 1 } end
-			end
-		end
-	end
-end
-
--- The first bank stack of one of these items: { bagID, slot, itemID, count }. The bank must be open: a bank slot used
--- away from it does nothing, a bag slot would use the item. The bank bags are the ones Planner.CollectBank reads.
-local function bankStack(itemIDs)
-	if not Planner.isBankOpen then return nil end
-	local bagIDs = { -1 }
-	for bagID = NUM_BAG_SLOTS + 2, NUM_BAG_SLOTS + 2 + (NUM_BANKBAGSLOTS or 7) do bagIDs[#bagIDs + 1] = bagID end
-	for _, bagID in ipairs(bagIDs) do
-		for slot = 1, C_Container.GetContainerNumSlots(bagID) do
-			local info = C_Container.GetContainerItemInfo(bagID, slot)
-			if info and itemIDs[info.itemID] then return { bagID = bagID, slot = slot, itemID = info.itemID, count = info.stackCount } end
-		end
-	end
-end
-
--- The click takes the stack the row named, if it is still there.
-local function takeFromMail(attachment)
-	if not Planner.isMailboxOpen then return end
-	local _, itemID = GetInboxItem(attachment.mailIndex, attachment.attachmentIndex)
-	if itemID == attachment.itemID then TakeInboxItem(attachment.mailIndex, attachment.attachmentIndex) end
-end
-
-local function takeFromBank(stack)
-	if InCombatLockdown() or not Planner.isBankOpen then return end
-	local info = C_Container.GetContainerItemInfo(stack.bagID, stack.slot)
-	if info and info.itemID == stack.itemID then C_Container.UseContainerItem(stack.bagID, stack.slot) end
+-- A drag on a part of the pop-up that takes the mouse moves the pop-up.
+local function passDrag(part)
+	part:RegisterForDrag("LeftButton")
+	part:SetScript("OnDragStart", function() toast:GetScript("OnDragStart")(toast) end)
+	part:SetScript("OnDragStop", function() toast:GetScript("OnDragStop")(toast) end)
 end
 
 -- An item or spell icon with its game tooltip; right-click searches it at AH.
@@ -73,99 +41,157 @@ local function createGameIcon(parent, size)
 	end)
 	icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	Planner.SearchItemOnRightClick(icon)
-	-- The icon only shows a tooltip: a drag on it moves the notice.
-	icon:RegisterForDrag("LeftButton")
-	icon:SetScript("OnDragStart", function() toast:GetScript("OnDragStart")(toast) end)
-	icon:SetScript("OnDragStop", function() toast:GetScript("OnDragStop")(toast) end)
+	passDrag(icon)
 	return icon
 end
 
-local function createToastRow()
-	local row = CreateFrame("Frame", nil, toast.card)
-	row:SetHeight(toastHeadHeight)
-	row.line = Style.Hairline(row, 0.14)
+-- An item with its count on the corner.
+local function createStack(row)
+	local stack = createGameIcon(row, stackIconSize)
+	stack.badge = CreateFrame("Frame", nil, stack)
+	stack.badge:SetHeight(18)
+	stack.badge:SetPoint("BOTTOMRIGHT", 6, -6)
+	stack.badge:SetFrameLevel(stack:GetFrameLevel() + 2)
+	Style.RoundedFill(stack.badge, Style.radius.box):SetColor("panel3", 1)
+	stack.count = Style.Text(stack.badge, Style.size.caption, "text", true)
+	stack.count:SetPoint("CENTER")
+	function stack:Fill(item)
+		self.itemID = item.itemID
+		self:SetIcon(C_Item.GetItemIconByID(item.itemID))
+		self.count:SetText(item.count)
+		self.badge:SetWidth(math.max(18, math.ceil(self.count:GetStringWidth()) + 8))
+	end
+	return stack
+end
+
+-- The line above a row and the gold frame of the next one.
+local function addRowFrame(row)
+	row.line = Style.Hairline(row, 0.12)
 	row.line:SetPoint("TOPLEFT")
 	row.line:SetPoint("TOPRIGHT")
-	-- The head holds the craft and who it is for; the reagent step goes under it.
-	row.head = CreateFrame("Frame", nil, row)
-	row.head:SetPoint("TOPLEFT")
-	row.head:SetPoint("TOPRIGHT")
-	row.head:SetHeight(toastHeadHeight)
-	-- The craft leads the row with the character's class icon on its corner, so the step under it reads as its reagent.
-	row.craftIcon = createGameIcon(row, craftIconSize)
-	row.craftIcon:SetPoint("LEFT", row.head, "LEFT", 12, 0)
-	row.badge = CreateFrame("Frame", nil, row.craftIcon)
-	row.badge:SetSize(classBadgeSize, classBadgeSize)
-	row.badge:SetPoint("BOTTOMRIGHT", 8, -6)
-	row.badge:SetFrameLevel(row.craftIcon:GetFrameLevel() + 2)
-	row.classRing = Planner.CreateClassIcon(row.badge, classBadgeSize)
-	row.classRing:SetPoint("CENTER")
-	row.craftName = Style.Wrap(Style.Text(row, Style.size.body))
-	row.craftName:SetJustifyH("LEFT")
-	row.name = Style.Wrap(Style.Text(row, Style.size.body, "textDim"))
-	row.name:SetJustifyH("LEFT")
-	row.name:SetPoint("TOPLEFT", row.craftName, "BOTTOMLEFT", 0, -2)
-	-- What the craft still needs: its reagent's icon, then amber where to go, or white what the button beside it gets.
-	row.stepIcon = createGameIcon(row, stepIconSize)
-	row.stepText = Style.Wrap(Style.Text(row, Style.size.body, "amber"))
-	row.stepText:SetJustifyH("LEFT")
-	row.youChip = Style.Chip(row, "gold")
-	row.youChip:Set("gold", "You")
-	row.youChip:SetPoint("RIGHT", row.head, "RIGHT", -12, 0)
-	-- Your own ready craft: the step it needs here (Buy at AH, Take at the mailbox or bank) on the step line, else
-	-- Craft in its profession window or Open <profession> on the head.
-	row.useButton = Style.Button(row, "", "primary", function()
-		local action = row.action
-		if InCombatLockdown() or not action then return end
-		if action.mode == "buy" then
-			Planner.StartPurchase(action.purchase)
-		elseif action.mode == "mail" then
-			takeFromMail(action.attachment)
-		elseif action.mode == "bank" then
-			takeFromBank(action.stack)
-		elseif action.skillLine then
-			if Planner.OpenProfessionSkillLine() == action.skillLine then
-				C_TradeSkillUI.CraftRecipe(action.spellID, 1)
-			else
-				Planner.PickGoldCraft(action.professionName, action.spellID)
-				C_TradeSkillUI.OpenTradeSkill(action.skillLine)
-			end
+	row.frame = Style.RoundedBorder(row, Style.radius.control, "gold", 0)
+end
+
+local rowWidth = Style.noticeWidth - 32 - 2 * rowInset
+
+-- Puts icons at the right of a row's name, or in lines under it when they do not fit beside it. Returns the row's height.
+local function placeIcons(row, icons, iconSize, nameLeft, nameWidth)
+	-- The last icon's badge reaches past it.
+	local right = rowPadding + 6
+	local width = #icons * (iconSize + stackGap) - stackGap
+	local room = rowWidth - nameLeft - right
+	if nameWidth + 12 + width <= room then
+		for index, icon in ipairs(icons) do
+			icon:ClearAllPoints()
+			icon:SetPoint("RIGHT", row, "TOPRIGHT", -(right + (#icons - index) * (iconSize + stackGap)), -rowHeight / 2)
 		end
+		return rowHeight
+	end
+	local perLine = math.floor((room + stackGap) / (iconSize + stackGap))
+	for index, icon in ipairs(icons) do
+		local line, place = math.floor((index - 1) / perLine), (index - 1) % perLine
+		icon:ClearAllPoints()
+		icon:SetPoint("TOPLEFT", nameLeft + place * (iconSize + stackGap), -(rowHeight - 6 + line * (iconSize + 10)))
+	end
+	return rowHeight - 6 + math.ceil(#icons / perLine) * (iconSize + 10) + 6
+end
+
+-- A character: its class icon (an envelope for a sender that is none of yours), its name, and a letter's items or its
+-- ready crafts.
+local function createCharacterRow()
+	local row = CreateFrame("Frame", nil, toast.card)
+	addRowFrame(row)
+	row.classRing = Planner.CreateClassIcon(row, classIconSize)
+	row.classRing:SetPoint("LEFT", row, "TOPLEFT", rowPadding, -rowHeight / 2)
+	row.envelope = Style.Glyph(row, "mail", 16, "textDim")
+	row.envelope:SetPoint("CENTER", row, "TOPLEFT", rowPadding + classIconSize / 2, -rowHeight / 2)
+	row.name = Style.Text(row, Style.size.body, "text", true)
+	row.name:SetPoint("LEFT", row, "TOPLEFT", rowPadding + classIconSize + 10, -rowHeight / 2)
+	row.stacks = Planner.Chart.NewPool(function() return createStack(row) end)
+	-- A click on another character's ready craft opens Cooldowns.
+	row.crafts = Planner.Chart.NewPool(function()
+		local craft = Planner.CreateReadyCraft(row, function() Planner.ShowCooldowns() end)
+		passDrag(craft)
+		return craft
 	end)
-	Style.SetTooltip(row.useButton, function(self) return self.tooltip end)
+	function row:Fill(name, classFile, items, entries)
+		self.classRing:SetShown(classFile ~= nil)
+		self.classRing:SetClass(classFile)
+		self.envelope:SetShown(classFile == nil)
+		self.name:SetText(name)
+		if classFile then Planner.SetNameColor(self.name, classFile) else Style.SetTextColor(self.name, "text") end
+		local icons, iconSize = {}, stackIconSize
+		for _, item in ipairs(items or {}) do
+			local stack = self.stacks:Take()
+			stack:Fill(item)
+			icons[#icons + 1] = stack
+		end
+		self.stacks:Finish()
+		for _, entry in ipairs(entries or {}) do
+			local craft = self.crafts:Take()
+			craft:Fill(entry, stackIconSize)
+			icons[#icons + 1], iconSize = craft, craft:GetWidth()
+		end
+		self.crafts:Finish()
+		return placeIcons(self, icons, iconSize, rowPadding + classIconSize + 10, math.ceil(self.name:GetStringWidth()))
+	end
 	return row
 end
 
--- Casting a spell or using an item is protected: a secure button over Cast and Use, like the craft notice's. Made the
--- first time the row needs it.
-local function createSecureButton(row)
-	row.secure = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
-	row.secure:RegisterForClicks("AnyUp", "AnyDown")
-	row.secure:Hide()
-	Planner.secureButtons[row.secure] = row.useButton
+-- Your own ready craft: its icon, name and reagents; under them where to get what is missing, or the closest moonwell. A click
+-- makes it the next one.
+local function createCraftRow()
+	local row = CreateFrame("Button", nil, toast.card)
+	addRowFrame(row)
+	Style.AddHighlight(row, 0.04)
+	passDrag(row)
+	row.ring = CreateFrame("Frame", nil, row)
+	row.ring:SetSize(craftIconSize + 4, craftIconSize + 4)
+	row.ring:SetPoint("LEFT", row, "TOPLEFT", rowPadding - 2, -rowHeight / 2)
+	row.ring.fill = Style.RoundedFill(row.ring, Style.radius.box)
+	row.craftIcon = createGameIcon(row.ring, craftIconSize)
+	row.craftIcon:SetPoint("CENTER")
+	row.craftName = Style.Text(row, Style.size.body)
+	row.craftName:SetPoint("LEFT", row, "TOPLEFT", rowPadding + craftIconSize + 12, -rowHeight / 2)
+	row.stacks = Planner.Chart.NewPool(function() return createStack(row) end)
+	row.stepText = Style.Wrap(Style.Text(row, Style.size.body, "amber"))
+	row.stepText:SetJustifyH("LEFT")
+	row.wellButton = Style.PinButton(row, function(self) Planner.PinPlace(self.well) end)
+	Style.SetTooltip(row.wellButton, function(self) return self.well.zone .. " " .. self.well.x .. ", " .. self.well.y, "Stand in the water" end)
+	row:SetScript("OnClick", function(self)
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		toast.pickedKey = self.trackedKey
+		Planner.CheckReadyCooldowns()
+	end)
+	return row
+end
+
+-- Casting a spell or using an item is protected: a secure button over the pop-up's button, like the craft notice's. Made the
+-- first time it is needed.
+local function createSecureButton(button)
+	button.secure = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+	button.secure:RegisterForClicks("AnyUp", "AnyDown")
+	button.secure:Hide()
+	Planner.secureButtons[button.secure] = button
 	for _, scriptName in ipairs({ "OnEnter", "OnLeave", "OnMouseDown", "OnMouseUp" }) do
-		row.secure:SetScript(scriptName, function() row.useButton:GetScript(scriptName)(row.useButton) end)
+		button.secure:SetScript(scriptName, function() button:GetScript(scriptName)(button) end)
 	end
 end
 
--- Puts the row's secure button over its button for a spell or item, else clears and hides it. Craft gets the button
--- that leaves a druid form.
-local function setSecureAction(row, action)
-	Planner.SetLeaveForm(row.useButton, action ~= nil and action.isCraft == true)
+-- Puts the secure button over the button for a spell or item, else clears and hides it. Craft gets the button that leaves a
+-- druid form.
+local function setSecureAction(button, action)
+	Planner.SetLeaveForm(button, action ~= nil and action.isCraft == true)
 	local isSecure = action and (action.spell or action.item) and true or false
-	if not (isSecure or row.secure) then return end
-	if not row.secure then createSecureButton(row) end
-	row.secure:SetAttribute("type", isSecure and (action.spell and "spell" or "item") or nil)
-	row.secure:SetAttribute("spell", isSecure and action.spell or nil)
-	row.secure:SetAttribute("item", isSecure and action.item or nil)
-	row.secure:SetParent(isSecure and row.useButton or UIParent)
-	row.secure:ClearAllPoints()
-	if isSecure then row.secure:SetAllPoints() end
-	row.secure:SetShown(isSecure)
-end
-
-local function countedName(step, count)
-	return count .. " " .. step.name
+	if not (isSecure or button.secure) then return end
+	if not button.secure then createSecureButton(button) end
+	button.secure:SetAttribute("type", isSecure and (action.spell and "spell" or "item") or nil)
+	button.secure:SetAttribute("spell", isSecure and action.spell or nil)
+	button.secure:SetAttribute("item", isSecure and action.item or nil)
+	button.secure:SetParent(isSecure and button or UIParent)
+	button.secure:ClearAllPoints()
+	if isSecure then button.secure:SetAllPoints() end
+	button.secure:SetShown(isSecure)
 end
 
 -- "Buy 1 Thorium Bar and 1 Arcane Crystal at AH"; "Buy 4 items at AH" past 3.
@@ -175,24 +201,18 @@ local function stepsText(verb, steps, countOf, placeText)
 	return verb .. " " .. Planner.AllItemsText(entries) .. " " .. placeText
 end
 
--- The reagents' step, like a profession's footer: what can be done where you stand first (take from the open mailbox
--- or bank, buy at the open AH, one item a click), else where to go, in amber: buy at AH, then the mail, then the bank, then your AH character.
--- Nil when the bags hold every reagent.
+-- What a ready craft still misses: Buy at the open AH, one item a click; else where to go, in amber: buy at AH, then the mail,
+-- then the bank, then your AH character. Nil when the bags hold every reagent. The open mailbox and bank are the round's step.
 local function reagentAction(guide)
 	local shortSteps = {}
 	for _, step in ipairs(guide.steps) do
 		if step.kind == "item" and not step.isDone then
 			-- A bind-on-pickup tool cannot be bought or taken: nothing to click.
-			if step.isBoundTool and step.where == "none" then return { line = "No " .. step.name, stepItemID = step.itemID } end
+			if step.isBoundTool and step.where == "none" then return { line = "No " .. step.name } end
 			shortSteps[#shortSteps + 1] = step
 		end
 	end
 	if #shortSteps == 0 then return nil end
-	local function itemIDsOf(steps)
-		local itemIDs = {}
-		for _, step in ipairs(steps) do itemIDs[step.itemID] = true end
-		return itemIDs
-	end
 	local inMail, inBank, toBuy, toSend = {}, {}, {}, {}
 	for _, step in ipairs(shortSteps) do
 		if step.inMail > 0 then inMail[#inMail + 1] = step end
@@ -200,51 +220,77 @@ local function reagentAction(guide)
 		if step.buyCount then toBuy[#toBuy + 1] = step end
 		if step.where == "toSend" then toSend[#toSend + 1] = step end
 	end
-	local namesByItemID = {}
-	for _, step in ipairs(shortSteps) do namesByItemID[step.itemID] = step end
-	local attachment = mailAttachment(itemIDsOf(shortSteps))
-	if attachment then
-		return { mode = "mail", label = "Take", attachment = attachment, stepItemID = attachment.itemID, line = countedName(namesByItemID[attachment.itemID], attachment.count), isHere = true }
-	end
-	local stack = bankStack(itemIDsOf(shortSteps))
-	if stack then
-		return { mode = "bank", label = "Take", stack = stack, stepItemID = stack.itemID, line = countedName(namesByItemID[stack.itemID], stack.count), isHere = true }
-	end
-	if Planner.isAuctionHouseOpen and #toBuy > 0 then
+	if #toBuy > 0 then
+		local line = stepsText("Buy", toBuy, function(step) return step.buyCount end, "at AH")
+		if not Planner.isAuctionHouseOpen then return { line = line } end
+		for _, step in ipairs(toBuy) do
+			-- One reagent AH has not enough of: the others alone make no craft.
+			local listed = Planner.ListedCount(step.itemID)
+			if listed and listed < step.buyCount then return { line = "AH has too few: " .. step.name } end
+		end
 		local step = toBuy[1]
-		return { mode = "buy", label = "Buy", price = step.price, stepItemID = step.itemID, line = countedName(step, step.buyCount), isHere = true,
-			blocker = Planner.BuyBlocker(),
+		return { label = "Buy " .. step.buyCount .. " " .. step.name, price = step.price, line = line, isHere = true, blocker = Planner.BuyBlocker(),
 			purchase = { itemID = step.itemID, name = step.name, count = step.buyCount, shownTotal = step.price, bagsVersion = Planner.bagsVersion } }
 	end
-	-- Away: where to go, with the reagent's icon when the line names one.
-	local function awayAction(verb, steps, countOf, placeText)
-		return { line = stepsText(verb, steps, countOf, placeText), stepItemID = #steps == 1 and steps[1].itemID or nil }
-	end
-	if #toBuy > 0 then return awayAction("Buy", toBuy, function(step) return step.buyCount end, "at AH") end
 	local function missing(step) return step.need - step.inBags end
-	if #inMail > 0 then return awayAction("Get", inMail, missing, "from the mail") end
-	if #inBank > 0 then return awayAction("Take", inBank, missing, "from the bank") end
-	return awayAction("Get", toSend, missing, "from " .. Planner.AuctionCharacterName())
+	if #inMail > 0 then return { line = stepsText("Get", inMail, function(step) return math.min(missing(step), step.inMail) end, "from the mail") } end
+	if #inBank > 0 then return { line = stepsText("Take", inBank, function(step) return math.min(missing(step), step.inBank) end, "from the bank") } end
+	return { line = stepsText("Get", toSend, missing, "from " .. Planner.AuctionCharacterName()) }
+end
+
+-- The guide of your own ready craft, or nil for a spell without reagents.
+local function ownGuide(cooldown)
+	local tracked = cooldown.tracked
+	return (tracked.profession or tracked.itemID) and Planner.CooldownGuide(cooldown.character, tracked, nil, time()) or nil
 end
 
 -- What your own ready row does: cast the spell, use the item, or for a profession craft the known one to make
--- (Planner.CooldownGuide): its reagents' step, then Craft in its profession window or Open <profession>. line: the
--- step's text under the name. Nil when there is nothing to show (no known recipe).
-local function readyAction(cooldown)
+-- (Planner.CooldownGuide): what it misses, then Craft in its profession window or Open <profession>. label: the button's,
+-- none when there is nothing to click here. Nil when there is nothing to show (no known recipe).
+local function readyAction(cooldown, guide)
 	local tracked = cooldown.tracked
-	if tracked.itemID then return { label = "Use", item = "item:" .. tracked.itemID } end
-	if not tracked.profession then return { label = "Cast", spell = tracked.spellIDs[1] } end
-	local guide = Planner.CooldownGuide(cooldown.character, tracked, nil, time())
+	if not guide then return { label = "Cast", spell = tracked.spellIDs[1], isHere = true } end
+	if tracked.itemID then return reagentAction(guide) or { label = "Use", item = "item:" .. tracked.itemID, isHere = true } end
 	local skillLine = Planner.ProfessionSkillLine(tracked.profession)
 	if not (guide.craftSpellID and skillLine and C_TradeSkillUI.OpenTradeSkill) then return nil end
 	local action = reagentAction(guide)
 	if not action then
 		local isOpen = Planner.OpenProfessionSkillLine() == skillLine
 		action = { label = isOpen and "Craft" or ("Open " .. tracked.profession), spellID = guide.craftSpellID, skillLine = skillLine,
-			professionName = tracked.profession, isCraft = isOpen }
+			professionName = tracked.profession, isCraft = isOpen, needsMoonwell = tracked.needsMoonwell }
 	end
 	action.itemID, action.craftName = guide.craftItemID, guide.craftName
 	return action
+end
+
+-- Your own ready crafts: { cooldown, guide, action } each.
+local function ownCrafts(ownCooldowns)
+	local crafts = {}
+	for index, cooldown in ipairs(ownCooldowns) do
+		local guide = ownGuide(cooldown)
+		crafts[index] = { cooldown = cooldown, guide = guide, action = readyAction(cooldown, guide) }
+	end
+	return crafts
+end
+
+local function guidesOf(crafts)
+	local guides = {}
+	for _, craft in ipairs(crafts) do guides[#guides + 1] = craft.guide end
+	return guides
+end
+
+-- The craft the button is for: the one you clicked, else one with its profession window open, else one that can be used or
+-- bought for here, else one to open its window for, a moonwell's last.
+local function nextCraft(crafts)
+	local best, bestRank
+	for _, craft in ipairs(crafts) do
+		local action = craft.action
+		if action and action.label then
+			local rank = craft.cooldown.tracked.key == toast.pickedKey and 0 or action.isCraft and 1 or action.isHere and 2 or action.needsMoonwell and 4 or 3
+			if not best or rank < bestRank then best, bestRank = craft, rank end
+		end
+	end
+	return best
 end
 
 local function createToast()
@@ -258,135 +304,257 @@ local function createToast()
 		Planner.RefreshReadyButtons()
 	end)
 	toast:SetScript("OnHide", function()
-		Planner.isReadyToastShown = false
+		Planner.isReadyToastShown, toast.pickedKey = false, nil
 		Planner.RefreshReadyButtons()
 	end)
 	Planner.AddNotice(toast)
 	Style.Notice(toast)
 	toast.card = Style.Card(toast)
-	toast.card:SetPoint("TOPLEFT", 16, -cardTop)
-	toast.card:SetPoint("TOPRIGHT", -16, -cardTop)
+	toast.card:SetPoint("TOPLEFT", 16, -(cardTop + buttonHeight + 12))
+	toast.card:SetPoint("TOPRIGHT", -16, -(cardTop + buttonHeight + 12))
 	toast.appIcon = Style.AppIconButton(toast, 16)
 	toast.appIcon:SetPoint("TOPLEFT", 10, -10)
 	toast.title = Style.Text(toast, Style.size.body, "title", true)
 	toast.title:SetPoint("LEFT", toast.appIcon.icon, "RIGHT", 8, 0)
 	local closeButton = Style.GlyphButton(toast, "close", function() toast:Hide() end)
 	closeButton:SetPoint("TOPRIGHT", -8, -8)
-	toast.openButton = Style.Button(toast, "Open Cooldowns", "primary", function()
-		-- Your own ready craft still needs its row.
-		if #ownReadyCooldowns == 0 then toast:Hide() end
-		Planner.ShowCooldowns()
+	-- The one button: the next click of the round, always in this spot.
+	toast.button = Style.Button(toast, "Open Cooldowns", "primary", function(self)
+		if InCombatLockdown() then return end
+		if self.request then
+			Planner.StartPurchase(self.request)
+		elseif self.step then
+			Planner.DoCooldownRoundStep(self.step, self.guides)
+		elseif self.action then
+			local action = self.action
+			if not action.skillLine then return end
+			if Planner.OpenProfessionSkillLine() == action.skillLine then
+				C_TradeSkillUI.CraftRecipe(action.spellID, 1)
+			else
+				Planner.PickGoldCraft(action.professionName, action.spellID)
+				C_TradeSkillUI.OpenTradeSkill(action.skillLine)
+			end
+		else
+			-- Your own ready craft still needs its row.
+			if #ownReadyCooldowns == 0 then toast:Hide() end
+			Planner.ShowCooldowns()
+		end
+	end, nil, buttonHeight)
+	toast.button:SetPoint("TOPLEFT", 16, -cardTop)
+	toast.button:SetPoint("TOPRIGHT", -16, -cardTop)
+	Style.SetTooltip(toast.button, function(self) return self.blocker, self.blockerText end)
+	Planner.HoldWhileHovered(toast.button)
+	toast.craftRows = Planner.Chart.NewPool(createCraftRow)
+	toast.characterRows = Planner.Chart.NewPool(createCharacterRow)
+	toast.itemRows = Planner.Chart.NewPool(function()
+		local row = CreateFrame("Frame", nil, toast.card)
+		passDrag(row)
+		return row
 	end)
-	toast.openButton:SetPoint("BOTTOMLEFT", 16, 16)
-	toast.rows = {}
+	toast.readyCaption = Style.Caption(toast.card, "Ready on other characters")
+	toast.readyLine = Style.Hairline(toast.card, 0.12)
+	toast.totalLabel = Style.Text(toast.card, Style.size.body)
+	toast.totalLabel:SetText("Total")
+	toast.total = Style.Text(toast.card, Style.size.body, "text", true)
+	toast.totalLine = Style.Hairline(toast.card, 0.12)
 end
 
--- The toast lists what is ready: the craft with the character's class icon on its corner, its name and whose it is;
--- on your own rows the button that uses it ("You" when there is none), and under the head the
--- reagent step with its icon and, where you stand, the button that gets it.
-local function showToast(readyCooldowns)
-	if not toast then createToast() end
-	local hasAction = false
-	local cardWidth = Style.noticeWidth - 32
-	local cardHeight = 0
-	for index, cooldown in ipairs(readyCooldowns) do
-		local row = toast.rows[index] or createToastRow()
-		toast.rows[index] = row
-		row:ClearAllPoints()
-		row:SetPoint("TOPLEFT", 0, -cardHeight)
-		row:SetPoint("TOPRIGHT", 0, -cardHeight)
-		row.line:SetShown(index > 1)
+-- The other characters with something ready, for the READY part: { name, classFile, entries }. Worked out again only when a
+-- cooldown, a price or what your AH character has for them (a new saved table then) changed, not for every bag change.
+local readyCache = {}
+local function readyCharacters(readyCooldowns)
+	local parts = { Planner.priceVersion, Planner.priceSearchCount, Planner.planVersion, Planner.itemDataVersion, Planner.AuctionCharacterGUID() }
+	for _, cooldown in ipairs(readyCooldowns) do parts[#parts + 1] = cooldown.character.guid .. cooldown.tracked.key .. (cooldown.endTime or "") end
+	local key = table.concat(parts, ":")
+	if readyCache.key == key and readyCache.saved == FikaPlannerDB.cooldownSupply then return readyCache.characters end
+	local characters, seen, clockNow = {}, {}, time()
+	local supply = Planner.CooldownSupply(clockNow)
+	for _, cooldown in ipairs(readyCooldowns) do
 		local character = cooldown.character
-		local classFile = character.isYou and select(2, UnitClass("player")) or character.record.class
-		row.classRing:SetClass(classFile)
-		row.name:SetText(character.isYou and Planner.PlayerFullName() or Planner.CharacterName(character.record))
-		local action = character.isYou and readyAction(cooldown) or nil
-		local hasButton = action ~= nil and action.label ~= nil
-		row.action = hasButton and action or nil
-		local tracked = cooldown.tracked
-		row.craftIcon.itemID = action and action.itemID or tracked.iconItemID
-		row.craftIcon.spellID = not row.craftIcon.itemID and tracked.spellIDs and tracked.spellIDs[1] or nil
-		if action and action.itemID then
-			local _, _, quality = C_Item.GetItemInfo(row.craftIcon.itemID)
-			row.craftIcon:SetIcon(C_Item.GetItemIconByID(row.craftIcon.itemID), quality)
-		else
-			row.craftIcon:SetIcon(Planner.CooldownIcon(tracked))
-		end
-		-- Your craft by the item it makes ("Arcanite Bar"), until it loads by the craft ("Transmute: Arcanite"); the
-		-- others' by the cooldown. The load's "items" reason redraws the toast.
-		local craftItemName = action and action.itemID and C_Item.GetItemInfo(action.itemID)
-		if action and action.itemID and not craftItemName then Planner.RequestItemData(action.itemID) end
-		row.craftName:SetText(craftItemName or action and action.craftName or tracked.name)
-		-- A button that gets a reagent sits on the step line, one that crafts, casts or uses on the head.
-		local isStepButton = hasButton and action.isHere == true
-		row.youChip:SetShown(character.isYou == true and not hasButton)
-		row.useButton:SetShown(hasButton)
-		row.useButton:ClearAllPoints()
-		if hasButton then
-			row.useButton:SetLabel(action.label, action.price and Style.GoldText(action.price, "plain"))
-			row.useButton:SetEnabled(action.blocker == nil)
-			row.useButton.tooltip = action.blocker
-			hasAction = true
-		end
-		local headRight = 12
-		if hasButton and not isStepButton then
-			row.useButton:SetPoint("RIGHT", row.head, "RIGHT", -12, 0)
-			headRight = 12 + row.useButton:GetWidth() + 12
-		elseif row.youChip:IsShown() then
-			headRight = 12 + row.youChip:GetWidth() + 12
-		end
-		row.craftName:SetWidth(cardWidth - textLeft - headRight)
-		row.name:SetWidth(cardWidth - textLeft - headRight)
-		local namesHeight = math.ceil(row.craftName:GetStringHeight()) + 2 + math.ceil(row.name:GetStringHeight())
-		local headHeight = math.max(toastHeadHeight, namesHeight + 16)
-		row.head:SetHeight(headHeight)
-		row.craftName:ClearAllPoints()
-		row.craftName:SetPoint("TOPLEFT", row.head, "TOPLEFT", textLeft, -math.floor((headHeight - namesHeight) / 2))
-		local line = action and action.line
-		local hasStepIcon = line ~= nil and action.stepItemID ~= nil
-		row.stepText:SetShown(line ~= nil)
-		row.stepIcon:SetShown(hasStepIcon)
-		local stepHeight = 0
-		if line then
-			if hasStepIcon then
-				row.stepIcon.itemID = action.stepItemID
-				local stepItemName, _, quality = C_Item.GetItemInfo(action.stepItemID)
-				if not stepItemName then Planner.RequestItemData(action.stepItemID) end
-				row.stepIcon:SetIcon(C_Item.GetItemIconByID(action.stepItemID), quality)
+		if not character.isYou and not seen[character.guid] then
+			seen[character.guid] = true
+			local name, entries = Planner.CharacterName(character.record), {}
+			for _, place in ipairs(Planner.CooldownPlaces(character, clockNow)) do
+				if place.cooldown and place.isReady then
+					local entry = { guid = character.guid, name = name, classFile = character.record.class, place = place }
+					Planner.AddEntrySupply(entry, supply, clockNow)
+					entries[#entries + 1] = entry
+				end
 			end
-			local stepLeft = textLeft + (hasStepIcon and stepIconSize + 8 or 0)
-			row.stepText:SetWidth(cardWidth - stepLeft - 12 - (isStepButton and row.useButton:GetWidth() + 12 or 0))
-			row.stepText:SetText(line)
-			Style.SetTextColor(row.stepText, action.isHere and "text" or "amber")
-			stepHeight = math.max(isStepButton and 32 or stepIconSize, math.ceil(row.stepText:GetStringHeight()))
-			local stepCenterY = -(headHeight + math.floor(stepHeight / 2))
-			row.stepText:ClearAllPoints()
-			row.stepText:SetPoint("LEFT", row, "TOPLEFT", stepLeft, stepCenterY)
-			row.stepIcon:ClearAllPoints()
-			row.stepIcon:SetPoint("LEFT", row, "TOPLEFT", textLeft, stepCenterY)
-			if isStepButton then row.useButton:SetPoint("RIGHT", row, "TOPRIGHT", -12, stepCenterY) end
+			if name ~= "" and entries[1] then characters[#characters + 1] = { name = name, classFile = character.record.class, entries = entries } end
 		end
-		row.height = headHeight + (line and stepHeight + 12 or 0)
-		row:SetHeight(row.height)
-		setSecureAction(row, row.action)
-		row:Show()
-		cardHeight = cardHeight + row.height
 	end
-	for index = #readyCooldowns + 1, #toast.rows do
-		toast.rows[index]:Hide()
-		setSecureAction(toast.rows[index], nil)
+	readyCache = { key = key, saved = FikaPlannerDB.cooldownSupply, characters = characters }
+	return characters
+end
+
+local function fillCraftRow(row, craft)
+	local tracked, action, guide = craft.cooldown.tracked, craft.action, craft.guide
+	row.trackedKey = tracked.key
+	row.craftIcon.itemID = action and action.itemID or tracked.iconItemID
+	row.craftIcon.spellID = not row.craftIcon.itemID and tracked.spellIDs and tracked.spellIDs[1] or nil
+	if action and action.itemID then
+		local _, _, quality = C_Item.GetItemInfo(action.itemID)
+		row.craftIcon:SetIcon(C_Item.GetItemIconByID(action.itemID), quality)
+	else
+		row.craftIcon:SetIcon(Planner.CooldownIcon(tracked))
 	end
-	toast.title:SetText(#readyCooldowns == 1 and "Cooldown ready" or (#readyCooldowns .. " cooldowns ready"))
-	-- One primary per view: the row's button when there is one.
-	toast.openButton:SetKind(hasAction and "secondary" or "primary")
-	local firstRow = toast.rows[1]
-	if #readyCooldowns == 0 or not Style.HasText(firstRow.name) then
+	-- Your craft by the item it makes ("Arcanite Bar"), until it loads by the craft ("Transmute: Arcanite"). The load's
+	-- "items" reason redraws the pop-up.
+	local craftItemName = action and action.itemID and C_Item.GetItemInfo(action.itemID)
+	if action and action.itemID and not craftItemName then Planner.RequestItemData(action.itemID) end
+	row.craftName:SetText(craftItemName or action and action.craftName or tracked.name)
+	local isMissing = not action or action.line ~= nil
+	row.ring.fill:SetColor(isMissing and "amber" or "green", 1)
+	local icons = {}
+	for _, step in ipairs(guide and guide.steps or {}) do
+		if step.kind == "item" and step.itemID ~= tracked.toolItemID and step.itemID ~= tracked.itemID then
+			local stack = row.stacks:Take()
+			stack:Fill({ itemID = step.itemID, count = step.need })
+			icons[#icons + 1] = stack
+		end
+	end
+	row.stacks:Finish()
+	local nameLeft = rowPadding + craftIconSize + 12
+	local height = placeIcons(row, icons, stackIconSize, nameLeft, math.ceil(row.craftName:GetStringWidth()))
+	local line = action and action.line or not action and "Recipe not known" or nil
+	row.stepText:SetShown(line ~= nil)
+	if line then
+		row.stepText:ClearAllPoints()
+		row.stepText:SetPoint("TOPLEFT", nameLeft, -(height - 10))
+		row.stepText:SetWidth(rowWidth - nameLeft - rowPadding)
+		row.stepText:SetText(line)
+		height = height - 10 + math.ceil(row.stepText:GetStringHeight()) + 10
+	end
+	local well
+	for _, step in ipairs(guide and not line and guide.steps or {}) do
+		if step.kind == "moonwell" then well = step.rows[1] and step.rows[1].well end
+	end
+	row.wellButton:SetShown(well ~= nil)
+	if well then
+		row.wellButton.well = { name = "Moonwell", zone = well.zone, x = well.x, y = well.y }
+		row.wellButton:SetLabel(well.zone .. " moonwell")
+		row.wellButton:ClearAllPoints()
+		row.wellButton:SetPoint("TOPLEFT", nameLeft, -(height - 12))
+		height = height - 12 + wellButtonHeight + 8
+	end
+	-- With a moonwell under the name the icons stand in the middle of both.
+	local middle = well and #icons * (stackIconSize + stackGap) < rowWidth / 3 and height / 2 or rowHeight / 2
+	row.ring:SetPoint("LEFT", row, "TOPLEFT", rowPadding - 2, -middle)
+	if middle ~= rowHeight / 2 then
+		for index, icon in ipairs(icons) do
+			icon:SetPoint("RIGHT", row, "TOPRIGHT", -(rowPadding + 6 + (#icons - index) * (stackIconSize + stackGap)), -middle)
+		end
+	end
+	return height
+end
+
+-- Fills the button: a Buy (request), a step of the round, your craft's action, or Open Cooldowns.
+local function setButton(label, price, blocker, blockerText)
+	local button = toast.button
+	button:SetLabel(label, price and Style.GoldText(price, "plain"))
+	button:SetEnabled(blocker == nil)
+	button.blocker, button.blockerText = blocker, blockerText
+end
+
+-- The pop-up: the round's step where you stand (step, from Planner.CooldownRoundStep), else what is ready, yours first. The next
+-- row has a gold frame. crafts: ownCrafts.
+local function showToast(readyCooldowns, crafts, step)
+	if not toast then createToast() end
+	local button, y, itemIDs = toast.button, rowInset, {}
+	local isAfterNext, hasRow = false, false
+	button.request, button.step, button.action, button.guides = nil, nil, nil, guidesOf(crafts)
+	local function place(row, height, isNext)
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", rowInset, -y)
+		row:SetSize(rowWidth, height)
+		row.line:SetShown(hasRow and not isNext and not isAfterNext)
+		row.frame:SetColor("gold", isNext and 1 or 0)
+		isAfterNext, hasRow = isNext, true
+		y = y + height
+	end
+	local isBuying, nextOwn = step ~= nil and step.kind == "buy", nil
+	Planner.SetReadyToastBuys(isBuying or Planner.isAuctionHouseOpen == true and #crafts > 0)
+	if isBuying then
+		local nextItemID = Planner.FillCooldownBuy(button, step.supply, step.item)
+		for index, item in ipairs(step.supply.items) do
+			local row = toast.itemRows:Take()
+			Planner.FillCooldownItemRow(row, { item = item, isNext = false })
+			place(row, rowHeight, item.itemID == nextItemID)
+			itemIDs[index] = item.itemID
+		end
+	elseif step then
+		button.step = step
+		-- Off it says why, without a hover.
+		setButton(step.blocker or step.label, nil, step.blocker, step.blockerText)
+		-- A send is one letter a click; a take is all of them.
+		local isOneRow = step.kind == "sendReagents" or step.kind == "sendCrafts" or #step.letters == 1
+		for index, letter in ipairs(step.letters) do
+			local row = toast.characterRows:Take()
+			place(row, row:Fill(letter.name, letter.classFile, letter.items), isOneRow and index == 1)
+		end
+	else
+		nextOwn = nextCraft(crafts)
+		if nextOwn then
+			local action = nextOwn.action
+			button.action = action
+			if action.purchase then
+				-- Held still under the mouse, like every Buy.
+				local state = Planner.HoldBuyTarget(button, { mode = "ah", purchase = action.purchase, isEnabled = action.blocker == nil, blocker = action.blocker })
+				button.request = state.purchase
+				setButton("Buy " .. state.purchase.count .. " " .. state.purchase.name, state.purchase.shownTotal, state.blocker)
+			else
+				setButton(action.label)
+			end
+		else
+			setButton("Open Cooldowns")
+		end
+		for _, craft in ipairs(crafts) do
+			local row = toast.craftRows:Take()
+			place(row, fillCraftRow(row, craft), craft == nextOwn)
+		end
+	end
+	-- The hold is for one Buy after another, never over a step between them.
+	if not button.request and not isBuying then button.heldBuyState = nil end
+	local isTotalShown = isBuying and step.total ~= nil
+	for _, part in ipairs({ toast.totalLabel, toast.total, toast.totalLine }) do part:SetShown(isTotalShown) end
+	if isTotalShown then
+		toast.total:SetText(Style.GoldText(step.total))
+		toast.totalLine:SetPoint("TOPLEFT", rowInset, -y)
+		toast.totalLine:SetPoint("TOPRIGHT", -rowInset, -y)
+		toast.totalLabel:SetPoint("LEFT", toast.card, "TOPLEFT", rowInset + rowPadding, -(y + rowHeight / 2))
+		toast.total:SetPoint("RIGHT", toast.card, "TOPRIGHT", -(rowInset + rowPadding), -(y + rowHeight / 2))
+		y = y + rowHeight
+	end
+	-- Who to log in to next: with your own ready crafts, and with your last letter.
+	local others = (not step or step.kind == "sendCrafts") and readyCharacters(readyCooldowns) or {}
+	local hasCaption = hasRow and others[1] ~= nil
+	toast.readyCaption:SetShown(hasCaption)
+	toast.readyLine:SetShown(hasCaption and not isAfterNext)
+	if hasCaption then
+		toast.readyLine:SetPoint("TOPLEFT", rowInset, -y)
+		toast.readyLine:SetPoint("TOPRIGHT", -rowInset, -y)
+		toast.readyCaption:SetPoint("LEFT", toast.card, "TOPLEFT", rowInset + rowPadding, -(y + 18))
+		y, isAfterNext, hasRow = y + 34, false, false
+	end
+	for _, character in ipairs(others) do
+		local row = toast.characterRows:Take()
+		place(row, row:Fill(character.name, character.classFile, nil, character.entries), false)
+	end
+	for _, pool in ipairs({ toast.craftRows, toast.characterRows, toast.itemRows }) do pool:Finish() end
+	setSecureAction(button, nextOwn and nextOwn.action)
+	-- Your own when you have any: the others have their own part.
+	local readyCount = #crafts > 0 and #crafts or #readyCooldowns
+	toast.title:SetText(step and step.title or readyCount == 1 and "Cooldown ready" or (readyCount .. " cooldowns ready"))
+	if y == rowInset then
 		toast:Hide()
 		return
 	end
-	toast.card:SetHeight(cardHeight)
-	toast:SetHeight(cardTop + cardHeight + 16 + 32 + 16)
+	toast.card:SetHeight(y + rowInset)
+	toast:SetHeight(cardTop + buttonHeight + 12 + y + rowInset + 16)
 	toast:Show()
+	-- Only for a shown planner or pop-up.
+	if itemIDs[1] then Planner.CheckListings(itemIDs) end
 end
 
 local function nameAndCraft(cooldown)
@@ -414,11 +582,12 @@ local function scheduleNextCheck(cooldowns, clockNow)
 	end)
 end
 
--- Whether one of your own rows has a button for where you stand: Buy, Take, or Craft with its profession open.
-local function hasActionHere(cooldowns)
-	for _, cooldown in ipairs(cooldowns) do
-		local action = readyAction(cooldown)
-		if action and (action.isCraft or action.isHere) then return true end
+-- Whether one of your own crafts has a button for where you stand: Buy, or Craft with its profession open. Cast and Use work
+-- anywhere, so they are no reason to come back.
+local function hasActionHere(crafts)
+	for _, craft in ipairs(crafts) do
+		local action = craft.action
+		if action and (action.isCraft or action.purchase) then return true end
 	end
 	return false
 end
@@ -427,7 +596,7 @@ end
 -- next, so a close ends the wait only when no other place is open.
 function Planner.NoteReadyPlace(isOpen)
 	if isOpen then
-		Planner.isReadyReturnDue = #ownReadyCooldowns > 0 and not Planner.isReadyToastShown
+		Planner.isReadyReturnDue = not Planner.isReadyToastShown
 	elseif not (Planner.isAuctionHouseOpen or Planner.isMailboxOpen or Planner.isBankOpen or (ProfessionsFrame and ProfessionsFrame:IsShown())) then
 		Planner.isReadyReturnDue = false
 	end
@@ -501,9 +670,31 @@ function Planner.CheckReadyCooldowns(isAsked)
 		end
 	end
 	-- A shown toast follows the cooldowns: a used one leaves it, and Open becomes Craft once the window is open.
-	local isToastShown = toast and toast:IsShown()
-	local isReturning = Planner.isReadyReturnDue and not isToastShown and hasActionHere(ownReadyCooldowns)
-	if hasNewEnd or (isToastAsked and #readyCooldowns > 0) or isToastShown or isReturning then showToast(readyCooldowns) end
+	local isToastShown = toast and toast:IsShown() or false
+	local isWanted = hasNewEnd or isToastAsked and #readyCooldowns > 0
+	if Planner.CooldownRunLabel() then
+		-- A step runs: the pop-up holds still until all its answers are in.
+		if isToastShown then
+			toast.button:SetLabel(Planner.CooldownRunLabel())
+			toast.button:SetEnabled(false)
+		end
+	elseif isWanted or isToastShown or Planner.isReadyReturnDue then
+		local crafts = ownCrafts(ownReadyCooldowns)
+		local step = Planner.CooldownRoundStep(guidesOf(crafts))
+		if isWanted then
+			isOpenForPlace = false
+		elseif not isToastShown then
+			isOpenForPlace = true
+		end
+		-- One that came by itself goes when nothing is left to do there, but for your own ready craft.
+		if isToastShown and isOpenForPlace and not step and #crafts == 0 then
+			toast:Hide()
+			-- Not closed by you: it comes back when there is something to do here again.
+			Planner.isReadyReturnDue = Planner.isAuctionHouseOpen or Planner.isMailboxOpen or Planner.isBankOpen
+		elseif isWanted or isToastShown or step or hasActionHere(crafts) then
+			showToast(readyCooldowns, crafts, step)
+		end
+	end
 	isToastAsked = false
 	Planner.RefreshReadyButtons()
 	if hasNewEnd then

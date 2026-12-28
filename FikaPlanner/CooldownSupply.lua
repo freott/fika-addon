@@ -14,6 +14,8 @@ end
 function Planner.SetCooldownStock(key, count)
 	FikaPlannerDB.settings.cooldownStock[key] = count ~= Planner.cooldownStockDefaults[key] and count or nil
 	Planner.RefreshWindow()
+	-- An open pop-up can have a letter for the old choice.
+	Planner.RequestRefresh("cooldownSupply")
 end
 
 -- The character that buys for the crafters: your pick, else the one with the most auctions, kept from then on. Before any
@@ -40,6 +42,7 @@ end
 function Planner.SetAuctionCharacter(guid)
 	FikaPlannerDB.settings.auctionCharacterGUID = guid
 	Planner.RefreshWindow()
+	Planner.RequestRefresh("cooldownSupply")
 end
 
 function Planner.AuctionCharacterName()
@@ -113,8 +116,8 @@ end
 -- Works out who misses what. Every craft of every crafter's stock takes from its own bags, bank and mail first; then,
 -- soonest cooldown first, from what your AH character has, only whole crafts; the rest is to buy. Returns
 -- { buyerGUID, items = { itemID, name, need, have, buy, owners } in the order to buy, crafts = the crafts to buy for
--- (each item id to count), letters = { guid, name, classFile, items }, states = GUID to cooldown key to { stock, atCrafter,
--- inMail, toSend, toBuy, badge }, kinds = cooldown key to true, losing = the same for crafts that lose gold }.
+-- (each item id to count), letters = { guid, name, classFile, items }, wholeCrafts = the same craft by craft, soonest first, states = GUID to cooldown key to { stock, atCrafter,
+-- inMail, toSend, toBuy, badge }, ownNeeds = item id to count of your AH character's own stock, kinds = cooldown key to true, losing = the same for crafts that lose gold }.
 local function workOut(clockNow)
 	local buyerGUID = Planner.AuctionCharacterGUID()
 	local characters, buyer = Planner.AccountCharacters(), nil
@@ -126,7 +129,7 @@ local function workOut(clockNow)
 	end
 	-- Your AH character takes for its own cooldowns first; what is left is for the others.
 	table.insert(characters, 1, buyer)
-	local supply = { buyerGUID = buyerGUID, items = {}, crafts = {}, letters = {}, states = {}, kinds = {}, losing = {} }
+	local supply = { buyerGUID = buyerGUID, items = {}, crafts = {}, letters = {}, states = {}, kinds = {}, losing = {}, ownNeeds = {}, wholeCrafts = {} }
 	-- freeForPick: the pool less what the crafts picked so far take, so one essence is no reason for two characters to make its craft.
 	local needs, toSend, pool, freeForPick, waiting = {}, {}, {}, {}, {}
 	for _, character in ipairs(characters) do
@@ -180,6 +183,7 @@ local function workOut(clockNow)
 		end
 		if character == buyer then
 			-- Its professions' reagents too: held back, a bought one would never count and be bought again.
+			for itemID, count in pairs(needs[guid]) do supply.ownNeeds[itemID] = count end
 			for itemID, count in pairs(own) do pool[itemID], freeForPick[itemID] = count, count end
 		end
 	end
@@ -237,6 +241,7 @@ local function workOut(clockNow)
 		end
 		if isWhole then
 			craft.state.toSend = craft.state.toSend + 1
+			table.insert(supply.wholeCrafts, craft)
 		elseif not craft.isLosing then
 			craft.state.toBuy = craft.state.toBuy + 1
 			supply.crafts[#supply.crafts + 1] = toBuy

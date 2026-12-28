@@ -82,6 +82,32 @@ local function setBadge(icon, badgeName)
 	if badgeName then Style.SetGlyph(icon.supplyBadge.glyph, badgeName, "amber") end
 end
 
+-- A ready craft: its icon in a ring, green when it can be made now, amber when it misses something, with its badge. Also in the
+-- cooldown pop-up.
+function Planner.CreateReadyCraft(parent, onClick)
+	local craft = createEntryButton(parent, onClick)
+	craft.ring = Style.RoundedFill(craft, Style.radius.box)
+	craft.icon = Style.Icon(craft, 36)
+	craft.icon:SetPoint("CENTER")
+	function craft:Fill(entry, iconSize)
+		self.entry = entry
+		self:SetSize(iconSize + 2 * ringWidth, iconSize + 2 * ringWidth)
+		self.ring:SetColor(entry.isMissing and "amber" or "green", 1)
+		self.icon:SetSize(iconSize, iconSize)
+		self.icon:SetIcon(entry.place.icon)
+		setBadge(self.icon, entry.supply and entry.supply.badge)
+	end
+	return craft
+end
+
+-- What an entry ({ guid, place }) misses and how its reagents stand. supply: Planner.CooldownSupply, worked out before: the
+-- missing rows name what your AH character has.
+function Planner.AddEntrySupply(entry, supply, clockNow)
+	entry.missingRows = Planner.CooldownMissingRows(entry.place, clockNow)
+	entry.isMissing = #entry.missingRows > 0
+	entry.supply = entry.place.cooldown and supply.states[entry.guid][entry.place.cooldown.tracked.key]
+end
+
 local function createTimeline(parent, openGuide)
 	local timeline = CreateFrame("Frame", nil, parent)
 	timeline.walls = Chart.NewPool(function() return Style.Fill(timeline, "BACKGROUND", "white", 0.14) end)
@@ -149,13 +175,7 @@ local function createTimeline(parent, openGuide)
 		owner:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		return owner
 	end)
-	timeline.crafts = Chart.NewPool(function()
-		local craft = createEntryButton(timeline, openGuide)
-		craft.ring = Style.RoundedFill(craft, Style.radius.box)
-		craft.icon = Style.Icon(craft, 36)
-		craft.icon:SetPoint("CENTER")
-		return craft
-	end)
+	timeline.crafts = Chart.NewPool(function() return Planner.CreateReadyCraft(timeline, openGuide) end)
 	timeline.labels = Chart.NewPool(function()
 		local label = CreateFrame("Frame", nil, timeline)
 		label:SetHeight(20)
@@ -255,13 +275,10 @@ local function drawTimeline(timeline, plan)
 		place(owner, 0, data.y, sizes.portrait, iconSize)
 		owner.classRing:SetClass(classFile)
 		for _, craftData in ipairs(data.crafts) do
-			local craft, entry = timeline.crafts:Take(), craftData.entry
-			craft.entry = entry
-			place(craft, craftData.x - ringWidth, data.y - ringWidth, iconSize + 2 * ringWidth, iconSize + 2 * ringWidth)
-			craft.ring:SetColor(entry.isMissing and "amber" or "green", 1)
-			craft.icon:SetSize(iconSize, iconSize)
-			craft.icon:SetIcon(entry.place.icon)
-			setBadge(craft.icon, entry.supply and entry.supply.badge)
+			local craft = timeline.crafts:Take()
+			craft:Fill(craftData.entry, iconSize)
+			craft:ClearAllPoints()
+			craft:SetPoint("TOPLEFT", craftData.x - ringWidth, -(data.y - ringWidth))
 		end
 	end
 	timeline.owners:Finish()
@@ -318,11 +335,7 @@ function Planner.BuildCooldownsTab(panel)
 		Planner.SaveProfitDay(entries, clockNow)
 		-- Before the missing rows: they name what your AH character has.
 		local supply = Planner.CooldownSupply(clockNow)
-		for _, entry in ipairs(entries) do
-			entry.missingRows = Planner.CooldownMissingRows(entry.place, clockNow)
-			entry.isMissing = #entry.missingRows > 0
-			entry.supply = entry.place.cooldown and supply.states[entry.guid][entry.place.cooldown.tracked.key]
-		end
+		for _, entry in ipairs(entries) do Planner.AddEntrySupply(entry, supply, clockNow) end
 
 		-- The timeline moves only with the minute, the width or a cooldown: most redraws (bag and AH events) skip it.
 		local parts = { math.floor(clockNow / 60), width }

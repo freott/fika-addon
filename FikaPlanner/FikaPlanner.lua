@@ -264,7 +264,11 @@ local snapshotReasons = { all = true, bags = true, plan = true, money = true, xp
 -- The shown ready toast follows its row's step: an AH, mailbox or bank opening or closing, the bags (a buy too) and
 -- mail, item names. Not "buy": it fires on every AH event.
 local readyToastReasons = { all = true, bags = true, plan = true, mail = true, items = true, mailbox = true, auctionHouse = true, readyPlace = true, cooldownSupply = true }
-local isReadyToastDue = false
+-- While it buys, or waits at AH for something to buy, it follows the prices and the Buy too (Planner.SetReadyToastBuys).
+local readyToastPriceReasons = { prices = true, buy = true }
+local isReadyToastBuying, isReadyToastDue, isReadyToastPriceOnly, isReadyToastWaiting = false, false, true, false
+local readyToastTime = -math.huge
+function Planner.SetReadyToastBuys(isBuying) isReadyToastBuying = isBuying end
 -- Cheap at AH looks again when a price, the bags, the plan or the AH's state may have changed, only at AH.
 local cheapNoticeReasons = { all = true, bags = true, plan = true, prices = true, auctionHouse = true, cheapSeen = true }
 local isCheapCheckDue = false
@@ -336,7 +340,26 @@ redrawMarks = function(isWaitOver)
 	isMarksRedrawDue, isMarksPriceOnly, marksRedrawTime = false, true, GetTime()
 	refreshSellMarks()
 end
-local redrawReadyToast = Planner.Measured("timer:redraw-ready-toast", function() Planner.CheckReadyCooldowns() end)
+local checkReadyCooldowns = Planner.Measured("timer:redraw-ready-toast", function() Planner.CheckReadyCooldowns() end)
+local redrawReadyToast
+local function redrawWaitedToast()
+	isReadyToastWaiting = false
+	if InCombatLockdown() then return end
+	redrawReadyToast(true)
+end
+-- For prices alone at most every 2 s, like the window. isWaitOver: those are over.
+redrawReadyToast = function(isWaitOver)
+	if not isReadyToastDue then return end
+	if not isWaitOver and isReadyToastPriceOnly and GetTime() + 0.05 < readyToastTime + 2 then
+		if not isReadyToastWaiting then
+			isReadyToastWaiting = true
+			C_Timer.After(readyToastTime + 2 - GetTime(), redrawWaitedToast)
+		end
+		return
+	end
+	isReadyToastDue, isReadyToastPriceOnly, readyToastTime = false, true, GetTime()
+	checkReadyCooldowns()
+end
 local checkCheapNotice = Planner.Measured("timer:cheap-at-ah", function() Planner.CheckCheapAtAuction() end)
 local function redrawAfterBurst()
 	isRefreshPending = false
@@ -344,10 +367,7 @@ local function redrawAfterBurst()
 	if InCombatLockdown() then return end
 	redrawMarks(false)
 	redrawWindow(false)
-	if isReadyToastDue then
-		isReadyToastDue = false
-		redrawReadyToast()
-	end
+	redrawReadyToast(false)
 	if isCheapCheckDue then
 		isCheapCheckDue = false
 		checkCheapNotice()
@@ -362,7 +382,11 @@ function Planner.RequestRefresh(reason)
 		if reason ~= "prices" then isMarksPriceOnly = false end
 	end
 	if isWindowShown() then windowReasons[reason] = true end
-	if (Planner.isReadyToastShown or Planner.isReadyReturnDue) and readyToastReasons[reason] then isReadyToastDue = true end
+	if (Planner.isReadyToastShown or Planner.isReadyReturnDue) and readyToastReasons[reason] then
+		isReadyToastDue, isReadyToastPriceOnly = true, false
+	elseif readyToastPriceReasons[reason] and (isReadyToastBuying and Planner.isReadyToastShown or Planner.isReadyReturnDue and Planner.isAuctionHouseOpen) then
+		isReadyToastDue = true
+	end
 	if cheapNoticeReasons[reason] and (Planner.isAuctionHouseOpen or reason == "auctionHouse") then isCheapCheckDue = true end
 	if isRefreshPending or not (isMarksRedrawDue or isReadyToastDue or isCheapCheckDue or next(windowReasons)) then return end
 	isRefreshPending = true

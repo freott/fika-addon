@@ -818,7 +818,7 @@ end
 -- What a shown list buys: each item's listings once an AH visit, again when a bulk search saw another lowest price. Also
 -- with the AH watch off: one cheap listing would price the whole list.
 function Planner.CheckListings(itemIDs)
-	if not Planner.isAuctionHouseOpen or InCombatLockdown() or not (Planner.IsWindowShown() or Planner.IsMiniShown()) or Planner.IsAuctionBusy() then return end
+	if not Planner.isAuctionHouseOpen or InCombatLockdown() or not (Planner.IsWindowShown() or Planner.IsMiniShown() or Planner.isReadyToastShown) or Planner.IsAuctionBusy() then return end
 	local missing = {}
 	for _, itemID in ipairs(itemIDs) do
 		local asks = listingAsks[itemID] or 0
@@ -1581,15 +1581,19 @@ function Planner.SentMailCounts(guid)
 	return counts
 end
 
--- By full name, with or without a realm after it, or by first name alone.
-local function isSavedCharacterName(sender)
+-- Whether a mail is from one of your characters, and whose GUID that is: by full name, with or without a realm after it, or by
+-- first name alone (no GUID when two share it).
+function Planner.SenderCharacter(sender)
 	local function normalized(text) return ((text or ""):lower():gsub("[%s%-]", "")) end
-	local wanted = normalized(sender)
-	for _, character in pairs(FikaPlannerDB.characters) do
-		local fullName = normalized(character.fullName or character.name)
-		if fullName ~= "" and (wanted:sub(1, #fullName) == fullName or wanted == normalized(character.name)) then return true end
+	local wanted, withoutRealm = normalized(sender), normalized((sender or ""):match("^(.*)%-[^%-]*$"))
+	if wanted == "" then return false end
+	local byFirstName, firstNameCount = nil, 0
+	for guid, character in pairs(FikaPlannerDB.characters) do
+		local fullName = normalized(character.fullName)
+		if fullName ~= "" and (wanted == fullName or withoutRealm == fullName) then return true, guid end
+		if wanted == normalized(character.name) then byFirstName, firstNameCount = guid, firstNameCount + 1 end
 	end
-	return false
+	return firstNameCount > 0, firstNameCount == 1 and byFirstName or nil
 end
 
 -- The logged-in character's inbox was read: a letter that shows in it is no longer on its way. A late one stays, so nobody
@@ -1610,7 +1614,7 @@ function Planner.SettleSentMail(inbox, isWhole)
 		local found
 		for index, mail in ipairs(inbox) do
 			if not matched[index] and mail.sentAt >= letter.time - 60 and (not found or mail.sentAt < inbox[found].sentAt) and isSame(mail.counts, letter.items)
-				and isSavedCharacterName(mail.sender) then
+				and Planner.SenderCharacter(mail.sender) then
 				found = index
 			end
 		end
@@ -1659,6 +1663,7 @@ end
 function Planner.HandleMailEvent(event)
 	local sent = pendingSentMail
 	pendingSentMail = nil
+	Planner.CooldownMailAnswered(event == "MAIL_SEND_SUCCESS")
 	if event ~= "MAIL_SEND_SUCCESS" or not sent then return end
 	FikaPlannerDB.sentMail = FikaPlannerDB.sentMail or {}
 	FikaPlannerDB.sentMail[sent.guid] = FikaPlannerDB.sentMail[sent.guid] or {}

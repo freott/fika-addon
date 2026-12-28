@@ -775,6 +775,7 @@ end
 
 -- With the mailbox open: attaches the next band of gear (up to 12 items) and sets the subject.
 local isAttaching = false
+function Planner.IsAttachingMail() return isAttaching end
 function Planner.AttachNextBand(recipientName)
 	if Planner.IsThisCharacter(recipientName ~= "" and recipientName or FikaPlannerDB.mailRecipient or "") then
 		Planner.Print("that is this character. Type another name: /fe mail <name>.")
@@ -784,7 +785,7 @@ function Planner.AttachNextBand(recipientName)
 		Planner.Print("open a mailbox first.")
 		return
 	end
-	if isAttaching or InCombatLockdown() then return end
+	if isAttaching or Planner.CooldownRunLabel() or InCombatLockdown() then return end
 	if not SendMailFrame:IsShown() then MailFrameTab_OnClick(nil, 2) end
 	local bandStart, bandEnd, bandGear = Planner.NextMailBand()
 	if not bandStart then

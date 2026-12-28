@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.315.0", entries = {
+		{ title = "Cooldown mail round", author = "Fredrik", text = "Fika Planner: the cooldown pop-up now sends reagents to your crafters, takes them from the mail and sends the crafts back, one gold button at a time.", time = 1798467336, addons = { "Planner" } },
+	} },
 	{ version = "3.314.0", entries = {
 		{ title = "Biome items in raids", author = "Fredrik", text = "Fika HUD: when you enter a raid and after every boss kill, a window shows the biome items in your bags for the bosses you can pull next, and what you still miss.", time = 1798466869, addons = { "HUD" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.300.0", entries = {
 		{ title = "Clickable semla in popups", author = "Fredrik", text = "Click the semla at the top left of What's new, the craft notice or the cooldown notice to open Fika Planner.", time = 1798396812, addons = { "Planner", "Fika" } },
-	} },
-	{ version = "3.299.0", entries = {
-		{ title = "Times in What's new", author = "Fredrik", text = "Every change in What's new says how long ago it came, like 12 min ago. The gold dots and frames for unread versions are gone.", time = 1798395342, addons = { "Fika" } },
 	} },
 }

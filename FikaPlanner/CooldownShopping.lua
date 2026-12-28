@@ -72,6 +72,8 @@ local function fillItemRow(row, data)
 	row.price:SetText(isShort and item.listed == 0 and Style.Colorize("amber", "None at AH") or priceText)
 end
 
+Planner.FillCooldownItemRow, Planner.SetNameColor = fillItemRow, setNameColor
+
 -- A letter to send: whose, and its items at the right.
 local function fillLetterRow(row, data)
 	if not row.classRing then
@@ -173,6 +175,29 @@ local function createPicker(parent)
 	return picker
 end
 
+-- The Buy of the shopping list, also the cooldown pop-up's: what a click buys, held still under the mouse. Returns the item it
+-- can buy now, or nil.
+function Planner.FillCooldownBuy(buyButton, supply, nextItem, reason)
+	local state = { mode = "ah" }
+	local isBuyer = supply.buyerGUID == UnitGUID("player")
+	if not isBuyer then
+		state.blocker, state.blockerText = Planner.AuctionCharacterName() .. " buys for the crafters", "Log in there, or pick this character at the top of this card."
+	else
+		state.blocker = Planner.BuyBlocker() or reason
+	end
+	local shownItem = nextItem or supply.items[1]
+	local count = nextItem and nextItem.buyNow or shownItem.buy
+	state.purchase = { itemID = shownItem.itemID, name = itemName(shownItem), count = count, shownTotal = Planner.AuctionCost(shownItem.itemID, count),
+		bagsVersion = Planner.bagsVersion }
+	state.isEnabled = state.blocker == nil
+	state = Planner.HoldBuyTarget(buyButton, state)
+	buyButton.request, buyButton.blocker, buyButton.blockerText = state.purchase, state.blocker, state.blockerText
+	buyButton:SetLabel("Buy " .. state.purchase.count .. " " .. state.purchase.name,
+		state.purchase.shownTotal and Style.GoldText(state.purchase.shownTotal, "plain") or nil)
+	buyButton:SetEnabled(state.isEnabled)
+	return isBuyer and Planner.isAuctionHouseOpen and state.isEnabled and state.purchase.itemID or nil
+end
+
 function Planner.CreateCooldownShopping(parent)
 	local shopping = CreateFrame("Frame", nil, parent)
 	local picker = createPicker(shopping)
@@ -223,28 +248,6 @@ function Planner.CreateCooldownShopping(parent)
 	Planner.HoldWhileHovered(buyButton)
 	shopping.picker, shopping.stocks, shopping.itemArea, shopping.letterArea, shopping.switch, shopping.buyButton, shopping.total = picker, stocks, itemArea, letterArea, switch, buyButton, total
 
-	local function fillBuyButton(supply, nextItem, reason)
-		local state = { mode = "ah" }
-		local isBuyer = supply.buyerGUID == UnitGUID("player")
-		if not isBuyer then
-			state.blocker, state.blockerText = Planner.AuctionCharacterName() .. " buys for the crafters", "Log in there, or pick this character at the top of this card."
-		else
-			state.blocker = Planner.BuyBlocker() or reason
-		end
-		local shownItem = nextItem or supply.items[1]
-		local count = nextItem and nextItem.buyNow or shownItem.buy
-		state.purchase = { itemID = shownItem.itemID, name = itemName(shownItem), count = count, shownTotal = Planner.AuctionCost(shownItem.itemID, count),
-			bagsVersion = Planner.bagsVersion }
-		state.isEnabled = state.blocker == nil
-		state = Planner.HoldBuyTarget(buyButton, state)
-		buyButton.request, buyButton.blocker, buyButton.blockerText = state.purchase, state.blocker, state.blockerText
-		buyButton:SetLabel("Buy " .. state.purchase.count .. " " .. state.purchase.name,
-			state.purchase.shownTotal and Style.GoldText(state.purchase.shownTotal, "plain") or nil)
-		buyButton:SetWidth(math.max(buyWidth, buyButton:GetWidth()))
-		buyButton:SetEnabled(state.isEnabled)
-		return isBuyer and Planner.isAuctionHouseOpen and state.isEnabled and state.purchase.itemID or nil
-	end
-
 	function shopping:Fill(supply, width, height)
 		self:SetSize(width, height)
 		local right = 0
@@ -276,7 +279,8 @@ function Planner.CreateCooldownShopping(parent)
 		local lettersText = #supply.letters == 1 and "1 mail" or #supply.letters .. " mails"
 		total:SetText(isLetters and lettersText or hasItems and totalCopper and Style.GoldText(totalCopper) or "")
 		buyButton:SetShown(hasItems)
-		local nextItemID = hasItems and fillBuyButton(supply, nextItem, reason) or nil
+		local nextItemID = hasItems and Planner.FillCooldownBuy(buyButton, supply, nextItem, reason) or nil
+		buyButton:SetWidth(math.max(buyWidth, buyButton:GetWidth()))
 		switch:SetShown(hasItems and hasLetters)
 		if hasItems and hasLetters then switch:SetLabel(isLetters and "Shopping list" or "Send", not isLetters and lettersText or nil) end
 
