@@ -14,13 +14,9 @@ local slotLabel = Planner.EnchantShopSlotLabel
 local slotIcons = {
 	Neck = "Interface\\Icons\\INV_Jewelry_Necklace_07", Back = "Interface\\Icons\\INV_Misc_Cape_18", Chest = "Interface\\Icons\\INV_Chest_Leather_09",
 	Wrist = "Interface\\Icons\\INV_Bracer_07", Hands = "Interface\\Icons\\INV_Gauntlets_19", Legs = "Interface\\Icons\\INV_Pants_Mail_15",
-	Feet = "Interface\\Icons\\INV_Boots_08", MainHand = "Interface\\Icons\\INV_Sword_04", OffHand = "Interface\\Icons\\INV_Shield_04",
+	Feet = "Interface\\Icons\\INV_Boots_08", MainHand = "Interface\\Icons\\INV_Sword_04", TwoHand = "Interface\\Icons\\INV_Axe_09", OffHand = "Interface\\Icons\\INV_Shield_04",
 }
 
--- A two-hand enchant says so: the Main Hand lists both kinds.
-local function effectText(option)
-	return option.twoHand and (option.effect .. ", two-hand") or option.effect
-end
 local function showOptionTooltip(owner, option, ownership)
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
 	if option.isKit then GameTooltip:SetItemByID(option.itemID) else GameTooltip:SetSpellByID(option.spellID) end
@@ -272,7 +268,7 @@ function Planner.BuildEnchantShop(parent)
 		local nameLines = Style.LineCount(measure, option.name, textRoom)
 		local y = 6 + nameLines * 20 - Style.lineSpacing + 4
 		-- The effect wraps; the reagents follow it on its line when they fit, else on the lines under it.
-		local effect = effectText(option)
+		local effect = option.effect
 		local effectLines = Style.LineCount(captionMeasure, effect, textRoom)
 		local effectWidth = effectLines == 1 and widthOf(captionMeasure, effect) or textRoom
 		row.effect:SetText(effect)
@@ -351,7 +347,7 @@ function Planner.BuildEnchantShop(parent)
 		end
 		lastListKey = listKey
 		list.drawnWidth = list:GetWidth()
-		local slots = Planner.EnchantShopSlots()
+		local slots = Planner.EnchantShopSlots(classFile)
 		local slotOfList
 		for _, slot in ipairs(slots) do if slot == selected then slotOfList = slot end end
 		local slotEntries = { false }
@@ -537,7 +533,7 @@ function Planner.BuildEnchantShop(parent)
 			row.name:SetText(option.name)
 			row.name:SetWidth(textRoom)
 			local nameLines = Style.LineCount(measure, option.name, textRoom)
-			local effect = slotLabel(pick.entry.slot) .. " · " .. effectText(option)
+			local effect = slotLabel(pick.entry.slot) .. " · " .. option.effect
 			row.effect:SetText(effect)
 			row.effect:SetWidth(textRoom)
 			row.effect:ClearAllPoints()

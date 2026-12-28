@@ -67,7 +67,7 @@ Open your bank and mailbox once on each character, so the planner knows what is 
 
 The character picker left of the tabs plans for another of your characters or a class without one. [Window](../spec/window.md), [Auction House](../spec/auction.md).
 
-"Scale" in the title bar sets the window size. Settings: the Fika window (`/fika`).
+"Scale" in the title bar sets the window size. Settings: the menu button at the top left.
 
 ## Fika HUD: your buffs, group buffs and consumable bar
 
@@ -87,7 +87,7 @@ Sounds for every addon with a sound menu that reads LibSharedMedia, like Ellesme
 
 ## Fika
 
-What's new in all our addons: a popup at login after an update, and the mug in the planner's title bar, which opens the Fika window. That window (`/fika`, or Open Fika in Options > AddOns > Fika) holds every setting of the Fika addons and turns each addon on or off (after a reload). The others need it on. [How it works](../spec/fika.md)
+What's new in all our addons: a popup at login after an update, and the menu button at the top left of the planner. The menu (also `/fika`, or Open Fika in Options > AddOns > Fika) has every setting of the Fika addons and turns each addon on or off (after a reload). The others need it on. [How it works](../spec/fika.md)
 
 ## Font
 

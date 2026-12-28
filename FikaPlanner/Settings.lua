@@ -33,8 +33,9 @@ local function buildGeneralPage(page)
 	end
 
 	local window = Style.SettingsSection(content, "Window")
-	local scale = window:Add(Style.SliderRow(content, "Window scale", 0.6, 1.25, 0.05, function(value) return math.floor(value * 100 + 0.5) .. "%" end,
-		function(value) save("windowScale", math.floor(value * 20 + 0.5) / 20, Planner.ApplyWindowScale) end))
+	local scale
+	scale = window:Add(Style.SliderRow(content, "Window scale", 0.6, 1.25, 0.05, function(value) return math.floor(value * 100 + 0.5) .. "%" end,
+		function(value) save("windowScale", math.floor(value * 20 + 0.5) / 20, function(newScale) Planner.ApplyWindowScale(newScale, scale.slider) end) end))
 	checkRow(window, "isMinimapButtonHidden", "Hide the minimap button", "/fp still opens the planner.", Planner.SetMinimapButtonHidden)
 
 	local opens = Style.SettingsSection(content, nil, 2)
@@ -86,12 +87,7 @@ function Planner.RegisterSettings()
 	local fishKey = Planner.FishingKeyPage()
 	Fika.RegisterPage("FikaPlanner", "General", general)
 	Fika.RegisterPage("FikaPlanner", "Fish key", fishKey)
-	Fika.ClosePlanner = Planner.CloseWindow
-	Fika.OpenPlanner = function()
-		-- The planner stands under the Fika window.
-		Fika.CloseWindow()
-		if Planner.IsWindowShown() then ForeverPlannerFrame:Raise() else Planner.ToggleWindow() end
-	end
+	Fika.RegisterPlanner({ Build = Planner.BuildWindowHidden, Open = Planner.OpenByPlayer })
 end
 
 -- The gear menu's All settings, and the fishing bar's Key settings (pageName "Fish key").

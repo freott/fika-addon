@@ -10,40 +10,19 @@ local windowHours, poleHours = 48, 1
 -- head: the day names over the flags. ground: from the lowest flag to the line. below: under the line.
 local pad, head, ground, below = 13, 29, 13, 9
 local stopSize, rowIconGap = 14, 11
--- A flag: its icon, the gap to its text, the sizes of its three texts, and the height it takes on its pole. The first
--- of comingSizes that fits the card is used.
-local nextSize = { icon = 48, gap = 14, time = 28, clock = 14, name = 16, row = 58, lift = 3 }
-local comingSizes = {
-	{ icon = 36, gap = pad, time = 20, clock = 14, name = 14, row = 48 },
-	{ icon = 36, gap = pad, time = 20, clock = 14, name = 14, row = 44 },
-	{ icon = 33, gap = pad, time = 18, clock = 14, name = 14, row = 39 },
-	{ icon = 29, gap = pad, time = 16, clock = 14, name = 14, row = 35 },
+-- A flag: its icon with the class badge on its corner, the gap to its text, the size of the time left (the clock is
+-- under it) and the height it takes on its pole. The first size that fits the card is used.
+local flagSizes = {
+	{ icon = 36, badge = 24, gap = pad, time = 20, row = 48 },
+	{ icon = 36, badge = 24, gap = pad, time = 20, row = 44 },
+	{ icon = 33, badge = 22, gap = pad, time = 18, row = 39 },
+	{ icon = 29, badge = 20, gap = pad, time = 16, row = 35 },
 }
 -- The fullest accounts get the smallest flags drawn a little smaller: 14 units at 0.9 are 14 screen pixels.
 local drawScales = { 0.95, 0.9, 0.85, 0.8, 0.7 }
-local laterSize = { icon = 29, gap = pad, time = 16, clock = 14, name = 14 }
-local clockGap = 8
--- A longer name (at the small size) shows its first name only, or its last when another character has the same first.
-local nameMaxWidth = 130
-Planner.timelineSizes = { stop = stopSize, rail = 6, now = 18, portrait = 29, nameX = 38, label = 16, gold = 14, goldGap = 8, name = 14, clockGap = clockGap }
+-- badgeOverhang: how far the class badge reaches past the icon's corner.
+Planner.timelineSizes = { stop = stopSize, rail = 6, now = 18, portrait = 29, label = 16, gold = 14, goldGap = 8, clock = 14, badgeOverhang = 6 }
 local sizes = Planner.timelineSizes
-
-local function shownNames(entries, widthOf)
-	local firstNames, isCounted, shown = {}, {}, {}
-	for _, entry in ipairs(entries) do
-		if not isCounted[entry.guid] then
-			isCounted[entry.guid] = true
-			local first = entry.name:match("^%S+") or entry.name
-			firstNames[first] = (firstNames[first] or 0) + 1
-		end
-	end
-	for _, entry in ipairs(entries) do
-		local first, last = entry.name:match("^(%S+)%s+(.+)$")
-		local isLong = first and widthOf(entry.name, sizes.name, true) > nameMaxWidth
-		shown[entry.guid] = not isLong and entry.name or firstNames[first] == 1 and first or last
-	end
-	return shown
-end
 
 -- entries: { name, guid, classFile, place, profit, isMissing } (Planner.AccountCooldownEntries), room: { width, height }, widthOf(text, size, isSemibold).
 -- Returns { width, height, lineY, nowX, lineEnd, ready, flags, poles, walls, labels, drawScale }, every y down from the top, in units
@@ -55,21 +34,19 @@ function Planner.LayOutCooldownTimeline(entries, clockNow, room, widthOf)
 	for dayOffset = 1, 3 do
 		midnights[dayOffset] = time({ year = today.year, month = today.month, day = today.day + dayOffset, hour = 0 })
 	end
-	local readyByGUID, weekly, nameByGUID = {}, nil, shownNames(entries, widthOf)
+	local readyByGUID, weekly = {}, nil
 	for index, entry in ipairs(entries) do
 		local place = entry.place
 		if place.isReady then
 			local row = readyByGUID[entry.guid]
 			if not row then
-				row = { entry = entry, name = nameByGUID[entry.guid], crafts = {}, order = index }
+				row = { entry = entry, crafts = {}, order = index }
 				readyByGUID[entry.guid], ready[#ready + 1] = row, row
 			end
 			row.crafts[#row.crafts + 1] = entry
 		elseif place.isWeekly and weekly then
 			-- The weekly comes back for everybody at the same time: one flag.
 			weekly.owners[#weekly.owners + 1] = entry.name
-			weekly.name, weekly.classFile = #weekly.owners .. " characters", nil
-			weekly.flag.name = weekly.name
 		elseif not place.isHeld then
 			if place.isWeekly then
 				weekly = { name = entry.name, classFile = entry.classFile, guid = entry.guid, place = place, owners = { entry.name } }
@@ -80,9 +57,8 @@ function Planner.LayOutCooldownTimeline(entries, clockNow, room, widthOf)
 			for dayOffset, midnight in ipairs(midnights) do
 				if place.endTime >= midnight then day = dayOffset end
 			end
-			local flag = { entry = entry, name = nameByGUID[entry.guid], hours = hours, day = day, order = index, timeText = Planner.DurationText(place.endTime - clockNow),
+			local flag = { entry = entry, hours = hours, day = day, order = index, timeText = Planner.DurationText(place.endTime - clockNow),
 				clockText = hours < windowHours and date("%H:%M", place.endTime) or Planner.ClockText(place.endTime, clockNow) }
-			if place.isWeekly then weekly.flag = flag end
 			table.insert(hours < windowHours and coming or later, flag)
 		end
 	end
@@ -121,24 +97,22 @@ function Planner.LayOutCooldownTimeline(entries, clockNow, room, widthOf)
 		return widthOf(text, sizes.label, true) + (copper and sizes.goldGap + widthOf(goldText(copper), sizes.gold, true) or 0)
 	end
 	local function flagWidth(flag, size)
-		return size.icon + size.gap + math.max(widthOf(flag.timeText, size.time, true) + clockGap + widthOf(flag.clockText, size.clock, false),
-			widthOf(flag.name, size.name, true)) + pad
+		return size.icon + size.gap + math.max(widthOf(flag.timeText, size.time, true), widthOf(flag.clockText, sizes.clock, false)) + pad
 	end
-	local readyCrafts, nameWidth, mostCrafts = {}, 0, 0
+	local readyCrafts, mostCrafts = {}, 0
 	for _, row in ipairs(ready) do
-		nameWidth, mostCrafts = math.max(nameWidth, widthOf(row.name, sizes.name, true)), math.max(mostCrafts, #row.crafts)
+		mostCrafts = math.max(mostCrafts, #row.crafts)
 		for _, entry in ipairs(row.crafts) do readyCrafts[#readyCrafts + 1] = entry end
 	end
-	local craftsLeft = sizes.nameX + nameWidth + pad
+	local craftsLeft = sizes.portrait + pad
 	-- isPacked: with small flags a pole takes no more than the card is high, and what is left stands beside it.
 	local function layOut(size, isPacked, roomWidth, roomHeight)
 		local most = roomHeight - head - ground - below
-		local function sizeOf(flag) return flag == coming[1] and nextSize or size end
-		local perPole = isPacked and math.floor((most - nextSize.row) / size.row) + 1 or math.huge
+		local perPole = isPacked and math.floor(most / size.row) or math.huge
 		local nowX = #ready > 0 and math.max(craftsLeft + mostCrafts * (size.icon + rowIconGap) + rowIconGap, labelWidth("Ready", goldOf(readyCrafts)) + pad) or 8
 		local laterRows = isPacked and math.floor(most / size.row) or math.huge
 		local laterWidth = 0
-		for _, flag in ipairs(later) do laterWidth = math.max(laterWidth, flagWidth(flag, laterSize)) end
+		for _, flag in ipairs(later) do laterWidth = math.max(laterWidth, flagWidth(flag, size)) end
 		local laterColumns = math.max(1, math.ceil(#later / laterRows))
 		local lineEnd = roomWidth - (#later > 0 and math.max(pad + laterWidth * laterColumns, labelWidth("After 48 h") + 2 * pad) or 0)
 
@@ -153,7 +127,7 @@ function Planner.LayOutCooldownTimeline(entries, clockNow, room, widthOf)
 			end
 			pole.flags[#pole.flags + 1] = flag
 			pole.span = flag.hours - pole.hours
-			pole.width = math.max(pole.width, flagWidth(flag, sizeOf(flag)))
+			pole.width = math.max(pole.width, flagWidth(flag, size))
 		end
 		local walls = {}
 		for dayOffset, midnight in ipairs(midnights) do
@@ -211,8 +185,7 @@ function Planner.LayOutCooldownTimeline(entries, clockNow, room, widthOf)
 				for nextIndex = index + 1, #poles do
 					if poles[nextIndex].x < pole.x + pole.width then pole.foot = math.max(pole.foot, poles[nextIndex].top) end
 				end
-				pole.top = pole.foot
-				for _, flag in ipairs(pole.flags) do pole.top = pole.top + sizeOf(flag).row end
+				pole.top = pole.foot + #pole.flags * size.row
 				top = math.max(top, pole.top)
 			end
 			return scale, isInside, top
@@ -240,13 +213,13 @@ function Planner.LayOutCooldownTimeline(entries, clockNow, room, widthOf)
 			flagsHeight = flagsHeight, isFitting = flagsHeight <= most and isInside }
 	end
 	local plan
-	for index, size in ipairs(comingSizes) do
+	for index, size in ipairs(flagSizes) do
 		plan = layOut(size, index >= 3, room.width, room.height)
 		if plan.isFitting then break end
 	end
 	for _, drawScale in ipairs(drawScales) do
 		if plan.isFitting then break end
-		plan = layOut(comingSizes[#comingSizes], true, room.width / drawScale, room.height / drawScale)
+		plan = layOut(flagSizes[#flagSizes], true, room.width / drawScale, room.height / drawScale)
 		plan.drawScale = drawScale
 	end
 
@@ -254,36 +227,28 @@ function Planner.LayOutCooldownTimeline(entries, clockNow, room, widthOf)
 	plan.lineY, plan.height, plan.width, plan.hasLater = lineY, lineY + below, room.width / (plan.drawScale or 1), #later > 0
 	plan.flags, plan.ready, plan.labels = {}, {}, {}
 	plan.drawScale = plan.drawScale or 1
-	-- grow: the room between two rows goes to the flags, so a flag's button holds its texts.
-	local function addFlag(flag, x, foot, flagSize)
-		plan.flags[#plan.flags + 1] = { flag = flag, entry = flag.entry, x = x, y = lineY - ground - foot - flagSize.icon - (flagSize.lift or 0),
-			width = flagWidth(flag, flagSize) - pad, size = flagSize,
-			grow = math.floor(((flagSize.row or size.row) - flagSize.icon) / 2) }
+	-- grow: the room between two rows goes to the flags, so a flag's button holds its texts and its badge.
+	local function addFlag(flag, x, foot)
+		plan.flags[#plan.flags + 1] = { flag = flag, entry = flag.entry, x = x, y = lineY - ground - foot - size.icon,
+			width = flagWidth(flag, size) - pad, size = size, grow = math.floor((size.row - size.icon) / 2) }
 	end
 	for _, pole in ipairs(plan.poles) do
-		local first = pole.flags[1]
-		local firstSize = first == coming[1] and nextSize or size
-		pole.isNext = first == coming[1]
-		pole.y = lineY - ground - (pole.top - firstSize.row + firstSize.icon / 2)
+		pole.isNext = pole.flags[1] == coming[1]
+		pole.y = lineY - ground - (pole.top - size.row + size.icon / 2)
 		pole.stopWidth = stopSize + math.floor(pole.span * plan.scale + 0.5)
-		local foot = pole.top
-		for _, flag in ipairs(pole.flags) do
-			local flagSize = flag == coming[1] and nextSize or size
-			foot = foot - flagSize.row
-			addFlag(flag, pole.x, foot, flagSize)
-		end
+		for index, flag in ipairs(pole.flags) do addFlag(flag, pole.x, pole.top - index * size.row) end
 	end
 	-- Ready and After 48 h are lists without a time scale: they hang under their names, on the same rows as the flags.
 	local function listFoot(index) return (math.floor(plan.flagsHeight / size.row) - 1 - index) * size.row end
 	for index, flag in ipairs(later) do
 		local column, row = 0, index - 1
 		if plan.laterRows < math.huge then column, row = math.floor(row / plan.laterRows), row % plan.laterRows end
-		addFlag(flag, plan.lineEnd + pad + column * plan.laterWidth, listFoot(row) + (size.icon - laterSize.icon) / 2, laterSize)
+		addFlag(flag, plan.lineEnd + pad + column * plan.laterWidth, listFoot(row))
 	end
 	for index, row in ipairs(ready) do
 		local crafts = {}
 		for spot, entry in ipairs(row.crafts) do crafts[spot] = { entry = entry, x = craftsLeft + (spot - 1) * (size.icon + rowIconGap) } end
-		plan.ready[index] = { entry = row.entry, name = row.name, y = lineY - ground - listFoot(index - 1) - size.icon, crafts = crafts, nameWidth = widthOf(row.name, sizes.name, true) }
+		plan.ready[index] = { entry = row.entry, y = lineY - ground - listFoot(index - 1) - size.icon, crafts = crafts }
 	end
 	local function addLabel(x, text, copper, colorName)
 		plan.labels[#plan.labels + 1] = { x = x, text = text, goldText = copper and goldText(copper), color = colorName, width = labelWidth(text, copper) }

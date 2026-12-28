@@ -1296,7 +1296,7 @@ end
 function Planner.NoteFishingCast()
 	if InCombatLockdown() or not Planner.OpensByItselfWith("openWhileFishing") then return end
 	C_Timer.After(0.2, function()
-		if InCombatLockdown() or Planner.IsMiniShown() or (ForeverPlannerFrame and ForeverPlannerFrame:IsShown()) then return end
+		if InCombatLockdown() or Planner.IsMiniShown() or Planner.IsWindowShown() then return end
 		-- Before the window was ever opened (after login or a reload) the tab the mini reads is not built yet.
 		Planner.BuildWindowHidden()
 		Planner.ShowMini(nil, false)

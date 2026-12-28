@@ -1,17 +1,22 @@
--- The Fika window (/fika): a sidebar with What's new and a row per installed addon of ours (its name and switch,
--- its pages under it) and the chosen page at the right. The other addons hand their pages over
--- with Fika.RegisterPage. Built at the first open.
+-- The Fika window (/fika, /fp): the menu, with What's new and a row per installed addon of ours (its name and switch,
+-- its pages under it), and the chosen page right of it. Fika Planner's window is that window: the planner is one of the
+-- pages, and the menu folds out left of it with the button in its title bar. With the planner off, Fika makes its own
+-- window, where the menu always shows. The other addons hand their pages over with Fika.RegisterPage.
 local _, fika = ...
 local Style = fika.Style
-local WIDTH, HEIGHT, SIDEBAR, PAD, PAGE_ROW = 1000, 740, 280, 16, 36
+local WIDTH, HEIGHT, MENU_WIDTH, PAD, PAGE_ROW, MENU_TOP = 1000, 740, 280, 16, 36, 8
 -- Where the addon rows start: under What's new, Edit mode and a hairline.
-local LIST_TOP = 64 + PAGE_ROW + 8 + PAGE_ROW + 24
+local LIST_TOP = MENU_TOP + PAGE_ROW + 8 + PAGE_ROW + 22
 
-local window, pageArea, closeButton, whatsNewRow, reloadButton, divider, showAtLogin
+fika.menuWidth = MENU_WIDTH
+local window, menu, pageArea, closeButton, whatsNewRow, reloadButton, divider, showAtLogin
+-- Set while Fika Planner is loaded: Build() and Open() of its window, and once it is built its parts
+-- (fika.AttachPlannerWindow), its page and the menu button.
+local planner, plannerParts, plannerPage, menuButton
 local addonRows = {}
 -- Folder to its pages, in the order they came: { name, frame }.
 local pagesByFolder = {}
--- The page shown: What's new, or one of the registered ones.
+-- The page shown: the planner, What's new, or one of the registered ones.
 local shownPage
 local whatsNewPage
 
@@ -37,36 +42,49 @@ local render
 local function showPage(page)
     if shownPage and shownPage ~= page then shownPage.frame:Hide() end
     shownPage = page
-    page.frame:SetParent(pageArea)
-    page.frame:ClearAllPoints()
-    page.frame:SetAllPoints(pageArea)
-    -- A page already shown draws again: OpenWindow asked for it while the window was open.
-    if page.frame:IsShown() and page.frame.Render then page.frame:Render() end
-    page.frame:Show()
-    closeButton:SetFrameLevel(page.frame:GetFrameLevel() + 20)
+    local frame = page.frame
+    if page ~= plannerPage then
+        -- The login popup would stand on top of the page; its notes are on What's new.
+        if FikaWhatsNew then FikaWhatsNew:Hide() end
+        frame.titleX = menuButton and 54 or 24
+        frame:SetParent(pageArea)
+        frame:ClearAllPoints()
+        frame:SetAllPoints(pageArea)
+        -- A page already shown draws again: OpenWindow asked for it while the window was open.
+        if frame:IsShown() and frame.Render then frame:Render() end
+    end
+    frame:Show()
+    closeButton:SetFrameLevel(frame:GetFrameLevel() + 20)
+    if menuButton then menuButton:SetFrameLevel(frame:GetFrameLevel() + 20) end
     render()
 end
 
--- A row in the sidebar that opens a page: its name, lit while its page shows.
+-- A click on the row shows row.page; the row is lit while that page shows.
+local function makePageButton(row)
+    row.fill = Style.RoundedFill(row, Style.radius.control)
+    function row:PaintFill() self.fill:SetColor("white", shownPage == self.page and 0.15 or self.isHovered and 0.03 or 0) end
+    row:SetScript("OnEnter", function(self) self.isHovered = true self:Paint() end)
+    row:SetScript("OnLeave", function(self) self.isHovered = false self:Paint() end)
+    row:SetScript("OnClick", function(self)
+        if shownPage == self.page then return end
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        showPage(self.page)
+    end)
+end
+
+-- A row in the menu that opens a page: its name, lit while its page shows.
 local function createPageRow(parent, text, page, labelX)
     local row = CreateFrame("Button", nil, parent)
     row:SetHeight(PAGE_ROW)
-    row.fill = Style.RoundedFill(row, Style.radius.control)
     row.label = Style.Text(row, Style.size.body, "textDim")
     row.label:SetPoint("LEFT", labelX, 0)
     row.label:SetText(text)
     row.page = page
+    makePageButton(row)
     function row:Paint()
-        local isShown = shownPage == self.page
-        self.fill:SetColor("white", isShown and 0.10 or self.isHovered and 0.03 or 0)
-        Style.SetTextColor(self.label, (isShown or self.isHovered) and "text" or "textDim")
+        self:PaintFill()
+        Style.SetTextColor(self.label, (shownPage == self.page or self.isHovered) and "text" or "textDim")
     end
-    row:SetScript("OnEnter", function(self) self.isHovered = true self:Paint() end)
-    row:SetScript("OnLeave", function(self) self.isHovered = false self:Paint() end)
-    row:SetScript("OnClick", function(self)
-        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-        showPage(self.page)
-    end)
     return row
 end
 
@@ -75,23 +93,59 @@ local function setAddonOn(folder, isOn)
     render()
 end
 
-local function createAddonRow(sidebar, addon)
-    local row = CreateFrame("Frame", nil, sidebar)
+local function createAddonRow(addon)
+    local isPlannerRow = plannerPage ~= nil and addon.folder == plannerPage.folder
+    local row = CreateFrame(isPlannerRow and "Button" or "Frame", nil, menu)
     row.addon = addon
     row.switch = Style.Switch(row, function(isOn) setAddonOn(addon.folder, isOn) end, "large")
     row.switch:SetPoint("RIGHT", -8, 0)
-    if addon.folder == "FikaPlanner" then
-        row.openButton = Style.Button(row, "Open", "outline", function() fika.OpenPlanner() end, nil, 28)
-        row.openButton:SetPoint("RIGHT", row.switch, "LEFT", -10, 0)
-    end
     row.name = Style.Text(row, Style.size.body, "text", true)
     row.name:SetPoint("LEFT", 8, 0)
+    row.name:SetPoint("RIGHT", row.switch, "LEFT", -10, 0)
     row.name:SetText(addon.name)
-    row.pending = Style.Text(sidebar, Style.size.body, "amber")
+    row.pending = Style.Text(menu, Style.size.body, "amber")
     row.pageRows = {}
+    -- The planner's row goes to the planner.
+    if isPlannerRow then
+        row.page = plannerPage
+        makePageButton(row)
+        row.Paint = row.PaintFill
+    end
     return row
 end
 
+-- The menu, on parent's right edge: the window fill under a dark wash, a line on its right.
+local function createMenu(parent)
+    menu = CreateFrame("Frame", nil, parent)
+    menu:SetPoint("TOPRIGHT")
+    menu:SetPoint("BOTTOMRIGHT")
+    menu:SetWidth(MENU_WIDTH)
+    Style.RoundedFill(menu, Style.radius.window, nil, nil, true):SetColor("ink", 0.35)
+    local sideLine = Style.Fill(menu, "ARTWORK", "white", 0.07)
+    sideLine:SetWidth(Style.PixelSize())
+    sideLine:SetPoint("TOPRIGHT")
+    sideLine:SetPoint("BOTTOMRIGHT")
+
+    whatsNewRow = createPageRow(menu, "What's new", whatsNewPage, 40)
+    whatsNewRow:SetPoint("TOPLEFT", PAD, -MENU_TOP)
+    whatsNewRow:SetPoint("TOPRIGHT", -PAD, -MENU_TOP)
+    local glyph = Style.Glyph(whatsNewRow, "info", 16, "textDim")
+    glyph:SetPoint("LEFT", 8, 0)
+    local editModeButton = Style.Button(menu, "Edit mode", "outline", function() fika.StartEditMode() end, nil, PAGE_ROW)
+    editModeButton:SetPoint("TOPLEFT", PAD, -MENU_TOP - PAGE_ROW - 8)
+    editModeButton:SetPoint("TOPRIGHT", -PAD, -MENU_TOP - PAGE_ROW - 8)
+    divider = Style.Hairline(menu)
+    divider:SetPoint("TOPLEFT", PAD + 8, 12 - LIST_TOP)
+    divider:SetPoint("TOPRIGHT", -PAD - 8, 12 - LIST_TOP)
+
+    for _, addon in ipairs(fika.addons) do addonRows[#addonRows + 1] = createAddonRow(addon) end
+
+    reloadButton = Style.Button(menu, "Reload", "flat", function() ReloadUI() end, nil, 40)
+    reloadButton:SetPoint("BOTTOMLEFT", PAD, PAD)
+    reloadButton:SetPoint("BOTTOMRIGHT", -PAD, PAD)
+end
+
+-- Fika's own window, while the planner is off: the menu and the page beside it.
 local function createWindow()
     window = CreateFrame("Frame", "FikaWindow", UIParent)
     window:SetSize(WIDTH, HEIGHT)
@@ -109,63 +163,63 @@ local function createWindow()
     -- Escape closes it.
     tinsert(UISpecialFrames, "FikaWindow")
     window:Hide()
-    -- The sidebar is the window fill under a dark wash; the page area covers the rest in the window color.
     Style.RoundedFill(window, Style.radius.window):SetColor("window", 1)
-    Style.RoundedFill(window, Style.radius.window, "BORDER"):SetColor("ink", 0.35)
     Style.RoundedBorder(window, Style.radius.window, "white", 0.09)
     Style.Shadow(window, 32, Style.radius.window)
 
-    local sidebar = CreateFrame("Frame", nil, window)
-    sidebar:SetPoint("TOPLEFT")
-    sidebar:SetPoint("BOTTOMLEFT")
-    sidebar:SetWidth(SIDEBAR)
+    local menuArea = CreateFrame("Frame", nil, window)
+    menuArea:SetPoint("TOPLEFT")
+    menuArea:SetPoint("BOTTOMLEFT")
+    menuArea:SetWidth(MENU_WIDTH)
+    createMenu(menuArea)
     pageArea = CreateFrame("Frame", nil, window)
-    pageArea:SetPoint("TOPLEFT", SIDEBAR, 0)
+    pageArea:SetPoint("TOPLEFT", MENU_WIDTH, 0)
     pageArea:SetPoint("BOTTOMRIGHT")
-    Style.RoundedFill(pageArea, Style.radius.window, nil, true):SetColor("window", 1)
-    local sideLine = Style.Fill(window, "ARTWORK", "white", 0.07)
-    sideLine:SetWidth(Style.PixelSize())
-    sideLine:SetPoint("TOPLEFT", SIDEBAR, 0)
-    sideLine:SetPoint("BOTTOMLEFT", SIDEBAR, 0)
-
-    local appIcon = sidebar:CreateTexture(nil, "ARTWORK")
-    appIcon:SetTexture(Style.appIcon)
-    appIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    appIcon:SetSize(28, 28)
-    appIcon:SetPoint("TOPLEFT", PAD + 8, -18)
-    local appName = Style.Text(sidebar, Style.size.heading, "title", true)
-    appName:SetPoint("LEFT", appIcon, "RIGHT", 16, 0)
-    appName:SetText("Fika")
-
-    whatsNewRow = createPageRow(sidebar, "What's new", whatsNewPage, 52)
-    whatsNewRow:SetPoint("TOPLEFT", PAD, -64)
-    whatsNewRow:SetPoint("TOPRIGHT", -PAD, -64)
-    local glyph = Style.Glyph(whatsNewRow, "info", 16, "textDim")
-    glyph:SetPoint("LEFT", 14, 0)
-    local editModeButton = Style.Button(sidebar, "Edit mode", "outline", function() fika.StartEditMode() end, nil, PAGE_ROW)
-    editModeButton:SetPoint("TOPLEFT", PAD, -64 - PAGE_ROW - 8)
-    editModeButton:SetPoint("TOPRIGHT", -PAD, -64 - PAGE_ROW - 8)
-    divider = Style.Hairline(sidebar)
-    divider:SetPoint("TOPLEFT", PAD + 8, 12 - LIST_TOP)
-    divider:SetPoint("TOPRIGHT", -PAD - 8, 12 - LIST_TOP)
-
-    for _, addon in ipairs(fika.addons) do addonRows[#addonRows + 1] = createAddonRow(sidebar, addon) end
-
-    reloadButton = Style.Button(sidebar, "Reload", "flat", function() ReloadUI() end, nil, 40)
-    reloadButton:SetPoint("BOTTOMLEFT", PAD, PAD)
-    reloadButton:SetPoint("BOTTOMRIGHT", -PAD, PAD)
 
     closeButton = Style.GlyphButton(window, "close", function() window:Hide() end)
-    closeButton:SetPoint("TOPRIGHT", -18, -18)
+    closeButton:SetPoint("TOPRIGHT", -6, -6)
 end
 
--- The sidebar from the addons' states: an addon that is off has a dim name, one whose switch differs from what is loaded shows
+-- Folds the menu out left of the planner's window or in again. The choice stays, also after a reload.
+local function setMenuOpen(isOpen, isAnimated)
+    FikaDB.isMenuOpen = isOpen
+    if isOpen and not menu then createMenu(plannerParts.menuArea) end
+    menuButton.lit:SetColor("white", isOpen and 0.20 or 0)
+    plannerParts.SetMenuShown(isOpen, isAnimated)
+    render()
+end
+
+function fika.ToggleMenu()
+    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+    setMenuOpen(not FikaDB.isMenuOpen, true)
+end
+
+-- Fika Planner, at login: Build() makes its window (once), Open() shows it at its own place.
+function fika.RegisterPlanner(plannerWindow)
+    planner = plannerWindow
+    fika.OpenPlanner = function() fika.OpenPage(plannerPage) end
+end
+
+-- The planner's window, just built. parts: frame (the window), content (the planner in it, hidden: showPage shows it),
+-- menuArea (where the menu goes, left of content), menuButton and SetMenuShown(isShown, isAnimated).
+function fika.AttachPlannerWindow(parts)
+    plannerParts = parts
+    window, closeButton = parts.frame, parts.frame.closeButton
+    plannerPage = { folder = "FikaPlanner", name = "Planner", frame = parts.content }
+    pageArea = CreateFrame("Frame", nil, window)
+    pageArea:SetAllPoints(parts.content)
+    menuButton = parts.menuButton
+    menuButton.lit = Style.RoundedFill(menuButton, Style.radius.control)
+    if FikaDB.isMenuOpen then setMenuOpen(true) end
+end
+
+-- The menu from the addons' states: an addon that is off has a dim name, one whose switch differs from what is loaded shows
 -- "Off after reload" (or On) instead of its pages, and Reload shows while any does.
 render = function()
-    if not window then return end
+    if not menu then return end
     whatsNewRow:Paint()
     local y, changes = LIST_TOP, 0
-    local isShownPageListed = shownPage == whatsNewPage
+    local isShownPageListed = shownPage == whatsNewPage or shownPage == plannerPage
     for _, row in ipairs(addonRows) do
         local isOn, isLoaded = stateOf(row.addon.folder)
         row:SetShown(isOn ~= nil)
@@ -179,12 +233,7 @@ render = function()
             row:SetHeight(40)
             row.switch:SetOn(isOn)
             Style.SetTextColor(row.name, isOn and "text" or "faint")
-            if row.openButton then
-                row.openButton:SetShown(isLoaded and fika.OpenPlanner ~= nil)
-                row.name:SetPoint("RIGHT", row.openButton:IsShown() and row.openButton or row.switch, "LEFT", -10, 0)
-            else
-                row.name:SetPoint("RIGHT", row.switch, "LEFT", -10, 0)
-            end
+            if row.Paint then row:Paint() end
             y = y + 40
             if isChanged then
                 changes = changes + 1
@@ -197,7 +246,7 @@ render = function()
                 for index, page in ipairs(pagesByFolder[row.addon.folder] or {}) do
                     local pageRow = row.pageRows[index]
                     if not pageRow then
-                        pageRow = createPageRow(row:GetParent(), page.name, page, 24)
+                        pageRow = createPageRow(menu, page.name, page, 24)
                         row.pageRows[index] = pageRow
                     end
                     pageRow.page = page
@@ -220,7 +269,7 @@ render = function()
     -- A page whose addon no longer lists it: What's new instead.
     if shownPage and not isShownPageListed then showPage(whatsNewPage) end
 end
--- The sidebar again, and What's new's check box: the popup changes it.
+-- The menu again, and What's new's check box: the popup changes it.
 fika.RefreshWindow = function()
     if not (window and window:IsShown()) then return end
     render()
@@ -252,6 +301,7 @@ end) }
 pagesByFolder.Fika = { whatsNewPage }
 
 local function findPage(folder, pageName)
+    if plannerPage and folder == plannerPage.folder and pageName == plannerPage.name then return plannerPage end
     local found
     for _, page in ipairs(pagesByFolder[folder] or {}) do
         if page.name == pageName then found = page end
@@ -265,13 +315,13 @@ local function newestVersion() return fika.patchNotes and fika.patchNotes[1] and
 function fika.SaveWindowPlace()
     if not shownPage then return end
     local area = shownPage.frame.area
-    FikaDB.windowPlace = { folder = shownPage.folder, page = shownPage.name, scroll = area and area:GetVerticalScroll() or 0,
+    FikaDB.lastPage = { folder = shownPage.folder, page = shownPage.name, scroll = area and area:GetVerticalScroll() or 0,
         newestVersion = newestVersion() }
 end
 
 -- The page of the session before, its scroll place set for its first draw. New release notes start at the top.
 local function pageOfLastSession()
-    local place = FikaDB.windowPlace
+    local place = FikaDB.lastPage
     local page = place and findPage(place.folder, place.page)
     if page and not (page == whatsNewPage and place.newestVersion ~= newestVersion()) then
         page.frame.savedScroll = place.scroll
@@ -279,24 +329,48 @@ local function pageOfLastSession()
     return page
 end
 
--- /fika, the mug in Fika Planner's title bar and the Open Fika button. folder and pageName open that page; without
--- them the page shown last, as it was left, else What's new.
-function fika.OpenWindow(folder, pageName)
-    if fika.LeaveEditModeForWindow(folder, pageName) then return end
-    if not window then createWindow() end
-    local page = folder and findPage(folder, pageName) or shownPage or pageOfLastSession() or whatsNewPage
-    window:SetScale(Style.PixelScale() * Style.WindowScale())
+-- Builds the window: the planner's, or Fika's own while the planner is off.
+local function ensureWindow()
+    if window then return end
+    if planner then planner.Build() else createWindow() end
+end
+
+-- Opens the window on a page of findPage, or goes there. Without one (the planner before its window is built): the planner.
+function fika.OpenPage(page)
+    ensureWindow()
+    page = page or plannerPage
     if not window:IsShown() then
         -- The page shown last draws once, in showPage, not also when the window shows.
         if shownPage then shownPage.frame:Hide() end
-        window:ClearAllPoints()
-        window:SetPoint("CENTER")
+        if planner then
+            planner.Open()
+        else
+            window:SetScale(Style.PixelScale() * Style.WindowScale())
+            window:ClearAllPoints()
+            window:SetPoint("CENTER")
+            window:Show()
+            Style.SnapWindow(window, true)
+        end
+    else
+        window:Raise()
     end
-    -- The login popup would stand on top of the window; its notes are on What's new.
-    if FikaWhatsNew then FikaWhatsNew:Hide() end
-    window:Show()
-    Style.SnapWindow(window, true)
-    showPage(page)
+    if page ~= plannerPage or shownPage ~= page or not page.frame:IsShown() then showPage(page) end
+end
+
+-- The planner is the page, also while the window is closed: it shows with the window.
+function fika.ShowPlannerPage()
+    ensureWindow()
+    showPage(plannerPage)
+end
+
+-- /fika, /fp and the Open Fika button. folder and pageName open that page, with the menu beside it; without them the
+-- page shown last, as it was left, else the planner, or What's new while the planner is off.
+function fika.OpenWindow(folder, pageName)
+    if fika.LeaveEditModeForWindow(folder, pageName) then return end
+    ensureWindow()
+    local namedPage = folder and findPage(folder, pageName)
+    if namedPage and menuButton and not FikaDB.isMenuOpen then setMenuOpen(true, window:IsShown()) end
+    fika.OpenPage(namedPage or shownPage or pageOfLastSession() or plannerPage or whatsNewPage)
 end
 
 function fika.ToggleWindow()

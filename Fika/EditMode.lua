@@ -346,9 +346,8 @@ function fika.StartEditMode()
         print(Style.Colorize("gold", "Fika:") .. " Edit mode opens after combat.")
         return
     end
+    -- It would cover the parts.
     isWindowOpenedAfter = fika.CloseWindow()
-    -- The planner's window would cover the parts.
-    if fika.ClosePlanner then fika.ClosePlanner() end
     isEditing = true
     savedPlaces = {}
     for _, movable in ipairs(movables) do

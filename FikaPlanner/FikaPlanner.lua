@@ -275,7 +275,7 @@ local priceRedrawTime = -math.huge
 local refreshSellMarks = Planner.Measured("timer:redraw-marks", function() Planner.RefreshSellMarks() end)
 local refreshWindow = Planner.Measured("timer:redraw-window", function() Planner.RefreshWindow() end)
 local function isWindowShown()
-	return (ForeverPlannerFrame ~= nil and ForeverPlannerFrame:IsShown()) or (ForeverPlannerMini ~= nil and ForeverPlannerMini:IsShown())
+	return Planner.IsWindowShown() or (ForeverPlannerMini ~= nil and ForeverPlannerMini:IsShown())
 end
 local function isPriceOnly(reasons)
 	for reason in pairs(reasons) do

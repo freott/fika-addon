@@ -85,8 +85,8 @@ end
 -- The whole page is per character, so it stands once, beside the title.
 local function addPerCharacterText(page)
     local perCharacter = Style.Text(page, Style.size.caption, "faint")
-    -- Clear of the Fika window's close button, which covers the last 46.
-    perCharacter:SetPoint("TOPRIGHT", -58, -28)
+    -- Clear of the Fika window's close button, which covers the last 34.
+    perCharacter:SetPoint("TOPRIGHT", -46, -13)
     perCharacter:SetText("This character only")
 end
 

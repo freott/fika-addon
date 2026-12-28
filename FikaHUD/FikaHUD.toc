@@ -3,7 +3,7 @@
 ## Group: Fika
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## Notes: Your missing buffs to click, what your group should keep up, a consumable bar and a pet status bar.
-## Version: 1.44.0
+## Version: 1.45.0
 ## Dependencies: Fika
 ## SavedVariables: FikaHUDDB
 

@@ -318,7 +318,7 @@ local function createRoundedParts(fill)
 	local frame, radius, layer, parts = fill.frame, fill.radius, fill.layer, {}
 	for _, corner in ipairs(corners) do
 		local texture = frame:CreateTexture(nil, layer)
-		if fill.isSquareLeft and corner[2] == 1 then texture:SetTexture(white8)
+		if (fill.isSquareLeft and corner[2] == 1) or (fill.isSquareRight and corner[2] == 2) then texture:SetTexture(white8)
 		else
 			texture:SetTexture(capFiles[corner[2]])
 			texture:SetTexCoord(0, 1, corner[3], corner[4])
@@ -393,10 +393,10 @@ function roundedFill:SetShown(isShown)
 	paintRoundedFill(self)
 end
 
--- isSquareLeft: square left corners, for the right part of a split button.
-function Style.RoundedFill(frame, radius, layer, isSquareLeft)
+-- isSquareLeft: square left corners, for the right part of a split button. isSquareRight: for the menu left of a page.
+function Style.RoundedFill(frame, radius, layer, isSquareLeft, isSquareRight)
 	return setmetatable({ frame = frame, radius = radius, layer = layer or "BACKGROUND", isShown = true, colorName = "white", alpha = 0,
-		isSquareLeft = isSquareLeft }, roundedFill)
+		isSquareLeft = isSquareLeft, isSquareRight = isSquareRight }, roundedFill)
 end
 
 -- A 1 px outline with round corners (media/corner<radius>, made by tools/theme-textures.py) around a Style.RoundedFill
@@ -515,9 +515,9 @@ function Style.Window(frameName, titleText, width, height)
 	window.title:SetText(titleText)
 	window.closeButton = Style.GlyphButton(window, "close", function() window:Hide() end)
 	window.closeButton:SetPoint("TOPRIGHT", -6, -6)
-	local titleLine = Style.Hairline(window)
-	titleLine:SetPoint("TOPLEFT", 0, -40)
-	titleLine:SetPoint("TOPRIGHT", 0, -40)
+	window.titleLine = Style.Hairline(window)
+	window.titleLine:SetPoint("TOPLEFT", 0, -40)
+	window.titleLine:SetPoint("TOPRIGHT", 0, -40)
 	return window
 end
 
@@ -1101,16 +1101,18 @@ function Style.SettingsPage(titleText, build)
 	local page = CreateFrame("Frame")
 	page:Hide()
 	page.name = titleText
+	-- Where the title starts; the Fika window moves it clear of its menu button before the first show.
+	page.titleX = 24
 	page:SetScript("OnShow", function(self)
 		if not self.area then
-			self.title = Style.Text(self, Style.size.heading, "title", true)
-			self.title:SetPoint("TOPLEFT", 24, -22)
+			self.title = Style.Text(self, Style.size.body, "title", true)
+			self.title:SetPoint("TOPLEFT", self.titleX, -12)
 			self.title:SetText(titleText)
 			local line = Style.Hairline(self)
-			line:SetPoint("TOPLEFT", 0, -64)
-			line:SetPoint("TOPRIGHT", 0, -64)
+			line:SetPoint("TOPLEFT", 0, -40)
+			line:SetPoint("TOPRIGHT", 0, -40)
 			self.area = Style.ScrollArea(self)
-			self.area:SetPoint("TOPLEFT", 24, -84)
+			self.area:SetPoint("TOPLEFT", 24, -58)
 			self.area:SetPoint("BOTTOMRIGHT", -36, 16)
 			self.content = self.area.content
 			self.area.savedScroll = self.savedScroll

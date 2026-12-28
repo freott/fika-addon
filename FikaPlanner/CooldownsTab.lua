@@ -9,16 +9,8 @@ local sizes = Planner.timelineSizes
 -- The timeline's room in its card: 16 at each side, and at most this high, so the chart keeps its room under it.
 local cardPadding, timelineMaxHeight = 16, 464
 local ringWidth = 2
--- Shaman blue and warlock purple are too dark for a name on a card.
-local nameColors = { SHAMAN = { r = 0.353, g = 0.647, b = 0.969 }, WARLOCK = { r = 0.612, g = 0.616, b = 0.957 } }
-
 -- The text's center sits this much lower than a bigger text's beside it, so both stand on one line.
 local function baselineShift(bigSize, smallSize) return -math.floor((bigSize - smallSize) * 0.388 + 0.5) end
-
-local function setNameColor(fontString, classFile)
-	local classColor = nameColors[classFile] or RAID_CLASS_COLORS[classFile]
-	if classColor then fontString:SetTextColor(classColor.r, classColor.g, classColor.b) else Style.SetTextColor(fontString, "textDim") end
-end
 
 local function showEntryTooltip(owner)
 	local entry = owner.entry
@@ -30,8 +22,8 @@ local function showEntryTooltip(owner)
 	else
 		tooltip = Planner.CooldownTooltip(place.cooldown.tracked, place.record, place.profession, clockNow)
 	end
-	-- A long name is short on the timeline.
-	if not owner.hasWholeName then tooltip.sub = entry.name .. (tooltip.sub ~= "" and " · " or "") .. tooltip.sub end
+	-- The timeline shows the class only.
+	if not (entry.owners and #entry.owners > 1) then tooltip.sub = Style.Colorize("text", entry.name) .. (tooltip.sub ~= "" and " · " or "") .. tooltip.sub end
 	if entry.isMissing then table.insert(tooltip.sections, 1, { caption = "MISSING", rows = entry.missingRows }) end
 	if entry.owners and #entry.owners > 1 then
 		local rows = {}
@@ -85,16 +77,33 @@ local function createTimeline(parent, openGuide)
 		flag.icon = Style.Icon(flag, 36)
 		flag.icon:SetPoint("LEFT")
 		flag.timeLeft = Style.Text(flag, Style.size.heading, "text", true)
-		flag.clock = Style.Text(flag, Style.size.caption, "textDim")
-		flag.name = Style.Text(flag, Style.size.caption, "text", true)
+		flag.clock = Style.Text(flag, sizes.clock, "textDim")
+		-- Whose it is: the class icon on the corner; how many it is for on the weekly of several characters.
+		flag.badge = CreateFrame("Frame", nil, flag)
+		flag.badge:SetFrameLevel(flag:GetFrameLevel() + 3)
+		flag.badge:SetPoint("BOTTOMRIGHT", flag.icon, "BOTTOMRIGHT", sizes.badgeOverhang, -sizes.badgeOverhang)
+		-- A dark edge keeps the badge apart from the icon under it.
+		flag.badge.edge = flag.badge:CreateTexture(nil, "BACKGROUND")
+		flag.badge.edge:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+		flag.badge.edge:SetPoint("TOPLEFT", -2, 2)
+		flag.badge.edge:SetPoint("BOTTOMRIGHT", 2, -2)
+		local cardColor = Style.color.panel2
+		flag.badge.edge:SetVertexColor(cardColor[1], cardColor[2], cardColor[3])
+		flag.classRing = Planner.CreateClassIcon(flag.badge, 24)
+		flag.classRing:SetPoint("CENTER")
+		flag.count = CreateFrame("Frame", nil, flag)
+		flag.count:SetFrameLevel(flag:GetFrameLevel() + 3)
+		flag.count:SetSize(24, 24)
+		flag.count:SetPoint("CENTER", flag.badge)
+		Style.Pill(flag.count, 24, "panel3", 1, "ARTWORK")
+		flag.count.label = Style.Text(flag.count, Style.size.caption, "text", true)
+		flag.count.label:SetPoint("CENTER")
 		return flag
 	end)
 	timeline.owners = Chart.NewPool(function()
 		local owner = CreateFrame("Frame", nil, timeline)
 		owner.classRing = Planner.CreateClassIcon(owner, sizes.portrait)
 		owner.classRing:SetPoint("LEFT")
-		owner.name = Style.Text(owner, sizes.name, "text", true)
-		owner.name:SetPoint("LEFT", sizes.nameX, 0)
 		owner:EnableMouse(true)
 		-- The ring colors know only what the character had then.
 		owner:SetScript("OnEnter", function(self)
@@ -190,21 +199,22 @@ local function drawTimeline(timeline, plan)
 		place(flag, data.x, data.y - data.grow, data.width, size.icon + 2 * data.grow)
 		flag.icon:SetSize(size.icon, size.icon)
 		flag.icon:SetIcon(entry.place.icon)
+		local isShared = entry.owners ~= nil and #entry.owners > 1
+		flag.badge:SetShown(not isShared)
+		flag.badge:SetSize(size.badge, size.badge)
+		flag.classRing:SetSize(size.badge, size.badge)
+		flag.classRing.icon:SetSize(size.badge - 4, size.badge - 4)
+		flag.classRing:SetClass(entry.classFile, RAID_CLASS_COLORS[entry.classFile] or RAID_CLASS_COLORS.WARRIOR)
+		flag.count:SetShown(isShared)
+		if isShared then flag.count.label:SetText(#entry.owners) end
 		local textX, middle = size.icon + size.gap, data.grow + size.icon / 2
 		flag.timeLeft:SetFontObject(Style.FontObject(size.time, true))
 		flag.timeLeft:SetText(data.flag.timeText)
 		flag.timeLeft:ClearAllPoints()
-		flag.timeLeft:SetPoint("LEFT", flag, "TOPLEFT", textX, -math.floor(middle - size.time * 0.55 + 0.5))
-		flag.clock:SetFontObject(Style.FontObject(size.clock, false))
+		flag.timeLeft:SetPoint("LEFT", flag, "TOPLEFT", textX, -math.floor(middle - size.time * 0.45 + 0.5))
 		flag.clock:SetText(data.flag.clockText)
 		flag.clock:ClearAllPoints()
-		flag.clock:SetPoint("LEFT", flag.timeLeft, "RIGHT", sizes.clockGap, baselineShift(size.time, size.clock))
-		flag.name:SetFontObject(Style.FontObject(size.name, true))
-		flag.name:SetText(data.flag.name)
-		flag.hasWholeName = data.flag.name == entry.name
-		setNameColor(flag.name, entry.classFile)
-		flag.name:ClearAllPoints()
-		flag.name:SetPoint("LEFT", flag, "TOPLEFT", textX, -math.floor(middle + 3 + size.name / 2 + 0.5))
+		flag.clock:SetPoint("LEFT", flag, "TOPLEFT", textX, -math.floor(middle + 3 + sizes.clock / 2 + 0.5))
 	end
 	timeline.flags:Finish()
 
@@ -212,13 +222,11 @@ local function drawTimeline(timeline, plan)
 		local owner, iconSize = timeline.owners:Take(), plan.size.icon
 		local classFile = data.entry.classFile
 		owner.entry = data.entry
-		place(owner, 0, data.y, sizes.nameX + data.nameWidth, iconSize)
+		place(owner, 0, data.y, sizes.portrait, iconSize)
 		owner.classRing:SetClass(classFile, RAID_CLASS_COLORS[classFile] or RAID_CLASS_COLORS.WARRIOR)
-		owner.name:SetText(data.name)
-		setNameColor(owner.name, classFile)
 		for _, craftData in ipairs(data.crafts) do
 			local craft, entry = timeline.crafts:Take(), craftData.entry
-			craft.entry, craft.hasWholeName = entry, data.name == entry.name
+			craft.entry = entry
 			place(craft, craftData.x - ringWidth, data.y - ringWidth, iconSize + 2 * ringWidth, iconSize + 2 * ringWidth)
 			craft.ring:SetColor(entry.isMissing and "amber" or "green", 1)
 			craft.icon:SetSize(iconSize, iconSize)

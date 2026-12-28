@@ -3,6 +3,8 @@
 
 local _, Planner = ...
 local Style = Planner.Style
+-- content: the planner in the window, left of it menuArea for Fika's menu. Another Fika page takes content's place.
+local content, menuArea
 local mainFrame, planTabSegment, accountTabSegment, toolsButton, header
 local tabs = {}
 local selectedTabIndex = 1
@@ -17,6 +19,16 @@ local switchClip
 -- One size, no resize: only the Scale slider and the mini planner make it smaller.
 local windowWidth, windowHeight = 1400, 960
 Planner.windowHeight = windowHeight
+-- How much of the window's width Fika's menu has now: 0 while it is folded in.
+local menuWidth = 0
+-- Whether the menu is out, or folding out.
+local isMenuOut = false
+local setMenuShown
+local menuAnimator = CreateFrame("Frame", "ForeverPlannerMenuFold")
+-- The window gets a new place or scale: a fold still running holds the old ones, so it ends now.
+local function endMenuFold()
+	if menuAnimator:GetScript("OnUpdate") then setMenuShown(isMenuOut) end
+end
 local minScale, maxScale = 0.6, 1.25
 local scaleSlider
 Planner.windowOpenCount = 0
@@ -327,7 +339,7 @@ end
 -- Header: the plan picker, then the plan tabs; the account tabs on the right
 ----------------------------------------------------------------------------------------------------
 local function createHeader()
-	header = CreateFrame("Frame", nil, mainFrame)
+	header = CreateFrame("Frame", nil, content)
 	header:SetPoint("TOPLEFT", 0, -42)
 	header:SetPoint("TOPRIGHT", 0, -42)
 	header:SetHeight(36)
@@ -340,7 +352,7 @@ local function createHeader()
 
 	-- The AH scan, in the title bar left of "Scale": how old Auctionator's last full scan is, and at the AH a Scan
 	-- (one per 15 minutes); while it runs, its progress. The tab bar has no room for it.
-	local scan = CreateFrame("Frame", nil, mainFrame)
+	local scan = CreateFrame("Frame", nil, content)
 	scan:SetHeight(24)
 	scan:SetPoint("RIGHT", scaleSlider.label, "LEFT", -20, 0)
 	header.scan = scan
@@ -443,7 +455,7 @@ end
 local function setTabBadge(tabIndex, count)
 	accountTabSegment:SetBadge(positionIn(accountTabOrder, tabIndex), count)
 	-- A badge takes room from the plan picker's name.
-	if mainFrame:IsShown() then refreshHeader(Planner.ResolvePlan()) end
+	if Planner.IsWindowShown() then refreshHeader(Planner.ResolvePlan()) end
 end
 -- How many cooldowns are ready, for the badge on the Cooldowns tab (set before the window exists too).
 local readyCount = 0
@@ -463,10 +475,11 @@ function Planner.SelectTab(tabIndex, isAutomatic)
 end
 
 local function savePosition()
-	-- A place next to the profession window or the AH is not the window's own place.
+	-- A place next to the profession window or the AH is not the window's own place. It is the planner's place, without
+	-- the menu left of it.
 	if not isPlacedBeside then
 		local point, _, relativePoint, x, y = mainFrame:GetPoint()
-		FikaPlannerDB.settings.windowPosition = { point = point, relativePoint = relativePoint, x = x, y = y }
+		FikaPlannerDB.settings.windowPosition = { point = point, relativePoint = relativePoint, x = x + menuWidth, y = y }
 	end
 end
 
@@ -476,6 +489,12 @@ local function applyScale(scale, anchorX, anchorY)
 	local left, top, oldScale = mainFrame:GetLeft(), mainFrame:GetTop(), mainFrame:GetScale()
 	mainFrame:SetScale(scale)
 	if not (left and top) then return end
+	-- The menu's width on whole pixels of the new scale too: the planner starts at its right edge.
+	if menuWidth > 0 then
+		menuWidth = Style.SnapToPixel(mainFrame, Fika.menuWidth)
+		mainFrame:SetWidth(Style.SnapToPixel(mainFrame, windowWidth) + menuWidth)
+		content:SetPoint("TOPLEFT", menuWidth, 0)
+	end
 	anchorX, anchorY = anchorX or 0, anchorY or 0
 	mainFrame:ClearAllPoints()
 	mainFrame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", Style.SnapToPixel(mainFrame, (left + anchorX) * oldScale / scale - anchorX),
@@ -487,6 +506,7 @@ end
 -- from the size on screen now.
 local scaleAnimator = CreateFrame("Frame")
 local function animateScale(targetScale, anchorX, anchorY)
+	endMenuFold()
 	local startScale, elapsedTotal = mainFrame:GetScale(), 0
 	targetScale = targetScale * Style.PixelScale()
 	scaleAnimator:SetScript("OnUpdate", function(self, elapsed)
@@ -498,31 +518,32 @@ local function animateScale(targetScale, anchorX, anchorY)
 	end)
 end
 
+-- The center of a scale slider's knob at this value, from the window's top-left corner.
+local function knobOffset(slider, scale)
+	local knobWidth = slider:GetThumbTexture():GetWidth()
+	local fraction = (scale - minScale) / (maxScale - minScale)
+	local _, centerY = slider:GetCenter()
+	return slider:GetLeft() - mainFrame:GetLeft() + knobWidth / 2 + fraction * (slider:GetWidth() - knobWidth), centerY - mainFrame:GetTop()
+end
+
 -- "Scale" in the title bar: the same setting as the game's Settings page. Each step applies at once, and the window
 -- grows or shrinks around the knob, so the knob stays under the mouse.
 local function createScaleControl(rightAnchor)
-	local valueText = Style.Text(mainFrame, Style.size.caption, "textDim")
+	local valueText = Style.Text(content, Style.size.caption, "textDim")
 	valueText:SetWidth(40)
 	valueText:SetJustifyH("RIGHT")
 	valueText:SetPoint("RIGHT", rightAnchor, "LEFT", -12, 0)
-	local slider = Style.Slider(mainFrame)
+	local slider = Style.Slider(content)
 	slider:SetWidth(96)
 	slider:SetPoint("RIGHT", valueText, "LEFT", -10, 0)
 	slider:SetMinMaxValues(minScale, maxScale)
 	slider:SetValueStep(0.05)
-	local label = Style.Text(mainFrame, Style.size.caption, "textDim")
+	local label = Style.Text(content, Style.size.caption, "textDim")
 	label:SetText("Scale")
 	label:SetPoint("RIGHT", slider, "LEFT", -10, 0)
 	slider.label = label
 	Style.SetTooltip(slider, function() return "Window scale", "Mouse wheel works." end)
 
-	-- The knob's center at this value, from the window's top-left corner.
-	local function knobOffset(self, scale)
-		local knobWidth = self:GetThumbTexture():GetWidth()
-		local fraction = (scale - minScale) / (maxScale - minScale)
-		local _, centerY = self:GetCenter()
-		return self:GetLeft() - mainFrame:GetLeft() + knobWidth / 2 + fraction * (self:GetWidth() - knobWidth), centerY - mainFrame:GetTop()
-	end
 	slider:SetScript("OnValueChanged", function(self, value)
 		local scale = math.floor(value * 20 + 0.5) / 20
 		valueText:SetText(math.floor(scale * 100 + 0.5) .. "%")
@@ -537,9 +558,44 @@ local function createScaleControl(rightAnchor)
 	return slider
 end
 
+-- Fika's menu folds out left of the planner, eased over 0.2 s, or in again: the window grows to the left and the planner
+-- stays where it is. Without room on the left the window moves right just enough. At once without isAnimated, in combat and while
+-- the scale changes.
+function setMenuShown(isShown, isAnimated)
+	menuAnimator:SetScript("OnUpdate", nil)
+	isMenuOut = isShown
+	local fromWidth, toWidth = menuWidth, isShown and Fika.menuWidth or 0
+	local plannerLeft, top = mainFrame:GetLeft() + fromWidth, mainFrame:GetTop()
+	local toPlannerLeft = math.max(plannerLeft, toWidth)
+	menuArea:Show()
+	local function place(progress)
+		menuWidth = Style.SnapToPixel(mainFrame, fromWidth + (toWidth - fromWidth) * progress)
+		mainFrame:SetWidth(Style.SnapToPixel(mainFrame, windowWidth) + menuWidth)
+		content:SetPoint("TOPLEFT", menuWidth, 0)
+		mainFrame:ClearAllPoints()
+		mainFrame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
+			Style.SnapToPixel(mainFrame, plannerLeft + (toPlannerLeft - plannerLeft) * progress) - menuWidth, top)
+		if progress == 1 then
+			menuAnimator:SetScript("OnUpdate", nil)
+			menuArea:SetShown(isShown)
+		end
+	end
+	if not isAnimated or InCombatLockdown() or scaleAnimator:GetScript("OnUpdate") then return place(1) end
+	local elapsedTotal = 0
+	menuAnimator:SetScript("OnUpdate", function(_, elapsed)
+		-- A slow frame moves it on by one 30 fps frame at most; a fight that starts ends it at once.
+		elapsedTotal = InCombatLockdown() and 0.2 or elapsedTotal + math.min(elapsed, 1 / 30)
+		place(1 - (1 - math.min(elapsedTotal / 0.2, 1)) ^ 3)
+	end)
+end
+
 -- The window's own place: where the player left it, or the middle of the screen.
 local function placeHome()
 	local position = FikaPlannerDB.settings.windowPosition
+	-- The saved place is the planner's: the menu folds out from there again.
+	endMenuFold()
+	local wasMenuOut = isMenuOut
+	if wasMenuOut then setMenuShown(false) end
 	mainFrame:SetScale(FikaPlannerDB.settings.windowScale * Style.PixelScale())
 	mainFrame:ClearAllPoints()
 	if position then
@@ -549,6 +605,7 @@ local function placeHome()
 	end
 	Style.SnapWindow(mainFrame)
 	isPlacedBeside = false
+	if wasMenuOut then setMenuShown(true) end
 end
 
 -- Right of the other window when the planner fits, else left, else at the screen's edge on the side with more room.
@@ -556,6 +613,7 @@ end
 local function placeBeside(otherFrame)
 	local otherLeft, otherRight, otherTop = otherFrame:GetLeft(), otherFrame:GetRight(), otherFrame:GetTop()
 	if not (otherFrame:IsShown() and otherLeft and otherRight and otherTop) then return end
+	endMenuFold()
 	mainFrame:SetScale(FikaPlannerDB.settings.windowScale * Style.PixelScale())
 	local toPlanner = otherFrame:GetEffectiveScale() / mainFrame:GetEffectiveScale()
 	otherLeft, otherRight, otherTop = otherLeft * toPlanner, otherRight * toPlanner, otherTop * toPlanner
@@ -669,9 +727,24 @@ local function createMainFrame()
 	mainFrame:SetFrameStrata("MEDIUM")
 	-- Mouse 4 anywhere else on the Selling tab: the footer's Next, the picked row or the next one.
 	mainFrame:HookScript("OnMouseUp", function(_, mouseButton)
-		if selectedTabIndex == sellingTabIndex and mouseButton == "Button4" then Planner.DoSellingNext() end
+		if content:IsShown() and selectedTabIndex == sellingTabIndex and mouseButton == "Button4" then Planner.DoSellingNext() end
 	end)
 	mainFrame:SetScale(settings.windowScale * Style.PixelScale())
+	content = CreateFrame("Frame", nil, mainFrame)
+	content:SetPoint("TOPLEFT")
+	content:SetPoint("BOTTOMRIGHT")
+	content:Hide()
+	mainFrame.content = content
+	menuArea = CreateFrame("Frame", nil, mainFrame)
+	menuArea:SetPoint("TOPLEFT")
+	menuArea:SetPoint("BOTTOMRIGHT", content, "BOTTOMLEFT")
+	menuArea:SetClipsChildren(true)
+	menuArea:Hide()
+	mainFrame.title:SetParent(content)
+	mainFrame.titleLine:SetParent(content)
+	mainFrame.titleLine:ClearAllPoints()
+	mainFrame.titleLine:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -40)
+	mainFrame.titleLine:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -40)
 	placeHome()
 	mainFrame:SetScript("OnDragStop", function()
 		mainFrame:StopMovingOrSizing()
@@ -684,20 +757,25 @@ local function createMainFrame()
 	end)
 	mainFrame:Hide()
 
-	local appIcon = mainFrame:CreateTexture(nil, "ARTWORK")
+	local appIcon = content:CreateTexture(nil, "ARTWORK")
 	appIcon:SetTexture(Style.appIcon)
 	appIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	appIcon:SetSize(20, 20)
-	appIcon:SetPoint("TOPLEFT", 16, -10)
+	-- Fika's menu: What's new, the addons and their settings. It stays on every page, so it is on the window itself.
+	local menuButton = Style.GlyphButton(mainFrame, "menu", Fika.ToggleMenu)
+	menuButton:SetPoint("TOPLEFT", content, "TOPLEFT", 14, -6)
+	Style.SetTooltip(menuButton, function() return "Fika menu", "What's new, addons and settings" end)
+	mainFrame.menuButton = menuButton
+	appIcon:SetPoint("TOPLEFT", 52, -10)
 	mainFrame.title:ClearAllPoints()
 	mainFrame.title:SetPoint("LEFT", appIcon, "RIGHT", 10, 0)
 	-- The version from the .toc, so the player can tell which one runs.
-	local versionText = Style.Text(mainFrame, Style.size.body, "textDim")
+	local versionText = Style.Text(content, Style.size.body, "textDim")
 	versionText:SetPoint("LEFT", mainFrame.title, "RIGHT", 8, 0)
 	versionText:SetText(Planner.addonVersion or "")
-	Planner.CreateReadyButton(mainFrame, true):SetPoint("LEFT", versionText, "RIGHT", 16, 0)
+	Planner.CreateReadyButton(content, true):SetPoint("LEFT", versionText, "RIGHT", 16, 0)
 	-- Shrink: the mini planner instead. At AH it remembers mini again.
-	local shrinkButton = Style.GlyphButton(mainFrame, "shrink", function()
+	local shrinkButton = Style.GlyphButton(content, "shrink", function()
 		-- The mini planner has secure buttons.
 		if InCombatLockdown() then return end
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
@@ -713,23 +791,18 @@ local function createMainFrame()
 	end)
 	shrinkButton:SetPoint("RIGHT", mainFrame.closeButton, "LEFT", -4, 0)
 	Style.SetTooltip(shrinkButton, function() return "Mini planner" end)
-	local settingsButton = Style.GlyphMenuButton(mainFrame, "settings", fillSettingsMenu)
+	local settingsButton = Style.GlyphMenuButton(content, "settings", fillSettingsMenu)
 	settingsButton:SetPoint("RIGHT", shrinkButton, "LEFT", -4, 0)
 	Style.SetTooltip(settingsButton, function() return "Settings" end)
 	-- Tools: the export, bag sort, gear mail and macros. Gold while it shows.
-	toolsButton = Style.GlyphButton(mainFrame, "wrench", function()
+	toolsButton = Style.GlyphButton(content, "wrench", function()
 		if selectedTabIndex == toolsTabIndex then return end
 		PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
 		Planner.SelectTab(toolsTabIndex)
 	end)
 	toolsButton:SetPoint("RIGHT", settingsButton, "LEFT", -4, 0)
 	Style.SetTooltip(toolsButton, function() return "Tools" end)
-	-- The Fika window, where it was left.
-	local fikaButton = Style.GlyphButton(mainFrame, "mug", Fika.ToggleWindow)
-	fikaButton:SetPoint("RIGHT", toolsButton, "LEFT", -4, 0)
-	Style.SetTooltip(fikaButton, function() return "Fika", "What's new, addons and settings" end)
-	mainFrame.fikaButton = fikaButton
-	scaleSlider = createScaleControl(fikaButton)
+	scaleSlider = createScaleControl(toolsButton)
 
 	createHeader()
 	local function createTabSegment(order)
@@ -746,7 +819,7 @@ local function createMainFrame()
 	setTabBadge(cooldownsTabIndex, readyCount)
 	Planner.RefreshGearDot()
 
-	local body = CreateFrame("Frame", nil, mainFrame)
+	local body = CreateFrame("Frame", nil, content)
 	body:SetPoint("TOPLEFT", 16, -94)
 	body:SetPoint("BOTTOMRIGHT", -16, 16)
 	for index, tabDefinition in ipairs(tabDefinitions) do
@@ -757,17 +830,21 @@ local function createMainFrame()
 	end
 	mainFrame:SetScript("OnShow", function()
 		mainFrame:Raise()
+	end)
+	-- The planner comes into view: the window opens on it, or it takes the place of another Fika page.
+	content:SetScript("OnShow", function()
 		Planner.windowOpenCount = Planner.windowOpenCount + 1
+		Planner.HideMini()
 		Planner.RefreshWindow()
 	end)
 	mainFrame:SetScript("OnHide", function() autoOpenedBy = nil end)
 	local savedTabIndex = Planner.WindowState().tabIndex
 	Planner.SelectTab(tabs[savedTabIndex] and savedTabIndex or professionsTabIndex)
+	Fika.AttachPlannerWindow({ frame = mainFrame, content = content, menuArea = menuArea, menuButton = menuButton, SetMenuShown = setMenuShown })
 end
 
 -- Opened by the player: at the window's own place, and it stays open when the AH or profession window closes.
-local function showByPlayer()
-	Planner.HideMini()
+function Planner.OpenByPlayer()
 	if isPlacedBeside then placeHome() end
 	autoOpenedBy = nil
 	mainFrame:Show()
@@ -784,22 +861,26 @@ function Planner.CloseWindow()
 	if mainFrame then mainFrame:Hide() end
 end
 
+-- /fp and the minimap button: the window as it was left, also on another Fika page.
 function Planner.ToggleWindow()
-	if not mainFrame then createMainFrame() end
-	if mainFrame:IsShown() then mainFrame:Hide() else showByPlayer() end
+	if not (mainFrame and mainFrame:IsShown()) then Planner.HideMini() end
+	Fika.ToggleWindow()
+end
+
+-- The window on the planner, whatever Fika page it shows.
+local function openPlanner()
+	if not Planner.IsWindowShown() then Fika.OpenPlanner() end
 end
 
 -- /fp macros: the window on the Tools tab, where macro find and replace is.
 function Planner.ShowMacros()
-	if not mainFrame then createMainFrame() end
-	if not mainFrame:IsShown() then showByPlayer() end
+	openPlanner()
 	Planner.SelectTab(toolsTabIndex)
 end
 
 -- The window on the People tab: from the editor's openers (Add, a row's Edit, the unit menus).
 function Planner.ShowPeopleTab()
-	if not mainFrame then createMainFrame() end
-	if not mainFrame:IsShown() then showByPlayer() end
+	openPlanner()
 	Planner.SelectTab(peopleTabIndex)
 end
 
@@ -821,29 +902,26 @@ function Planner.PickGoldCraft(professionName, spellID)
 	if Planner.IsWindowShown() then Planner.SelectTab(professionsTabIndex) else Planner.RefreshMini() end
 end
 
--- Whether the window shows: the craft notice reads the Professions tab only then.
+-- Whether the window shows the planner, not closed and not on another Fika page.
 function Planner.IsWindowShown()
-	return mainFrame ~= nil and mainFrame:IsShown()
+	return mainFrame ~= nil and mainFrame:IsShown() and content:IsShown()
 end
 
 -- The window on the Professions tab: from the craft notice.
 function Planner.ShowProfessions()
-	if not mainFrame then createMainFrame() end
-	if not mainFrame:IsShown() then showByPlayer() end
+	openPlanner()
 	Planner.SelectTab(professionsTabIndex)
 end
 
 -- The window on the Cooldowns tab: from the ready notice and the minimap button.
 function Planner.ShowCooldowns()
-	if not mainFrame then createMainFrame() end
-	if not mainFrame:IsShown() then showByPlayer() end
+	openPlanner()
 	Planner.SelectTab(cooldownsTabIndex)
 end
 
 -- The window on Consumables, Carry, for this character: from the refill notice.
 function Planner.ShowConsumables()
-	if not mainFrame then createMainFrame() end
-	if not mainFrame:IsShown() then showByPlayer() end
+	openPlanner()
 	Planner.PlanForThisCharacter()
 	local windowState = Planner.WindowState()
 	windowState.consumablesBandMinLevel = nil
@@ -858,8 +936,7 @@ end
 
 -- The window on Gear, Upgrades, with the steps to run the sims open: from the upgrade notice.
 function Planner.ShowUpgradeSteps()
-	if not mainFrame then createMainFrame() end
-	if not mainFrame:IsShown() then showByPlayer() end
+	openPlanner()
 	Planner.PlanForThisCharacter()
 	Planner.WindowState().gearView = "upgrades"
 	Planner.isUpgradeStepsAsked = true
@@ -868,8 +945,7 @@ end
 
 -- The window on Gear, Upgrades, with the pieces to wear now: from the same notice.
 function Planner.ShowGroupToWear()
-	if not mainFrame then createMainFrame() end
-	if not mainFrame:IsShown() then showByPlayer() end
+	openPlanner()
 	Planner.PlanForThisCharacter()
 	local windowState = Planner.WindowState()
 	windowState.gearView, windowState.upgradeGroup = "upgrades", 0
@@ -892,7 +968,7 @@ end
 
 -- The minimap button while something is ready: Cooldowns, or closed when it shows Cooldowns already.
 function Planner.ToggleCooldowns()
-	if mainFrame and mainFrame:IsShown() and selectedTabIndex == cooldownsTabIndex then
+	if Planner.IsWindowShown() and selectedTabIndex == cooldownsTabIndex then
 		mainFrame:Hide()
 	else
 		Planner.ShowCooldowns()
@@ -922,16 +998,19 @@ function Planner.OpenFullWith(source, otherFrame, professionName)
 		Planner.WindowState().professionName = professionName
 		Planner.SelectTab(professionsTabIndex, true)
 	end
+	-- The planner first, so another page the window was closed on does not draw.
+	Fika.ShowPlannerPage()
 	mainFrame:Show()
 end
 
 -- A window opened: the mini planner, or the full window at AH when the player expanded the mini there
 -- (settings.openFullWith.auctionHouse). A planner that is open already keeps its size and place: the mini shows the new
--- view, the full window only follows another profession in the profession window that opened it.
+-- view, the full window only follows another profession in the profession window that opened it. While the window shows
+-- another Fika page the planner is not open: the mini opens beside it, or at AH the planner takes that page's place.
 function Planner.OpenWith(source, otherFrame, professionName)
 	if InCombatLockdown() then return end
 	if not mainFrame then createMainFrame() end
-	if mainFrame:IsShown() then
+	if Planner.IsWindowShown() then
 		if source == "profession" and autoOpenedBy == source and professionName and professionName ~= Planner.WindowState().professionName then
 			Planner.WindowState().professionName = professionName
 			Planner.SelectTab(professionsTabIndex, true)
@@ -941,31 +1020,35 @@ function Planner.OpenWith(source, otherFrame, professionName)
 	local isMiniShown = Planner.IsMiniShown()
 	if professionName then Planner.WindowState().professionName = professionName end
 	if source == "auctionHouse" and FikaPlannerDB.settings.openFullWith.auctionHouse and not isMiniShown then
-		Planner.OpenFullWith(source, otherFrame)
+		if mainFrame:IsShown() then Fika.OpenPlanner() else Planner.OpenFullWith(source, otherFrame) end
 	else
 		Planner.ShowMini(source, true)
 	end
 end
 
--- A window closed: the planner closes too if that window opened it.
+-- A window closed: the planner closes too if that window opened it. Another Fika page the player went to stays open.
 function Planner.CloseWith(source)
-	if autoOpenedBy == source and mainFrame and mainFrame:IsShown() then mainFrame:Hide() end
+	if autoOpenedBy == source then
+		autoOpenedBy = nil
+		if Planner.IsWindowShown() then mainFrame:Hide() end
+	end
 	Planner.CloseMiniWith(source)
 end
 
--- From the Settings page: the setting is saved already.
-function Planner.ApplyWindowScale(scale)
+-- From the General page, which is in the window: the setting is saved already. The window grows or shrinks around the
+-- page's slider knob, so the knob stays under the mouse.
+function Planner.ApplyWindowScale(scale, slider)
 	if ForeverPlannerMini then ForeverPlannerMini:SetScale(scale * Style.PixelScale()) end
 	Planner.RescaleNotices()
 	if not mainFrame then return end
-	animateScale(scale)
+	animateScale(scale, knobOffset(slider, scale))
 	scaleSlider:SetValue(scale)
 end
 
 -- Whether the window shows and its tab reads one of these reasons of Planner.RequestRefresh (a set). The mini planner
 -- reads what the Professions tab reads.
 function Planner.ShownTabReads(reasons)
-	local isWindowShown, isMiniShown = mainFrame ~= nil and mainFrame:IsShown(), Planner.IsMiniShown()
+	local isWindowShown, isMiniShown = Planner.IsWindowShown(), Planner.IsMiniShown()
 	if not (isWindowShown or isMiniShown) then return false end
 	local tabReasons, miniReasons = tabDefinitions[selectedTabIndex].reasons, tabDefinitions[professionsTabIndex].reasons
 	for reason in pairs(reasons) do
@@ -981,7 +1064,7 @@ end
 function Planner.RefreshWindow()
 	Planner.RefreshMini()
 	Planner.RefreshCheapNotice()
-	if not (mainFrame and mainFrame:IsShown()) then return end
+	if not Planner.IsWindowShown() then return end
 	local isDrawn = pcall(function()
 		local plan = Planner.ResolvePlan()
 		refreshHeader(plan)

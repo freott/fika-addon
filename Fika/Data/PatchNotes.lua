@@ -2,6 +2,11 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.311.0", entries = {
+		{ title = "Fika menu in the planner", author = "Fredrik", text = "Restart the game after this update. Fika Planner: the button at the top left folds out the Fika menu, and What's new and all settings open in the planner's window.", time = 1798462694, addons = { "Planner", "Fika" } },
+		{ title = "Clearer Enchant shop slots", author = "Fredrik", text = "Fika Planner: the Enchant shop now has One-Hand, Two-Hand and Shield instead of Main Hand and Off Hand; a rogue sees only One-Hand.", time = 1798462722, addons = { "Planner" } },
+		{ title = "Compact cooldown timeline", author = "Fredrik", text = "Fika Planner: the Cooldowns timeline is more compact, with the class icon instead of the name and the clock under the time left.", time = 1798462788, addons = { "Planner" } },
+	} },
 	{ version = "3.310.0", entries = {
 		{ title = "Tomorrow on timeline", author = "Fredrik", text = "Fika Planner: the Cooldowns timeline says Tomorrow instead of the day name.", time = 1798462014, addons = { "Planner" } },
 		{ title = "Fika HUD group buffs", author = "Fredrik", text = "Fika HUD: Group buffs also reminds you of Fortitude, Blessings and other long buffs out of combat, and both buff pages have a time slider for solo, party, raid and battlegrounds.", time = 1798462172, addons = { "HUD" } },
@@ -90,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.294.4", entries = {
 		{ title = "Whole button labels", author = "Fredrik", text = "Button, chip and tab labels in Fika are no longer cut with \"...\" when there is room, like Open Fika Planner in the crafting notice.", time = 1798392032, addons = { "Planner" } },
-	} },
-	{ version = "3.294.3", entries = {
-		{ title = "Spare gear unlocked", author = "Fredrik", text = "Your bags lock only the one copy your gear plan needs, so spare crafts are for sale.", time = 1798390909, addons = { "Planner" } },
 	} },
 }

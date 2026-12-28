@@ -31,7 +31,8 @@ function Planner.ShowOpenButton(source, frame, professionName)
 		button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
 		button:SetScript("OnClick", function()
 			if InCombatLockdown() then return end
-			if Planner.IsWindowShown() or Planner.IsMiniShown() then
+			-- Open on another Fika page counts too.
+			if (ForeverPlannerFrame and ForeverPlannerFrame:IsShown()) or Planner.IsMiniShown() then
 				Planner.CloseWindow()
 				Planner.HideMini()
 			else
