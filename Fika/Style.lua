@@ -51,6 +51,7 @@ Style.color = {
 	tagConsumable = { 0.424, 0.722, 1.000 }, -- #6CB8FF
 	tagProfession = { 0.941, 0.839, 0.361 }, -- #F0D65C
 	tagKeep = { 0.835, 0.847, 0.871 }, -- #D5D8DE
+	whisper = { 1.000, 0.502, 1.000 }, -- #FF80FF the game's color of a whisper in chat
 	-- The game's recipe skill-up colors.
 	orange = { 1.000, 0.502, 0.251 }, -- #FF8040
 	yellow = { 1.000, 1.000, 0.000 },

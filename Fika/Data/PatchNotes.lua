@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.321.0", entries = {
+		{ title = "Whisper marks", author = "Fredrik", text = "Fika Planner: players you whispered get a pink speech bubble in chat, Looking For Group and LFG Forever, and copied logs show a log icon instead of the check.", time = 1798499651, addons = { "Planner" } },
+	} },
 	{ version = "3.320.0", entries = {
 		{ title = "Leveling gear plan", author = "Fredrik", text = "Fika Planner: the Leveling view of the Gear tab is new. It shows good gear to buy for every level to 60, picks it all with one click and buys it from a shopping list.", time = 1798498279, addons = { "Planner" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.304.1", entries = {
 		{ title = "Enhancement BiS list", author = "Fredrik", text = "The Enhancement BiS list no longer names a cloak and belt that lose DPS.", time = 1798414259, addons = { "Planner" } },
-	} },
-	{ version = "3.304.0", entries = {
-		{ title = "Combat reminders page", author = "Fredrik", text = "Fika HUD: combat reminders get their own page with a delay, where they show, more class buffs and debuffs, and your own totems.", time = 1798413753, addons = { "HUD" } },
 	} },
 }

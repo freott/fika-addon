@@ -1,15 +1,18 @@
--- A green check in front of a player's name for a day after "Copy Warcraft Logs link" on them: in chat, on the lines
--- already there and on every new line they write, and in the lists of the game's Looking For Group window and of the
--- LFG Forever addon. The right-click menu of those lists gets the button too. The checks show only while the player
--- builds a group: 10 minutes after the last group window closed or the last copy they go, until a window opens again.
+-- Marks in front of a player's name for a day: a log icon after "Copy Warcraft Logs link" on them, a speech bubble after
+-- you whispered them. In chat, on the lines already there and on every new line they write, and in the lists of the
+-- game's Looking For Group window and of the LFG Forever addon. The right-click menu of those lists gets the link button
+-- too. The marks show only while the player builds a group: 10 minutes after the last group window closed or the last
+-- copy they go, until a window opens again.
 local _, Planner = ...
 
--- After a day the logs can be new, so the check goes.
+-- After a day the logs can be new, so the mark goes.
 local markSeconds = 24 * 60 * 60
 local hideSeconds = 10 * 60
 local isShowing = false
-local mark = Planner.Style.GlyphText("check", "green") .. " "
-local markPattern = mark:gsub("%p", "%%%0")
+local logMark = Planner.Style.GlyphText("log", "green") .. " "
+local whisperMark = Planner.Style.GlyphText("whisper", "whisper") .. " "
+-- Any glyph of ours: EllesmereUI's saved lines can still have the check that stood here before the log icon.
+local markPattern = "|T" .. Planner.Style.media:gsub("%p", "%%%0") .. "glyphs\\[^|]+|t "
 
 -- "Kara-Dunn", "Kara Dunn" and "Kara Dunn-Ruleset" are "kara dunn".
 local function nameKey(name)
@@ -17,43 +20,53 @@ local function nameKey(name)
 	return key:match("^%S+ %S+") or key
 end
 
-local function isMarked(name)
-	if not isShowing then return false end
-	local copiedAt = FikaPlannerDB.people.linkCopiedAt[nameKey(name)]
-	return copiedAt ~= nil and time() - copiedAt < markSeconds
+local function isWithinDay(markedAt)
+	return markedAt ~= nil and time() - markedAt < markSeconds
+end
+
+-- "" for a player with no mark.
+local function marksOf(name)
+	if not isShowing then return "" end
+	local key, people = nameKey(name), FikaPlannerDB.people
+	local copiedAt, whisperedAt = people.linkCopiedAt[key], people.whisperedAt[key]
+	if not copiedAt and not whisperedAt then return "" end
+	return (isWithinDay(copiedAt) and logMark or "") .. (isWithinDay(whisperedAt) and whisperMark or "")
 end
 
 -- The game's filter for the sender's name in a new chat line; nil leaves the name as it is.
 local markSender = Planner.Measured("hook:chat names", function(_, shownName, _, senderName)
 	if not isShowing then return nil end
 	if type(senderName) ~= "string" or Fika.IsSecret(senderName) then return nil end
-	return isMarked(senderName) and mark .. shownName or nil
+	local marks = marksOf(senderName)
+	return marks ~= "" and marks .. shownName or nil
 end)
 
 -- A chat line links the name as "|Hplayer:Kara Dunn:120:WHISPER:...|h[Kara Dunn]|h", in a community channel as
 -- "|HplayerCommunity:Kara Dunn:...".
-local function withMark(message)
-	if type(message) ~= "string" or Fika.IsSecret(message) then return message end
+local function withMarks(message)
 	local linkedName = message:match("|Hplayer%a*:([^:|]+)")
 	if not linkedName then return message end
 	local plain = message:gsub(markPattern, "")
-	if not isMarked(linkedName) then return plain end
-	return (plain:gsub("|Hplayer%a*:[^|]+|h%[?", function(linkStart) return linkStart .. mark end, 1))
+	local marks = marksOf(linkedName)
+	if marks == "" then return plain end
+	return (plain:gsub("|Hplayer%a*:[^|]+|h%[?", function(linkStart) return linkStart .. marks end, 1))
 end
 
 local function markShownLines(messageFrame)
 	messageFrame:TransformMessages(function(message)
 		if type(message) ~= "string" or Fika.IsSecret(message) then return false end
-		return withMark(message) ~= message
-	end, function(message, ...) return withMark(message), ... end)
+		return withMarks(message) ~= message
+	end, function(message, ...) return withMarks(message), ... end)
 end
 
 -- EllesmereUI saves chat lines and shows a saved line again after a loading screen when chat has no line with the same
--- text, so its saved lines get the same check.
+-- text, so its saved lines get the same marks.
 local function markSavedLines()
 	local savedLines = EllesmereUIChatScrollDB and EllesmereUIChatScrollDB.sessionLog
 	if type(savedLines) ~= "table" then return end
-	for _, line in ipairs(savedLines) do line.message = withMark(line.message) end
+	for _, line in ipairs(savedLines) do
+		if type(line.message) == "string" and not Fika.IsSecret(line.message) then line.message = withMarks(line.message) end
+	end
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -61,11 +74,12 @@ end
 ----------------------------------------------------------------------------------------------------
 local markText = Planner.Measured("hook:group finder name", function(nameText, name)
 	if type(name) ~= "string" or Fika.IsSecret(name) then return end
-	if isMarked(name) then nameText:SetText(mark .. name) end
+	local marks = marksOf(name)
+	if marks ~= "" then nameText:SetText(marks .. name) end
 end)
 
--- Both windows write the plain name again on every update of a row, so the check follows each write. The hook's own write
--- starts with the check, which is no copied name.
+-- Both windows write the plain name again on every update of a row, so the marks follow each write. The hook's own write
+-- starts with a mark, which is no player's name.
 local hookedNames = {}
 local function followRow(row)
 	local nameText = row.Name
@@ -77,7 +91,7 @@ local function followRow(row)
 	local text = nameText:GetText()
 	if type(text) ~= "string" or Fika.IsSecret(text) then return end
 	local name = text:gsub(markPattern, "")
-	local wantedText = isMarked(name) and mark .. name or name
+	local wantedText = marksOf(name) .. name
 	if wantedText ~= text then nameText:SetText(wantedText) end
 end
 
@@ -160,6 +174,25 @@ local function followLists()
 	followList(filterPanel and filterPanel.PlayerRatings)
 end
 
+-- Only the first whisper to a player in a day adds a mark. The marks are drawn once, a frame later, for all whispers of
+-- that frame; in combat they wait for its end (PLAYER_REGEN_ENABLED).
+local isWhisperUndrawn = false
+local function drawWhisperMarks()
+	if not isWhisperUndrawn or InCombatLockdown() then return end
+	isWhisperUndrawn = false
+	if isShowing then updateMarks() end
+end
+
+local function noteWhisper(name)
+	if type(name) ~= "string" or Fika.IsSecret(name) then return end
+	local whisperedAt, key = FikaPlannerDB.people.whisperedAt, nameKey(name)
+	local isMarked = isWithinDay(whisperedAt[key])
+	whisperedAt[key] = time()
+	if isMarked or not isShowing or isWhisperUndrawn then return end
+	isWhisperUndrawn = true
+	if not InCombatLockdown() then C_Timer.After(0, drawWhisperMarks) end
+end
+
 -- The right-click menu of a row in either list has no tag for Menu.ModifyMenu. It is known by the row under the mouse and
 -- by its title, the row's player. The mouse can be on the guild icon inside the row.
 local addRowMenuButton = Planner.Measured("hook:group finder menu", function(_, _, rootDescription)
@@ -187,10 +220,13 @@ end)
 function Planner.HookGroupFinders()
 	if not (Menu and Menu.PopulateDescription and ScrollUtil and GetMouseFoci) then return end
 	hooksecurefunc(Menu, "PopulateDescription", addRowMenuButton)
-	local searchFrame = CreateFrame("Frame")
-	searchFrame:SetScript("OnEvent", Planner.MeasuredEvents(function(_, event)
-		if event == "PLAYER_REGEN_ENABLED" then
+	local eventFrame = CreateFrame("Frame")
+	eventFrame:SetScript("OnEvent", Planner.MeasuredEvents(function(_, event, _, whisperedName)
+		if event == "CHAT_MSG_WHISPER_INFORM" then
+			noteWhisper(whisperedName)
+		elseif event == "PLAYER_REGEN_ENABLED" then
 			showOrHideMarks()
+			drawWhisperMarks()
 		elseif event == "PLAYER_LOGOUT" then
 			-- A /reload closes no window.
 			if isGroupWindowOpen() then FikaPlannerDB.people.groupBuildingAt = time() end
@@ -198,9 +234,10 @@ function Planner.HookGroupFinders()
 			followLists()
 		end
 	end))
-	searchFrame:RegisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
-	searchFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-	searchFrame:RegisterEvent("PLAYER_LOGOUT")
+	eventFrame:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
+	eventFrame:RegisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+	eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+	eventFrame:RegisterEvent("PLAYER_LOGOUT")
 end
 
 function Planner.MarkCopiedLink(name)
@@ -213,8 +250,11 @@ end
 function Planner.HookChatNames()
 	local people = FikaPlannerDB.people
 	people.linkCopiedAt = people.linkCopiedAt or {}
-	for key, copiedAt in pairs(people.linkCopiedAt) do
-		if time() - copiedAt >= markSeconds then people.linkCopiedAt[key] = nil end
+	people.whisperedAt = people.whisperedAt or {}
+	for _, markedAtByName in ipairs({ people.linkCopiedAt, people.whisperedAt }) do
+		for key, markedAt in pairs(markedAtByName) do
+			if not isWithinDay(markedAt) then markedAtByName[key] = nil end
+		end
 	end
 	people.groupBuildingAt = people.groupBuildingAt or 0
 	isShowing = isGroupBuilding()
