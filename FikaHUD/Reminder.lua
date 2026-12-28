@@ -257,7 +257,7 @@ function hud.ReadReminderState(bagCounts)
     local now = GetTime()
     local state = { slotSecondsLeft = {}, slotCharges = {}, isEating = false, weaponSubclasses = {}, stonePlaceTaken = {},
         classFile = select(2, UnitClass("player")), knownImbues = {}, classBuffSlots = {}, knownClassBuffSlots = {},
-        classBuffSecondsLeft = {}, knownSelfBuffs = {}, selfBuffOn = {}, lastSelfBuffs = {}, otherBuffAmounts = {}, knownSummons = {},
+        classBuffSecondsLeft = {}, knownSelfBuffs = {}, selfBuffOn = {}, selfBuffsFromOthers = {}, lastSelfBuffs = {}, otherBuffAmounts = {}, knownSummons = {},
         slotDurations = {}, classBuffDurations = {}, place = hud.CurrentPlace() }
     if state.classFile == "SHAMAN" then
         for spellID in pairs(data.imbues) do
@@ -351,17 +351,24 @@ function hud.ReadReminderState(bagCounts)
             end
         end
         if slot.itemKind == "selfBuff" and slot.classFile == state.classFile then
-            local countedIDs = {}
-            for _, spellID in ipairs(slot.castSpellIDs) do countedIDs[#countedIDs + 1] = spellID end
+            local countedIDs, castIDOfGreater = {}, {}
+            for _, spellID in ipairs(slot.castSpellIDs) do
+                countedIDs[#countedIDs + 1] = spellID
+                local greaterID = (slot.greaterSpellIDs or {})[spellID]
+                if greaterID then countedIDs[#countedIDs + 1], castIDOfGreater[greaterID] = greaterID, spellID end
+            end
             for _, spellID in ipairs(slot.alsoCountSpellIDs or {}) do countedIDs[#countedIDs + 1] = spellID end
             for _, spellID in ipairs(countedIDs) do
                 local name = C_Spell.GetSpellName(spellID)
-                local aura = name and C_UnitAuras.GetAuraDataBySpellName("player", name, "HELPFUL")
+                local castID = castIDOfGreater[spellID] or spellID
+                local aura = name and C_UnitAuras.GetAuraDataBySpellName("player", name, slot.isCastByYou and "HELPFUL|PLAYER" or "HELPFUL")
                 if aura then
                     local secondsLeft = auraSecondsLeft(aura)
                     if not secondsLeft then return nil end
                     recordClassBuff(slot.key, secondsLeft, aura.duration)
-                    state.selfBuffOn[slot.key] = state.selfBuffOn[slot.key] or spellID
+                    state.selfBuffOn[slot.key] = state.selfBuffOn[slot.key] or castID
+                elseif name and slot.isCastByYou and C_UnitAuras.GetAuraDataBySpellName("player", name, "HELPFUL") then
+                    state.selfBuffsFromOthers[castID] = true
                 end
             end
             for _, spellID in ipairs(slot.castSpellIDs) do
@@ -560,11 +567,11 @@ local function classBuffToCast(slot, state, settings)
     local spellID
     if slot.itemKind == "selfBuff" then
         if slot.notWhileMounted and state.isMounted then return nil end
-        local known = state.knownSelfBuffs or {}
+        local known, fromOthers = state.knownSelfBuffs or {}, state.selfBuffsFromOthers or {}
         local last = (state.lastSelfBuffs or {})[slot.key]
-        if last and known[last] then spellID = last end
+        if last and known[last] and not fromOthers[last] then spellID = last end
         for _, castID in ipairs(slot.castSpellIDs) do
-            if not spellID and known[castID] then spellID = castID end
+            if not spellID and known[castID] and not fromOthers[castID] then spellID = castID end
         end
     elseif data.classBuffSpellIDs[slot.key] and (state.knownClassBuffSlots or {})[slot.key] then
         spellID = data.classBuffSpellIDs[slot.key][1]
@@ -736,6 +743,7 @@ local function fightSpellIDs(icon)
     if icon.isClassBuff then
         addRanks(slot.castSpellIDs)
         addRanks(slot.alsoCountSpellIDs)
+        for _, greaterID in pairs(slot.greaterSpellIDs or {}) do addRanks({ greaterID }) end
         addRanks(data.classBuffSpellIDs[slot.key])
     else
         if icon.item.kind == "scroll" or data.classBuffBlocksElixir[slot.key] then addRanks(data.classBuffSpellIDs[slot.key]) end
@@ -858,6 +866,8 @@ function hud.ReminderRuleText(slotKey, level, isClassBuff)
     if slotKey == "firestone" then return "main hand, stacks with an oil" end
     if slotKey == "manaGems" then return "one of each rank" end
     if slotKey == "aspect" then return "the one you had on last, else Hawk" end
+    if slotKey == "paladinAura" then return "the one you had on last, else Devotion" end
+    if slotKey == "paladinBlessing" then return "the one you had on last, else Might" end
     if slotKey == "ammo" then return "under 200, or not full in a city" end
     if slotKey == "elementalAttractor" then return "in dungeons and raids" end
     if isClassBuff then

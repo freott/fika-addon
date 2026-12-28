@@ -21,16 +21,18 @@ local function try(cell, label, action, ...)
 end
 
 -- Puts a container in the cell and hangs frame on it, so frame has a size only while the aura is absent. unit: "player" for
--- a buff on you, "boss1" for a debuff. frame: made with DisableUntrustedLayoutScriptsTemplate, which the game asks of
--- every frame hung on such a container (Blizzard_CustomAuraContainer.lua).
-function hud.ShowWhileAuraMissing(frame, cell, key, label, unit, spellIDs, width, height)
+-- a buff on you, "boss1" for a debuff. isCastByYou: only a buff you cast counts. frame: made with
+-- DisableUntrustedLayoutScriptsTemplate, which the game asks of every frame hung on such a container
+-- (Blizzard_CustomAuraContainer.lua).
+function hud.ShowWhileAuraMissing(frame, cell, key, label, unit, spellIDs, width, height, isCastByYou)
     if not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then C_AddOns.LoadAddOn("Blizzard_AuraContainer") end
     local container = CreateFrame("AuraContainer", nil, cell, "CustomAuraContainerTemplate")
     cell.container, cell.containerKey = container, key
     -- TOPLEFT only: the game sizes the container. Nothing of ours reads it.
     container:SetPoint("TOPLEFT", cell, "TOPLEFT")
     container:SetUnit(unit)
-    try(cell, label, container.AddAuraGroup, container, key, unit == "player" and "HELPFUL" or "HARMFUL", {
+    local filter = unit ~= "player" and "HARMFUL" or isCastByYou and "HELPFUL|PLAYER" or "HELPFUL"
+    try(cell, label, container.AddAuraGroup, container, key, filter, {
         candidateFilters = { includeSpellIDs = spellIDSet(spellIDs) },
         maxFrameCount = 1,
         layout = { elementWidth = width + 1, elementHeight = height },

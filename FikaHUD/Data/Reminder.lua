@@ -34,6 +34,11 @@ hud.reminderData = {
         [687] = { 687, 696 }, [324] = { 324, 325, 905, 945, 8134, 10431, 10432 },
         [1299346] = { 1299346, 1299348, 19506, 20905, 20906 }, [13165] = { 13165, 14318, 14319, 14320, 14321, 14322, 25296 },
         [13161] = { 13161, 1299445, 1299446, 1299447 }, [20043] = { 20043, 20190 },
+        [465] = { 465, 10290, 643, 10291, 1032, 10292, 10293 }, [7294] = { 7294, 10298, 10299, 10300, 10301 },
+        [19876] = { 19876, 19895, 19896 }, [19888] = { 19888, 19897, 19898 }, [19891] = { 19891, 19899, 19900 },
+        [19740] = { 19740, 19834, 19835, 19836, 19837, 19838, 25291 }, [25782] = { 25782, 25916 },
+        [19742] = { 19742, 19850, 19852, 19853, 19854, 25290 }, [25894] = { 25894, 25918 },
+        [1022] = { 1022, 5599, 10278 },
     },
     -- Stats whose elixirs do not stack with the class buff either (player, 2026-11-24: Elixir of Lesser Spirit and
     -- Divine Spirit are never both on). Other elixirs still stack as far as we know.
@@ -170,6 +175,21 @@ hud.reminderData = {
         -- notWhileMounted: no icon on a mount or a flight.
         { key = "aspect", label = "Aspect", itemKind = "selfBuff", classFile = "HUNTER", castSpellIDs = { 13165, 469145, 13163, 13161 },
             remembersLast = true, alsoCountSpellIDs = { 5118, 13159, 20043 }, notWhileMounted = true },
+        -- A paladin's Aura and Blessing on yourself (player, 2026-12-28). Each paladin can have one of each on you, so only
+        -- your own counts (isCastByYou), and one that another paladin has on you is not cast. castSpellIDs: Devotion Aura
+        -- (level 1, the default), Retribution (16), Concentration (22), Shadow (28), Frost (32) and Fire Resistance (36), no
+        -- duration; Blessing of Might (4, the default), Kings (20), Wisdom (14), 1 hour. greaterSpellIDs: the Greater
+        -- Blessing of each, which counts as it but is never cast (it takes a reagent). alsoCountSpellIDs: Blessing of
+        -- Protection and Freedom take the place of the long one for 6 to 10 seconds, and a click would end them. An Aura can
+        -- be cast on a mount (game files). Righteous Fury (10, 30 min) is a tank's, so it starts off. Wowhead Forever spells
+        -- read 2026-12-28.
+        { key = "paladinAura", label = "Aura", itemKind = "selfBuff", classFile = "PALADIN",
+            castSpellIDs = { 465, 7294, 19746, 19876, 19888, 19891 }, remembersLast = true, isCastByYou = true },
+        { key = "paladinBlessing", label = "Blessing", itemKind = "selfBuff", classFile = "PALADIN", castSpellIDs = { 19740, 20217, 19742 },
+            greaterSpellIDs = { [19740] = 25782, [20217] = 25898, [19742] = 25894 }, alsoCountSpellIDs = { 1022, 1044 },
+            remembersLast = true, isCastByYou = true },
+        { key = "righteousFury", label = "Righteous Fury", itemKind = "selfBuff", classFile = "PALADIN", castSpellIDs = { 25780 },
+            isOffByDefault = true },
         -- Hunter ammo (player, 2026-12-07): under lowCount in the ammo slot's ammo, or in a city (IsResting) while the
         -- ammo bags are not full. anyPlace: shows whatever Show in says. Ammo stacks to 200 (Wowhead Forever
         -- item=3030 and item=2515, read 2026-12-07); the quiver's size is read from the bag, so 8, 10 or 16 slots all work.

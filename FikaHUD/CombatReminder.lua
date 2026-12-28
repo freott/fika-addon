@@ -62,17 +62,17 @@ hud.groupBuffs = {
     { key = "leaderOfThePack", label = "Leader of the Pack", class = "DRUID", reach = "raid", unit = "player", iconSpellID = 24932,
         auraSpellIDs = { 24932, 24907 }, note = "Moonkin Aura counts too: they do not stack." },
     { key = "devotionAura", label = "Devotion Aura", class = "PALADIN", reach = "party", unit = "player", iconSpellID = 10293,
-        auraSpellIDs = { 465, 10290, 643, 10291, 1032, 10292, 10293 }, note = "One Aura per paladin on you." },
+        auraSpellIDs = ranksOf(465), note = "One Aura per paladin on you." },
     { key = "retributionAura", label = "Retribution Aura", class = "PALADIN", reach = "party", unit = "player", iconSpellID = 10301,
-        auraSpellIDs = { 7294, 10298, 10299, 10300, 10301 }, note = "One Aura per paladin on you." },
+        auraSpellIDs = ranksOf(7294), note = "One Aura per paladin on you." },
     { key = "concentrationAura", label = "Concentration Aura", class = "PALADIN", reach = "party", unit = "player", iconSpellID = 19746,
         auraSpellIDs = { 19746 }, note = "One Aura per paladin on you." },
     { key = "fireResistanceAura", label = "Fire Resistance Aura", class = "PALADIN", reach = "party", unit = "player", iconSpellID = 19900,
-        auraSpellIDs = { 19891, 19899, 19900 }, note = "One Aura per paladin on you." },
+        auraSpellIDs = ranksOf(19891), note = "One Aura per paladin on you." },
     { key = "frostResistanceAura", label = "Frost Resistance Aura", class = "PALADIN", reach = "party", unit = "player", iconSpellID = 19898,
-        auraSpellIDs = { 19888, 19897, 19898 }, note = "One Aura per paladin on you." },
+        auraSpellIDs = ranksOf(19888), note = "One Aura per paladin on you." },
     { key = "shadowResistanceAura", label = "Shadow Resistance Aura", class = "PALADIN", reach = "party", unit = "player", iconSpellID = 19896,
-        auraSpellIDs = { 19876, 19895, 19896 }, note = "One Aura per paladin on you." },
+        auraSpellIDs = ranksOf(19876), note = "One Aura per paladin on you." },
     { key = "aspectOfTheWild", label = "Aspect of the Wild", class = "HUNTER", reach = "raid", unit = "player", iconSpellID = 20190,
         auraSpellIDs = ranksOf(20043) },
     { key = "bloodPact", label = "Blood Pact", class = "WARLOCK", reach = "party", unit = "player", iconSpellID = 11767,
@@ -96,11 +96,11 @@ hud.groupBuffs = {
     { key = "amplifyMagic", label = "Amplify Magic", class = "MAGE", reach = "party", unit = "player", isOutOfCombat = true, iconSpellID = 10170,
         auraSpellIDs = { 1008, 8455, 10169, 10170 } },
     { key = "blessingOfMight", label = "Blessing of Might", class = "PALADIN", reach = "raid", unit = "player", isOutOfCombat = true, isOnePerGiver = true,
-        iconSpellID = 25291, auraSpellIDs = { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 25782, 25916 }, note = "One Blessing per paladin on you." },
+        iconSpellID = 25291, auraSpellIDs = ranksOf(19740, 25782), note = "One Blessing per paladin on you." },
     { key = "blessingOfKings", label = "Blessing of Kings", class = "PALADIN", reach = "raid", unit = "player", isOutOfCombat = true, isOnePerGiver = true,
         iconSpellID = 20217, auraSpellIDs = { 20217, 25898 }, note = "One Blessing per paladin on you." },
     { key = "blessingOfWisdom", label = "Blessing of Wisdom", class = "PALADIN", reach = "raid", unit = "player", isOutOfCombat = true, isOnePerGiver = true,
-        iconSpellID = 25290, auraSpellIDs = { 19742, 19850, 19852, 19853, 19854, 25290, 25894, 25918 }, note = "One Blessing per paladin on you." },
+        iconSpellID = 25290, auraSpellIDs = ranksOf(19742, 25894), note = "One Blessing per paladin on you." },
     { key = "waterBreathing", label = "Water Breathing", class = "SHAMAN", reach = "raid", unit = "player", isOutOfCombat = true, iconSpellID = 131,
         auraSpellIDs = { 131 } },
     { key = "waterWalking", label = "Water Walking", class = "SHAMAN", reach = "raid", unit = "player", isOutOfCombat = true, iconSpellID = 546,
@@ -131,7 +131,8 @@ hud.combatReminderClassNames = { SHAMAN = "Shaman", WARRIOR = "Warrior", DRUID =
 -- A chip's tooltip line: when the buff counts. The card it sits in says whether it is on you or on the boss.
 function hud.CombatReminderRuleText(buff)
     if buff.totemSlot then return "Any of your own " .. buff.label:lower() .. "s, like " .. buff.totemExamples .. "." end
-    local who = "a " .. hud.combatReminderClassNames[buff.class]:lower()
+    local isOwnPaladin = buff.class == "PALADIN" and select(2, UnitClass("player")) == "PALADIN"
+    local who = (isOwnPaladin and "another " or "a ") .. hud.combatReminderClassNames[buff.class]:lower()
     if buff.unit == "boss" then return "In a boss fight, while " .. who .. " is in your group or raid." end
     if buff.reach == "party" then return "While " .. who .. " is in your party. In a raid: in your own group." end
     return "While " .. who .. " is in your group or raid."
@@ -185,25 +186,29 @@ function hud.CountingGroupBuffs(settings, roster, place, isOutOfCombat)
     return buffs
 end
 
--- Out of combat. In a raid "your party" is your own subgroup; in a party everyone. You count too.
+-- Out of combat. In a raid "your party" is your own subgroup; in a party everyone. You count too, but a paladin's own Aura
+-- and Blessing are on Your buffs, so here only another paladin gives them.
 local function readRoster()
     local roster = { classes = {}, partyClasses = {}, classCounts = {}, playerClass = select(2, UnitClass("player")) }
     local units, ownSubgroup = {}, nil
     if IsInRaid() then
         for index = 1, GetNumGroupMembers() do
             local _, _, subgroup, _, _, classFile = GetRaidRosterInfo(index)
-            units[#units + 1] = { subgroup = subgroup, classFile = classFile }
-            if UnitIsUnit("raid" .. index, "player") then ownSubgroup = subgroup end
+            local isPlayer = UnitIsUnit("raid" .. index, "player")
+            units[#units + 1] = { subgroup = subgroup, classFile = classFile, isPlayer = isPlayer }
+            if isPlayer then ownSubgroup = subgroup end
         end
     else
-        units[1] = { classFile = select(2, UnitClass("player")) }
+        units[1] = { classFile = select(2, UnitClass("player")), isPlayer = true }
         for index = 1, GetNumSubgroupMembers() do units[#units + 1] = { classFile = select(2, UnitClass("party" .. index)) } end
     end
     for _, unit in ipairs(units) do
         if unit.classFile then
-            roster.classes[unit.classFile] = true
             roster.classCounts[unit.classFile] = (roster.classCounts[unit.classFile] or 0) + 1
-            if unit.subgroup == ownSubgroup then roster.partyClasses[unit.classFile] = true end
+            if not (unit.isPlayer and unit.classFile == "PALADIN") then
+                roster.classes[unit.classFile] = true
+                if unit.subgroup == ownSubgroup then roster.partyClasses[unit.classFile] = true end
+            end
         end
     end
     return roster

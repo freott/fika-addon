@@ -160,7 +160,7 @@ end
 
 -- Why the logged-in character's plans keep an item, every copy of it: item id to { kind, text }. kind "use": a
 -- consumable of its level range (Planner.KeptConsumableIDs); "profession": a reagent; "keep": random-suffix gear of its current and later bands,
--- and the reagents (or kits) of its Gear enchant choices and Enchant shop picks. Other gear and what its professions need
+-- and the reagents (or kits) of its Gear enchant choices and Enchants view picks. Other gear and what its professions need
 -- are a count (Planner.KeptCounts), here only the reagents of a route the Professions tab has not worked out yet.
 -- isUnlockable: Alt-click unlocks it (Planner.SetUnlocked).
 -- label: the short word under its icon in the Bags view.
@@ -309,9 +309,9 @@ local buildNeededReasons = Planner.Measured("marks:needed-items", function()
 			end
 		end
 	end
-	-- Only a character with picks builds the shop's entries.
+	-- Only a character with picks builds the enchant entries.
 	if planSettings.enchantShopPicks then
-		for _, pick in ipairs(Planner.EnchantShopPicks(planSettings)) do
+		for _, pick in ipairs(Planner.EnchantPicks(planSettings)) do
 			for _, reagent in ipairs(pick.entry.option.reagents) do needed[reagent.itemID] = enchantReason end
 		end
 	end
@@ -648,6 +648,55 @@ local function isGear(itemLink)
 	return classID == Enum.ItemClass.Weapon or classID == Enum.ItemClass.Armor
 end
 
+----------------------------------------------------------------------------------------------------
+-- The light of the Enchants view's Bags button: a gold frame on the bag slots of the items, the other items dimmed.
+----------------------------------------------------------------------------------------------------
+local litItemIDs
+local lightByButton = {}
+local function createLight(host)
+	local light = CreateFrame("Frame", nil, host)
+	light:SetAllPoints(host)
+	light:SetFrameLevel(host:GetFrameLevel() + 2)
+	light.dim = Style.Fill(light, "OVERLAY", "ink", 0.7)
+	light.dim:SetAllPoints(light)
+	light.frame = {}
+	for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+		local edge = Style.Fill(light, "OVERLAY", "gold", 1)
+		local isLevel = side == "TOP" or side == "BOTTOM"
+		edge:SetPoint(isLevel and side .. "LEFT" or "TOP" .. side)
+		edge:SetPoint(isLevel and side .. "RIGHT" or "BOTTOM" .. side)
+		if isLevel then edge:SetHeight(3) else edge:SetWidth(3) end
+		light.frame[#light.frame + 1] = edge
+	end
+	return light
+end
+local function showLight(button, painted)
+	local isItemInBags = litItemIDs ~= nil and painted.link ~= nil and painted.bag ~= nil and isCarried(painted.bag)
+	local light = lightByButton[button]
+	if not isItemInBags then
+		if light then light:Hide() end
+		return
+	end
+	if not light then
+		light = createLight(painted.host)
+		lightByButton[button] = light
+	end
+	local isLit = litItemIDs[tonumber(painted.link:match("item:(%d+)"))] == true
+	light.isLit = isLit
+	light.dim:SetShown(not isLit)
+	for _, edge in ipairs(light.frame) do edge:SetShown(isLit) end
+	light:Show()
+end
+function Planner.CanLightBagItems()
+	return EUI_Bags ~= nil and EUI_Bags.RegisterItemOverlayIcon ~= nil
+end
+-- itemIDs: item id to true; nil turns the light off. Stays on for what the bags draw later.
+function Planner.LightBagItems(itemIDs)
+	if not itemIDs and not litItemIDs then return end
+	litItemIDs = itemIDs
+	for button, painted in pairs(paintedItems) do showLight(button, painted) end
+end
+
 -- painted: { host, link, isBound, bag, slot, isQuestItem, isBottomRight }, one table per button; link nil for an empty
 -- slot. A bag slot's quest flag and gear place are read once. An item in an equipment manager set shows its letters.
 local clickHooked, onSlotClick = {}, nil
@@ -673,6 +722,7 @@ local function paint(button, painted)
 	if kind and painted.isBottomRight == nil then painted.isBottomRight = painted.bag ~= nil and isGear(painted.link) end
 	painted.shownLink = painted.link
 	Planner.DrawSellMark(button, painted.host, kind, painted.isBottomRight, false, setLabel)
+	if litItemIDs or lightByButton[button] then showLight(button, painted) end
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -800,7 +850,10 @@ local function paintBagSlot(button, data)
 	painted.bag, painted.slot, painted.isQuestItem, painted.isBottomRight = data.bag, data.slot, nil, nil
 	-- Nothing is worked out in a fight: a slot whose item changed shows no tag until it ends.
 	if InCombatLockdown() then
-		if painted.shownLink ~= painted.link then Planner.DrawSellMark(button, painted.host, nil) end
+		if painted.shownLink ~= painted.link then
+			Planner.DrawSellMark(button, painted.host, nil)
+			if lightByButton[button] then lightByButton[button]:Hide() end
+		end
 		staleButtons[button], isPaintDue = true, true
 		Planner.RequestRefresh("marks")
 		return

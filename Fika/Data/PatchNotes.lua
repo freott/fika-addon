@@ -2,6 +2,11 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.317.0", entries = {
+		{ title = "Enchants page", author = "Fredrik", text = "Fika Planner: the Enchants page of the Gear tab shows what your worn pieces have, a cost bar for every enchant, a text of your picks for an enchanter, and lights their reagents in your bags.", time = 1798491408, addons = { "Planner" } },
+		{ title = "Paladin Aura and Blessing", author = "Fredrik", text = "Fika HUD: Your buffs reminds a paladin of a missing Aura and Blessing, with a click to cast the one you had on last. Righteous Fury can be turned on there.", time = 1798491456, addons = { "HUD" } },
+		{ title = "Enchants page", author = "Fredrik", text = "Fika Planner: the bags draw no slower while no reagents are lit.", time = 1798491760, addons = { "Planner" } },
+	} },
 	{ version = "3.316.1", entries = {
 		{ title = "Stuck Check fixed", author = "Fredrik", text = "Fika Planner: Check on the Selling tab no longer gets stuck on items that are on AH, and a check you click goes before the AH watch.", time = 1798490446, addons = { "Planner" } },
 	} },
@@ -92,8 +97,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.302.1", entries = {
 		{ title = "Enchant shop prices", author = "Fredrik", text = "Enchants with a bind on pickup reagent, like Spellblasting, now show the price of the other materials with a warning sign.", time = 1798400090, addons = { "Planner" } },
-	} },
-	{ version = "3.302.0", entries = {
-		{ title = "Combat reminders", author = "Fredrik", text = "Fika HUD: new Combat reminders card on the Buff reminder page shows missing totems and Sunder Armor in raid fights.", time = 1798398084, addons = { "HUD" } },
 	} },
 }

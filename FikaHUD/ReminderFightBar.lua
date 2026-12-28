@@ -46,7 +46,8 @@ local function buildCell(icon)
     -- The template acts on the key-down or key-up click, by the ActionButtonUseKeyDown setting.
     button:RegisterForClicks("AnyUp", "AnyDown")
     if icon.spellIDs then
-        hud.ShowWhileAuraMissing(button, cell, hud.FightKey(icon), icon.slot.label, "player", icon.spellIDs, iconSize, iconSize)
+        hud.ShowWhileAuraMissing(button, cell, hud.FightKey(icon), icon.slot.label, "player", icon.spellIDs, iconSize, iconSize,
+            icon.slot.isCastByYou)
     else
         button:SetAllPoints(cell)
     end

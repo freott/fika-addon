@@ -1816,7 +1816,7 @@ function Planner.GearCheckRequests(bandOrRange, ownership, enchantRows, upgradeC
 	for _, enchantRow in ipairs(enchantRows or {}) do
 		if enchantRow.count > 0 then
 			for _, reagent in ipairs(enchantRow.option.reagents) do
-				if not reagent.vendor then addItem(reagent.itemID) end
+				if not reagent.vendor and not Planner.IsBindOnPickup(reagent.itemID) then addItem(reagent.itemID) end
 			end
 		end
 	end
@@ -2108,7 +2108,7 @@ end
 
 -- An enchant's tooltip lines after the game's own: each reagent with its cost (enchantCost: Planner.GearEnchantCost),
 -- the Enchanting skill and every saved character with Enchanting (enchanters: Planner.Enchanters; green at or above
--- it, amber below); a kit's item level rule. The Gear view's enchant popover and the Enchant shop's rows.
+-- it, amber below); a kit's item level rule. The Gear view's enchant popover and the Enchants view's rows.
 function Planner.EnchantTooltipLines(option, enchantCost, enchanters)
 	local Style = Planner.Style
 	local lines = {}
@@ -2130,19 +2130,18 @@ function Planner.EnchantTooltipLines(option, enchantCost, enchanters)
 	return lines
 end
 
--- The Enchant shop: every enchant and armor kit of every slot, picked with a count, apart from the gear plan and what
--- is worn. Its slots in the character sheet's order; the enchant names' targets per slot ("Enchant Bracer - ...").
-local enchantShopSlots = { "Neck", "Back", "Chest", "Wrist", "Hands", "Legs", "Feet", "MainHand", "TwoHand", "OffHand" }
-local shopSlotLabels = { MainHand = "One-Hand", TwoHand = "Two-Hand", OffHand = "Shield" }
+-- The Enchants view: every enchant and armor kit of every slot, picked with a count, apart from the gear plan. Its slots in the character sheet's order; the enchant names' targets per slot ("Enchant Bracer - ...").
+local enchantSlots = { "Neck", "Back", "Chest", "Wrist", "Hands", "Legs", "Feet", "MainHand", "TwoHand", "OffHand" }
+local enchantSlotLabels = { MainHand = "One-Hand", TwoHand = "Two-Hand", OffHand = "Shield" }
 -- What a class cannot use.
-local hiddenShopSlots = { ROGUE = { TwoHand = true, OffHand = true } }
-function Planner.EnchantShopSlotLabel(slot) return shopSlotLabels[slot] or slot end
-local shopTargets = { Neck = "Neck", Cloak = "Back", Chest = "Chest", Bracer = "Wrist", Gloves = "Hands", Boots = "Feet", Weapon = "MainHand",
+local hiddenEnchantSlots = { ROGUE = { TwoHand = true, OffHand = true } }
+function Planner.EnchantSlotLabel(slot) return enchantSlotLabels[slot] or slot end
+local enchantTargets = { Neck = "Neck", Cloak = "Back", Chest = "Chest", Bracer = "Wrist", Gloves = "Hands", Boots = "Feet", Weapon = "MainHand",
 	["2H Weapon"] = "TwoHand", Shield = "OffHand" }
 -- The gear weights of a stat word in an effect ("+7 Agility", "+11 healing, +4 spell damage"); a school's damage
 -- ("+7 Fire damage") is its school's weight. Weapon damage counts as DPS: an amount on
--- each swing (shopSwingSeconds).
-local shopStatKeys = {
+-- each swing (swingSeconds).
+local effectStatKeys = {
 	Strength = { "ITEM_MOD_STRENGTH_SHORT" }, Agility = { "ITEM_MOD_AGILITY_SHORT" }, Stamina = { "ITEM_MOD_STAMINA_SHORT" },
 	Intellect = { "ITEM_MOD_INTELLECT_SHORT" }, Spirit = { "ITEM_MOD_SPIRIT_SHORT" },
 	["spell power"] = { "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT" },
@@ -2153,10 +2152,10 @@ local shopStatKeys = {
 		"ITEM_MOD_SPIRIT_SHORT", isSum = true },
 }
 -- Seconds between two swings: a druid's paw in Cat Form (characters/druid/gear.md), else an assumed weapon.
-local shopSwingSeconds = { DRUID = 1 }
-local function shopStatKeysOf(words)
+local swingSeconds = { DRUID = 1 }
+local function effectStatKeysOf(words)
 	local school = words:match("^(%u%l+) damage$")
-	return school and { "ITEM_MOD_" .. school:upper() .. "_DAMAGE_DONE_SHORT" } or shopStatKeys[words]
+	return school and { "ITEM_MOD_" .. school:upper() .. "_DAMAGE_DONE_SHORT" } or effectStatKeys[words]
 end
 
 -- What an effect gives, part by part: "+7 Agility" or "+1 Stamina, +8 armor" as { amount, words }. nil for any other
@@ -2165,40 +2164,40 @@ local function effectParts(effect)
 	local parts = {}
 	for part in (effect .. ", "):gmatch("(.-), ") do
 		local amount, words = part:match("^%+(%d+)%%? ([^,]+)$")
-		if not amount or (words:find("%d") and not shopStatKeys[words]) then return nil end
+		if not amount or (words:find("%d") and not effectStatKeys[words]) then return nil end
 		parts[#parts + 1] = { amount = tonumber(amount), words = words }
 	end
 	return #parts > 0 and parts or nil
 end
 
--- Every shop entry by key, and each slot's entries, made once: { key = "Wrist:13661" or "Chest:kit:2304", slot, option,
+-- Every enchant entry by key, and each slot's entries, made once: { key = "Wrist:13661" or "Chest:kit:2304", slot, option,
 -- parts, searchText }. option is the enchant (Planner.gearEnchants) or the kit option; a kit is offered on the chest,
 -- legs, hands and feet. searchText: the game's full name ("Enchant 2H Weapon - Impact"), the slot and the effect,
 -- lower case.
-local shopEntries, shopEntriesBySlot
-local function buildShopEntries()
-	if shopEntries then return end
-	shopEntries, shopEntriesBySlot = {}, {}
-	for _, slot in ipairs(enchantShopSlots) do shopEntriesBySlot[slot] = {} end
+local enchantEntries, enchantEntriesBySlot
+local function buildEnchantEntries()
+	if enchantEntries then return end
+	enchantEntries, enchantEntriesBySlot = {}, {}
+	for _, slot in ipairs(enchantSlots) do enchantEntriesBySlot[slot] = {} end
 	local function add(slot, option, fullName)
-		local searchText = table.concat({ fullName, Planner.EnchantShopSlotLabel(slot), option.effect }, " "):lower()
+		local searchText = table.concat({ fullName, Planner.EnchantSlotLabel(slot), option.effect }, " "):lower()
 		-- A two-hand enchant keeps the key picks were saved with.
 		local entry = { key = (slot == "TwoHand" and "MainHand" or slot) .. ":" .. tostring(option.key), slot = slot, option = option, parts = effectParts(option.effect), searchText = searchText }
-		shopEntries[entry.key] = entry
-		table.insert(shopEntriesBySlot[slot], entry)
+		enchantEntries[entry.key] = entry
+		table.insert(enchantEntriesBySlot[slot], entry)
 	end
 	local names = {}
 	for name in pairs(Planner.gearEnchants or {}) do names[#names + 1] = name end
 	table.sort(names)
 	for _, name in ipairs(names) do
 		local enchant = Planner.gearEnchants[name]
-		local slot = shopTargets[name:match("^Enchant (.-) %- ")]
+		local slot = enchantTargets[name:match("^Enchant (.-) %- ")]
 		if slot then
 			enchant.key = enchant.spellID
 			add(slot, enchant, name)
 		end
 	end
-	for _, slot in ipairs(enchantShopSlots) do
+	for _, slot in ipairs(enchantSlots) do
 		if kitSlots[slot] then
 			for _, kit in ipairs(armorKitOptions()) do add(slot, kit, kit.name) end
 		end
@@ -2206,26 +2205,26 @@ local function buildShopEntries()
 end
 
 -- The slots that have an entry and that the class can use, in order.
-function Planner.EnchantShopSlots(classFile)
-	buildShopEntries()
+function Planner.EnchantSlots(classFile)
+	buildEnchantEntries()
 	local slots = {}
-	for _, slot in ipairs(enchantShopSlots) do
-		if #shopEntriesBySlot[slot] > 0 and not (hiddenShopSlots[classFile] and hiddenShopSlots[classFile][slot]) then slots[#slots + 1] = slot end
+	for _, slot in ipairs(enchantSlots) do
+		if #enchantEntriesBySlot[slot] > 0 and not (hiddenEnchantSlots[classFile] and hiddenEnchantSlots[classFile][slot]) then slots[#slots + 1] = slot end
 	end
 	return slots
 end
 
-function Planner.EnchantShopEntry(key)
-	buildShopEntries()
-	return shopEntries[key]
+function Planner.EnchantEntry(key)
+	buildEnchantEntries()
+	return enchantEntries[key]
 end
 
 -- An entry's worth to the class: each part's amount times its stat's best weight. known: a part has a stat the
 -- weights can value.
-local function shopWorth(entry, weights, classFile)
+local function entryWorth(entry, weights, classFile)
 	local worth, isKnown = 0, false
 	for _, part in ipairs(entry.parts or {}) do
-		local keys = shopStatKeysOf(part.words)
+		local keys = effectStatKeysOf(part.words)
 		if keys then
 			isKnown = true
 			-- Each of "all stats" counts; of "spell power" the best of its two keys.
@@ -2234,46 +2233,47 @@ local function shopWorth(entry, weights, classFile)
 				local weight = weights and weights[key] or 0
 				pointWorth = keys.isSum and pointWorth + weight or math.max(pointWorth, weight)
 			end
-			worth = worth + pointWorth * part.amount / (keys.isPerSwing and (shopSwingSeconds[classFile] or 2.6) or 1)
+			worth = worth + pointWorth * part.amount / (keys.isPerSwing and (swingSeconds[classFile] or 2.6) or 1)
 		end
 	end
 	return worth, isKnown
 end
 
-local function shopTitle(parts)
-	local words = {}
-	for _, part in ipairs(parts) do words[#words + 1] = part.words end
-	local title = table.concat(words, " and ")
-	return title:sub(1, 1):upper() .. title:sub(2)
+-- The section of an effect: its first stat ("+5 Stamina, +40 armor" is Stamina). Spell power, healing and each school's
+-- damage share one, the resistances too.
+local function sectionTitle(parts)
+	local words = parts[1].words
+	if words == "healing" or words == "spell power" or words == "spell damage" or words:find("^%u%l+ damage$") then return "Spell damage and healing" end
+	if words:find("resistances?$") then return "Resistances" end
+	if words:find("^damage to ") then return "Damage to creatures" end
+	return words:sub(1, 1):upper() .. words:sub(2)
 end
 
--- The shop's list for a slot (nil: every slot) as sections { key, title, kind, entries, isFolded }, like the
--- Consumables add list: by what they give, the sections the weights value most first, the ones they value at nothing
--- (Strength for a mage) folded at the end unless one holds a pick (pickCounts by entry key). Run speed comes first,
--- like the Gear view's boots; sections of stats the weights do not know (armor, resistances) after the valued ones,
--- then Other. In a section the highest amount first. Typed text: the entries whose search text (the game's full name,
--- the slot, the effect) holds it, one section per slot. classFile: whose weights and slots they are.
-function Planner.EnchantShopSections(slot, weights, text, pickCounts, classFile)
-	buildShopEntries()
-	local slots = slot and { slot } or Planner.EnchantShopSlots(classFile)
-	local sections, sectionByKey = {}, {}
-	local function sectionFor(key, fields)
-		local section = sectionByKey[key]
+-- The enchants and kits of a slot (nil, only with typed text: every slot the class uses) as sections { title, slot, kind, entries }, by what
+-- they give: run speed first, then the stats the weights value, most first, then those they do not know (armor,
+-- resistances), then Other, then the ones they value at nothing (Strength for a mage). In a section the most worth first,
+-- then the highest amount. Typed text: the entries whose search text (the game's full name, the slot, the effect) holds
+-- it, one section per slot. classFile: whose weights and slots they are.
+function Planner.EnchantSections(slot, weights, text, classFile)
+	buildEnchantEntries()
+	local sections, sectionByTitle = {}, {}
+	local function add(title, fields, entry)
+		local section = sectionByTitle[title]
 		if not section then
 			section = fields
-			section.key, section.entries = key, {}
-			sectionByKey[key] = section
+			section.title, section.entries = title, {}
+			sectionByTitle[title] = section
 			sections[#sections + 1] = section
 		end
+		section.entries[#section.entries + 1] = entry
 		return section
 	end
 	text = strtrim(text or ""):lower()
 	if text ~= "" then
-		for slotIndex, slotName in ipairs(slots) do
-			for _, entry in ipairs(shopEntriesBySlot[slotName]) do
+		for _, slotName in ipairs(slot and { slot } or Planner.EnchantSlots(classFile)) do
+			for _, entry in ipairs(enchantEntriesBySlot[slotName]) do
 				if entry.searchText:find(text, 1, true) then
-					local section = sectionFor(slotName, { kind = "search", slot = slotName, order = slotIndex })
-					section.entries[#section.entries + 1] = entry
+					add(Planner.EnchantSlotLabel(slotName), { kind = "search", slot = slotName }, entry)
 				end
 			end
 		end
@@ -2282,21 +2282,18 @@ function Planner.EnchantShopSections(slot, weights, text, pickCounts, classFile)
 		end
 		return sections
 	end
-	for slotIndex, slotName in ipairs(slots) do
-		for _, entry in ipairs(shopEntriesBySlot[slotName]) do
-			local title = entry.parts and shopTitle(entry.parts) or "Other"
-			local section = sectionFor(slotName .. ":" .. title, { kind = entry.parts and "stat" or "other", slot = slotName, order = slotIndex,
-				title = title, worth = 0, isKnown = false })
-			local worth, isKnown = shopWorth(entry, weights, classFile)
-			section.worth, section.isKnown = math.max(section.worth, worth), section.isKnown or isKnown
-			section.hasPick = section.hasPick or (pickCounts[entry.key] or 0) > 0
-			section.entries[#section.entries + 1] = entry
-		end
+	local worthOf = {}
+	for _, entry in ipairs(enchantEntriesBySlot[slot]) do
+		local worth, isKnown = entryWorth(entry, weights, classFile)
+		worthOf[entry] = worth
+		local section = add(entry.parts and sectionTitle(entry.parts) or "Other", { kind = entry.parts and "stat" or "other", slot = slot, worth = 0, isKnown = false }, entry)
+		section.worth, section.isKnown = math.max(section.worth, worth), section.isKnown or isKnown
 	end
 	for _, section in ipairs(sections) do
-		section.isFolded = weights ~= nil and section.isKnown and section.worth <= 0 and not section.hasPick
-		section.rank = section.title == "Run speed" and 1 or section.kind == "other" and 4 or section.worth > 0 and 2 or 3
+		section.rank = section.title == "Run speed" and 1 or section.kind == "other" and 4 or section.worth > 0 and 2
+			or weights and section.isKnown and 5 or 3
 		table.sort(section.entries, function(left, right)
+			if worthOf[left] ~= worthOf[right] then return worthOf[left] > worthOf[right] end
 			local leftAmount, rightAmount = left.parts and left.parts[1].amount or 0, right.parts and right.parts[1].amount or 0
 			if leftAmount ~= rightAmount then return leftAmount > rightAmount end
 			local leftNeed, rightNeed = left.option.skill or left.option.requiredLevel or 0, right.option.skill or right.option.requiredLevel or 0
@@ -2305,8 +2302,6 @@ function Planner.EnchantShopSections(slot, weights, text, pickCounts, classFile)
 		end)
 	end
 	table.sort(sections, function(first, second)
-		if first.isFolded ~= second.isFolded then return not first.isFolded end
-		if first.order ~= second.order then return first.order < second.order end
 		if first.rank ~= second.rank then return first.rank < second.rank end
 		if first.worth ~= second.worth then return first.worth > second.worth end
 		return first.title < second.title
@@ -2314,19 +2309,65 @@ function Planner.EnchantShopSections(slot, weights, text, pickCounts, classFile)
 	return sections
 end
 
+-- What an entry is called in a row and in the copied text: what it gives, or its name when that is no stat ("Crusader").
+function Planner.EnchantLabel(entry)
+	return entry.parts and entry.option.effect or entry.option.name
+end
+
+-- The worn pieces of each enchant slot with their enchant: slot to a list of { itemID, link, isEnchanted, key, label }, two
+-- for a one-hander in each hand. key (the entry's) and label are nil for an enchant the data does not know.
+function Planner.WornEnchantPieces(ownership)
+	buildEnchantEntries()
+	local piecesBySlot = {}
+	for _, piece in ipairs(ownership.isClassPlan and {} or ownership.pieces) do
+		local slot = piece.status == "equipped" and enchantSlotNames[piece.inventorySlot]
+		local equipLocation = slot and select(4, C_Item.GetItemInfoInstant(piece.itemID))
+		if slot == "MainHand" and equipLocation == "INVTYPE_2HWEAPON" then slot = "TwoHand"
+		elseif slot == "OffHand" and (equipLocation == "INVTYPE_WEAPON" or equipLocation == "INVTYPE_WEAPONOFFHAND") then slot = "MainHand" end
+		if slot then
+			local enchantID = Planner.LinkEnchantID(piece.link)
+			local worn = { itemID = piece.itemID, link = piece.link, isEnchanted = enchantID ~= nil }
+			-- A two-hander takes the enchants of any weapon too.
+			for _, list in ipairs(enchantID and { enchantEntriesBySlot[slot], slot == "TwoHand" and enchantEntriesBySlot.MainHand or nil } or {}) do
+				for _, entry in ipairs(list) do
+					if entry.option.enchantID == enchantID then worn.key, worn.label = entry.key, Planner.EnchantLabel(entry) end
+				end
+			end
+			piecesBySlot[slot] = piecesBySlot[slot] or {}
+			table.insert(piecesBySlot[slot], worn)
+		end
+	end
+	return piecesBySlot
+end
+
+-- The picked enchants as text for an enchanter, "Wrist +7 Agility, x2 Hands +10 Agility", without the kits (you use those
+-- yourself). One text per chat message: the game takes 255 bytes.
+local maxChatBytes = 255
+function Planner.EnchantMessages(picks)
+	local messages = {}
+	for _, pick in ipairs(picks) do
+		if not pick.entry.option.isKit then
+			local text = (pick.count > 1 and ("x" .. pick.count .. " ") or "") .. Planner.EnchantSlotLabel(pick.entry.slot) .. " " .. Planner.EnchantLabel(pick.entry)
+			local last = messages[#messages]
+			if last and #last + 2 + #text <= maxChatBytes then messages[#messages] = last .. ", " .. text else messages[#messages + 1] = text end
+		end
+	end
+	return messages
+end
+
 -- The picks of the planned character, in the order they were first picked: { entry, count }. Saved in
 -- plans[guid].enchantShopPicks as { key, count }; a key the data no longer has is left out.
-function Planner.EnchantShopPicks(planSettings)
+function Planner.EnchantPicks(planSettings)
 	local picks = {}
 	for _, saved in ipairs(planSettings.enchantShopPicks or {}) do
-		local entry = Planner.EnchantShopEntry(saved.key)
+		local entry = Planner.EnchantEntry(saved.key)
 		if entry and saved.count > 0 then picks[#picks + 1] = { entry = entry, count = saved.count } end
 	end
 	return picks
 end
 
 -- Sets a pick's count: 0 takes it off, a new one goes last.
-function Planner.SetEnchantShopCount(planSettings, key, count)
+function Planner.SetEnchantPickCount(planSettings, key, count)
 	local saved = planSettings.enchantShopPicks or {}
 	for index, pick in ipairs(saved) do
 		if pick.key == key then
@@ -2343,11 +2384,11 @@ end
 
 -- The picks as enchant rows for the shopping list and Check AH (Planner.GearShoppingRows, Planner.GearCheckRequests):
 -- each option's reagents (or its kit) times its count, named with its slot for the tile tooltip ("Agility (Two-Hand)").
-function Planner.EnchantShopRows(picks)
+function Planner.EnchantPickRows(picks)
 	local rows = {}
 	for _, pick in ipairs(picks) do
 		local option = pick.entry.option
-		local place = Planner.EnchantShopSlotLabel(pick.entry.slot)
+		local place = Planner.EnchantSlotLabel(pick.entry.slot)
 		rows[#rows + 1] = { option = { name = option.name .. " (" .. place .. ")", reagents = option.reagents }, count = pick.count }
 	end
 	return rows

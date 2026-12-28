@@ -888,7 +888,7 @@ function Planner.SearchLowestListings(itemIDs, isAgain, isQuiet, isUrgent)
 	sendQueuedSearches()
 end
 
--- Only at the AH, from a click. owner: the view that started it ("gear:<levels>", "shop"); each shows only its own.
+-- Only at the AH, from a click. owner: the view that started it ("gear:<levels>", "enchants"); each shows only its own.
 function Planner.StartGearCheck(requests, owner)
 	if not Planner.isAuctionHouseOpen then return false end
 	local browseKeys = {}

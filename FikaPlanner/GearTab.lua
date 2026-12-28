@@ -1504,7 +1504,7 @@ end
 
 function Planner.BuildGearTab(panel)
 	-- On top: the plan's gear, the best set of a build (BisView.lua), the upgrades from wowsims (SimsView.lua), or every
-	-- enchant to pick and buy (EnchantShopView.lua). The pick is kept.
+	-- enchant to pick and buy (EnchantsView.lua). The pick is kept.
 	local gearViews = { "leveling", "bis", "sims", "enchants" }
 	local viewSwitch = Style.Segment(panel, { "Leveling", "Best in Slot", "Sims", "Enchants" }, function(index)
 		Planner.WindowState().gearView = gearViews[index]
@@ -1854,7 +1854,7 @@ function Planner.BuildGearTab(panel)
 
 	local empty = createEmptyState(emptyCard, function(classFile) Planner.SelectPlan(nil, classFile) end)
 	-- The Enchants view is built at its first show: most visits never open it.
-	local shopView, drawShop, simsView, drawSims, bisView, drawBis
+	local enchantsView, drawEnchants, simsView, drawSims, bisView, drawBis
 
 	local timelineHandlers = {}
 	function timelineHandlers.PickLevel(level)
@@ -2139,12 +2139,12 @@ function Planner.BuildGearTab(panel)
 		end
 		local isEnchants, isSims, isBis = windowState.gearView == "enchants", windowState.gearView == "sims", windowState.gearView == "bis"
 		viewSwitch:Select(isEnchants and 4 or isSims and 3 or isBis and 2 or 1)
-		if isEnchants and not shopView then
-			shopView, drawShop = Planner.BuildEnchantShop(panel)
-			shopView:SetPoint("TOPLEFT", 0, viewTop)
-			shopView:SetPoint("BOTTOMRIGHT")
+		if isEnchants and not enchantsView then
+			enchantsView, drawEnchants = Planner.BuildEnchantsView(panel)
+			enchantsView:SetPoint("TOPLEFT", 0, viewTop)
+			enchantsView:SetPoint("BOTTOMRIGHT")
 		end
-		if shopView then shopView:SetShown(isEnchants) end
+		if enchantsView then enchantsView:SetShown(isEnchants) end
 		if isSims and not simsView then
 			simsView, drawSims = Planner.BuildSimsView(panel, viewSwitch)
 			simsView:SetPoint("TOPLEFT", 0, viewTop)
@@ -2162,7 +2162,7 @@ function Planner.BuildGearTab(panel)
 			enchantPopover.Close()
 			slotPopover.Close()
 			for _, card in ipairs({ timelineCard, shoppingCard, enchantCard, emptyCard }) do card:Hide() end
-			if isEnchants then drawShop(plan, plan.characterGUID) elseif isBis then drawBis(plan) else drawSims(plan) end
+			if isEnchants then drawEnchants(plan, Planner.GearPlanKey(plan)) elseif isBis then drawBis(plan) else drawSims(plan) end
 			return
 		end
 		local bands = Planner.GearBands(plan.classFile, plan.specName)

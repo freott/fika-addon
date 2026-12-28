@@ -178,6 +178,7 @@ local function isBuyHeld(request)
 	local purchase = Planner.Purchase()
 	return hoveredBuy ~= nil and hoveredBuy:IsVisible() or purchase ~= nil and purchase.state ~= "failed"
 end
+Planner.IsBuyHeld = isBuyHeld
 
 -- The footer's AH target: the last one while held, with today's enabled state. holder keeps the shown one.
 function Planner.HoldBuyTarget(holder, state)
@@ -743,6 +744,7 @@ local function flashOnDip(tile, itemID)
 	tile.flash:Show()
 	tile.flashFade:Play()
 end
+Planner.FlashOnDip = flashOnDip
 
 -- Places a filled row in the grid and returns its height. grid: { width, lowestRight, totalRight, buyWidth, lowestWidth,
 -- and at AH compact = { nameRight, totalRight, gapRight } }.
