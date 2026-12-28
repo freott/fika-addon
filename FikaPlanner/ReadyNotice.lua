@@ -176,7 +176,7 @@ local function stepsText(verb, steps, countOf, placeText)
 end
 
 -- The reagents' step, like a profession's footer: what can be done where you stand first (take from the open mailbox
--- or bank, buy at the open AH, one item a click), else where to go, in amber: buy at AH, then the mail, then the bank.
+-- or bank, buy at the open AH, one item a click), else where to go, in amber: buy at AH, then the mail, then the bank, then your AH character.
 -- Nil when the bags hold every reagent.
 local function reagentAction(guide)
 	local shortSteps = {}
@@ -193,11 +193,12 @@ local function reagentAction(guide)
 		for _, step in ipairs(steps) do itemIDs[step.itemID] = true end
 		return itemIDs
 	end
-	local inMail, inBank, toBuy = {}, {}, {}
+	local inMail, inBank, toBuy, toSend = {}, {}, {}, {}
 	for _, step in ipairs(shortSteps) do
 		if step.inMail > 0 then inMail[#inMail + 1] = step end
 		if step.inBank > 0 then inBank[#inBank + 1] = step end
 		if step.buyCount then toBuy[#toBuy + 1] = step end
+		if step.where == "toSend" then toSend[#toSend + 1] = step end
 	end
 	local namesByItemID = {}
 	for _, step in ipairs(shortSteps) do namesByItemID[step.itemID] = step end
@@ -222,7 +223,8 @@ local function reagentAction(guide)
 	if #toBuy > 0 then return awayAction("Buy", toBuy, function(step) return step.buyCount end, "at AH") end
 	local function missing(step) return step.need - step.inBags end
 	if #inMail > 0 then return awayAction("Get", inMail, missing, "from the mail") end
-	return awayAction("Take", inBank, missing, "from the bank")
+	if #inBank > 0 then return awayAction("Take", inBank, missing, "from the bank") end
+	return awayAction("Get", toSend, missing, "from " .. Planner.AuctionCharacterName())
 end
 
 -- What your own ready row does: cast the spell, use the item, or for a profession craft the known one to make

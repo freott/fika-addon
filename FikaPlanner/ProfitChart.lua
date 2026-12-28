@@ -16,6 +16,7 @@ local markerSize = markerIconSize + 2 * markerEdge
 local markerStep = markerSize + markerGap
 local rangeDays = { 7, 21, false }
 local plotTop = headHeight + headGap + markerRoom
+Planner.profitChartMaxHeight = plotTop + maxPlotHeight + axisHeight
 
 local function cooldownLook(key)
 	if key == "weekly" then return Planner.weekly.icon, Planner.weekly.name end

@@ -432,7 +432,7 @@ local tabDefinitions = {
 	{ name = "Tools", build = function(panel) return Planner.BuildToolsTab(panel) end,
 		reasons = { bags = true, macros = true, mail = true, mailbox = true } },
 	{ name = "Cooldowns", build = function(panel) return Planner.BuildCooldownsTab(panel) end,
-		reasons = { bags = true, prices = true, mail = true, cooldowns = true } },
+		reasons = { bags = true, prices = true, mail = true, cooldowns = true, auctionHouse = true, buy = true, money = true } },
 }
 local sharedReasons = { all = true, plan = true, items = true }
 local professionsTabIndex, gearTabIndex, consumablesTabIndex, sellingTabIndex, peopleTabIndex, toolsTabIndex, cooldownsTabIndex = 1, 2, 3, 4, 7, 9, 10

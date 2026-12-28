@@ -64,7 +64,7 @@ local foodKinds = {}
 
 -- How many copies of an item the plans keep (Planner.KeptCounts), read once per sync. isSyncHeld: a repaint of every slot
 -- syncs once, before the first. waitingItemIDs: items without a tag because their data still loads.
-local keptCounts, keptNames
+local keptCounts, keptNames, keptPlanNames, keptForCooldowns
 local isSyncHeld = false
 local waitingItemIDs = {}
 
@@ -232,7 +232,8 @@ local function gearPlanNeeds(plan, planSettings)
 end
 
 -- How many copies of an item the logged-in character's plans keep in the bags, and for what ("Cooking and Gear plan"):
--- what its professions still take (Planner.SellingProfessionNeeds) and its gear plan's pieces. The rest is for sale.
+-- what its professions still take (Planner.SellingProfessionNeeds), its gear plan's pieces and the reagents for the
+-- account's cooldowns (CooldownSupply.lua). The rest is for sale.
 function countKept()
 	local plan = Planner.ResolvePlan(true)
 	local gearCounts = gearPlanNeeds(plan, Planner.PlanSettings(plan.characterGUID)).counts
@@ -245,11 +246,37 @@ function countKept()
 			names[itemID] = (names[itemID] and names[itemID] .. " and " or "") .. gearReason.label
 		end
 	end
+	keptPlanNames = {}
+	for itemID in pairs(counts) do
+		local isGear = gearCounts[itemID] and not unlocked[itemID]
+		keptPlanNames[itemID] = needs[itemID] and isGear and "Professions and gear plans" or isGear and "gear plan" or "Professions plan"
+	end
+	keptForCooldowns = {}
+	for itemID, count in pairs(Planner.CooldownNeeds(UnitGUID("player"))) do
+		if not unlocked[itemID] then
+			counts[itemID], keptForCooldowns[itemID] = (counts[itemID] or 0) + count, true
+			names[itemID] = names[itemID] or "Cooldowns"
+			keptPlanNames[itemID] = keptPlanNames[itemID] and keptPlanNames[itemID] .. " and cooldowns" or "cooldowns"
+		end
+	end
 	return counts, names
 end
 function Planner.KeptCounts()
 	syncCaches()
 	return keptCounts, keptNames
+end
+-- "Cooking needs 5", "6 for cooldowns", "Tailoring needs 11, also for cooldowns".
+function Planner.KeptNeedText(itemID)
+	syncCaches()
+	local name = keptNames[itemID]
+	if not name then return nil end
+	if not keptForCooldowns[itemID] then return name .. " needs " .. keptCounts[itemID] end
+	return keptPlanNames[itemID] == "cooldowns" and keptCounts[itemID] .. " for cooldowns" or name .. " needs " .. keptCounts[itemID] .. ", also for cooldowns"
+end
+-- "gear plan", "Professions plan and cooldowns"; "plans" for an item no plan keeps.
+function Planner.KeptPlanName(itemID)
+	syncCaches()
+	return keptPlanNames[itemID] or "plans"
 end
 
 local buildNeededReasons = Planner.Measured("marks:needed-items", function()
@@ -676,8 +703,7 @@ function Planner.TagTexts(itemLink, isBound, isQuestItem, bag, slot, isSurplus)
 		return kind, "Consumable: " .. (row and (row.have .. " of " .. row.need) or reason.text)
 	end
 	if reason then return kind, Planner.KeptText(kind, reason.text), (reason.isOwn or reason.isUnlockable) and "Alt-click: unlock" or nil end
-	local needs, needNames = Planner.KeptCounts()
-	local needText = needs[itemID] and (needNames[itemID] .. " needs " .. needs[itemID])
+	local needs, needText = Planner.KeptCounts(), Planner.KeptNeedText(itemID)
 	if keptKinds[kind] then
 		local spare = neededPart(itemID, bag, slot) == "part" and ". " .. (Planner.CountBagItems()[itemID] - needs[itemID]) .. " to spare" or ""
 		return kind, Planner.KeptText(kind, needText .. spare), "Alt-click: unlock"
@@ -1030,7 +1056,6 @@ function Planner.BagsView()
 	end
 	-- A stack a plan needs part of: the need stays (KEEP), only the surplus sells. Collected first: no new key while
 	-- the groups are walked.
-	local _, needNames = Planner.KeptCounts()
 	local splits = {}
 	for group, items in pairs(byGroup) do
 		if group ~= "keep" and group ~= "use" then
@@ -1048,7 +1073,7 @@ function Planner.BagsView()
 		local kept = byGroup.keep[split.itemKey] or { key = "keep:" .. split.itemKey, itemKey = split.itemKey, itemID = item.itemID, link = item.link, quality = item.quality,
 			tag = countedTag(item.itemID) }
 		kept.count = math.min(split.need, total)
-		kept.whyText = Planner.KeptText(kept.tag, needNames[item.itemID] .. " needs " .. split.need)
+		kept.whyText = Planner.KeptText(kept.tag, Planner.KeptNeedText(item.itemID))
 		byGroup.keep[split.itemKey] = kept
 	end
 	local view, parts = { groups = {} }, {}
@@ -1075,7 +1100,7 @@ function Planner.BagsView()
 				if row then item.label, item.labelColor = row.have .. "/" .. row.need, row.have >= row.need and "green" or "amber" else item.label = useReason.label end
 			else
 				local reason = keepReason(item.itemID)
-				item.label = reason and reason.label or needNames[item.itemID] or "Keep"
+				item.label = reason and reason.label or keptNames[item.itemID] or "Keep"
 			end
 			if item.copper then
 				total = total + item.copper

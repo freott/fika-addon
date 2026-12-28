@@ -2095,8 +2095,8 @@ local function dropOffText(itemID)
 	if Planner.SellingIsBound(itemID) then return "Soulbound" end
 	local reason = Planner.KeepReason(itemID)
 	if reason and not reason.isOwn then return Planner.KeptText(reason.kind, reason.text) end
-	local needs, needNames = Planner.KeptCounts()
-	if (needs[itemID] or 0) >= (Planner.CountBagItems()[itemID] or 0) and needs[itemID] then return Planner.KeptText(Planner.SellingProfessionNeeds()[itemID] and "profession" or "keep", needNames[itemID] .. " needs " .. needs[itemID]) end
+	local needs = Planner.KeptCounts()
+	if (needs[itemID] or 0) >= (Planner.CountBagItems()[itemID] or 0) and needs[itemID] then return Planner.KeptText(Planner.SellingProfessionNeeds()[itemID] and "profession" or "keep", Planner.KeptNeedText(itemID)) end
 end
 
 local function buildDropZone(panel, actions)

@@ -826,7 +826,7 @@ end
 -- nil. way: "ah", "vendor", "de" or "keep". At AH every copy that can be posted is the AH share; a soulbound one goes
 -- the rest way (to a vendor, or disenchanted). What the carry plan needs stays in the bags.
 -- source: { kind = "craft", "catch", "bag" (a bag item with a sell tag) or "consumable", consumable (its Consumables sell row), isPlanned,
--- planNeed (how many the Professions and gear plans keep, Planner.KeptCounts), planName ("gear plan") }.
+-- planNeed (how many the plans and the cooldowns keep, Planner.KeptCounts), planName ("gear plan") }.
 local function rowState(itemID, bags, boundCount, source)
 	-- While a post or cancel waits, the row shows what it showed at the click: the bags, your auctions and the line
 	-- come in one by one, and the row changes once, when all are in (finishPending).
@@ -1043,12 +1043,11 @@ function Planner.SellingProfessionNeeds()
 end
 
 -- What rowState needs to know of an item: where it comes from, its consumables row, whether your consumables keep it,
--- and what the Professions and gear plans keep of it.
+-- and what the plans and the account's cooldowns keep of it.
 local function sourceOf(itemID, kind)
 	local consumableSells, planned = consumableState()
-	local planNeed, professionNeed = Planner.KeptCounts()[itemID], Planner.SellingProfessionNeeds()[itemID]
 	return { kind = kind or trackedItems()[itemID] or "consumable", consumable = consumableSells[itemID], isPlanned = planned[itemID] == true,
-		planNeed = planNeed, planName = not professionNeed and "gear plan" or planNeed == professionNeed and "Professions plan" or "Professions and gear plans" }
+		planNeed = Planner.KeptCounts()[itemID], planName = Planner.KeptPlanName(itemID) }
 end
 
 -- What a row is worth: its copies to post at their price, else what it has at AH, else its disenchant.

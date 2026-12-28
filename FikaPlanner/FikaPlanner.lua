@@ -172,8 +172,14 @@ local function loadSavedData()
 	settings.unlockedItemIDs = settings.unlockedItemIDs or {}
 	-- The window types the player expanded the mini planner for: these open the full window ("profession", ...).
 	settings.openFullWith = settings.openFullWith or {}
-	-- Gear mailed to a saved character, by its GUID, until its mailbox is read (Planner.SentMailCounts).
+	-- Letters to a saved character, by its GUID, until its mailbox shows them (Planner.SettleSentMail).
 	FikaPlannerDB.sentMail = FikaPlannerDB.sentMail or {}
+	-- Old saves hold one count per item: the next look in that mailbox drops them.
+	for guid, letters in pairs(FikaPlannerDB.sentMail) do
+		if not letters[1] or type(letters[1]) ~= "table" then FikaPlannerDB.sentMail[guid] = next(letters) and { { time = 0, items = letters } } or nil end
+	end
+	-- How many crafts of reagents each crafter keeps, by cooldown key, where it is not the default (CooldownSupply.lua).
+	settings.cooldownStock = settings.cooldownStock or {}
 	-- Old saves keep true for "Keep mine" in a Gear slot: true is now your own piece. "Missing pieces only" is gone.
 	settings.showMissingGearOnly = nil
 	for _, planSettings in pairs(settings.plans) do
@@ -257,7 +263,7 @@ local markReasons = { all = true, marks = true, bags = true, prices = true, plan
 local snapshotReasons = { all = true, bags = true, plan = true, money = true, xp = true, mail = true, cooldowns = true }
 -- The shown ready toast follows its row's step: an AH, mailbox or bank opening or closing, the bags (a buy too) and
 -- mail, item names. Not "buy": it fires on every AH event.
-local readyToastReasons = { all = true, bags = true, plan = true, mail = true, items = true, mailbox = true, auctionHouse = true, readyPlace = true }
+local readyToastReasons = { all = true, bags = true, plan = true, mail = true, items = true, mailbox = true, auctionHouse = true, readyPlace = true, cooldownSupply = true }
 local isReadyToastDue = false
 -- Cheap at AH looks again when a price, the bags, the plan or the AH's state may have changed, only at AH.
 local cheapNoticeReasons = { all = true, bags = true, plan = true, prices = true, auctionHouse = true, cheapSeen = true }
@@ -461,6 +467,9 @@ local readCooldowns = Planner.Measured("timer:cooldowns", function()
 	-- Combat ends with a read.
 	if InCombatLockdown() then return end
 	if Planner.SaveCooldowns() then Planner.RequestRefresh("cooldowns") end
+	-- The bags' tags and the pop-up read it with the Cooldowns tab closed. At AH every answer changes a price: the tab
+	-- works it out there.
+	if not Planner.isAuctionHouseOpen then Planner.CooldownSupply(time()) end
 	Planner.CheckReadyCooldowns()
 	Planner.CheckProfitDay()
 end)
@@ -694,6 +703,8 @@ local function onEvent(_, event, ...)
 			Planner.CollectState()
 			Planner.CheckUpgradeSims()
 			Planner.CheckUpgradeGroups()
+			-- Before the pop-up: it says what your AH character has for you.
+			if not InCombatLockdown() then Planner.CooldownSupply(time()) end
 			Planner.StartReadyNotices()
 			Planner.StartProfitLog()
 		end)

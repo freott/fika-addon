@@ -1294,6 +1294,13 @@ function Planner.NotePlanCount(itemID, count)
 	Planner.RequestRefresh("prices")
 end
 
+-- How many of an item AH has now, without your own; nil until its listings are read this visit.
+function Planner.ListedCount(itemID)
+	if not Planner.isAuctionHouseOpen or listingsVisit[itemID] ~= Planner.auctionVisit then return nil end
+	if Planner.IsSoldOutAtAuction(itemID) or not costListings[itemID] then return 0 end
+	return costListings[itemID].listed
+end
+
 -- What count of an item cost: now at AH once its listings are read, else when you get there.
 function Planner.AuctionCost(itemID, count)
 	if Planner.IsBuyCostKnown(itemID) then return Planner.AuctionBuyCost(itemID, count) end
@@ -1554,12 +1561,62 @@ function Planner.ItemsInMail()
 	return counts
 end
 
--- Gear mailed to a saved character counts as that character's until its own mailbox is read. MAIL_SEND_SUCCESS keeps
--- the noted attachments, MAIL_FAILED drops them.
+-- A letter to a saved character counts as that character's until its mailbox shows it: a list of { time, items = item id to
+-- count } per GUID. MAIL_SEND_SUCCESS keeps the noted attachments, MAIL_FAILED drops them.
 local pendingSentMail
+-- Longer on its way than this and not in the inbox: it was taken or sent back without the addon.
+local maxDeliverySeconds = 2 * 3600
 
+-- Item id to count of the letters still on their way, or nil.
 function Planner.SentMailCounts(guid)
-	return FikaPlannerDB.sentMail and FikaPlannerDB.sentMail[guid]
+	local letters = FikaPlannerDB.sentMail and FikaPlannerDB.sentMail[guid]
+	if not letters then return nil end
+	local counts = {}
+	for _, letter in ipairs(letters) do
+		for itemID, count in pairs(letter.items) do counts[itemID] = (counts[itemID] or 0) + count end
+	end
+	return counts
+end
+
+-- By full name, with or without a realm after it, or by first name alone.
+local function isSavedCharacterName(sender)
+	local function normalized(text) return ((text or ""):lower():gsub("[%s%-]", "")) end
+	local wanted = normalized(sender)
+	for _, character in pairs(FikaPlannerDB.characters) do
+		local fullName = normalized(character.fullName or character.name)
+		if fullName ~= "" and (wanted:sub(1, #fullName) == fullName or wanted == normalized(character.name)) then return true end
+	end
+	return false
+end
+
+-- The logged-in character's inbox was read: a letter that shows in it is no longer on its way. A late one stays, so nobody
+-- buys the same again. inbox: { sender, sentAt, counts } per mail. isWhole: the game shows 50 mails at most.
+function Planner.SettleSentMail(inbox, isWhole)
+	local guid, clockNow = UnitGUID("player"), time()
+	local letters = FikaPlannerDB.sentMail and FikaPlannerDB.sentMail[guid]
+	if not letters then return end
+	local function isSame(counts, items)
+		for itemID, count in pairs(counts) do if items[itemID] ~= count then return false end end
+		for itemID in pairs(items) do if not counts[itemID] then return false end end
+		return true
+	end
+	local onTheirWay, matched = {}, {}
+	for _, letter in ipairs(letters) do
+		-- Of equal mails the oldest one that is not older than the letter: the inbox has the newest first. A minute of room:
+		-- the mail's age comes in fractions of a day.
+		local found
+		for index, mail in ipairs(inbox) do
+			if not matched[index] and mail.sentAt >= letter.time - 60 and (not found or mail.sentAt < inbox[found].sentAt) and isSame(mail.counts, letter.items)
+				and isSavedCharacterName(mail.sender) then
+				found = index
+			end
+		end
+		if found then matched[found] = true end
+		if not found and not (isWhole and clockNow - letter.time > maxDeliverySeconds) then onTheirWay[#onTheirWay + 1] = letter end
+	end
+	if #onTheirWay == #letters then return end
+	FikaPlannerDB.sentMail[guid] = onTheirWay[1] and onTheirWay or nil
+	Planner.bagsVersion = Planner.bagsVersion + 1
 end
 
 -- The full name (with or without the realm), else a first name only one saved character has. Nil for anyone else.
@@ -1601,10 +1658,11 @@ function Planner.HandleMailEvent(event)
 	pendingSentMail = nil
 	if event ~= "MAIL_SEND_SUCCESS" or not sent then return end
 	FikaPlannerDB.sentMail = FikaPlannerDB.sentMail or {}
-	local counts = FikaPlannerDB.sentMail[sent.guid] or {}
-	FikaPlannerDB.sentMail[sent.guid] = counts
-	for itemID, count in pairs(sent.items) do counts[itemID] = (counts[itemID] or 0) + count end
+	FikaPlannerDB.sentMail[sent.guid] = FikaPlannerDB.sentMail[sent.guid] or {}
+	table.insert(FikaPlannerDB.sentMail[sent.guid], { time = time(), items = sent.items })
 	Planner.bagsVersion = Planner.bagsVersion + 1
+	-- The reagents left your bags for the crafter's mail.
+	if not InCombatLockdown() then Planner.CooldownSupply(time()) end
 	Planner.RequestRefresh("mail")
 end
 

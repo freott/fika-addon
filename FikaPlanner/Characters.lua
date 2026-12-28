@@ -391,14 +391,21 @@ end
 
 -- Only while the mailbox is open. A COD mail asks for its money, so it brings none.
 function Planner.CollectMail()
-	local counts, mailMoney = {}, 0
-	for mailIndex = 1, (GetInboxNumItems()) do
-		local _, _, _, _, money, codAmount, _, itemCount = GetInboxHeaderInfo(mailIndex)
+	local counts, mailMoney, inbox = {}, 0, {}
+	local shownCount, totalCount = GetInboxNumItems()
+	for mailIndex = 1, shownCount do
+		local _, _, sender, _, money, codAmount, daysLeft, itemCount = GetInboxHeaderInfo(mailIndex)
 		if (codAmount or 0) == 0 then mailMoney = mailMoney + (money or 0) end
 		if itemCount and itemCount > 0 then
+			-- A mail is kept 30 days.
+			local mail = { sender = sender, sentAt = time() - (30 - (daysLeft or 30)) * 86400, counts = {} }
+			inbox[#inbox + 1] = mail
 			for attachmentIndex = 1, ATTACHMENTS_MAX_RECEIVE do
 				local _, itemID, _, count = GetInboxItem(mailIndex, attachmentIndex)
-				if itemID then counts[itemID] = (counts[itemID] or 0) + (count or 1) end
+				if itemID then
+					counts[itemID] = (counts[itemID] or 0) + (count or 1)
+					mail.counts[itemID] = (mail.counts[itemID] or 0) + (count or 1)
+				end
 			end
 		end
 	end
@@ -406,8 +413,7 @@ function Planner.CollectMail()
 	for itemID, count in pairs(counts) do mail[#mail + 1] = { id = itemID, count = count } end
 	local record = Planner.CharacterRecord()
 	record.mail, record.mailMoney, record.mailSavedAt = mail, mailMoney, date("!%Y-%m-%dT%H:%M:%SZ")
-	-- Gear other characters mailed here is in this saved mail now (Planner.SentMailCounts).
-	if FikaPlannerDB.sentMail then FikaPlannerDB.sentMail[UnitGUID("player")] = nil end
+	Planner.SettleSentMail(inbox, shownCount >= (totalCount or shownCount))
 end
 
 -- By calendar day, like Planner.DaysAgoText.
@@ -469,6 +475,7 @@ function Planner.RemoveCharacter(guid)
 	end
 	for _, tracked in ipairs(Planner.trackedCooldowns) do settings.announcedCooldowns[guid .. ":" .. tracked.key] = nil end
 	db.sentMail[guid] = nil
+	if settings.auctionCharacterGUID == guid then settings.auctionCharacterGUID = nil end
 	if db.countDisenchanting then db.countDisenchanting[guid] = nil end
 	Planner.ForgetProfitChanges(record)
 	Planner.ForgetFavorites(guid)
@@ -479,6 +486,7 @@ function Planner.RemoveCharacter(guid)
 		if FikaHUDDB and FikaHUDDB[field] then FikaHUDDB[field][guid] = nil end
 	end
 	Planner.bagsVersion, Planner.planVersion = Planner.bagsVersion + 1, Planner.planVersion + 1
+	Planner.CooldownSupply(time())
 	Planner.CheckReadyCooldowns()
 	Planner.RequestRefresh("plan")
 	if isPlanned then Planner.SelectPlan(nil, nil) else Planner.RefreshWindow() end
@@ -535,21 +543,29 @@ function Planner.CooldownPlaces(character, clockNow)
 	return places
 end
 
--- What a place's cooldown earns a day with its best known craft (CooldownTooltip's perDay), or nil. Worked out again only
--- when prices, bags, the skill or the end changed.
-local perDayCache = setmetatable({}, { __mode = "k" })
-function Planner.CooldownPerDay(place, clockNow)
-	if not place.cooldown then return nil end
+-- A place's cooldown profits: CooldownTooltip's perDay and its sections of known crafts, the part Planner.CooldownCraft reads.
+-- Worked out again only when prices, bags, the skill or the end changed.
+local profitsCache = setmetatable({}, { __mode = "k" })
+function Planner.CooldownProfits(place, clockNow)
 	local tracked, record = place.cooldown.tracked, place.record
 	local version = table.concat({ Planner.priceVersion, Planner.priceSearchCount, Planner.bagsVersion, Planner.planVersion, Planner.itemDataVersion,
 		place.profession and place.profession.rank or "", place.endTime }, ":")
-	perDayCache[record] = perDayCache[record] or {}
-	local cached = perDayCache[record][tracked.key]
+	profitsCache[record] = profitsCache[record] or {}
+	local cached = profitsCache[record][tracked.key]
 	if not cached or cached.version ~= version then
-		cached = { version = version, perDay = Planner.CooldownTooltip(tracked, record, place.profession, clockNow).perDay }
-		perDayCache[record][tracked.key] = cached
+		local tooltip = Planner.CooldownTooltip(tracked, record, place.profession, clockNow)
+		cached = { version = version, perDay = tooltip.perDay, sections = {} }
+		for _, section in ipairs(tooltip.sections) do
+			if section.caption == "KNOWN" or section.caption == "CRAFT" then cached.sections[#cached.sections + 1] = section end
+		end
+		profitsCache[record][tracked.key] = cached
 	end
-	return cached.perDay
+	return cached
+end
+
+-- What a place's cooldown earns a day with its best known craft, or nil.
+function Planner.CooldownPerDay(place, clockNow)
+	return place.cooldown and Planner.CooldownProfits(place, clockNow).perDay
 end
 
 -- Moonwells for Mooncloth, from basics/professions.md "Moonwells". allianceOnly: Alliance guards stand there.
@@ -599,14 +615,14 @@ function Planner.MoonwellRows(factionGroup, withDistance)
 	return rows
 end
 
--- An item the craft needs: done in the bags; else where the rest is (bank, mail, both) or what the rest costs at AH.
+-- An item the craft needs: done in the bags; else where the rest is (bank, mail, both, your AH character) or what the rest costs at AH.
 -- A bind-on-pickup tool cannot be bought: it is only "Not owned".
 local function guideItemStep(places, itemID, name, need, isBoundTool)
 	local function countIn(placeName) return places[placeName] and places[placeName].counts[itemID] or 0 end
 	local itemName = name or C_Item.GetItemInfo(itemID)
 	if not itemName then Planner.RequestItemData(itemID) end
 	local step = { kind = "item", itemID = itemID, name = itemName or "", need = need, inBags = countIn("bags"), inBank = countIn("bank"),
-		inMail = countIn("mail"), isBoundTool = isBoundTool }
+		inMail = countIn("mail"), inSend = countIn("toSend"), isBoundTool = isBoundTool }
 	step.isDone = step.inBags >= need
 	if not step.isDone then
 		local missing, inBank, inMail = need - step.inBags, step.inBank, step.inMail
@@ -616,30 +632,41 @@ local function guideItemStep(places, itemID, name, need, isBoundTool)
 			step.where = "mail"
 		elseif inBank + inMail >= missing then
 			step.where = "bankAndMail"
+		elseif inBank + inMail + step.inSend >= missing then
+			step.where = "toSend"
 		elseif isBoundTool then
 			step.where = "none"
 		else
-			step.where, step.buyCount = "ah", missing - inBank - inMail
+			step.where, step.buyCount = "ah", missing - inBank - inMail - step.inSend
 			step.price = Planner.AuctionCost(itemID, step.buyCount)
 		end
 	end
 	return step
 end
 
--- Your bags, bank and mail; the AH buys still in your mail count there before the mailbox is opened.
-local function guidePlaces(character)
+-- A character's bags, bank and mail. Its AH buys still in the mail count there before the mailbox is opened, and so do the
+-- letters of your other characters on their way.
+function Planner.ReagentPlaces(character)
 	local places = Planner.ItemPlaces(character)
-	if not character.isYou then return places end
-	local bought = Planner.ItemsInMail()
-	if next(bought) == nil then return places end
+	local bought = {}
+	if character.isYou then
+		bought = Planner.ItemsInMail()
+	else
+		local planSettings = FikaPlannerDB.settings.plans[character.guid]
+		for itemID, entry in pairs(planSettings and planSettings.boughtInMail or {}) do bought[itemID] = entry.count end
+	end
+	local sent = Planner.SentMailCounts(character.guid) or {}
+	if next(bought) == nil and next(sent) == nil then return places end
 	places.mail = places.mail or { counts = {} }
-	for itemID, count in pairs(bought) do places.mail.counts[itemID] = math.max(places.mail.counts[itemID] or 0, count) end
+	local counts = places.mail.counts
+	for itemID, count in pairs(bought) do counts[itemID] = math.max(counts[itemID] or 0, count) end
+	for itemID, count in pairs(sent) do counts[itemID] = (counts[itemID] or 0) + count end
 	return places
 end
 
 -- The known craft to make: the best by profit, unless its reagents are short and a known craft that earns at least
--- 80% of it per hour has all of its own: in the bags first, then with the bank and mail. Nobody buys reagents for one
--- craft while another almost as good waits in the bags; essences in the bags never win over a much better bar.
+-- 80% of it per hour has all of its own: in the bags first, then with the bank and mail, then with what your AH character
+-- has. Nobody buys reagents for one craft while another almost as good waits in the bags; essences in the bags never win over a much better bar.
 local function pickKnownCraft(tooltip, tracked, places)
 	local best = tooltip.perDay and tooltip.perDay.spellID and tooltip.perDay
 	local knownRows = {}
@@ -662,7 +689,7 @@ local function pickKnownCraft(tooltip, tracked, places)
 		if not (best.profit and best.hours) then return true end
 		return row.profit ~= nil and row.profit > 0 and row.profit / row.hours >= 0.8 * best.profit / best.hours
 	end
-	for _, placeNames in ipairs({ { "bags" }, { "bags", "bank", "mail" } }) do
+	for _, placeNames in ipairs({ { "bags" }, { "bags", "bank", "mail" }, { "bags", "bank", "mail", "toSend" } }) do
 		if hasAll(best, placeNames) then return best end
 		for _, row in ipairs(knownRows) do
 			if isCloseToBest(row) and hasAll(row, placeNames) then return row end
@@ -671,22 +698,10 @@ local function pickKnownCraft(tooltip, tracked, places)
 	return best
 end
 
--- What a cooldown needs, in order: the tool, the reagents of the known craft to make (pickKnownCraft), a moonwell for
--- Mooncloth, then the craft itself. { title, icon, sub, craftName, craftSpellID, craftItemID, steps }; no craftSpellID
--- without a known recipe.
-function Planner.CooldownGuide(character, tracked, profession, clockNow)
-	local record = character.record
-	local tooltip = Planner.CooldownTooltip(tracked, record, profession, clockNow)
-	local places = guidePlaces(character)
+-- The craft to make with a cooldown (nil without a known recipe) and its reagents. tooltip: Planner.CooldownTooltip, or
+-- Planner.CooldownProfits. places: Planner.ReagentPlaces, with toSend for what your AH character has.
+function Planner.CooldownCraft(tooltip, tracked, places)
 	local best = pickKnownCraft(tooltip, tracked, places)
-	-- The moonwell is a step of its own, so the sub line does not say it again.
-	local sub = tracked.needsMoonwell and tooltip.sub:gsub(" · Moonwell", ""):gsub("^Moonwell$", "") or tooltip.sub
-	local guide = { title = tracked.name, sub = sub, steps = {},
-		icon = best and best.itemID and C_Item.GetItemIconByID(best.itemID) or Planner.CooldownIcon(tracked),
-		craftSpellID = best and best.spellID, craftItemID = best and best.itemID }
-	-- The Philosopher's Stone binds on pickup; the Salt Shaker can be bought.
-	if tracked.toolItemID then guide.steps[#guide.steps + 1] = guideItemStep(places, tracked.toolItemID, nil, 1, true) end
-	if tracked.itemID then guide.steps[#guide.steps + 1] = guideItemStep(places, tracked.itemID, tracked.name, 1) end
 	local reagents = tracked.makes and tracked.makes.reagents
 	-- With no known recipe yet a one-recipe craft (Mooncloth) still shows its reagents.
 	local spellID = best and best.spellID or (#(tracked.spellIDs or {}) == 1 and tracked.spellIDs[1])
@@ -695,7 +710,27 @@ function Planner.CooldownGuide(character, tracked, profession, clockNow)
 			if recipe.spellID == spellID then reagents = recipe.reagents end
 		end
 	end
-	for _, reagent in ipairs(reagents or {}) do
+	return best, reagents or {}
+end
+
+-- What a cooldown needs, in order: the tool, the reagents of the known craft to make (pickKnownCraft), a moonwell for
+-- Mooncloth, then the craft itself. { title, icon, sub, craftName, craftSpellID, craftItemID, steps }; no craftSpellID
+-- without a known recipe.
+function Planner.CooldownGuide(character, tracked, profession, clockNow)
+	local record = character.record
+	local places = Planner.ReagentPlaces(character)
+	places.toSend = { counts = Planner.CooldownItemsToSend(character.guid) }
+	local tooltip = Planner.CooldownTooltip(tracked, record, profession, clockNow)
+	local best, reagents = Planner.CooldownCraft(tooltip, tracked, places)
+	-- The moonwell is a step of its own, so the sub line does not say it again.
+	local sub = tracked.needsMoonwell and tooltip.sub:gsub(" · Moonwell", ""):gsub("^Moonwell$", "") or tooltip.sub
+	local guide = { title = tracked.name, sub = sub, steps = {},
+		icon = best and best.itemID and C_Item.GetItemIconByID(best.itemID) or Planner.CooldownIcon(tracked),
+		craftSpellID = best and best.spellID, craftItemID = best and best.itemID }
+	-- The Philosopher's Stone binds on pickup; the Salt Shaker can be bought.
+	if tracked.toolItemID then guide.steps[#guide.steps + 1] = guideItemStep(places, tracked.toolItemID, nil, 1, true) end
+	if tracked.itemID then guide.steps[#guide.steps + 1] = guideItemStep(places, tracked.itemID, tracked.name, 1) end
+	for _, reagent in ipairs(reagents) do
 		guide.steps[#guide.steps + 1] = guideItemStep(places, reagent.itemID, reagent.name, reagent.count)
 	end
 	if tracked.needsMoonwell then
@@ -708,11 +743,11 @@ end
 -- Where the rest of a guide's item is.
 function Planner.GuideStepPlace(step)
 	return step.where == "bank" and "in the bank" or step.where == "mail" and "in the mail" or step.where == "bankAndMail" and "in the bank and mail"
-		or step.where == "none" and "Not owned" or ("Buy " .. step.buyCount .. " at AH")
+		or step.where == "toSend" and "with " .. Planner.AuctionCharacterName() or step.where == "none" and "Not owned" or ("Buy " .. step.buyCount .. " at AH")
 end
 
 -- What a ready craft still misses in the character's bags, as tooltip rows; empty when it can be made now. A row says where
--- the rest is: the bank, the mail (also what you just bought) or AH.
+-- the rest is: the bank, the mail (also what you just bought or sent), your AH character or AH.
 local missingCache = setmetatable({}, { __mode = "k" })
 function Planner.CooldownMissingRows(place, clockNow)
 	if not (place.isReady and place.cooldown) then return {} end
@@ -727,7 +762,7 @@ function Planner.CooldownMissingRows(place, clockNow)
 	missingCache[record] = missingCache[record] or {}
 	local cached = missingCache[record][tracked.key]
 	-- A read of the mailbox makes a new table; its time is to the second only.
-	if cached and cached.version == version and cached.mail == record.mail then return cached.rows end
+	if cached and cached.version == version and cached.mail == record.mail and cached.supply == FikaPlannerDB.cooldownSupply then return cached.rows end
 	local Style = Planner.Style
 	local guide, rows = Planner.CooldownGuide(place.character, tracked, place.profession, clockNow), {}
 	-- A profession's cooldown shows from its skill on, also before a recipe is learned.
@@ -739,7 +774,7 @@ function Planner.CooldownMissingRows(place, clockNow)
 			rows[#rows + 1] = { icon = C_Item.GetItemIconByID(step.itemID), name = (step.need > 1 and step.need .. " " or "") .. step.name, count = Style.Colorize("amber", Planner.GuideStepPlace(step)) }
 		end
 	end
-	missingCache[record][tracked.key] = { version = version, mail = record.mail, rows = rows }
+	missingCache[record][tracked.key] = { version = version, mail = record.mail, supply = FikaPlannerDB.cooldownSupply, rows = rows }
 	return rows
 end
 

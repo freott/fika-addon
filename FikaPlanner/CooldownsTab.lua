@@ -1,5 +1,6 @@
 -- The Cooldowns tab: the account's cooldowns as flags on a timeline (CooldownTimeline.lua says where each stands), and
--- under it the profit chart. A click on a flag or a ready icon opens the cooldown guide.
+-- under it the shopping list (CooldownShopping.lua) and the profit chart. A click on a flag or a ready icon opens the
+-- cooldown guide.
 
 local _, Planner = ...
 local Style = Planner.Style
@@ -24,6 +25,15 @@ local function showEntryTooltip(owner)
 	end
 	-- The timeline shows the class only.
 	if not (entry.owners and #entry.owners > 1) then tooltip.sub = Style.Colorize("text", entry.name) .. (tooltip.sub ~= "" and " · " or "") .. tooltip.sub end
+	local supply = entry.supply
+	if supply and supply.badge then
+		local rows = {}
+		for _, line in ipairs({ { "Has reagents", supply.atCrafter, "text" }, { "In the mail", supply.inMail, "amber" }, { "Bought, to send", supply.toSend, "amber" },
+			{ "To buy", supply.toBuy, "amber" } }) do
+			if line[2] > 0 then rows[#rows + 1] = { name = line[1], count = Style.Colorize(line[3], line[2] == 1 and "1 craft" or line[2] .. " crafts") } end
+		end
+		table.insert(tooltip.sections, 1, { caption = "REAGENTS", rows = rows })
+	end
 	if entry.isMissing then table.insert(tooltip.sections, 1, { caption = "MISSING", rows = entry.missingRows }) end
 	if entry.owners and #entry.owners > 1 then
 		local rows = {}
@@ -51,6 +61,25 @@ local function createEntryButton(parent, openGuide)
 		return cooldown and cooldown.tracked.iconItemID
 	end)
 	return button
+end
+
+-- The dark spot on an icon's top right corner while its reagents need work: a cart (to buy), an arrow (bought, to send) or an
+-- envelope (in the crafter's mail).
+local badgeSize, badgeGlyphSize = 18, 11
+local function setBadge(icon, badgeName)
+	if not icon.supplyBadge then
+		if not badgeName then return end
+		icon.supplyBadge = CreateFrame("Frame", nil, icon)
+		icon.supplyBadge:SetSize(badgeSize, badgeSize)
+		icon.supplyBadge:SetPoint("TOPRIGHT", 7, 5)
+		icon.supplyBadge:SetFrameLevel(icon:GetFrameLevel() + 2)
+		Style.Pill(icon.supplyBadge, badgeSize, "panel3")
+		icon.supplyBadge.glyph = Style.Glyph(icon.supplyBadge, badgeName, badgeGlyphSize, "amber")
+		icon.supplyBadge.glyph:SetPoint("CENTER")
+	end
+	icon.supplyBadge:SetShown(badgeName ~= nil)
+	icon.supplyBadge.name = badgeName
+	if badgeName then Style.SetGlyph(icon.supplyBadge.glyph, badgeName, "amber") end
 end
 
 local function createTimeline(parent, openGuide)
@@ -206,6 +235,7 @@ local function drawTimeline(timeline, plan)
 		flag.classRing:SetClass(entry.classFile)
 		flag.count:SetShown(isShared)
 		if isShared then flag.count.label:SetText(#entry.owners) end
+		setBadge(flag.icon, entry.supply and entry.supply.badge)
 		local textX, middle = size.icon + size.gap, data.grow + size.icon / 2
 		flag.timeLeft:SetFontObject(Style.FontObject(size.time, true))
 		flag.timeLeft:SetText(data.flag.timeText)
@@ -230,6 +260,7 @@ local function drawTimeline(timeline, plan)
 			craft.ring:SetColor(entry.isMissing and "amber" or "green", 1)
 			craft.icon:SetSize(iconSize, iconSize)
 			craft.icon:SetIcon(entry.place.icon)
+			setBadge(craft.icon, entry.supply and entry.supply.badge)
 		end
 	end
 	timeline.owners:Finish()
@@ -260,10 +291,13 @@ function Planner.BuildCooldownsTab(panel)
 	emptyText:SetPoint("TOPLEFT", cardPadding, -cardPadding)
 	emptyText:SetText("No cooldowns yet. A character shows here after a login: transmutes, Mooncloth, Salt Shaker, Dedicated Study.")
 	local chartCard = Style.Card(panel)
-	chartCard:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -Style.gap)
 	chartCard:SetPoint("TOPRIGHT", card, "BOTTOMRIGHT", 0, -Style.gap)
 	local chart = Planner.CreateProfitChart(chartCard)
 	chart:SetPoint("TOPLEFT", cardPadding, -cardPadding)
+	local shoppingCard = Style.Card(panel)
+	shoppingCard:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -Style.gap)
+	local shopping = Planner.CreateCooldownShopping(shoppingCard)
+	shopping:SetPoint("TOPLEFT", cardPadding, -cardPadding)
 
 	-- The times count down: one redraw a minute, only while the tab shows.
 	local ticker
@@ -281,9 +315,12 @@ function Planner.BuildCooldownsTab(panel)
 		panel.filledWidth = width
 		local entries = Planner.AccountCooldownEntries(clockNow)
 		Planner.SaveProfitDay(entries, clockNow)
+		-- Before the missing rows: they name what your AH character has.
+		local supply = Planner.CooldownSupply(clockNow)
 		for _, entry in ipairs(entries) do
 			entry.missingRows = Planner.CooldownMissingRows(entry.place, clockNow)
 			entry.isMissing = #entry.missingRows > 0
+			entry.supply = entry.place.cooldown and supply.states[entry.guid][entry.place.cooldown.tracked.key]
 		end
 
 		-- The timeline moves only with the minute, the width or a cooldown: most redraws (bag and AH events) skip it.
@@ -292,6 +329,8 @@ function Planner.BuildCooldownsTab(panel)
 			local place = entry.place
 			parts[#parts + 1] = table.concat({ entry.name, place.name, place.endTime or "", place.timeText, place.isHeld and "held" or "",
 				entry.profit and math.floor(entry.profit / 100 + 0.5) or "" }, ":")
+			local crafts = entry.supply
+			if crafts then parts[#parts + 1] = table.concat({ crafts.atCrafter, crafts.inMail, crafts.toSend, crafts.toBuy }, ",") end
 			for _, row in ipairs(entry.missingRows) do parts[#parts + 1] = row.name .. row.count end
 		end
 		local signature = table.concat(parts, "|")
@@ -315,9 +354,19 @@ function Planner.BuildCooldownsTab(panel)
 
 		local hasChart = Planner.HasProfitHistory()
 		chartCard:SetShown(hasChart)
+		local hasShopping = next(supply.kinds) ~= nil
+		shoppingCard:SetShown(hasShopping)
+		local room = panel:GetHeight() - timelineHeight - 4 * cardPadding - Style.gap
+		local shoppingWidth = hasShopping and math.floor((width - Style.gap) / 2) or 0
+		local chartWidth = hasShopping and width - Style.gap - shoppingWidth or width
+		local lowerHeight = math.min(room, Planner.profitChartMaxHeight)
 		if hasChart then
-			local room = panel:GetHeight() - timelineHeight - 4 * cardPadding - Style.gap
-			chartCard:SetHeight(chart:Draw(width - 2 * cardPadding, room, clockNow) + 2 * cardPadding)
+			lowerHeight = chart:Draw(chartWidth - 2 * cardPadding, room, clockNow)
+			chartCard:SetSize(chartWidth, lowerHeight + 2 * cardPadding)
+		end
+		if hasShopping then
+			shoppingCard:SetSize(shoppingWidth, lowerHeight + 2 * cardPadding)
+			shopping:Fill(supply, shoppingWidth - 2 * cardPadding, lowerHeight)
 		end
 		if guide:IsShown() then guide.Redraw() end
 	end
