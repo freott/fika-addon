@@ -539,6 +539,7 @@ readStateWhenDue = Planner.Measured("timer:state", function()
 	Planner.CollectState()
 	Planner.CheckSimUpgrades()
 	Planner.CheckSimGroups()
+	Planner.CheckAppliedEnchants()
 	Planner.RequestRefresh("plan")
 end)
 -- The last piece of an upgrade group in the bags (SimNotice.lua): one look after a burst of bag events.
@@ -547,6 +548,17 @@ local checkSimGroups = Planner.Measured("timer:sim-groups", function()
 	isGroupCheckPending = false
 	if InCombatLockdown() then isStateReadAfterCombat = true else Planner.CheckSimGroups() end
 end)
+-- A picked enchant that went on a piece (EnchantTrade.lua): one look after a burst of bag events, its reagents leave the bags.
+local isEnchantCheckPending = false
+local checkAppliedEnchants = Planner.Measured("timer:applied-enchants", function()
+	isEnchantCheckPending = false
+	if InCombatLockdown() then isStateReadAfterCombat = true else Planner.CheckAppliedEnchants() end
+end)
+function Planner.RequestEnchantCheck()
+	if isEnchantCheckPending or not Planner.PlanSettings().enchantShopPicks then return end
+	isEnchantCheckPending = true
+	C_Timer.After(1, checkAppliedEnchants)
+end
 local function requestStateRead(delay)
 	local due = GetTime() + delay
 	if stateReadDue then
@@ -744,6 +756,7 @@ local function onEvent(_, event, ...)
 			Planner.CollectState()
 			Planner.CheckSimUpgrades()
 			Planner.CheckSimGroups()
+			Planner.CheckAppliedEnchants()
 			-- Before the pop-up: it says what your AH character has for you.
 			if not InCombatLockdown() then Planner.CooldownSupply(time()) end
 			Planner.StartReadyNotices()
@@ -774,6 +787,7 @@ local function onEvent(_, event, ...)
 			isGroupCheckPending = true
 			C_Timer.After(1, checkSimGroups)
 		end
+		Planner.RequestEnchantCheck()
 		if IsResting() then Planner.RequestRefillCheck() end
 	elseif event == "PLAYER_UPDATE_RESTING" then
 		Planner.RequestRefillCheck()
@@ -839,6 +853,8 @@ local function onEvent(_, event, ...)
 			end
 			Planner.RequestCooldownRead()
 			Planner.RequestRefillCheck()
+			-- An enchant picked in the fight.
+			Planner.RequestEnchantCheck()
 			-- The AH watch's seconds stood still in the fight.
 			if Planner.isAuctionHouseOpen then
 				Planner.ResumeAuctionWatchSeconds()

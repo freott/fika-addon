@@ -17,7 +17,7 @@ local slotLabel = Planner.EnchantSlotLabel
 local emptySlotIcons = { Neck = "Neck", Back = "Chest", Chest = "Chest", Wrist = "Wrists", Hands = "Hands", Legs = "Legs", Feet = "Feet",
 	MainHand = "MainHand", TwoHand = "MainHand", OffHand = "SecondaryHand" }
 
-local function showOptionTooltip(owner, option, ownership)
+function Planner.ShowEnchantTooltip(owner, option, ownership)
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
 	if option.isKit then GameTooltip:SetItemByID(option.itemID) else GameTooltip:SetSpellByID(option.spellID) end
 	Style.AddTooltipBlock(Planner.EnchantTooltipLines(option, Planner.GearEnchantCost(option, ownership), Planner.Enchanters()))
@@ -213,7 +213,10 @@ function Planner.BuildEnchantsView(parent)
 	end
 	-- The picks are plan settings: the sell marks keep their reagents (planVersion).
 	local function setCount(key, count)
+		-- Before and after: what your pieces have now never counts for a pick that is new.
+		Planner.CheckAppliedEnchants()
 		Planner.SetEnchantPickCount(Planner.PlanSettings(state.plannedGUID), key, math.max(0, math.min(9999, count)))
+		Planner.CheckAppliedEnchants()
 		Planner.planVersion = Planner.planVersion + 1
 		redraw()
 	end
@@ -333,7 +336,7 @@ function Planner.BuildEnchantsView(parent)
 		for _, part in ipairs({ row, row.add, row.stepper.less, row.stepper.more, row.stepper.value }) do
 			part:HookScript("OnEnter", function()
 				lightRow(row)
-				showOptionTooltip(row, row.entry.option, state.ownership)
+				Planner.ShowEnchantTooltip(row, row.entry.option, state.ownership)
 			end)
 			part:HookScript("OnLeave", function() leaveRow(row) end)
 		end
@@ -484,6 +487,7 @@ function Planner.BuildEnchantsView(parent)
 	picksTitle:SetPoint("LEFT", picksCard, "TOPLEFT", cardPadding, -headerHeight / 2)
 	local clearButton = Style.Button(picksCard, "Clear", "quiet", function()
 		Planner.PlanSettings(state.plannedGUID).enchantShopPicks = nil
+		Planner.CheckAppliedEnchants()
 		Planner.planVersion = Planner.planVersion + 1
 		redraw()
 	end, nil, 28)
@@ -507,76 +511,10 @@ function Planner.BuildEnchantsView(parent)
 	local picksInner = picksWidth - 2 * cardPadding
 	local content = picks.content
 
-	-- The text to copy: a box per chat message, its text marked for Ctrl+C. The game cannot write to the clipboard.
-	local copyBoxes = {}
-	local function copyBoxAt(index)
-		if copyBoxes[index] then return copyBoxes[index] end
-		local box = Style.EditBox(content, "")
-		box.isCopyBox = true
-		box:SetMultiLine(true)
-		box:SetTextInsets(10, 10, 8, 8)
-		box:SetSpacing(Style.lineSpacing)
-		box:SetWidth(picksInner)
-		box:SetScript("OnEnterPressed", nil)
-		box:SetScript("OnEscapePressed", function()
-			state.isCopyOpen = nil
-			redraw()
-		end)
-		box:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)
-		-- Only for copying: a typed key puts the text back.
-		box:HookScript("OnTextChanged", function(self, isUserInput)
-			if not isUserInput then return end
-			self:SetText(self.message)
-			self:HighlightText()
-		end)
-		box.hint:SetText("")
-		box.key = Style.Text(content, Style.size.body, "textDim")
-		box.key:SetText("Ctrl+C copies it")
-		box.key:SetPoint("LEFT", box, "BOTTOMLEFT", 0, -24)
-		box.toChat = Style.Button(content, "Put in chat", "quiet", function()
-			if InCombatLockdown() then return end
-			-- A line you are writing gets the text at its cursor, else the chat line opens with it.
-			local chatLine = ChatFrameUtil.GetActiveWindow()
-			if chatLine then
-				chatLine:Insert(box.message)
-				chatLine:SetFocus()
-			else
-				ChatFrameUtil.OpenChat(box.message)
-			end
-		end, nil, 28)
-		box.toChat:SetPoint("RIGHT", box, "BOTTOMRIGHT", 0, -24)
-		copyBoxes[index] = box
-		return box
-	end
-	local function drawCopy(messages, y)
-		for index, message in ipairs(messages) do
-			local box = copyBoxAt(index)
-			if box.message ~= message then
-				box.message = message
-				box:SetText(message)
-				if box:HasFocus() then box:HighlightText() end
-			end
-			local height = Style.LineCount(measure, message, picksInner - 24) * 23 + 16
-			box:ClearAllPoints()
-			box:SetPoint("TOPLEFT", cardPadding, -y)
-			box:SetHeight(height)
-			box:Show()
-			box.key:Show()
-			box.toChat:Show()
-			y = y + height + 24 + 14 + 14
-		end
-		for index = #messages + 1, #copyBoxes do
-			copyBoxes[index]:Hide()
-			copyBoxes[index].key:Hide()
-			copyBoxes[index].toChat:Hide()
-		end
-		if state.isCopyFocusAsked and copyBoxes[1] then
-			state.isCopyFocusAsked = nil
-			copyBoxes[1]:SetFocus()
-			copyBoxes[1]:HighlightText()
-		end
-		return y
-	end
+	local drawCopy = Planner.BuildCopyBoxes(content, picksInner, function()
+		state.isCopyOpen = nil
+		redraw()
+	end)
 
 	-- The picks: the count above 1, the slot, what it gives, the price of all, Bags and a cross.
 	local pickRows, bagsWidth = {}, 62
@@ -621,7 +559,7 @@ function Planner.BuildEnchantsView(parent)
 				end
 			end
 		end)
-		row:HookScript("OnEnter", function(self) showOptionTooltip(self, self.entry.option, state.ownership) end)
+		row:HookScript("OnEnter", function(self) Planner.ShowEnchantTooltip(self, self.entry.option, state.ownership) end)
 		row:SetScript("OnLeave", hideTooltip)
 		pickRows[index] = row
 		return row
@@ -644,13 +582,6 @@ function Planner.BuildEnchantsView(parent)
 			totalWidth = math.max(totalWidth, widthOf(measure, cost.total and Style.GoldText(cost.total * pick.count) or "No price yet")
 				+ (cost.total and #cost.boundRows > 0 and 22 or 0))
 		end
-		-- The slot stands before what it gives, or over it when that leaves too little room for its words.
-		local totalRight = hasBags and bagsRoom or crossRoom
-		local textWidth = picksWidth - 2 * cardPadding - countWidth - totalRight - totalWidth - 8
-		local isStacked = textWidth - slotWidth < minPickLabelWidth
-		local labelLeft = cardPadding + countWidth + (isStacked and 0 or slotWidth)
-		local labelWidth = textWidth - (isStacked and 0 or slotWidth)
-		local litOption
 		-- Bags shows on the picks the bags hold something for; its room is kept in every row once one has it.
 		local isInBagsByKey, hasBags = {}, false
 		if Planner.CanLightBagItems() then
@@ -659,6 +590,13 @@ function Planner.BuildEnchantsView(parent)
 				hasBags = hasBags or isInBagsByKey[pick.entry.key]
 			end
 		end
+		-- The slot stands before what it gives, or over it when that leaves too little room for its words.
+		local totalRight = hasBags and bagsRoom or crossRoom
+		local textWidth = picksWidth - 2 * cardPadding - countWidth - totalRight - totalWidth - 8
+		local isStacked = textWidth - slotWidth < minPickLabelWidth
+		local labelLeft = cardPadding + countWidth + (isStacked and 0 or slotWidth)
+		local labelWidth = textWidth - (isStacked and 0 or slotWidth)
+		local litOption
 		for index, pick in ipairs(pickList) do
 			local row, option = pickRowAt(index), pick.entry.option
 			row.entry = pick.entry
@@ -692,7 +630,7 @@ function Planner.BuildEnchantsView(parent)
 			state.shownLitKey = state.litKey
 			local itemIDs = litOption and {}
 			for _, reagent in ipairs(litOption and litOption.reagents or {}) do itemIDs[reagent.itemID] = true end
-			Planner.LightBagItems(itemIDs)
+			Planner.LightBagItems("enchants", itemIDs)
 		end
 		return y
 	end
@@ -847,7 +785,7 @@ function Planner.BuildEnchantsView(parent)
 	-- The visit ends when the tab hides.
 	view:HookScript("OnHide", function()
 		state.litKey, state.shownLitKey, state.isCopyOpen = nil, nil, nil
-		Planner.LightBagItems(nil)
+		Planner.LightBagItems("enchants", nil)
 		search:SetText("")
 		search:ClearFocus()
 		maxPerItem:Reset()
@@ -887,7 +825,8 @@ function Planner.BuildEnchantsView(parent)
 		copyButton:SetEnabled(#messages > 0)
 		if #messages == 0 then state.isCopyOpen = nil end
 		copyButton:SetActive(state.isCopyOpen == true)
-		local y = drawCopy(state.isCopyOpen and messages or {}, 0)
+		local y = drawCopy(state.isCopyOpen and messages or {}, 0, state.isCopyFocusAsked)
+		state.isCopyFocusAsked = nil
 		y = drawPicks(pickList, y)
 		local toBuyHeight = drawToBuy(shoppingRows)
 		-- The room is shared by what each needs; when both are too long each gets at least half.

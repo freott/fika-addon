@@ -23,7 +23,7 @@ local function craftItemIDs(record)
 end
 
 -- An empty slot in a plain bag (a profession bag takes only its own kind), or nil.
-local function emptyBagSlot()
+function Planner.EmptyBagSlot()
 	for bag = 0, NUM_BAG_SLOTS do
 		local _, bagFamily = C_Container.GetContainerNumFreeSlots(bag)
 		if (bagFamily or 0) == 0 then
@@ -36,7 +36,7 @@ end
 
 -- Room for a taken stack: a plain bag, or the reagent bag, which holds all of these.
 local function hasBagRoom()
-	if emptyBagSlot() then return true end
+	if Planner.EmptyBagSlot() then return true end
 	local bag = NUM_BAG_SLOTS + 1
 	for slot = 1, C_Container.GetContainerNumSlots(bag) do
 		if not C_Container.GetContainerItemInfo(bag, slot) then return true end
@@ -364,8 +364,9 @@ local function readSendMail()
 	return counts, freeSlot
 end
 
--- The bag stack to attach next for this count: a whole one, the biggest that fits, else the smallest one to split.
-local function stackToAttach(itemID, count)
+-- The bag stack to put in a letter or a trade next for this count: a whole one, the biggest that fits, else the smallest
+-- one to split. Never a soulbound one.
+function Planner.FindBagStack(itemID, count)
 	local whole, toSplit
 	for bag = 0, NUM_BAG_SLOTS + 1 do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
@@ -423,7 +424,7 @@ local function sendLetter(letter)
 		for _, item in ipairs(letter.items) do
 			local count = item.count - (attached[item.itemID] or 0)
 			if count > 0 then
-				local whole, toSplit = stackToAttach(item.itemID, count)
+				local whole, toSplit = Planner.FindBagStack(item.itemID, count)
 				if InCombatLockdown() or not (whole or toSplit) or not freeSlot then return "over", "the letter is not complete, nothing was sent." end
 				ClearCursor()
 				if whole then
@@ -431,7 +432,7 @@ local function sendLetter(letter)
 					ClickSendMailItemButton(freeSlot)
 					isDone = function() return GetSendMailItem(freeSlot) ~= nil end
 				else
-					local bag, slot = emptyBagSlot()
+					local bag, slot = Planner.EmptyBagSlot()
 					if not bag then return "over", "no free bag slot to split a stack in." end
 					C_Container.SplitContainerItem(toSplit.bag, toSplit.slot, count)
 					C_Container.PickupContainerItem(bag, slot)

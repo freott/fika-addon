@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.318.0", entries = {
+		{ title = "Enchants at a trade", author = "Fredrik", text = "Fika Planner: at a trade a small list shows your picked enchants, Give puts the reagents of one in the trade, and a pick leaves the list when the enchant or armor kit is on.", time = 1798493657, addons = { "Planner" } },
+	} },
 	{ version = "3.317.0", entries = {
 		{ title = "Enchants page", author = "Fredrik", text = "Fika Planner: the Enchants page of the Gear tab shows what your worn pieces have, a cost bar for every enchant, a text of your picks for an enchanter, and lights their reagents in your bags.", time = 1798491408, addons = { "Planner" } },
 		{ title = "Paladin Aura and Blessing", author = "Fredrik", text = "Fika HUD: Your buffs reminds a paladin of a missing Aura and Blessing, with a click to cast the one you had on last. Righteous Fury can be turned on there.", time = 1798491456, addons = { "HUD" } },
@@ -94,8 +97,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.303.0", entries = {
 		{ title = "BiS lists", author = "Fredrik", text = "The Gear tab has a BiS list for every DPS build, and Upgrades shows which set pieces are worth wearing together.", time = 1798408295, addons = { "Planner" } },
-	} },
-	{ version = "3.302.1", entries = {
-		{ title = "Enchant shop prices", author = "Fredrik", text = "Enchants with a bind on pickup reagent, like Spellblasting, now show the price of the other materials with a warning sign.", time = 1798400090, addons = { "Planner" } },
 	} },
 }

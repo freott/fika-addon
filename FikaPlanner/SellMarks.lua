@@ -649,7 +649,7 @@ local function isGear(itemLink)
 end
 
 ----------------------------------------------------------------------------------------------------
--- The light of the Enchants view's Bags button: a gold frame on the bag slots of the items, the other items dimmed.
+-- The light of the Enchants view's Bags button and of the list at a trade: a gold frame on the bag slots of the items, the other items dimmed.
 ----------------------------------------------------------------------------------------------------
 local litItemIDs
 local lightByButton = {}
@@ -690,10 +690,14 @@ end
 function Planner.CanLightBagItems()
 	return EUI_Bags ~= nil and EUI_Bags.RegisterItemOverlayIcon ~= nil
 end
--- itemIDs: item id to true; nil turns the light off. Stays on for what the bags draw later.
-function Planner.LightBagItems(itemIDs)
-	if not itemIDs and not litItemIDs then return end
-	litItemIDs = itemIDs
+-- owner: "trade" (the list beside the trade window, which goes first) or "enchants" (the Enchants view). itemIDs: item id to
+-- true; nil turns that owner's light off. Stays on for what the bags draw later.
+local litItemIDsByOwner = {}
+function Planner.LightBagItems(owner, itemIDs)
+	litItemIDsByOwner[owner] = itemIDs
+	local shownItemIDs = litItemIDsByOwner.trade or litItemIDsByOwner.enchants
+	if shownItemIDs == litItemIDs then return end
+	litItemIDs = shownItemIDs
 	for button, painted in pairs(paintedItems) do showLight(button, painted) end
 end
 

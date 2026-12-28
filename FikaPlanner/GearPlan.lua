@@ -2314,25 +2314,40 @@ function Planner.EnchantLabel(entry)
 	return entry.parts and entry.option.effect or entry.option.name
 end
 
+-- The enchant slot a piece goes with, nil for one that takes no enchant. An off-hand weapon takes the one-hand enchants.
+local enchantSlotOverrides = { INVTYPE_2HWEAPON = "TwoHand", INVTYPE_WEAPONOFFHAND = "MainHand", INVTYPE_SHIELD = "OffHand" }
+function Planner.EnchantSlotOf(itemID)
+	buildEnchantEntries()
+	local equipLocation = select(4, C_Item.GetItemInfoInstant(itemID))
+	local slot = enchantSlotOverrides[equipLocation] or slotByEquipLocation[equipLocation]
+	return enchantEntriesBySlot[slot] and slot
+end
+
+-- The entries that give a piece of this slot this enchant (an enchant id is shared by slots and by a few enchants of one
+-- slot). A two-hander takes the enchants of any weapon too.
+function Planner.EntriesOfEnchant(slot, enchantID)
+	buildEnchantEntries()
+	local found = {}
+	for _, list in ipairs(enchantID and { enchantEntriesBySlot[slot], slot == "TwoHand" and enchantEntriesBySlot.MainHand or nil } or {}) do
+		for _, entry in ipairs(list) do
+			if entry.option.enchantID == enchantID then found[#found + 1] = entry end
+		end
+	end
+	return found
+end
+
 -- The worn pieces of each enchant slot with their enchant: slot to a list of { itemID, link, isEnchanted, key, label }, two
 -- for a one-hander in each hand. key (the entry's) and label are nil for an enchant the data does not know.
 function Planner.WornEnchantPieces(ownership)
 	buildEnchantEntries()
 	local piecesBySlot = {}
 	for _, piece in ipairs(ownership.isClassPlan and {} or ownership.pieces) do
-		local slot = piece.status == "equipped" and enchantSlotNames[piece.inventorySlot]
-		local equipLocation = slot and select(4, C_Item.GetItemInfoInstant(piece.itemID))
-		if slot == "MainHand" and equipLocation == "INVTYPE_2HWEAPON" then slot = "TwoHand"
-		elseif slot == "OffHand" and (equipLocation == "INVTYPE_WEAPON" or equipLocation == "INVTYPE_WEAPONOFFHAND") then slot = "MainHand" end
+		local slot = piece.status == "equipped" and Planner.EnchantSlotOf(piece.itemID)
 		if slot then
 			local enchantID = Planner.LinkEnchantID(piece.link)
 			local worn = { itemID = piece.itemID, link = piece.link, isEnchanted = enchantID ~= nil }
-			-- A two-hander takes the enchants of any weapon too.
-			for _, list in ipairs(enchantID and { enchantEntriesBySlot[slot], slot == "TwoHand" and enchantEntriesBySlot.MainHand or nil } or {}) do
-				for _, entry in ipairs(list) do
-					if entry.option.enchantID == enchantID then worn.key, worn.label = entry.key, Planner.EnchantLabel(entry) end
-				end
-			end
+			local entry = Planner.EntriesOfEnchant(slot, enchantID)[1]
+			if entry then worn.key, worn.label = entry.key, Planner.EnchantLabel(entry) end
 			piecesBySlot[slot] = piecesBySlot[slot] or {}
 			table.insert(piecesBySlot[slot], worn)
 		end

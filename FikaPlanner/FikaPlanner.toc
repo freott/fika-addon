@@ -3,7 +3,7 @@
 ## Group: Fika
 ## Notes: Profession routes, a gear plan and a consumables plan with Auction House searches, macro find and replace, and a character export for AI chat. Type /fp to open it.
 ## Author: freott
-## Version: 3.317.0
+## Version: 3.318.0
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## Dependencies: Fika
 ## OptionalDeps: Auctionator
@@ -66,7 +66,9 @@ PoisonsList.lua
 PathSpeed.lua
 ProfessionsTab.lua
 BuyBar.lua
+CopyBoxes.lua
 EnchantsView.lua
+EnchantTrade.lua
 SimUpgrades.lua
 BisList.lua
 SimGroups.lua
