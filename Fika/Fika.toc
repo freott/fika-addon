@@ -1,7 +1,7 @@
 ## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
 ## Title: Fika
 ## Notes: The Fika window: What's new, and every setting of the Fika addons. The others need it.
-## Version: 1.19.0
+## Version: 1.19.1
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## SavedVariables: FikaDB
 

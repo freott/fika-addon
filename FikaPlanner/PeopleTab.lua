@@ -17,24 +17,11 @@ local statusColors = { online = "green", offline = "faint", seen = "textDim" }
 
 -- A round class icon in a ring of the class color, as on the Characters tab.
 local function createClassRing(parent)
-	local ring = parent:CreateTexture(nil, "ARTWORK", nil, 1)
-	ring:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
-	ring:SetSize(classRingSize, classRingSize)
-	local icon = parent:CreateTexture(nil, "ARTWORK", nil, 2)
-	icon:SetSize(classRingSize - 4, classRingSize - 4)
-	icon:SetPoint("CENTER", ring, "CENTER")
-	local mask = parent:CreateMaskTexture()
-	mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-	mask:SetAllPoints(icon)
-	icon:AddMaskTexture(mask)
+	local ring = Planner.CreateClassIcon(parent, classRingSize)
+	local setClass = ring.SetClass
 	function ring:SetClass(classFile)
-		local classColor = classFile and RAID_CLASS_COLORS[classFile]
-		self:SetShown(classColor ~= nil)
-		icon:SetShown(classColor ~= nil)
-		if not classColor then return end
-		self:SetVertexColor(classColor.r, classColor.g, classColor.b)
-		local classAtlas = Planner.ClassAtlas(classFile)
-		if classAtlas then icon:SetAtlas(classAtlas) else icon:SetTexture("Interface\\Icons\\INV_Misc_Book_11") end
+		self:SetShown(classFile ~= nil and RAID_CLASS_COLORS[classFile] ~= nil)
+		if self:IsShown() then setClass(self, classFile) end
 	end
 	return ring
 end

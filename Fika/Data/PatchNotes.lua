@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.311.1", entries = {
+		{ title = "Sharper class icons", author = "Fredrik", text = "Fika Planner: small class icons are sharp now, and the Cooldowns timeline has more room between its rows. Restart the game to see the icons.", time = 1798463632, addons = { "Planner" } },
+	} },
 	{ version = "3.311.0", entries = {
 		{ title = "Fika menu in the planner", author = "Fredrik", text = "Restart the game after this update. Fika Planner: the button at the top left folds out the Fika menu, and What's new and all settings open in the planner's window.", time = 1798462694, addons = { "Planner", "Fika" } },
 		{ title = "Clearer Enchant shop slots", author = "Fredrik", text = "Fika Planner: the Enchant shop now has One-Hand, Two-Hand and Shield instead of Main Hand and Off Hand; a rogue sees only One-Hand.", time = 1798462722, addons = { "Planner" } },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.294.5", entries = {
 		{ title = "Shorter names in Fika", author = "Fredrik", text = "Restart the game after this update. The Fika window says Planner, HUD, QoL and Addon Tweaks, and the semla is now the icon of every Fika addon.", time = 1798392281, addons = { "Fika" } },
-	} },
-	{ version = "3.294.4", entries = {
-		{ title = "Whole button labels", author = "Fredrik", text = "Button, chip and tab labels in Fika are no longer cut with \"...\" when there is room, like Open Fika Planner in the crafting notice.", time = 1798392032, addons = { "Planner" } },
 	} },
 }

@@ -114,23 +114,14 @@ function Planner.SetClassIcon(texture, classFile)
 	if classAtlas then texture:SetAtlas(classAtlas) else texture:SetTexture("Interface\\Icons\\INV_Misc_Book_11") end
 end
 
--- A round class icon in a ring of the class color.
+-- A round class icon in a ring of the class color, for sizes up to 32: our own small pictures (tools/class-badges.py). The
+-- game's icons look jagged that small, it shrinks them without smoothing.
 function Planner.CreateClassIcon(parent, ringSize)
 	local ring = parent:CreateTexture(nil, "ARTWORK", nil, 1)
-	ring:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
 	ring:SetSize(ringSize, ringSize)
-	local icon = parent:CreateTexture(nil, "ARTWORK", nil, 2)
-	icon:SetSize(ringSize - 4, ringSize - 4)
-	icon:SetPoint("CENTER", ring, "CENTER")
-	local mask = parent:CreateMaskTexture()
-	mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-	mask:SetAllPoints(icon)
-	icon:AddMaskTexture(mask)
-	function ring:SetClass(classFile, classColor)
-		self:SetVertexColor(classColor.r, classColor.g, classColor.b)
-		Planner.SetClassIcon(icon, classFile)
+	function ring:SetClass(classFile)
+		self:SetTexture(Style.media .. "classes\\" .. (classFile or "warrior"):lower())
 	end
-	ring.icon = icon
 	return ring
 end
 

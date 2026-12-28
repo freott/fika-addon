@@ -8,12 +8,13 @@ local _, Planner = ...
 
 local windowHours, poleHours = 48, 1
 -- head: the day names over the flags. ground: from the lowest flag to the line. below: under the line.
-local pad, head, ground, below = 13, 29, 13, 9
+local pad, head, ground, below = 13, 29, 17, 9
 local stopSize, rowIconGap = 14, 11
 -- A flag: its icon with the class badge on its corner, the gap to its text, the size of the time left (the clock is
 -- under it) and the height it takes on its pole. The first size that fits the card is used.
 local flagSizes = {
-	{ icon = 36, badge = 24, gap = pad, time = 20, row = 48 },
+	{ icon = 36, badge = 24, gap = pad, time = 20, row = 58 },
+	{ icon = 36, badge = 24, gap = pad, time = 20, row = 50 },
 	{ icon = 36, badge = 24, gap = pad, time = 20, row = 44 },
 	{ icon = 33, badge = 22, gap = pad, time = 18, row = 39 },
 	{ icon = 29, badge = 20, gap = pad, time = 16, row = 35 },
@@ -214,7 +215,7 @@ function Planner.LayOutCooldownTimeline(entries, clockNow, room, widthOf)
 	end
 	local plan
 	for index, size in ipairs(flagSizes) do
-		plan = layOut(size, index >= 3, room.width, room.height)
+		plan = layOut(size, index >= 4, room.width, room.height)
 		if plan.isFitting then break end
 	end
 	for _, drawScale in ipairs(drawScales) do

@@ -244,7 +244,7 @@ function Planner.CreateProfitChart(parent)
 				local icon = cooldownLook(change.key)
 				marker.icon:SetTexture(icon)
 				Chart.SetColor(marker.edge, change.isGained and "green" or "redHi")
-				marker.classRing:SetClass(change.class, RAID_CLASS_COLORS[change.class] or RAID_CLASS_COLORS.WARRIOR)
+				marker.classRing:SetClass(change.class)
 				marker.day = day
 				marker:ClearAllPoints()
 				marker:SetPoint("BOTTOM", plot, "BOTTOMLEFT", math.floor(stackX + offsetX + 0.5), math.floor(baseY + stemHeight + line * markerStep + 0.5))

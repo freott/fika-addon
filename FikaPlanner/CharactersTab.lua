@@ -396,19 +396,16 @@ local function fillFoldedRow(row, data)
 		local ring = row.foldedRings[index]
 		if not ring then
 			ring = createClassIcon(row, foldedIconSize)
-			ring:SetDrawLayer("ARTWORK", index * 2 - 8)
-			ring.icon:SetDrawLayer("ARTWORK", index * 2 - 7)
+			ring:SetDrawLayer("ARTWORK", index)
 			row.foldedRings[index] = ring
 		end
-		ring:SetClass(classFile, RAID_CLASS_COLORS[classFile])
+		ring:SetClass(classFile)
 		ring:ClearAllPoints()
 		ring:SetPoint("LEFT", row, "TOPLEFT", rowLeft + (index - 1) * foldedIconStep, centerY)
 		ring:Show()
-		ring.icon:Show()
 	end
 	for index = #data.classFiles + 1, #row.foldedRings do
 		row.foldedRings[index]:Hide()
-		row.foldedRings[index].icon:Hide()
 	end
 	row.foldedCount:ClearAllPoints()
 	row.foldedCount:SetPoint("LEFT", row, "TOPLEFT", rowLeft + (#data.classFiles - 1) * foldedIconStep + foldedIconSize + 12, centerY)
@@ -429,10 +426,7 @@ local function fillCharacterRow(row, data)
 	showRowControls(row, row:IsMouseOver())
 	Style.SetGlyph(row.foldButton.glyph, data.isFolded and "expand" or "shrink", "textDim")
 	if not isFoldedRow then
-		for _, ring in ipairs(row.foldedRings) do
-			ring:Hide()
-			ring.icon:Hide()
-		end
+		for _, ring in ipairs(row.foldedRings) do ring:Hide() end
 	end
 	row.foldedCount:SetShown(isFoldedRow)
 	row.foldedChevron:SetShown(isFoldedRow)
@@ -571,18 +565,18 @@ local function fillItemRow(row, data)
 		end
 		local record = itemRow.character.record
 		local classFile = itemRow.character.isYou and select(2, UnitClass("player")) or record.class
-		owner.classRing:SetClass(classFile, RAID_CLASS_COLORS[classFile])
+		owner.classRing:SetClass(classFile)
 		owner.classRing:ClearAllPoints()
 		owner.classRing:SetPoint("TOPLEFT", x, -28)
 		owner.count:ClearAllPoints()
 		owner.count:SetPoint("LEFT", owner.classRing, "RIGHT", 4, 0)
 		owner.count:SetText(itemRow.total)
-		for _, region in ipairs({ owner.classRing, owner.classRing.icon, owner.count }) do region:Show() end
+		for _, region in ipairs({ owner.classRing, owner.count }) do region:Show() end
 		x = x + 18 + 4 + Style.StringWidth(owner.count, tostring(itemRow.total)) + 12
 	end
 	for index = #item.rows + 1, #row.owners do
 		local owner = row.owners[index]
-		for _, region in ipairs({ owner.classRing, owner.classRing.icon, owner.count }) do region:Hide() end
+		for _, region in ipairs({ owner.classRing, owner.count }) do region:Hide() end
 	end
 end
 

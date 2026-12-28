@@ -84,7 +84,7 @@ local function createTimeline(parent, openGuide)
 		flag.badge:SetPoint("BOTTOMRIGHT", flag.icon, "BOTTOMRIGHT", sizes.badgeOverhang, -sizes.badgeOverhang)
 		-- A dark edge keeps the badge apart from the icon under it.
 		flag.badge.edge = flag.badge:CreateTexture(nil, "BACKGROUND")
-		flag.badge.edge:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+		flag.badge.edge:SetTexture(Style.media .. "circle")
 		flag.badge.edge:SetPoint("TOPLEFT", -2, 2)
 		flag.badge.edge:SetPoint("BOTTOMRIGHT", 2, -2)
 		local cardColor = Style.color.panel2
@@ -203,8 +203,7 @@ local function drawTimeline(timeline, plan)
 		flag.badge:SetShown(not isShared)
 		flag.badge:SetSize(size.badge, size.badge)
 		flag.classRing:SetSize(size.badge, size.badge)
-		flag.classRing.icon:SetSize(size.badge - 4, size.badge - 4)
-		flag.classRing:SetClass(entry.classFile, RAID_CLASS_COLORS[entry.classFile] or RAID_CLASS_COLORS.WARRIOR)
+		flag.classRing:SetClass(entry.classFile)
 		flag.count:SetShown(isShared)
 		if isShared then flag.count.label:SetText(#entry.owners) end
 		local textX, middle = size.icon + size.gap, data.grow + size.icon / 2
@@ -223,7 +222,7 @@ local function drawTimeline(timeline, plan)
 		local classFile = data.entry.classFile
 		owner.entry = data.entry
 		place(owner, 0, data.y, sizes.portrait, iconSize)
-		owner.classRing:SetClass(classFile, RAID_CLASS_COLORS[classFile] or RAID_CLASS_COLORS.WARRIOR)
+		owner.classRing:SetClass(classFile)
 		for _, craftData in ipairs(data.crafts) do
 			local craft, entry = timeline.crafts:Take(), craftData.entry
 			craft.entry = entry

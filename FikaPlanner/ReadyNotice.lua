@@ -348,7 +348,7 @@ local function showToast(readyCooldowns, isTest)
 		row.line:SetShown(index > 1)
 		local character = cooldown.character
 		local classFile = character.isYou and select(2, UnitClass("player")) or character.record.class
-		row.classRing:SetClass(classFile, RAID_CLASS_COLORS[classFile])
+		row.classRing:SetClass(classFile)
 		row.name:SetText(character.isYou and Planner.PlayerFullName() or Planner.CharacterName(character.record))
 		local action = character.isYou and not isTest and readyAction(cooldown) or nil
 		local hasButton = action ~= nil and action.label ~= nil
