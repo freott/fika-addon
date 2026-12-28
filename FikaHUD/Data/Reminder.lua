@@ -20,7 +20,21 @@ hud.reminderData = {
     -- Brilliance (Wowhead Forever spells, read 2026-11-22). A character that knows one is not asked for a scroll of
     -- its stat either: it casts the buff. The first id of each is the one the reminder casts on the player (by name,
     -- so the highest rank known), when the character knows it and the buff is off.
+    -- classBuffCasters: the class that casts them; its chip follows the old "Your own class buffs" switch.
+    classBuffCasters = { stamina = "PRIEST", spirit = "PRIEST", intellect = "MAGE" },
     classBuffSpellIDs = { stamina = { 1243, 21562 }, spirit = { 14752, 27681 }, intellect = { 1459, 23028 } },
+    -- Every rank of the buffs that the reminder finds by name out of combat, by the id used in this file: in a fight the
+    -- game finds a buff by its spell id only. wowsims/forever 98b4a38efc, spells_auto_gen.go (read 2026-12-28).
+    buffRankSpellIDs = {
+        [1243] = { 1243, 1244, 1245, 2791, 10937, 10938 }, [21562] = { 21562, 21564 },
+        [14752] = { 14752, 14818, 14819, 27841 }, [1459] = { 1459, 1460, 1461, 10156, 10157 },
+        [588] = { 588, 7128, 602, 1006, 10951, 10952 }, [1126] = { 1126, 5232, 6756, 5234, 8907, 9884, 9885 },
+        [21849] = { 21849, 21850 }, [467] = { 467, 782, 1075, 8914, 9756, 9910 }, [7302] = { 7302, 7320, 10219, 10220 },
+        [168] = { 168, 7300, 7301 }, [6117] = { 6117, 22782, 22783 }, [706] = { 706, 1086, 11733, 11734, 11735 },
+        [687] = { 687, 696 }, [324] = { 324, 325, 905, 945, 8134, 10431, 10432 },
+        [1299346] = { 1299346, 1299348, 19506, 20905, 20906 }, [13165] = { 13165, 14318, 14319, 14320, 14321, 14322, 25296 },
+        [13161] = { 13161, 1299445, 1299446, 1299447 }, [20043] = { 20043, 20190 },
+    },
     -- Stats whose elixirs do not stack with the class buff either (player, 2026-11-24: Elixir of Lesser Spirit and
     -- Divine Spirit are never both on). Other elixirs still stack as far as we know.
     classBuffBlocksElixir = { spirit = true },
@@ -62,9 +76,10 @@ hud.reminderData = {
         { key = "dodge", label = "Dodge", group = "defense" },
         { key = "shadowResistance", label = "Shadow resistance", group = "defense" },
         { key = "allResistances", label = "All resistances", group = "defense" },
-        -- One flask at a time (every flask tooltip). Zanza and Rum are groups of their own in the game files.
+        -- One flask at a time (every flask tooltip). Zanza and Rum are groups of their own in the game files. The Zanza
+        -- group holds the five Blasted Lands quest items too (R.O.I.D.S., Ground Scorpok Assay and the others).
         { key = "flask", label = "Flask", group = "other", onlyInRaid = true },
-        { key = "zanza", label = "Zanza", group = "other" },
+        { key = "zanza", label = "Blasted Lands, Zanza", group = "other" },
         { key = "rum", label = "Rum", group = "other" },
         { key = "familiar", label = "Familiar", group = "other" },
         -- Elemental Attractor (player, 2026-12-12): its buff Magical Awareness (spell 1297774, 2 hours, read in game)
@@ -96,9 +111,9 @@ hud.reminderData = {
         { key = "markOfTheWild", label = "Mark of the Wild", itemKind = "selfBuff", classFile = "DRUID", castSpellIDs = { 1126 },
             alsoCountSpellIDs = { 21849 } },
         { key = "thorns", label = "Thorns", itemKind = "selfBuff", classFile = "DRUID", castSpellIDs = { 467 } },
-        { key = "mageArmor", label = "Armor", itemKind = "selfBuff", classFile = "MAGE", castSpellIDs = { 7302, 168, 6117 },
+        { key = "mageArmor", label = "Mage armor", itemKind = "selfBuff", classFile = "MAGE", castSpellIDs = { 7302, 168, 6117 },
             remembersLast = true },
-        { key = "warlockArmor", label = "Armor", itemKind = "selfBuff", classFile = "WARLOCK", castSpellIDs = { 706, 687 } },
+        { key = "warlockArmor", label = "Demon Armor", itemKind = "selfBuff", classFile = "WARLOCK", castSpellIDs = { 706, 687 } },
         -- The warlock's demon, when none is out (player, 2026-11-25). castSpellIDs: Summon Imp (level 1, no reagent),
         -- Voidwalker (10), Succubus and Incubus (20), Felhunter (30); all but the Imp take a Soul Shard
         -- (shardItemID). families: the pet's UnitCreatureFamily (English client) to its summon, so the demon out last is
@@ -108,6 +123,10 @@ hud.reminderData = {
         { key = "warlockPet", label = "Pet", itemKind = "pet", classFile = "WARLOCK", castSpellIDs = { 688, 697, 712, 713, 691 },
             freeSpellID = 688, shardItemID = 6265, sacrificeSpellIDs = { 18789, 18790, 18791, 18792 },
             families = { Imp = 688, Voidwalker = 697, Succubus = 712, Incubus = 713, Felhunter = 691 } },
+        -- The hunter's pet, when none is out (player, 2026-12-28): Call Pet, or Revive Pet when it is dead. Not with Lone Wolf,
+        -- which gives its damage without a pet. Wowhead Forever spells 883, 982, 409979, 415370, read 2026-12-28.
+        { key = "hunterPet", label = "Pet", itemKind = "pet", classFile = "HUNTER", castSpellIDs = { 883, 982 }, freeSpellID = 883,
+            reviveSpellID = 982, noPetTalentIDs = { 409979, 415370 }, sacrificeSpellIDs = {}, families = {} },
         -- The warlock's Healthstone of the highest rank known, when the bags hold none of that rank (player,
         -- 2026-11-26). ranks: Create Healthstone by rank (levels 10, 22, 34, 46, 58), each with its stone and the two
         -- Improved Healthstone versions of it. Every rank takes a Soul Shard. Wowhead Forever spells 6201, 6202,
@@ -144,7 +163,7 @@ hud.reminderData = {
                 { spellID = 10054, name = "Mana Ruby", itemID = 8008 },
             } },
         { key = "lightningShield", label = "Lightning Shield", itemKind = "selfBuff", classFile = "SHAMAN", castSpellIDs = { 324 } },
-        { key = "trueshotAura", label = "Trueshot Aura", itemKind = "selfBuff", classFile = "HUNTER", castSpellIDs = { 19506 } },
+        { key = "trueshotAura", label = "Trueshot Aura", itemKind = "selfBuff", classFile = "HUNTER", castSpellIDs = { 1299346 } },
         -- A hunter aspect, when none is on (player, 2026-12-07). Wowhead Forever spells read 2026-12-07: one aspect at a
         -- time, no duration. castSpellIDs: Hawk (level 10, the default), Falcon (60), Monkey (4), Beast (30); the one on
         -- last is cast. alsoCountSpellIDs: Cheetah (20), Pack (40) and Wild (46) count as on but are never cast.
@@ -277,10 +296,11 @@ hud.reminderData = {
         [274274] = { name = "Flask of Natural Aggression", kind = "flask", slot = "flask", value = 1.5, requiredLevel = 55, minutes = 120, effect = "+30 Stamina, +2% crit in Hyjal and Barrow Deeps, 2 hours" },
         [274275] = { name = "Flask of Natural Precision", kind = "flask", slot = "flask", value = 1.5, requiredLevel = 55, minutes = 120, effect = "+30 Stamina, 2% less dodge and parry in Hyjal and Barrow Deeps, 2 hours" },
         [274276] = { name = "Flask of Natural Swiftness", kind = "flask", slot = "flask", value = 1.5, requiredLevel = 55, minutes = 120, effect = "+30 Stamina, +2% haste in Hyjal and Barrow Deeps, 2 hours" },
+        -- firstFor: the classes that get it before the others of its slot; the values are a shaman's.
         [8410] = { name = "R.O.I.D.S.", kind = "elixir", slot = "zanza", value = 25, requiredLevel = 1, minutes = 60, effect = "+25 Strength, 1 hour" },
         [8411] = { name = "Lung Juice Cocktail", kind = "elixir", slot = "zanza", value = 1.25, requiredLevel = 1, minutes = 60, effect = "+25 Stamina, 1 hour" },
-        [8412] = { name = "Ground Scorpok Assay", kind = "elixir", slot = "zanza", value = 12.5, requiredLevel = 1, minutes = 60, effect = "+25 Agility, 1 hour" },
-        [8423] = { name = "Cerebral Cortex Compound", kind = "elixir", slot = "zanza", value = 13.75, requiredLevel = 1, minutes = 60, effect = "+25 Intellect, 1 hour" },
+        [8412] = { name = "Ground Scorpok Assay", kind = "elixir", firstFor = { ROGUE = true }, slot = "zanza", value = 12.5, requiredLevel = 1, minutes = 60, effect = "+25 Agility, 1 hour" },
+        [8423] = { name = "Cerebral Cortex Compound", kind = "elixir", firstFor = { MAGE = true, PRIEST = true, WARLOCK = true }, slot = "zanza", value = 13.75, requiredLevel = 1, minutes = 60, effect = "+25 Intellect, 1 hour" },
         [8424] = { name = "Gizzard Gum", kind = "elixir", slot = "zanza", value = 1, requiredLevel = 1, minutes = 60, effect = "+25 Spirit, 1 hour" },
         [20079] = { name = "Spirit of Zanza", kind = "elixir", slot = "zanza", value = 5, requiredLevel = 55, minutes = 120, effect = "+50 Spirit and Stamina, 2 hours" },
         [20709] = { name = "Rumsey Rum Light", kind = "elixir", slot = "rum", value = 0.25, requiredLevel = 1, minutes = 15, effect = "+5 Stamina, 15 min" },

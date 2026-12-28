@@ -1,5 +1,6 @@
 -- The buff reminder bar: secure icon buttons above the action bars, so a click uses the item or casts the imbue.
--- They change only out of combat: a state driver hides the bar in combat, and the refresh after it catches up.
+-- They change only out of combat: a state driver hides the bar in combat (ReminderFightBar.lua shows there instead), and
+-- the refresh after it catches up.
 
 local _, hud = ...
 
@@ -7,7 +8,8 @@ local WHITE = "Interface\\Buttons\\WHITE8X8"
 local ACCENT = Fika.Style.color.gold
 local AMBER = { 0.95, 0.76, 0.31 }
 local DIM = { 0.65, 0.65, 0.65 }
-local iconSize, iconGap, edgeSize = 46, 8, 2
+hud.reminderIconSize, hud.reminderIconGap = 46, 8
+local iconSize, iconGap, edgeSize = hud.reminderIconSize, hud.reminderIconGap, 2
 local flyoutIconSize, flyoutGap = 36, 4
 local buttons, flyoutButtons = {}, {}
 local isDriverOn, isRefreshPending = false, false
@@ -67,11 +69,11 @@ local function showPetTooltip(button)
     local icon = button.icon
     setGameTooltip(button)
     GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key), DIM[1], DIM[2], DIM[3])
-    GameTooltip:AddLine("Click: summon it", 1, 1, 1)
+    GameTooltip:AddLine(icon.spellID == icon.slot.reviveSpellID and "Click: revive it" or "Click: summon it", 1, 1, 1)
     if icon.noShardFor then
         local wanted = (C_Spell.GetSpellName(icon.noShardFor) or ""):gsub("^Summon ", "")
         GameTooltip:AddLine("No Soul Shard: Imp instead of " .. wanted, AMBER[1], AMBER[2], AMBER[3])
-    elseif icon.spellID ~= icon.slot.freeSpellID then
+    elseif icon.slot.shardItemID and icon.spellID ~= icon.slot.freeSpellID then
         GameTooltip:AddLine("Uses 1 Soul Shard (you have " .. icon.soulShards .. ")", DIM[1], DIM[2], DIM[3])
     end
     GameTooltip:AddLine(" ")
@@ -379,48 +381,57 @@ end
 
 flyout:SetScript("OnLeave", closeFlyoutSoon)
 
+-- The secure action of an icon's left click. Out of combat only.
+function hud.SetReminderAction(button, icon)
+    button:SetAttribute("unit", nil)
+    if icon.isAmmo then
+        -- No secure action: the click hook buys at a vendor.
+        button:SetAttribute("type1", nil)
+        button:SetAttribute("spell", nil)
+        button:SetAttribute("item", nil)
+        button:SetAttribute("macrotext", nil)
+    elseif icon.isClassBuff then
+        -- By name, so the game casts the highest rank known; on the player, whatever is targeted.
+        button:SetAttribute("type1", "spell")
+        button:SetAttribute("spell", C_Spell.GetSpellName(icon.spellID))
+        button:SetAttribute("unit", "player")
+        button:SetAttribute("item", nil)
+        button:SetAttribute("macrotext", nil)
+    elseif icon.isPet then
+        -- By name, so the game casts the summon the character knows.
+        button:SetAttribute("type1", "spell")
+        button:SetAttribute("spell", C_Spell.GetSpellName(icon.spellID))
+        button:SetAttribute("item", nil)
+        button:SetAttribute("macrotext", nil)
+    elseif icon.isHealthstone or icon.isManaGem or (icon.isFirestone and icon.spellID) then
+        -- By id, so the rank shown is the rank made. Without a Soul Shard the click does nothing. A Firestone in
+        -- the bags goes on the main hand by the stone macro below.
+        button:SetAttribute("type1", not icon.hasNoShard and "spell" or nil)
+        button:SetAttribute("spell", not icon.hasNoShard and icon.spellID or nil)
+        button:SetAttribute("item", nil)
+        button:SetAttribute("macrotext", nil)
+    elseif icon.imbue then
+        -- An imbue is a spell; without dual wield it goes on the main hand.
+        button:SetAttribute("type1", "spell")
+        button:SetAttribute("spell", icon.spellID)
+        button:SetAttribute("item", nil)
+        button:SetAttribute("macrotext", nil)
+    else
+        setItemAction(button, icon.slot, icon.itemID)
+    end
+end
+
+function hud.ReminderIconTexture(icon)
+    return icon.texture or icon.spellID and C_Spell.GetSpellTexture(icon.spellID) or C_Item.GetItemIconByID(icon.itemID)
+end
+
 local function applyIcons(icons)
     for index, icon in ipairs(icons) do
         local button = buttons[index] or createButton(index)
         buttons[index] = button
         button.icon = icon
-        button:SetAttribute("unit", nil)
-        if icon.isAmmo then
-            -- No secure action: the click hook buys at a vendor.
-            button:SetAttribute("type1", nil)
-            button:SetAttribute("spell", nil)
-            button:SetAttribute("item", nil)
-            button:SetAttribute("macrotext", nil)
-        elseif icon.isClassBuff then
-            -- By name, so the game casts the highest rank known; on the player, whatever is targeted.
-            button:SetAttribute("type1", "spell")
-            button:SetAttribute("spell", C_Spell.GetSpellName(icon.spellID))
-            button:SetAttribute("unit", "player")
-            button:SetAttribute("item", nil)
-            button:SetAttribute("macrotext", nil)
-        elseif icon.isPet then
-            -- By name, so the game casts the summon the character knows.
-            button:SetAttribute("type1", "spell")
-            button:SetAttribute("spell", C_Spell.GetSpellName(icon.spellID))
-            button:SetAttribute("item", nil)
-            button:SetAttribute("macrotext", nil)
-        elseif icon.isHealthstone or icon.isManaGem or (icon.isFirestone and icon.spellID) then
-            -- By id, so the rank shown is the rank made. Without a Soul Shard the click does nothing. A Firestone in
-            -- the bags goes on the main hand by the stone macro below.
-            button:SetAttribute("type1", not icon.hasNoShard and "spell" or nil)
-            button:SetAttribute("spell", not icon.hasNoShard and icon.spellID or nil)
-            button:SetAttribute("item", nil)
-            button:SetAttribute("macrotext", nil)
-        elseif icon.imbue then
-            -- An imbue is a spell; without dual wield it goes on the main hand.
-            button:SetAttribute("type1", "spell")
-            button:SetAttribute("spell", icon.spellID)
-            button:SetAttribute("item", nil)
-            button:SetAttribute("macrotext", nil)
-        else
-            setItemAction(button, icon.slot, icon.itemID)
-        end
-        button.texture:SetTexture(icon.texture or icon.spellID and C_Spell.GetSpellTexture(icon.spellID) or C_Item.GetItemIconByID(icon.itemID))
+        hud.SetReminderAction(button, icon)
+        button.texture:SetTexture(hud.ReminderIconTexture(icon))
         button.texture:SetDesaturated(icon.hasNoShard == true)
         button.count:SetText(icon.count or "")
         paintEdge(button, icon)
@@ -462,7 +473,7 @@ end
 
 -- Where the player put it, or centered above the highest shown bottom action bar.
 local function placeBar()
-    local position = FikaHUDDB.reminderPosition
+    local position = hud.ReminderSettings().reminderPosition
     bar:ClearAllPoints()
     if position then
         bar:SetPoint("CENTER", UIParent, "BOTTOMLEFT", position.x, position.y)
@@ -471,10 +482,11 @@ local function placeBar()
     bar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, hud.ActionBarsTop() + 24)
 end
 
+-- Returns true once the bar is up to date.
 local function refreshNow()
     -- Combat lockdown: no Show, Hide or SetAttribute on the bar or its buttons. PLAYER_REGEN_ENABLED refreshes.
     if InCombatLockdown() then return end
-    local settings = FikaHUDDB
+    local settings = hud.ReminderSettings()
     if nextCheckTimer then nextCheckTimer:Cancel() end
     nextCheckTimer = nil
     -- Placed also when off: Aspect missing, the pet status fallback and the mover anchor to the bar.
@@ -484,11 +496,12 @@ local function refreshNow()
         isDriverOn = false
         bar:Hide()
         applyIcons({})
-        return
+        hud.PrepareFightBar({})
+        return true
     end
     if not isDriverOn then RegisterStateDriver(bar, "visibility", "[combat] hide; show") end
     isDriverOn = true
-    local icons = {}
+    local icons, fightIcons = {}, {}
     -- Not a place for the reminder: only the slots that show anywhere (ammo), for a class that has one.
     local isPlace = hud.IsReminderPlace(settings.reminderWhere)
     if isPlace or hud.HasAnyPlaceSlot() then
@@ -497,7 +510,15 @@ local function refreshNow()
         -- A secret value (auras restricted here): keep the bar as it is.
         if not state then return end
         local clockTime = time()
-        icons = hud.ReminderIcons(state, bagCounts, settings, clockTime, nil, not isPlace)
+        local iconsForFight, otherIcons = {}, {}
+        for _, icon in ipairs(hud.ReminderIcons(state, bagCounts, settings, clockTime, nil, not isPlace)) do
+            local list = hud.IsFightSlot(icon.slot) and iconsForFight or otherIcons
+            list[#list + 1] = icon
+        end
+        -- What leaves in a fight (food) sits last, so the others keep their place at the pull.
+        icons = iconsForFight
+        for _, icon in ipairs(otherIcons) do icons[#icons + 1] = icon end
+        if isPlace and settings.isReminderInCombat then fightIcons = hud.FightIcons(state, bagCounts, settings, clockTime, nil, icons) end
         for _, icon in ipairs(icons) do
             if icon.secondsLeft then icon.expiresAt = GetTime() + icon.secondsLeft end
         end
@@ -505,6 +526,8 @@ local function refreshNow()
         if nextCheck then nextCheckTimer = C_Timer.NewTimer(nextCheck + 0.5, hud.RequestReminderRefresh) end
     end
     applyIcons(icons)
+    hud.PrepareFightBar(fightIcons)
+    return true
 end
 
 -- Events come in bursts (a bag sort, an aura change per buff); one refresh half a second later covers them.
@@ -513,6 +536,8 @@ function hud.RequestReminderRefresh()
     if isRefreshPending or InCombatLockdown() then return end
     isRefreshPending = true
     C_Timer.After(0.5, function()
+        -- A fight that started in between did it already.
+        if not isRefreshPending then return end
         isRefreshPending = false
         refreshNow()
     end)
@@ -554,8 +579,7 @@ local function createMover()
     mover:SetScript("OnDragStop", function()
         mover:StopMovingOrSizing()
         local x, y = mover:GetCenter()
-        FikaHUDDB.reminderPosition = { x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
-        hud.RequestReminderRefresh()
+        hud.SetReminderSetting("reminderPosition", { x = math.floor(x + 0.5), y = math.floor(y + 0.5) })
     end)
 end
 
@@ -579,7 +603,8 @@ function hud.MoveReminderBar(onDone)
 end
 
 function hud.ResetReminderPosition()
-    FikaHUDDB.reminderPosition = nil
+    -- false, not nil: nil is the place every character shared before.
+    hud.SetReminderSetting("reminderPosition", false)
     if InCombatLockdown() then return end
     refreshNow()
     if mover and mover:IsShown() then placeMover() end
@@ -592,6 +617,8 @@ local function listenOutOfCombat()
     bar:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
     -- A pet out, dismissed or dead; landing from a flight.
     bar:RegisterUnitEvent("UNIT_PET", "player")
+    -- A hunter's pet that dies or is revived stays the same pet: no other event says so.
+    if select(2, UnitClass("player")) == "HUNTER" then bar:RegisterUnitEvent("UNIT_FLAGS", "pet") end
     for _, eventName in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "ZONE_CHANGED_NEW_AREA", "PLAYER_CONTROL_GAINED",
         "PLAYER_ENTERING_WORLD", "PLAYER_UPDATE_RESTING", "GET_ITEM_INFO_RECEIVED", "LEARNED_SPELL_IN_SKILL_LINE" }) do
         bar:RegisterEvent(eventName)
@@ -610,17 +637,24 @@ bar:SetScript("OnEvent", function(_, event, ...)
     elseif event == "PLAYER_REGEN_DISABLED" then
         bar:UnregisterAllEvents()
         bar:RegisterEvent("PLAYER_REGEN_ENABLED")
+        -- A change in the last half second: the fight's row is built from it now, before the lockdown.
+        if isRefreshPending then refreshNow() end
+        isRefreshPending = false
+        hud.NotePetAtPull()
         if countdownTicker then countdownTicker:Cancel() end
         if nextCheckTimer then nextCheckTimer:Cancel() end
         countdownTicker, nextCheckTimer = nil, nil
         if mover then mover:Hide() end
         -- Before the lockdown: a list left open would show again, stale, when combat ends.
         hideFlyout()
+        -- The state driver hides the bar too, a moment later: hidden here, the two are never on screen together.
+        if hud.ShowFightBar() then bar:Hide() end
         return
     elseif event == "PLAYER_REGEN_ENABLED" then
+        hud.HideFightBar()
         listenOutOfCombat()
-        -- The bar shows again now, and the refresh that starts the countdowns again comes half a second later.
-        updateCountdowns()
+        -- At once, not half a second later: a buff clicked in the fight must not stand there to be clicked again.
+        if refreshNow() then return end
     end
     hud.RequestReminderRefresh()
 end)

@@ -3,13 +3,15 @@
 ## Group: Fika
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## Notes: A buff reminder, combat reminders, a consumable bar, a pet status bar and an Aspect missing text.
-## Version: 1.39.0
+## Version: 1.40.0
 ## Dependencies: Fika
 ## SavedVariables: FikaHUDDB
 
 Data\Reminder.lua
 Reminder.lua
 ReminderBar.lua
+MissingAura.lua
+ReminderFightBar.lua
 CombatText.lua
 PetStatus.lua
 AspectMissing.lua

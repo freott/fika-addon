@@ -44,14 +44,26 @@ local function addPlaceRows(section, content, move, reset, sizeRange, readSize, 
     end
 end
 
--- Buff reminder: Show with where, the 30 seconds rule and the place; what to remind about; the class reminders.
+-- Buff reminder: Show with where, in combat, the 30 seconds rule and the place; the picks in one card, a chip per slot.
+-- What a slot's tooltip says when it has no items of its own to list.
+local slotTooltips = {
+    food = "Well Fed food.",
+    stones = "A stone or oil on each weapon.",
+    hunterPet = "Your pet when none is out: Call Pet, or Revive Pet when it is dead. Not with Lone Wolf.",
+    warlockPet = "Your demon when none is out. The one you had last, else the Imp.",
+    healthstone = "Your highest rank, when your bags have none of it. Greyed without a Soul Shard.",
+    firestone = "On your main hand, beside an oil. Creates your highest rank first when your bags have none.",
+    manaGems = "One of each rank you know. They share a 2 min cooldown, so a long fight uses them all.",
+    ammo = "Under 200 left, and in a city until your quiver is full. Click it at a vendor to buy.",
+}
+
 local function ShowSlotTooltip(chip)
     GameTooltip:SetOwner(chip, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(chip.slot.label, 1, 1, 1)
-    GameTooltip:AddLine(hud.ReminderRuleText(chip.slot.key), 0.65, 0.65, 0.65)
+    GameTooltip:AddLine(chip.label:GetText(), 1, 1, 1)
+    GameTooltip:AddLine(slotTooltips[chip.key] or hud.ReminderRuleText(chip.slots[1].key, nil, chip.slots[1].itemKind == "selfBuff"), 0.65, 0.65, 0.65, true)
     local slotItems = {}
-    for _, item in pairs(hud.reminderData.items) do
-        if item.slot == chip.slot.key then slotItems[#slotItems + 1] = item end
+    for _, item in pairs(chip.key ~= "food" and hud.reminderData.items or {}) do
+        if item.slot == chip.key then slotItems[#slotItems + 1] = item end
     end
     table.sort(slotItems, function(a, b)
         if a.requiredLevel ~= b.requiredLevel then return a.requiredLevel < b.requiredLevel end
@@ -63,24 +75,44 @@ local function ShowSlotTooltip(chip)
     GameTooltip:Show()
 end
 
+-- A slot's picture: the spell it casts, else its best item.
+local function slotIcon(slot)
+    local rank = slot.ranks and slot.ranks[#slot.ranks]
+    if slot.emptyTexture then return slot.emptyTexture end
+    if rank and rank.itemID then return C_Item.GetItemIconByID(rank.itemID) end
+    local spellID = slot.castSpellIDs and slot.castSpellIDs[1] or rank and rank.spellID
+        or slot.itemKind == "imbue" and 8017
+    if spellID then return C_Spell.GetSpellTexture(spellID) end
+    local family = slot.itemKind == "poison" and hud.reminderData.poisonPerHand[slot.hand].family
+    local isOilFirst = hud.reminderData.oilFirstClasses[select(2, UnitClass("player"))] == true
+    local bestID, best
+    for itemID, item in pairs(hud.reminderData.items) do
+        local isInSlot = item.slot == slot.key or slot.itemKind ~= nil and item.kind == slot.itemKind and (not family or item.family == family)
+            and (slot.itemKind ~= "stone" or (item.isOil == true) == isOilFirst)
+        if isInSlot and (not best or item.value > best.value or item.value == best.value and itemID < bestID) then bestID, best = itemID, item end
+    end
+    return bestID and C_Item.GetItemIconByID(bestID)
+end
+
 local reminderPage = Style.SettingsPage("Buff reminder", function(page)
     local content = page.content
-    local checkRows, enabledBy = {}, {}
+    local checkRows = {}
     local function save(key, value)
-        FikaHUDDB[key] = value
-        hud.RequestReminderRefresh()
+        hud.SetReminderSetting(key, value)
         page:Render()
     end
-    local function checkRow(section, key, label, tooltip, isChild, icon)
-        local row = section:Add(Style.CheckRow(content, label, function(isChecked) save(key, isChecked) end, tooltip, icon), isChild)
-        checkRows[key] = row
-        return row
-    end
 
-    local reminder = Style.SettingsSection(content, "Reminder", "wide", true)
-    reminder.page = page
-    checkRow(reminder, "isReminderShown", "Show", "Out of combat, icons above your action bars for missing buffs you can put on. It hides in combat and catches up after.")
-    local where = reminder:Add(Style.SegmentRow(content, "Where", { "Everywhere", "Not in cities", "Dungeons only" }, function(index)
+    local main = Style.SettingsSection(content, nil, "wide", true)
+    main.page = page
+    -- The whole page is per character, so it stands once, beside the title.
+    local perCharacter = Style.Text(page, Style.size.caption, "faint")
+    perCharacter:SetPoint("TOPRIGHT", -36, -28)
+    perCharacter:SetText("This character only")
+    local function checkRow(key, label, tooltip, isChild)
+        checkRows[key] = main:Add(Style.CheckRow(content, label, function(isChecked) save(key, isChecked) end, tooltip), isChild)
+    end
+    checkRow("isReminderShown", "Show", "Icons above your action bars for missing buffs you can put on. Click one to put it on.")
+    local where = main:Add(Style.SegmentRow(content, "Where", { "Everywhere", "Not in cities", "Dungeons only" }, function(index)
         save("reminderWhere", reminderWhereKeys[index])
     end), true)
     -- Hooked: the Segment's own hover colors its label.
@@ -91,72 +123,71 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
         GameTooltip:Show()
     end)
     notInCities:HookScript("OnLeave", function() GameTooltip:Hide() end)
-    checkRow(reminder, "isReminderExpiringOn", "Buffs with less than 30 seconds left", "Shows the icon again with the time or charges left. In a raid: 6 minutes.", true)
-    local renderPlace = addPlaceRows(reminder, content, hud.MoveReminderBar, hud.ResetReminderPosition)
+    checkRow("isReminderInCombat", "Show in combat",
+        "The icons stay when a fight starts. One goes when its buff is on, and comes when a buff is lost. No food, pet or ammo in a fight.", true)
+    checkRow("isReminderExpiringOn", "Buffs with less than 30 seconds left",
+        "Out of combat, shows the icon again with the time or charges left. In a raid: 6 minutes.", true)
+    local renderPlace = addPlaceRows(main, content, hud.MoveReminderBar, hud.ResetReminderPosition)
 
-    local remindAbout = Style.SettingsSection(content, "Remind me about", "wide", true)
-    checkRow(remindAbout, "isReminderFoodOn", "Food", "Well Fed food.")
-    local buffs = checkRow(remindAbout, "isReminderBuffsOn", "Scrolls, elixirs and flasks", "One per stat: a scroll and an elixir of one stat do not stack.")
-    local perCharacter = Style.Text(buffs, Style.size.caption, "faint")
-    perCharacter:SetPoint("TOPRIGHT", 0, -16)
-    perCharacter:SetText("This character only")
-    buffs.rightWidth = perCharacter:GetStringWidth() + 12
+    -- Rows: your class's own reminders, the basics, then each slot group of Data/Reminder.lua.
     local slotChips, groups = {}, {}
-    for _, group in ipairs(hud.reminderData.slotGroups) do
-        local chips = {}
-        for _, slot in ipairs(hud.reminderData.slots) do
-            if slot.group == group.key then
-                local chip = Style.ToggleChip(content, function(self)
-                    hud.SetReminderSlotChosen(self.slot, not hud.IsReminderSlotChosen(FikaHUDDB, self.slot))
-                    page:Render()
-                end)
-                chip.slot = slot
-                chip:SetLabel(slot.label)
-                chip:SetScript("OnEnter", ShowSlotTooltip)
-                chip:SetScript("OnLeave", function() GameTooltip:Hide() end)
-                chips[#chips + 1] = chip
-                slotChips[#slotChips + 1] = chip
-            end
-        end
-        groups[#groups + 1] = { label = group.label, chips = chips }
+    local className, classFile = UnitClass("player")
+    -- slots: what one chip turns on and off together (a stone on each hand).
+    local function addChip(group, key, label, slots)
+        local chip = Style.ToggleChip(content, function(self)
+            for _, slot in ipairs(self.slots) do hud.SetReminderSlotChosen(slot, not self.isOn) end
+            page:Render()
+        end, slotIcon(slots[1]) or 134400)
+        chip.key, chip.slots = key, slots
+        chip:SetLabel(label)
+        chip:SetScript("OnEnter", ShowSlotTooltip)
+        chip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        group.chips[#group.chips + 1] = chip
+        slotChips[#slotChips + 1] = chip
     end
-    local chipRow = remindAbout:Add(Style.ChipRow(content), true)
+    local atlas = GetClassAtlas(classFile:lower())
+    local class = { label = className, iconAtlas = atlas and C_Texture.GetAtlasInfo(atlas) and atlas or nil, chips = {} }
+    local basics = { label = "Basics", chips = {} }
+    local stoneSlots = {}
+    for _, slot in ipairs(hud.reminderData.slots) do
+        if slot.itemKind == "stone" then
+            stoneSlots[#stoneSlots + 1] = slot
+        elseif slot.key == "food" or slot.itemKind == "poison" and slot.classFile == classFile then
+            addChip(basics, slot.key, slot.label, { slot })
+        elseif slot.classFile == classFile then
+            addChip(class, slot.key, slot.label, { slot })
+        end
+    end
+    addChip(basics, "stones", "Stones and oils", stoneSlots)
+    if class.chips[1] then groups[1] = class end
+    groups[#groups + 1] = basics
+    for _, slotGroup in ipairs(hud.reminderData.slotGroups) do
+        local group = { label = slotGroup.label, chips = {} }
+        for _, slot in ipairs(hud.reminderData.slots) do
+            if slot.group == slotGroup.key then addChip(group, slot.key, slot.label, { slot }) end
+        end
+        groups[#groups + 1] = group
+    end
+    local remindAbout = Style.SettingsSection(content, "Remind me about", "wide")
+    local chipRow = remindAbout:Add(Style.ChipRow(content, 150))
     chipRow:SetGroups(groups)
-    enabledBy[chipRow] = "isReminderBuffsOn"
-    checkRow(remindAbout, "isReminderStonesOn", "Weapon stones, oils and poisons", "A stone or oil on each weapon. For a rogue also a poison on each hand.")
-    checkRow(remindAbout, "isReminderClassBuffsOn", "Your own class buffs", "Buffs you cast on yourself, like Fortitude, Inner Fire, a mage armor or a hunter aspect.")
 
-    local classLeft = Style.SettingsSection(content, "Class", 1, true)
-    local classRight = Style.SettingsSection(content, nil, 2, true)
-    classRight.isBesideCaption = true
-    checkRow(classLeft, "isReminderPetOn", "Summon your pet", "Warlock: your demon when none is out. The one you had last, else the Imp.",
-        false, "Interface\\Icons\\Spell_Shadow_SummonImp")
-    checkRow(classLeft, "isReminderHealthstoneOn", "Healthstone", "Warlock: your highest rank, when your bags have none of it. Greyed without a Soul Shard.",
-        false, "Interface\\Icons\\INV_Stone_04")
-    checkRow(classLeft, "isReminderFirestoneOn", "Firestone", "Warlock: on your main hand, beside an oil. Creates your highest rank first when your bags have none.",
-        false, "Interface\\Icons\\INV_Ammo_FireTar")
-    checkRow(classRight, "isReminderManaGemsOn", "Mana gems", "Mage: one of each rank you know. They share a 2 min cooldown, so a long fight uses them all.",
-        false, "Interface\\Icons\\INV_Misc_Gem_Emerald_01")
-    checkRow(classRight, "isReminderAmmoOn", "Ammo", "Hunter: under 200 left, and in a city until your quiver is full. Click it at a vendor to buy.",
-        false, "Interface\\Icons\\INV_Ammo_Arrow_02")
-    checkRow(classRight, "isReminderImbuesOn", "Shaman weapon imbues", "Your build's imbue on the main hand.",
-        false, "Interface\\Icons\\Spell_Nature_RockBiter")
-
-    local sections = { reminder, remindAbout, classLeft, classRight }
+    local sections = { main, remindAbout }
     page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
     function page:Render()
-        local isShown = FikaHUDDB.isReminderShown
+        local settings = hud.ReminderSettings()
+        local isShown = settings.isReminderShown
         for key, row in pairs(checkRows) do
-            row:SetChecked(FikaHUDDB[key])
+            row:SetChecked(settings[key])
             if key ~= "isReminderShown" then row:SetEnabled(isShown) end
         end
         for index, key in ipairs(reminderWhereKeys) do
-            if FikaHUDDB.reminderWhere == key then where.segment:Select(index) end
+            if settings.reminderWhere == key then where.segment:Select(index) end
         end
         where:SetEnabled(isShown)
-        for _, chip in ipairs(slotChips) do chip:SetOn(hud.IsReminderSlotChosen(FikaHUDDB, chip.slot)) end
-        chipRow:SetEnabled(isShown and FikaHUDDB.isReminderBuffsOn)
-        renderPlace(isShown, FikaHUDDB.reminderPosition == nil)
+        for _, chip in ipairs(slotChips) do chip:SetOn(hud.IsReminderSlotChosen(FikaHUDDB, chip.slots[1])) end
+        chipRow:SetEnabled(isShown)
+        renderPlace(isShown, not settings.reminderPosition)
         Style.LayoutSettings(self, sections)
     end
 end)

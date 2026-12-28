@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.305.0", entries = {
+		{ title = "Buff reminder in fights", author = "Fredrik", text = "Fika HUD: buff reminders stay clickable in fights, their settings are per character on a new page, and hunters get a pet reminder.", time = 1798453401, addons = { "Planner", "HUD" } },
+	} },
 	{ version = "3.304.4", entries = {
 		{ title = "Drop chance column", author = "Fredrik", text = "In BiS and Upgrades the last column now says Drop chance, and every BiS list is simmed again.", time = 1798451916, addons = { "Planner" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.290.0", entries = {
 		{ title = "Buy vendor items at AH", author = "Fredrik", text = "At AH the big button now also buys what a vendor sells cheaper, with the vendor's price above it.", time = 1798381009, addons = { "Planner" } },
-	} },
-	{ version = "3.289.1", entries = {
-		{ title = "Skilling profit without cooldowns", author = "Fredrik", text = "Profit so far on Skill up no longer counts crafts with a cooldown such as Mooncloth and transmutes; you find them under Gold making, Crafted.", time = 1798379875, addons = { "Planner" } },
 	} },
 }

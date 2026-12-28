@@ -1,9 +1,6 @@
 -- Combat reminders: in a fight, an icon for each picked buff that is missing (totems, shouts, auras and blessings on
--- you, debuffs on the boss, and a shaman's own totems). These auras are secret in a fight, so no addon read works. The
--- game's aura container still shows an aura by spell id: each picked aura gets one with an aura group of at most one
--- button that draws nothing. The game makes the container 1 px wide while the aura is absent and a cell plus 1 px wide
--- while it is up. The missing icon sits in a clipping frame from the container's right edge to the cell's right edge:
--- the whole cell while absent, zero wide while up (EverAuras shows "missing" the same way). We never learn which aura
+-- you, debuffs on the boss, and a shaman's own totems). These auras are secret in a fight, so no addon read works: the
+-- game's aura container shows "missing" by its width (MissingAura.lua; EverAuras does the same). We never learn which aura
 -- is up. A shaman's own totems put no aura on the player (Searing, Magma): their cells follow the totem slot instead,
 -- the slot's duration through SetAlphaFromBoolean, which takes a secret value.
 -- Our code runs out of combat (roster, layout, containers) and at combat start and end. In a fight only the delay
@@ -12,7 +9,7 @@
 
 local _, hud = ...
 
-hud.combatReminderDefaultDelaySeconds, hud.combatReminderMaxDelaySeconds = 10, 30
+hud.combatReminderDefaultDelaySeconds, hud.combatReminderMaxDelaySeconds = 3, 30
 hud.combatReminderRosterSeconds = 0.5
 hud.combatReminderMinSize, hud.combatReminderMaxSize, hud.combatReminderDefaultSize = 24, 64, 44
 -- Where it shows, in the order of the Show in chips. The default for a new save: in a party and a raid.
@@ -167,35 +164,11 @@ local function cellSizeFor(size)
     return math.max(math.floor(size * 2.2 + 0.5), math.floor(fontSize * 7 + 0.5)), size + 4 + 3 * (fontSize + 2), fontSize
 end
 
--- An aura's container: shows the clip only while the aura is absent (see the top of the file).
+-- An aura's container and the clip that shows only while the aura is absent (MissingAura.lua).
 local function addContainer(cell, buff)
-    if not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then C_AddOns.LoadAddOn("Blizzard_AuraContainer") end
-    local container = CreateFrame("AuraContainer", nil, cell, "CustomAuraContainerTemplate")
-    -- TOPLEFT only: the game sizes the container. Nothing of ours reads it.
-    container:SetPoint("TOPLEFT", cell, "TOPLEFT")
-    container:SetUnit(buff.unit == "boss" and "boss1" or "player")
-    local include = {}
-    for _, spellID in ipairs(buff.auraSpellIDs) do include[spellID] = true end
     local width, height = cellSizeFor(hud.combatReminderDefaultSize)
-    local isAdded, addError = pcall(container.AddAuraGroup, container, buff.key, buff.unit == "boss" and "HARMFUL" or "HELPFUL", {
-        candidateFilters = { includeSpellIDs = include },
-        maxFrameCount = 1,
-        layout = { elementWidth = width + 1, elementHeight = height },
-        initializeFrame = function(button)
-            pcall(button.SetMouseClickEnabled, button, false)
-            pcall(button.SetMouseMotionEnabled, button, false)
-        end,
-    })
-    if not isAdded then
-        print(Fika.Style.Colorize("gold", "Fika HUD:") .. " combat reminder " .. buff.label .. " failed: " .. tostring(addError))
-        cell.isBroken = true
-    end
-    -- A frame hung on a container with an aura group must carry its ban on layout scripts (Blizzard_CustomAuraContainer.lua).
     local clip = CreateFrame("Frame", nil, cell, "DisableUntrustedLayoutScriptsTemplate")
-    clip:SetClipsChildren(true)
-    clip:SetPoint("TOPLEFT", container, "TOPRIGHT", -1, 0)
-    clip:SetPoint("BOTTOMRIGHT", cell, "BOTTOMRIGHT")
-    cell.container = container
+    hud.ShowWhileAuraMissing(clip, cell, buff.key, buff.label, buff.unit == "boss" and "boss1" or "player", buff.auraSpellIDs, width, height)
     return clip
 end
 
@@ -239,15 +212,8 @@ local function sizeCell(cell, size)
     cell.edge:SetSize(size, size)
     cell.label:SetFont(hud.fontFile, fontSize, "OUTLINE")
     cell.label:SetWidth(width)
-    if cell.container and not cell.isBroken then
-        pcall(cell.container.SetAuraGroupLayout, cell.container, cell.buff.key, { elementWidth = width + 1, elementHeight = height })
-    end
+    hud.SetAuraContainerSize(cell, width, height)
     return width, height
-end
-
--- Turns a cell's aura group on or off (own totems have none).
-local function setContainerOn(cell, isOn)
-    if cell.container and not cell.isBroken then pcall(cell.container.SetAuraGroupEnabled, cell.container, cell.buff.key, isOn) end
 end
 
 -- Lays out the row out of combat: one spot per counting buff (in Move mode every pick), in the order of the list.
@@ -282,7 +248,7 @@ local function layout(size)
         cell.clip:SetAlpha(1)
         cell:Show()
         -- In Move mode every pick shows as missing: without its group the container stays 1 px wide.
-        setContainerOn(cell, not frame.isMoving)
+        hud.SetAuraContainerOn(cell, not frame.isMoving)
         shownCells[#shownCells + 1] = cell
         if buff.unit == "boss" then bossCells[#bossCells + 1] = cell end
         if buff.totemSlot then totemCells[#totemCells + 1] = cell end
@@ -291,7 +257,7 @@ local function layout(size)
     for key, cell in pairs(cells) do
         if not isCounting[key] then
             cell:Hide()
-            setContainerOn(cell, false)
+            hud.SetAuraContainerOn(cell, false)
         end
     end
     return math.max(1, #buffs) * width, height

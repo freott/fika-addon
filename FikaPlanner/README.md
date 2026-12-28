@@ -70,7 +70,7 @@ The character picker left of the tabs plans for another of your characters or a 
 
 ## Fika HUD: buff reminder and consumable bar
 
-Out of combat, icons above your action bars for buffs you are missing and carry an item for. Click one to use it. Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: the Fika window (`/fika`). [How it works](../spec/fika-hud.md)
+Icons above your action bars for buffs you are missing and carry an item for, also in a fight. Click one to use it. Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: the Fika window (`/fika`). [How it works](../spec/fika-hud.md)
 
 ## Fika QoL
 

@@ -18,15 +18,20 @@ end
 -- About 2 minutes of fighting: a 20 to 30% poison on a weapon that hits every 1.5 to 2 seconds.
 hud.reminderWarningCharges = 20
 
-local kindSettings = { food = "isReminderFoodOn", scroll = "isReminderBuffsOn", elixir = "isReminderBuffsOn", flask = "isReminderBuffsOn", stone = "isReminderStonesOn",
+-- What sits on a weapon gets a place in a fight only when it can run out before the fight ends: its empty spot takes clicks.
+hud.reminderFightSeconds = 10 * 60
+hud.reminderFightCharges = 60
+
+-- The old switches, the same for every character. They say what a chip shows until the player clicks it.
+local kindSettings = { food = "isReminderFoodOn", elixir = "isReminderBuffsOn", stone = "isReminderStonesOn",
     poison = "isReminderStonesOn", imbue = "isReminderImbuesOn", classBuff = "isReminderClassBuffsOn", pet = "isReminderPetOn",
     healthstone = "isReminderHealthstoneOn", firestone = "isReminderFirestoneOn", manaGem = "isReminderManaGemsOn",
-    ammo = "isReminderAmmoOn", attractor = "isReminderBuffsOn" }
+    ammo = "isReminderAmmoOn" }
 
 local defaults = { isReminderShown = true, reminderWhere = "notInCities", isReminderFoodOn = true, isReminderBuffsOn = true,
     isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true, isReminderExpiringOn = true,
     isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetStatusOn = true,
-    isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false }
+    isAspectMissingOn = true, isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false, isReminderInCombat = true }
 local movedKeys = { "isReminderShown", "reminderWhere", "isReminderFoodOn", "isReminderBuffsOn", "isReminderStonesOn",
     "isReminderExpiringOn", "reminderPosition", "reminderSnoozes" }
 
@@ -42,6 +47,7 @@ function hud.LoadReminderSettings()
     FikaHUDDB.reminderSnoozes = FikaHUDDB.reminderSnoozes or {}
     FikaHUDDB.reminderSlotChoices = FikaHUDDB.reminderSlotChoices or {}
     FikaHUDDB.combatReminderChoices = FikaHUDDB.combatReminderChoices or {}
+    FikaHUDDB.reminderSettings = FikaHUDDB.reminderSettings or {}
     -- Old saves had raid only, or also a party with isCombatReminderInParty.
     if not FikaHUDDB.combatReminderPlaces then
         local isOldSave = FikaHUDDB.isCombatReminderInParty ~= nil
@@ -53,12 +59,32 @@ function hud.LoadReminderSettings()
     end
 end
 
+-- The bar's own settings, per character. A character that never changed one has the value every character shared before.
+local characterKeys = { isReminderShown = true, reminderWhere = true, isReminderInCombat = true, isReminderExpiringOn = true, reminderPosition = true }
+
+function hud.SetReminderSetting(key, value)
+    local guid = UnitGUID("player") or "player"
+    FikaHUDDB.reminderSettings[guid] = FikaHUDDB.reminderSettings[guid] or {}
+    FikaHUDDB.reminderSettings[guid][key] = value
+    hud.RequestReminderRefresh()
+end
+
+-- The settings as this character has them, to read only.
+function hud.ReminderSettings()
+    local own = FikaHUDDB.reminderSettings[UnitGUID("player") or "player"] or {}
+    return setmetatable({}, { __index = function(_, key)
+        if characterKeys[key] and own[key] ~= nil then return own[key] end
+        return FikaHUDDB[key]
+    end })
+end
+
 -- A slot chip on the settings page, per character: true or false once the player clicked it, else its default.
 function hud.IsReminderSlotChosen(settings, slot)
-    if not slot.group then return true end
     local choice = ((settings.reminderSlotChoices or {})[UnitGUID("player") or "player"] or {})[slot.key]
-    if choice == nil then return not slot.isOffByDefault end
-    return choice
+    if choice ~= nil then return choice end
+    local isOwnClassBuff = data.classBuffCasters[slot.key] == select(2, UnitClass("player"))
+    local kind = slot.key == "food" and "food" or isOwnClassBuff and "classBuff" or slot.itemKind == "selfBuff" and "classBuff" or slot.itemKind or "elixir"
+    return not slot.isOffByDefault and settings[kindSettings[kind]] ~= false
 end
 
 function hud.SetReminderSlotChosen(slot, isChosen)
@@ -68,7 +94,7 @@ function hud.SetReminderSlotChosen(slot, isChosen)
     hud.RequestReminderRefresh()
 end
 
-local poisonByEnchantID, imbueByEnchantID = {}, {}
+local poisonByEnchantID, imbueByEnchantID, isPetDead, hadPetAtPull = {}, {}, false, false
 for _, item in pairs(data.items) do
     if item.kind == "poison" then poisonByEnchantID[item.enchantID] = item end
 end
@@ -151,8 +177,32 @@ function hud.ReminderBagCounts()
     return bagCounts
 end
 
--- Call it out of combat only. nil when a value is secret. Weapon enchants are read per enchant id: an imbue or a
+-- The stones, oils, poisons and imbues on the weapons, by slot key; nil when a value is secret. Weapon enchants are read per enchant id: an imbue or a
 -- poison sits beside a stone on the same weapon, so only the enchant id tells them apart.
+function hud.ReadWeaponBuffs()
+    local weapons = { secondsLeft = {}, charges = {}, stonePlaceTaken = {} }
+    local function record(slotKey, enchant)
+        weapons.secondsLeft[slotKey] = math.max(weapons.secondsLeft[slotKey] or 0, enchant.timeLeft / 1000)
+    end
+    for hand, weaponSlot in pairs({ mainHand = Enum.WeaponSlot.MainHand, offHand = Enum.WeaponSlot.OffHand }) do
+        for _, enchant in ipairs(C_Item.GetWeaponEnchantInfo(weaponSlot) or {}) do
+            if Fika.IsSecret(enchant.hasEnchant) or Fika.IsSecret(enchant.enchantID) or Fika.IsSecret(enchant.timeLeft) or Fika.IsSecret(enchant.charges) then return nil end
+            local poison = enchant.hasEnchant and poisonByEnchantID[enchant.enchantID]
+            if enchant.hasEnchant and imbueByEnchantID[enchant.enchantID] then
+                record(hand .. "Imbue", enchant)
+            elseif enchant.hasEnchant and data.stoneEnchantIDs[enchant.enchantID] then
+                record(hand .. "Stone", enchant)
+            elseif poison then
+                record(hand .. "Poison", enchant)
+                if poison.charges > 0 then weapons.charges[hand .. "Poison"] = enchant.charges end
+                if poison.replacesStone then weapons.stonePlaceTaken[hand] = true end
+            end
+        end
+    end
+    return weapons
+end
+
+-- Call it out of combat only. nil when a value is secret.
 function hud.ReadReminderState(bagCounts)
     local now = GetTime()
     local state = { slotSecondsLeft = {}, slotCharges = {}, isEating = false, weaponSubclasses = {}, stonePlaceTaken = {},
@@ -272,7 +322,14 @@ function hud.ReadReminderState(bagCounts)
             -- warlock does not summon.
             state.hasPet = UnitExists("pet") and not UnitIsDead("pet")
             state.isMounted = IsMounted() or UnitOnTaxi("player")
-            state.soulShards = C_Item.GetItemCount(slot.shardItemID)
+            state.soulShards = slot.shardItemID and C_Item.GetItemCount(slot.shardItemID) or 0
+            -- A dead pet's body goes after a while, and it still needs a revive.
+            if state.hasPet then isPetDead = false elseif UnitExists("pet") or hadPetAtPull then isPetDead = true end
+            hadPetAtPull = false
+            state.isPetDead = isPetDead
+            for _, talentID in ipairs(slot.noPetTalentIDs or {}) do
+                if C_SpellBook.IsSpellKnown(talentID) or (IsPlayerSpell and IsPlayerSpell(talentID)) then state.isSacrificed = true end
+            end
             for _, spellID in ipairs(slot.castSpellIDs) do
                 if C_SpellBook.IsSpellKnown(spellID) or (IsPlayerSpell and IsPlayerSpell(spellID)) then
                     state.knownSummons[spellID] = true
@@ -331,21 +388,10 @@ function hud.ReadReminderState(bagCounts)
             end
         end
     end
-    for hand, weaponSlot in pairs({ mainHand = Enum.WeaponSlot.MainHand, offHand = Enum.WeaponSlot.OffHand }) do
-        for _, enchant in ipairs(C_Item.GetWeaponEnchantInfo(weaponSlot) or {}) do
-            if Fika.IsSecret(enchant.enchantID) or Fika.IsSecret(enchant.timeLeft) or Fika.IsSecret(enchant.charges) then return nil end
-            local poison = enchant.hasEnchant and poisonByEnchantID[enchant.enchantID]
-            if enchant.hasEnchant and imbueByEnchantID[enchant.enchantID] then
-                record(hand .. "Imbue", enchant.timeLeft / 1000)
-            elseif enchant.hasEnchant and data.stoneEnchantIDs[enchant.enchantID] then
-                record(hand .. "Stone", enchant.timeLeft / 1000)
-            elseif poison then
-                record(hand .. "Poison", enchant.timeLeft / 1000)
-                if poison.charges > 0 then state.slotCharges[hand .. "Poison"] = enchant.charges end
-                if poison.replacesStone then state.stonePlaceTaken[hand] = true end
-            end
-        end
-    end
+    local weapons = hud.ReadWeaponBuffs()
+    if not weapons then return nil end
+    for slotKey, secondsLeft in pairs(weapons.secondsLeft) do record(slotKey, secondsLeft) end
+    state.slotCharges, state.stonePlaceTaken = weapons.charges, weapons.stonePlaceTaken
     -- A shield or an off-hand item is no weapon: its subclass would read as a weapon subclass.
     for hand, inventorySlot in pairs({ mainHand = INVSLOT_MAINHAND, offHand = INVSLOT_OFFHAND }) do
         local itemID = GetInventoryItemID("player", inventorySlot)
@@ -356,6 +402,11 @@ function hud.ReadReminderState(bagCounts)
     end
     state.plannedItemIDs = hud.PlannedItemIDs()
     return state
+end
+
+-- At the start of a fight: a pet that is gone when it ends died in it.
+function hud.NotePetAtPull()
+    hadPetAtPull = UnitExists("pet") and not UnitIsDead("pet")
 end
 
 -- The items of Fika Planner's Consumables plan at this level, a set of item ids; empty when Fika Planner is off.
@@ -372,7 +423,7 @@ end
 
 -- A scroll does not show under a class buff of its stat or another buff that gives at least as much.
 -- A caster gets an oil before a stone (oilFirstClasses), the rest a stone first.
-local function bestItem(slot, state, bagCounts, settings, level)
+local function bestItem(slot, state, bagCounts, level)
     local recommendedFamily = slot.itemKind == "poison" and data.poisonPerHand[slot.hand].family
     local pick = (state.reminderPicks or {})[slot.key]
     local isOilFirst = data.oilFirstClasses[state.classFile] == true
@@ -384,7 +435,7 @@ local function bestItem(slot, state, bagCounts, settings, level)
         local isPreferredKind = item.kind == "stone" and (item.isOil == true) == isOilFirst
         local isPicked = pick ~= nil and (pick == itemID or item.family ~= nil and pick == item.family)
         return (isPicked and 100000 or 0) + (plannedItemIDs[itemID] and 10000 or 0) + (item.family ~= nil and item.family == recommendedFamily and 20000 or 0)
-            + (isPreferredKind and 1000 or 0) + item.value
+            + ((isPreferredKind or item.firstFor and item.firstFor[state.classFile]) and 1000 or 0) + item.value
     end
     local usableIDs, worths = {}, {}
     for itemID, item in pairs(data.items) do
@@ -393,7 +444,7 @@ local function bestItem(slot, state, bagCounts, settings, level)
         local isBlockedScroll = item.kind == "scroll" and (hasClassBuff
             or (state.otherBuffAmounts or {})[item.slot] ~= nil and state.otherBuffAmounts[item.slot] >= tonumber(item.effect:match("^%+(%d+)") or math.huge))
         local isBlockedElixir = item.kind == "elixir" and hasClassBuff and data.classBuffBlocksElixir[item.slot]
-        local isUsable = isInSlot and not isBlockedScroll and not isBlockedElixir and (bagCounts[itemID] or 0) > 0 and settings[kindSettings[item.kind]]
+        local isUsable = isInSlot and not isBlockedScroll and not isBlockedElixir and (bagCounts[itemID] or 0) > 0
             and (item.requiredLevel or 1) <= level
             and (not item.weaponMask or fitsWeapon(item.weaponMask, state.weaponSubclasses[slot.hand]))
         if isUsable then
@@ -432,8 +483,7 @@ function hud.BuildImbue(level)
     return buildImbue
 end
 
-local function bestImbue(slot, state, settings, level)
-    if not settings[kindSettings.imbue] then return nil end
+local function bestImbue(slot, state, level)
     local families = { hud.BuildImbue(level).family }
     for _, family in ipairs(data.imbueOrder) do families[#families + 1] = family end
     for _, family in ipairs(families) do
@@ -452,7 +502,6 @@ end
 
 -- A stat slot's class buff comes before a scroll or elixir of the stat.
 local function classBuffToCast(slot, state, settings)
-    if not settings[kindSettings.classBuff] then return nil end
     local spellID
     if slot.itemKind == "selfBuff" then
         if slot.notWhileMounted and state.isMounted then return nil end
@@ -475,9 +524,10 @@ local function classBuffToCast(slot, state, settings)
 end
 
 -- The demon out last, else the Imp. Without a Soul Shard the Imp, which needs none.
-local function summonToCast(slot, state, settings)
-    if not settings[kindSettings.pet] or state.hasPet or state.isMounted or state.isSacrificed then return nil end
+local function summonToCast(slot, state)
+    if state.hasPet or state.isMounted or state.isSacrificed then return nil end
     local known = state.knownSummons or {}
+    if state.isPetDead and slot.reviveSpellID and known[slot.reviveSpellID] then return slot.reviveSpellID end
     local last = (state.lastSelfBuffs or {})[slot.key]
     local wanted = last and known[last] and last or slot.freeSpellID
     if wanted ~= slot.freeSpellID and (state.soulShards or 0) == 0 then
@@ -487,9 +537,9 @@ local function summonToCast(slot, state, settings)
 end
 
 -- The highest rank known, when the bags hold none of it. Without a Soul Shard the icon still shows, greyed.
-local function healthstoneToMake(slot, state, settings)
+local function healthstoneToMake(slot, state)
     local knownRank = state.healthstoneKnownRank or 0
-    if not settings[kindSettings.healthstone] or state.isMounted or knownRank == 0
+    if state.isMounted or knownRank == 0
         or (state.healthstoneBagRank or 0) >= knownRank then
         return nil
     end
@@ -500,9 +550,9 @@ local function healthstoneToMake(slot, state, settings)
 end
 
 -- The highest rank known that the bags miss. Each click conjures one; the next one shows after the bag update.
-local function manaGemToMake(slot, state, settings)
+local function manaGemToMake(slot, state)
     local missingRanks = state.missingManaGemRanks or {}
-    if not settings[kindSettings.manaGem] or state.isMounted or #missingRanks == 0 then return nil end
+    if state.isMounted or #missingRanks == 0 then return nil end
     local missingNames = {}
     for _, rank in ipairs(missingRanks) do missingNames[#missingNames + 1] = slot.ranks[rank].name end
     return { slot = slot, spellID = slot.ranks[missingRanks[1]].spellID, isManaGem = true, missingNames = missingNames }
@@ -510,9 +560,9 @@ end
 
 -- The Firestone on the main hand, beside any oil. With the highest rank known in the bags: use it on the weapon.
 -- Without it: create it first, greyed without a Soul Shard.
-local function firestoneToUse(slot, state, settings, secondsLeft, isRunningOut)
+local function firestoneToUse(slot, state, secondsLeft, isRunningOut)
     local knownRank = state.firestoneKnownRank or 0
-    if not settings[kindSettings.firestone] or state.isMounted or knownRank == 0 or not state.weaponSubclasses.mainHand
+    if state.isMounted or knownRank == 0 or not state.weaponSubclasses.mainHand
         or (secondsLeft ~= nil and not isRunningOut) then
         return nil
     end
@@ -528,9 +578,9 @@ local function firestoneToUse(slot, state, settings, secondsLeft, isRunningOut)
 end
 
 -- Ammo under lowCount anywhere; in a city also while the ammo bags have room. Without an ammo bag only the count counts.
-local function ammoToBuy(slot, state, settings)
+local function ammoToBuy(slot, state)
     local ammo = state.ammo
-    if not settings[kindSettings.ammo] or not ammo then return nil end
+    if not ammo then return nil end
     local isLow = ammo.count < slot.lowCount
     if not isLow and not (state.isResting and ammo.capacity > 0 and ammo.room > 0) then return nil end
     return { slot = slot, itemID = ammo.itemID, isAmmo = true, isLow = isLow, count = ammo.count, capacity = ammo.capacity,
@@ -561,20 +611,20 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
             or slot.itemKind == "manaGem" or slot.itemKind == "ammo"
         local classBuffSpellID = not isSnoozed and isForClass and not isOwnKind and classBuffToCast(slot, state, settings)
         if slot.itemKind == "firestone" then
-            local icon = not isSnoozed and isForClass and firestoneToUse(slot, state, settings, secondsLeft, isRunningOut and isLowOnTime)
+            local icon = not isSnoozed and isForClass and firestoneToUse(slot, state, secondsLeft, isRunningOut and isLowOnTime)
             if icon then icons[#icons + 1] = icon end
         elseif slot.itemKind == "healthstone" then
-            local icon = not isSnoozed and isForClass and healthstoneToMake(slot, state, settings)
+            local icon = not isSnoozed and isForClass and healthstoneToMake(slot, state)
             if icon then icons[#icons + 1] = icon end
         elseif slot.itemKind == "manaGem" then
-            local icon = not isSnoozed and isForClass and manaGemToMake(slot, state, settings)
+            local icon = not isSnoozed and isForClass and manaGemToMake(slot, state)
             if icon then icons[#icons + 1] = icon end
         elseif slot.itemKind == "ammo" then
-            local icon = not isSnoozed and isForClass and ammoToBuy(slot, state, settings)
+            local icon = not isSnoozed and isForClass and ammoToBuy(slot, state)
             if icon then icons[#icons + 1] = icon end
         elseif slot.itemKind == "pet" then
             local summonID, noShardFor
-            if not isSnoozed and isForClass then summonID, noShardFor = summonToCast(slot, state, settings) end
+            if not isSnoozed and isForClass then summonID, noShardFor = summonToCast(slot, state) end
             if summonID then
                 icons[#icons + 1] = { slot = slot, spellID = summonID, isPet = true, noShardFor = noShardFor,
                     soulShards = state.soulShards or 0 }
@@ -586,8 +636,8 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
         elseif (secondsLeft == nil or isRunningOut) and not isSnoozed and not (slot.key == "food" and state.isEating)
             and isForClass and isStonePlaceFree then
             local itemID, alternativeIDs, isPicked
-            if slot.itemKind ~= "imbue" then itemID, alternativeIDs, isPicked = bestItem(slot, state, bagCounts, settings, level) end
-            local spellID = slot.itemKind == "imbue" and bestImbue(slot, state, settings, level)
+            if slot.itemKind ~= "imbue" then itemID, alternativeIDs, isPicked = bestItem(slot, state, bagCounts, level) end
+            local spellID = slot.itemKind == "imbue" and bestImbue(slot, state, level)
             if spellID then
                 local imbue = data.imbues[spellID]
                 icons[#icons + 1] = { slot = slot, spellID = spellID, imbue = imbue,
@@ -607,6 +657,105 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
     return icons
 end
 
+-- What a click can renew in a fight: your own buffs and what sits on a weapon. Not food, a pet, stones and gems to make
+-- or ammo.
+local fightKinds = { poison = true, stone = true, imbue = true, selfBuff = true }
+function hud.IsFightSlot(slot)
+    return slot.key ~= "food" and (slot.itemKind == nil or fightKinds[slot.itemKind] == true)
+end
+
+-- A stat slot can hold two at once: the class buff and an elixir that stacks with it.
+function hud.FightKey(icon)
+    return icon.slot.key .. (icon.isClassBuff and ":spell" or "")
+end
+
+-- Every spell id that fills the icon's slot, sorted; nil for a weapon slot, which has no aura. An item whose spell the game
+-- has not loaded yet gives an empty list.
+local function fightSpellIDs(icon)
+    local slot = icon.slot
+    if slot.hand then return nil end
+    local isFilling = {}
+    local function addRanks(spellIDs)
+        for _, spellID in ipairs(spellIDs or {}) do
+            for _, rankID in ipairs(data.buffRankSpellIDs[spellID] or { spellID }) do isFilling[rankID] = true end
+        end
+    end
+    if icon.isClassBuff then
+        addRanks(slot.castSpellIDs)
+        addRanks(slot.alsoCountSpellIDs)
+        addRanks(data.classBuffSpellIDs[slot.key])
+    else
+        if icon.item.kind == "scroll" or data.classBuffBlocksElixir[slot.key] then addRanks(data.classBuffSpellIDs[slot.key]) end
+        if slot.buffSpellID then
+            isFilling[slot.buffSpellID] = true
+        elseif not itemSpellID(icon.itemID) then
+            return {}
+        end
+        for itemID, item in pairs(data.items) do
+            local spellID = item.slot == slot.key and itemSpellID(itemID)
+            if spellID then isFilling[spellID] = true end
+        end
+    end
+    local spellIDs = {}
+    for spellID in pairs(isFilling) do spellIDs[#spellIDs + 1] = spellID end
+    table.sort(spellIDs)
+    return spellIDs
+end
+
+-- The icons of a fight that would start now. First the ones the bar shows (shownIcons), each in its own place; then the
+-- buffs that are up, so one that runs out, is dispelled or is lost to a death comes back; the next one to end first.
+function hud.FightIcons(state, bagCounts, settings, clockTime, level, shownIcons)
+    local fightIcons, isPlaced = {}, {}
+    local function add(icon, place)
+        icon.spellIDs = fightSpellIDs(icon)
+        if icon.spellIDs and #icon.spellIDs == 0 then return false end
+        icon.place = place
+        fightIcons[#fightIcons + 1] = icon
+        return true
+    end
+    local nextPlace = 1
+    for place, icon in ipairs(shownIcons) do
+        isPlaced[hud.FightKey(icon)] = true
+        -- Shown because it runs low, so it is still up.
+        icon.isUp = icon.secondsLeft ~= nil or icon.chargesLeft ~= nil
+        if hud.IsFightSlot(icon.slot) and add(icon, place) then nextPlace = place + 1 end
+    end
+    local upIcons = {}
+    -- The same rules in a world where nothing of yours is up give the icon of each slot that is.
+    -- isOnlyItems: a scroll or elixir beside the class buff of its stat, whatever that one does.
+    local function addUpIcons(changes, isOnlyItems)
+        for _, icon in ipairs(hud.ReminderIcons(setmetatable(changes, { __index = state }), bagCounts, settings, clockTime, level)) do
+            local key = icon.slot.key
+            local classBuffLeft = (state.classBuffSecondsLeft or {})[key]
+            local endsIn = icon.isClassBuff and classBuffLeft or not icon.isClassBuff and (state.slotSecondsLeft[key] or not isOnlyItems and classBuffLeft)
+            local isEnding = not icon.slot.hand or endsIn and endsIn <= hud.reminderFightSeconds
+                or ((state.slotCharges or {})[key] or math.huge) <= hud.reminderFightCharges
+            if endsIn and isEnding and hud.IsFightSlot(icon.slot) and not isPlaced[hud.FightKey(icon)] then
+                isPlaced[hud.FightKey(icon)] = true
+                icon.endsIn, icon.isUp = endsIn, true
+                upIcons[#upIcons + 1] = icon
+            end
+        end
+    end
+    addUpIcons({ slotSecondsLeft = {}, slotCharges = {} })
+    -- Then without the class buffs too, yours or another player's: the spell, or the scroll it blocks.
+    local otherBuffAmounts = {}
+    for slotKey, amount in pairs(state.otherBuffAmounts or {}) do
+        if not (state.classBuffSlots or {})[slotKey] then otherBuffAmounts[slotKey] = amount end
+    end
+    addUpIcons({ slotSecondsLeft = {}, slotCharges = {}, classBuffSlots = {}, classBuffSecondsLeft = {}, otherBuffAmounts = otherBuffAmounts })
+    addUpIcons({ slotSecondsLeft = {}, slotCharges = {}, classBuffSlots = {}, knownClassBuffSlots = {} }, true)
+    table.sort(upIcons, function(a, b)
+        if a.endsIn ~= b.endsIn then return a.endsIn < b.endsIn end
+        return hud.FightKey(a) < hud.FightKey(b)
+    end)
+    for _, icon in ipairs(upIcons) do
+        icon.isBesideBar = true
+        if add(icon, nextPlace) then nextPlace = nextPlace + 1 end
+    end
+    return fightIcons
+end
+
 function hud.ReminderNextCheck(state, settings, clockTime)
     local nextCheck
     local warningSeconds = hud.ReminderWarningSecondsFor(state)
@@ -621,6 +770,11 @@ function hud.ReminderNextCheck(state, settings, clockTime)
             local isBeforeWarning = settings.isReminderExpiringOn and secondsLeft > warningSeconds
             consider(isBeforeWarning and secondsLeft - warningSeconds or secondsLeft)
         end
+    end
+    -- From here on what sits on a weapon gets a place in a fight.
+    for _, slot in ipairs(settings.isReminderInCombat and data.slots or {}) do
+        local secondsLeft = slot.hand and state.slotSecondsLeft[slot.key]
+        if secondsLeft and secondsLeft ~= math.huge then consider(secondsLeft - hud.reminderFightSeconds) end
     end
     for _, snoozedUntil in pairs(settings.reminderSnoozes) do consider(snoozedUntil - clockTime) end
     return nextCheck
@@ -638,6 +792,7 @@ end
 function hud.ReminderRuleText(slotKey, level, isClassBuff)
     if slotKey == "food" then return "Well Fed" end
     if slotKey == "warlockPet" then return "your demon is not out" end
+    if slotKey == "hunterPet" then return "your pet is not out" end
     if slotKey == "healthstone" then return "your highest rank" end
     if slotKey == "firestone" then return "main hand, stacks with an oil" end
     if slotKey == "manaGems" then return "one of each rank" end
