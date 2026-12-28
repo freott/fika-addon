@@ -822,6 +822,11 @@ function Style.ScrollArea(parent, trackTopInset)
 	function area:SetContentHeight(height)
 		contentHeight = height
 		content:SetHeight(math.max(1, height))
+		-- The offset of an earlier session, once: before the first height there is nothing to scroll.
+		if self.savedScroll and height > 0 then
+			self:SetVerticalScroll(self.savedScroll)
+			self.savedScroll = nil
+		end
 		layout()
 	end
 	function area:ScrollToTop()
@@ -1108,6 +1113,7 @@ function Style.SettingsPage(titleText, build)
 			self.area:SetPoint("TOPLEFT", 24, -84)
 			self.area:SetPoint("BOTTOMRIGHT", -36, 16)
 			self.content = self.area.content
+			self.area.savedScroll = self.savedScroll
 			build(self)
 		end
 		if self.Render then self:Render() end

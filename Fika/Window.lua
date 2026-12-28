@@ -224,7 +224,7 @@ end
 
 -- What's new as a page: the "Show what's new after an update" check box, then a card per release.
 local whatsNewPools = {}
-whatsNewPage = { name = "What's new", frame = Style.SettingsPage("What's new", function(page)
+whatsNewPage = { folder = "Fika", name = "What's new", frame = Style.SettingsPage("What's new", function(page)
     showAtLogin = Style.CheckRow(page.content, "Show what's new after an update", function(isChecked) fika.SetShowWhatsNewOnUpdate(isChecked) end)
     showAtLogin:SetPoint("TOPLEFT")
     page.cards = CreateFrame("Frame", nil, page.content)
@@ -246,48 +246,55 @@ whatsNewPage = { name = "What's new", frame = Style.SettingsPage("What's new", f
 end) }
 pagesByFolder.Fika = { whatsNewPage }
 
--- /fika and the Open Fika button. folder and pageName open that page; without them What's new while it has
--- unread notes, else the page shown last, else the first page of the first addon.
+local function findPage(folder, pageName)
+    local found
+    for _, page in ipairs(pagesByFolder[folder] or {}) do
+        if page.name == pageName then found = page end
+    end
+    return found
+end
+
+local function newestVersion() return fika.patchNotes and fika.patchNotes[1] and fika.patchNotes[1].version end
+
+-- At logout and reload: the page shown last and how far it was scrolled. Within a session the frames keep both.
+function fika.SaveWindowPlace()
+    if not shownPage then return end
+    local area = shownPage.frame.area
+    FikaDB.windowPlace = { folder = shownPage.folder, page = shownPage.name, scroll = area and area:GetVerticalScroll() or 0,
+        newestVersion = newestVersion() }
+end
+
+-- The page of the session before, its scroll place set for its first draw. New release notes start at the top.
+local function pageOfLastSession()
+    local place = FikaDB.windowPlace
+    local page = place and findPage(place.folder, place.page)
+    if page and not (page == whatsNewPage and place.newestVersion ~= newestVersion()) then
+        page.frame.savedScroll = place.scroll
+    end
+    return page
+end
+
+-- /fika, the mug in Fika Planner's title bar and the Open Fika button. folder and pageName open that page; without
+-- them the page shown last, as it was left, else What's new.
 function fika.OpenWindow(folder, pageName)
     if not window then createWindow() end
-    local page = shownPage
-    if folder then
-        for _, candidate in ipairs(pagesByFolder[folder] or {}) do
-            if candidate.name == pageName then page = candidate end
-        end
-    elseif fika.HasUnreadPatchNotes() then
-        page = whatsNewPage
-    end
-    if not page then
-        for _, addon in ipairs(fika.addons) do
-            local isOn, isLoaded = stateOf(addon.folder)
-            local pages = pagesByFolder[addon.folder]
-            if not page and isOn and isLoaded and pages and pages[1] then page = pages[1] end
-        end
-    end
+    local page = folder and findPage(folder, pageName) or shownPage or pageOfLastSession() or whatsNewPage
     window:SetScale(Style.PixelScale() * Style.WindowScale())
     if not window:IsShown() then
         -- The page shown last draws once, in showPage, not also when the window shows.
         if shownPage then shownPage.frame:Hide() end
-        -- The newest changes first, also when it was closed scrolled down.
-        if whatsNewPage.frame.area then whatsNewPage.frame.area:ScrollToTop() end
         window:ClearAllPoints()
         window:SetPoint("CENTER")
     end
-    -- The login popup stands on top of the window and shows the same notes.
+    -- The login popup would stand on top of the window; its notes are on What's new.
     if FikaWhatsNew then FikaWhatsNew:Hide() end
     window:Show()
     Style.SnapWindow(window, true)
-    showPage(page or whatsNewPage)
+    showPage(page)
 end
 
 function fika.ToggleWindow()
     if window and window:IsShown() then window:Hide() else fika.OpenWindow() end
-end
-
--- The mug in Fika Planner's title bar: closes the window only when What's new shows, else goes there.
-function fika.ToggleWhatsNew()
-    if window and window:IsShown() and shownPage == whatsNewPage then window:Hide() else fika.OpenWindow("Fika", whatsNewPage.name) end
 end
 
 function fika.CloseWindow()

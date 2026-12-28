@@ -715,8 +715,8 @@ local function createMainFrame()
 	end)
 	toolsButton:SetPoint("RIGHT", settingsButton, "LEFT", -4, 0)
 	Style.SetTooltip(toolsButton, function() return "Tools" end)
-	-- The Fika window on What's new.
-	local fikaButton = Style.GlyphButton(mainFrame, "mug", Fika.ToggleWhatsNew)
+	-- The Fika window, where it was left.
+	local fikaButton = Style.GlyphButton(mainFrame, "mug", Fika.ToggleWindow)
 	fikaButton:SetPoint("RIGHT", toolsButton, "LEFT", -4, 0)
 	Style.SetTooltip(fikaButton, function() return "Fika", "What's new, addons and settings" end)
 	mainFrame.fikaButton = fikaButton

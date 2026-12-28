@@ -2,8 +2,11 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.306.1", entries = {
+		{ title = "Fika window remembers place", author = "Fredrik", text = "The Fika window opens on the page and scroll place where you closed it, and What's new tags only the addon a change is about.", time = 1798456989, addons = { "Fika" } },
+	} },
 	{ version = "3.306.0", entries = {
-		{ title = "Right-click hide time", author = "Fredrik", text = "Fika HUD: a right click hides a buff reminder in fights too, and you choose for how long.", time = 1798456220, addons = { "Planner", "HUD" } },
+		{ title = "Right-click hide time", author = "Fredrik", text = "Fika HUD: a right click hides a buff reminder in fights too, and you choose for how long.", time = 1798456220, addons = { "HUD" } },
 	} },
 	{ version = "3.305.2", entries = {
 		{ title = "Updater log keeps errors", author = "Fredrik", text = "The update watcher keeps a log with times, so we can see why it stopped.", time = 1798454701, addons = { "Planner" } },
@@ -12,7 +15,7 @@ fika.patchNotes = {
 		{ title = "Consumables right-click search", author = "Fredrik", text = "Right-click an item in the Consumables tab to search it at AH, and click a count to mark the whole number.", time = 1798454470, addons = { "Planner" } },
 	} },
 	{ version = "3.305.0", entries = {
-		{ title = "Buff reminder in fights", author = "Fredrik", text = "Fika HUD: buff reminders stay clickable in fights, their settings are per character on a new page, and hunters get a pet reminder.", time = 1798453401, addons = { "Planner", "HUD" } },
+		{ title = "Buff reminder in fights", author = "Fredrik", text = "Fika HUD: buff reminders stay clickable in fights, their settings are per character on a new page, and hunters get a pet reminder.", time = 1798453401, addons = { "HUD" } },
 	} },
 	{ version = "3.304.4", entries = {
 		{ title = "Drop chance column", author = "Fredrik", text = "In BiS and Upgrades the last column now says Drop chance, and every BiS list is simmed again.", time = 1798451916, addons = { "Planner" } },
@@ -27,10 +30,10 @@ fika.patchNotes = {
 		{ title = "Enhancement BiS list", author = "Fredrik", text = "The Enhancement BiS list no longer names a cloak and belt that lose DPS.", time = 1798414259, addons = { "Planner" } },
 	} },
 	{ version = "3.304.0", entries = {
-		{ title = "Combat reminders page", author = "Fredrik", text = "Fika HUD: combat reminders get their own page with a delay, where they show, more class buffs and debuffs, and your own totems.", time = 1798413753, addons = { "Planner", "HUD", "Fika" } },
+		{ title = "Combat reminders page", author = "Fredrik", text = "Fika HUD: combat reminders get their own page with a delay, where they show, more class buffs and debuffs, and your own totems.", time = 1798413753, addons = { "HUD" } },
 	} },
 	{ version = "3.303.1", entries = {
-		{ title = "One totem row", author = "Fredrik", text = "Fika HUD: the combat reminder totems sit in one row, Totems; each tooltip says when it counts.", time = 1798410719, addons = { "Planner", "HUD" } },
+		{ title = "One totem row", author = "Fredrik", text = "Fika HUD: the combat reminder totems sit in one row, Totems; each tooltip says when it counts.", time = 1798410719, addons = { "HUD" } },
 	} },
 	{ version = "3.303.0", entries = {
 		{ title = "BiS lists", author = "Fredrik", text = "The Gear tab has a BiS list for every DPS build, and Upgrades shows which set pieces are worth wearing together.", time = 1798408295, addons = { "Planner" } },
@@ -39,34 +42,34 @@ fika.patchNotes = {
 		{ title = "Enchant shop prices", author = "Fredrik", text = "Enchants with a bind on pickup reagent, like Spellblasting, now show the price of the other materials with a warning sign.", time = 1798400090, addons = { "Planner" } },
 	} },
 	{ version = "3.302.0", entries = {
-		{ title = "Combat reminders", author = "Fredrik", text = "Fika HUD: new Combat reminders card on the Buff reminder page shows missing totems and Sunder Armor in raid fights.", time = 1798398084, addons = { "Planner", "HUD" } },
+		{ title = "Combat reminders", author = "Fredrik", text = "Fika HUD: new Combat reminders card on the Buff reminder page shows missing totems and Sunder Armor in raid fights.", time = 1798398084, addons = { "HUD" } },
 	} },
 	{ version = "3.301.0", entries = {
-		{ title = "New addon: Fika Media", author = "Fredrik", text = "Restart the game after this update. Fika Media adds the Jedi sound, spoken callouts and other short sounds to the sound menus of addons like EllesmereUI, and you can turn it off in the Fika window.", time = 1798397286, addons = { "Planner", "Media", "Fika" } },
+		{ title = "New addon: Fika Media", author = "Fredrik", text = "Restart the game after this update. Fika Media adds the Jedi sound, spoken callouts and other short sounds to the sound menus of addons like EllesmereUI, and you can turn it off in the Fika window.", time = 1798397286, addons = { "Media", "Fika" } },
 	} },
 	{ version = "3.300.0", entries = {
 		{ title = "Clickable semla in popups", author = "Fredrik", text = "Click the semla at the top left of What's new, the craft notice or the cooldown notice to open Fika Planner.", time = 1798396812, addons = { "Planner", "Fika" } },
 	} },
 	{ version = "3.299.0", entries = {
-		{ title = "Times in What's new", author = "Fredrik", text = "Every change in What's new says how long ago it came, like 12 min ago. The gold dots and frames for unread versions are gone.", time = 1798395342, addons = { "Planner", "Fika" } },
+		{ title = "Times in What's new", author = "Fredrik", text = "Every change in What's new says how long ago it came, like 12 min ago. The gold dots and frames for unread versions are gone.", time = 1798395342, addons = { "Fika" } },
 	} },
 	{ version = "3.298.0", entries = {
-		{ title = "Fika mug button", author = "Fredrik", text = "Restart the game after this update. The mug in the title bar opens the Fika window on What's new, where the versions you have not read have a gold frame.", time = 1798394116, addons = { "Planner", "Fika" } },
+		{ title = "Fika mug button", author = "Fredrik", text = "Restart the game after this update. The mug in the title bar opens the Fika window on What's new, where the versions you have not read have a gold frame.", time = 1798394116, addons = { "Fika" } },
 	} },
 	{ version = "3.297.0", entries = {
 		{ title = "Override keeps posting", author = "Fredrik", text = "Override post count posts its full count on every click, items with enough at AH move to ON AH, and Bags and On AH have their own columns.", time = 1798393817, addons = { "Planner" } },
 	} },
 	{ version = "3.296.0", entries = {
-		{ title = "Profession hammer tag", author = "Fredrik", text = "What a profession needs has a yellow hammer in your bags, also on stacks with a few to spare.", time = 1798393515, addons = { "Planner", "Fika" } },
+		{ title = "Profession hammer tag", author = "Fredrik", text = "What a profession needs has a yellow hammer in your bags, also on stacks with a few to spare.", time = 1798393515, addons = { "Planner" } },
 	} },
 	{ version = "3.295.0", entries = {
-		{ title = "New addon folder names", author = "Fredrik", text = "The addon folders now start with Fika and your settings come along. Restart the game after this update. An addon you had switched off is on again: switch it off once more in the Fika window.", time = 1798392661, addons = { "Planner", "HUD", "Addon Tweaks", "Fika" } },
+		{ title = "New addon folder names", author = "Fredrik", text = "The addon folders now start with Fika and your settings come along. Restart the game after this update. An addon you had switched off is on again: switch it off once more in the Fika window.", time = 1798392661, addons = { "Fika" } },
 	} },
 	{ version = "3.294.5", entries = {
-		{ title = "Shorter names in Fika", author = "Fredrik", text = "Restart the game after this update. The Fika window says Planner, HUD, QoL and Addon Tweaks, and the semla is now the icon of every Fika addon.", time = 1798392281, addons = { "Planner", "HUD", "QoL", "Addon Tweaks", "Fika" } },
+		{ title = "Shorter names in Fika", author = "Fredrik", text = "Restart the game after this update. The Fika window says Planner, HUD, QoL and Addon Tweaks, and the semla is now the icon of every Fika addon.", time = 1798392281, addons = { "Fika" } },
 	} },
 	{ version = "3.294.4", entries = {
-		{ title = "Whole button labels", author = "Fredrik", text = "Button, chip and tab labels in Fika are no longer cut with \"...\" when there is room, like Open Fika Planner in the crafting notice.", time = 1798392032, addons = { "Planner", "Fika" } },
+		{ title = "Whole button labels", author = "Fredrik", text = "Button, chip and tab labels in Fika are no longer cut with \"...\" when there is room, like Open Fika Planner in the crafting notice.", time = 1798392032, addons = { "Planner" } },
 	} },
 	{ version = "3.294.3", entries = {
 		{ title = "Spare gear unlocked", author = "Fredrik", text = "Your bags lock only the one copy your gear plan needs, so spare crafts are for sale.", time = 1798390909, addons = { "Planner" } },
@@ -75,21 +78,18 @@ fika.patchNotes = {
 		{ title = "Daily settings backup", author = "Fredrik", text = "The update script now keeps a copy of your Fika settings for 14 days, in the FikaBackups folder.", time = 1798390480, addons = { "Planner" } },
 	} },
 	{ version = "3.294.1", entries = {
-		{ title = "Addon switches work", author = "Fredrik", text = "The switches in the Fika window stay where you put them and show a Reload button. An addon you clicked before this update may be off now: switch it back on there.", time = 1798390030, addons = { "Planner", "Fika" } },
+		{ title = "Addon switches work", author = "Fredrik", text = "The switches in the Fika window stay where you put them and show a Reload button. An addon you clicked before this update may be off now: switch it back on there.", time = 1798390030, addons = { "Fika" } },
 	} },
 	{ version = "3.294.0", entries = {
-		{ title = "New addon: Fika QoL", author = "Fredrik", text = "Restart the game after this update. Fika QoL hides the Raid Manager and the unspent talent points bubble, each with its own check box in the Fika window.", time = 1798388744, addons = { "Planner", "QoL", "Addon Tweaks", "Fika" } },
+		{ title = "New addon: Fika QoL", author = "Fredrik", text = "Restart the game after this update. Fika QoL hides the Raid Manager and the unspent talent points bubble, each with its own check box in the Fika window.", time = 1798388744, addons = { "QoL", "Fika" } },
 	} },
 	{ version = "3.293.1", entries = {
 		{ title = "Craft from druid forms", author = "Fredrik", text = "Druids: one click on Craft leaves your form and starts crafting.", time = 1798385432, addons = { "Planner" } },
 	} },
 	{ version = "3.293.0", entries = {
-		{ title = "Fika is required", author = "Fredrik", text = "Restart the game after this update. Fika Planner, Fika HUD and Fika Addon Tweaks now need the Fika addon: keep it on in the AddOns list.", time = 1798385019, addons = { "Planner", "HUD", "Addon Tweaks", "Fika" } },
+		{ title = "Fika is required", author = "Fredrik", text = "Restart the game after this update. Fika Planner, Fika HUD and Fika Addon Tweaks now need the Fika addon: keep it on in the AddOns list.", time = 1798385019, addons = { "Planner", "HUD", "Addon Tweaks" } },
 	} },
 	{ version = "3.292.1", entries = {
-		{ title = "Combat buff test", author = "Fredrik", text = "Fika HUD: type /fhud test to show a test row for Windfury, Grace of Air, Strength of Earth and Sunder Armor.", time = 1798384441, addons = { "Planner", "HUD" } },
-	} },
-	{ version = "3.292.0", entries = {
-		{ title = "Scan cooldowns in Trends", author = "Fredrik", text = "Profit per day in Trends has its own Scan cooldowns button, and the group titles in the left list light up under the mouse.", time = 1798383542, addons = { "Planner" } },
+		{ title = "Combat buff test", author = "Fredrik", text = "Fika HUD: type /fhud test to show a test row for Windfury, Grace of Air, Strength of Earth and Sunder Armor.", time = 1798384441, addons = { "HUD" } },
 	} },
 }

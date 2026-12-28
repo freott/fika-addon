@@ -106,7 +106,8 @@ local reminderPage = Style.SettingsPage("Buff reminder", function(page)
     main.page = page
     -- The whole page is per character, so it stands once, beside the title.
     local perCharacter = Style.Text(page, Style.size.caption, "faint")
-    perCharacter:SetPoint("TOPRIGHT", -36, -28)
+    -- Clear of the Fika window's close button, which covers the last 46.
+    perCharacter:SetPoint("TOPRIGHT", -58, -28)
     perCharacter:SetText("This character only")
     local function checkRow(key, label, tooltip, isChild)
         checkRows[key] = main:Add(Style.CheckRow(content, label, function(isChecked) save(key, isChecked) end, tooltip), isChild)

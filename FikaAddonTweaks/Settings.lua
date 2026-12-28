@@ -228,6 +228,8 @@ local function BuildQuickdrawPage(page)
     page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
     function page:Render()
         for index = #sections, 1, -1 do sections[index] = nil end
+        -- The items view stays over a close; its menu can be deleted meanwhile.
+        if viewingPaletteIndex and viewingPaletteIndex > quickdraw.PaletteCount() then viewingPaletteIndex = nil end
         local isItems = viewingPaletteIndex ~= nil
         self.title:SetShown(not isItems)
         self.crumb:SetShown(isItems)
@@ -250,7 +252,6 @@ if hasBagMenus then
     panel:SetScript("OnHide", function(self)
         self:UnregisterEvent("BAG_UPDATE_DELAYED")
         self:UnregisterEvent("PLAYER_REGEN_ENABLED")
-        viewingPaletteIndex = nil
     end)
     panel:SetScript("OnEvent", function(self, event)
         if InCombatLockdown() then

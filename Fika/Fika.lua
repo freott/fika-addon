@@ -120,12 +120,15 @@ local isWhatsNewChecked = false
 local events = CreateFrame("Frame")
 fika.events = events
 events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_LOGOUT")
 -- A popup made while the loading screen is up does not show. Without the event, the check runs 5 s after login.
 local hasLoadingScreenEvent = pcall(events.RegisterEvent, events, "LOADING_SCREEN_DISABLED")
 events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         fika.LoadSettings()
         if not hasLoadingScreenEvent then C_Timer.After(5, fika.CheckWhatsNew) end
+    elseif event == "PLAYER_LOGOUT" then
+        fika.SaveWindowPlace()
     elseif event == "LOADING_SCREEN_DISABLED" then
         -- The first loading screen only.
         events:UnregisterEvent("LOADING_SCREEN_DISABLED")
