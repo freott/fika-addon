@@ -1,4 +1,4 @@
--- A row the player can place and size (FikaHUDDB[positionKey], FikaHUDDB[sizeKey]), the same for every character. No secure
+-- A row the player can place and size (the settings positionKey and sizeKey). No secure
 -- frame of its own, so it can show and hide in a fight, and clicks go through it. Its place is set in Fika's edit mode.
 
 local _, hud = ...
@@ -11,9 +11,9 @@ end
 
 -- options: frameName, pageName (its page in the Fika window, also its name in edit mode), positionKey, sizeKey, minSize,
 -- maxSize, defaultSize, layoutContent(size) lays the row out and returns its width and height, anchor(frame) gives the
--- place it has without a saved one, isOn(), isFighting(): the row may hang on the game's aura frames, which may refuse a
--- move in a fight, so a new place or size is then only saved and onFightChange() runs. previewIcons(size): see
--- Fika.RegisterMovable. Returns the frame with ApplyLook, StopEditing, SetRowSize and isEditing.
+-- place it has without a saved one, isOn(), readSettings() gives the saved values, saveSetting(key, value) saves one and
+-- applies it (ApplyLook, now or after a fight). previewIcons(size): see Fika.RegisterMovable. Returns the frame with
+-- ApplyLook, StopEditing, SetRowSize and isEditing.
 function hud.CreateMovableRow(options)
     local frame = CreateFrame("Frame", options.frameName, UIParent)
     frame:SetSize(1, 1)
@@ -23,12 +23,12 @@ function hud.CreateMovableRow(options)
     frame:Hide()
     frame.isEditing = false
 
-    local function rowSize() return FikaHUDDB and FikaHUDDB[options.sizeKey] or options.defaultSize end
+    local function rowSize() return options.readSettings()[options.sizeKey] or options.defaultSize end
 
     -- Size and place, from the saved settings: centered where the player put it, else the default anchor.
     function frame.ApplyLook()
         frame:SetSize(options.layoutContent(rowSize()))
-        local position = FikaHUDDB and FikaHUDDB[options.positionKey]
+        local position = options.readSettings()[options.positionKey]
         frame:ClearAllPoints()
         if position then
             frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", position.x, position.y)
@@ -36,10 +36,6 @@ function hud.CreateMovableRow(options)
             options.anchor(frame)
         end
         Fika.RefreshEditMode()
-    end
-
-    local function applyChange()
-        if options.isFighting() then options.onFightChange() else frame.ApplyLook() end
     end
 
     function frame.StopEditing()
@@ -50,17 +46,14 @@ function hud.CreateMovableRow(options)
     end
 
     function frame.SetRowSize(size)
-        FikaHUDDB[options.sizeKey] = math.max(options.minSize, math.min(options.maxSize, math.floor(size + 0.5)))
-        applyChange()
+        options.saveSetting(options.sizeKey, math.max(options.minSize, math.min(options.maxSize, math.floor(size + 0.5))))
     end
 
     Fika.RegisterMovable({
         name = options.pageName, folder = "FikaHUD", pageName = options.pageName, isOn = options.isOn,
-        readPlace = function() return FikaHUDDB[options.positionKey] end,
-        writePlace = function(place)
-            FikaHUDDB[options.positionKey] = place
-            applyChange()
-        end,
+        readPlace = function() return options.readSettings()[options.positionKey] or nil end,
+        -- false, not nil: nil is the place every character shared before.
+        writePlace = function(place) options.saveSetting(options.positionKey, place or false) end,
         placeOf = hud.CenterOf,
         startEditing = function()
             frame.isEditing = true

@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.310.0", entries = {
+		{ title = "Tomorrow on timeline", author = "Fredrik", text = "Fika Planner: the Cooldowns timeline says Tomorrow instead of the day name.", time = 1798462014, addons = { "Planner" } },
+		{ title = "Fika HUD group buffs", author = "Fredrik", text = "Fika HUD: Group buffs also reminds you of Fortitude, Blessings and other long buffs out of combat, and both buff pages have a time slider for solo, party, raid and battlegrounds.", time = 1798462172, addons = { "HUD" } },
+	} },
 	{ version = "3.309.0", entries = {
 		{ title = "Wowhead BiS lists", author = "Fredrik", text = "The BiS page can switch between wowsims' and Wowhead's list, and says how old each one is.", time = 1798461581, addons = { "Planner" } },
 		{ title = "Edit mode for the HUD", author = "Fredrik", text = "Fika and Fika HUD: the new Edit mode button in the Fika window shows Your buffs, Group buffs, the Consumable bar and Notices in boxes you drag, with Save and Exit.", time = 1798461836, addons = { "HUD", "Fika" } },
@@ -89,8 +93,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.294.3", entries = {
 		{ title = "Spare gear unlocked", author = "Fredrik", text = "Your bags lock only the one copy your gear plan needs, so spare crafts are for sale.", time = 1798390909, addons = { "Planner" } },
-	} },
-	{ version = "3.294.2", entries = {
-		{ title = "Daily settings backup", author = "Fredrik", text = "The update script now keeps a copy of your Fika settings for 14 days, in the FikaBackups folder.", time = 1798390480, addons = { "Planner" } },
 	} },
 }

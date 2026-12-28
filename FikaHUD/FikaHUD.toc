@@ -3,7 +3,7 @@
 ## Group: Fika
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## Notes: Your missing buffs to click, what your group should keep up, a consumable bar and a pet status bar.
-## Version: 1.43.0
+## Version: 1.44.0
 ## Dependencies: Fika
 ## SavedVariables: FikaHUDDB
 
@@ -15,5 +15,6 @@ MissingAura.lua
 ReminderFightBar.lua
 PetStatus.lua
 CombatReminder.lua
+GroupBuffOutOfCombat.lua
 ConsumableBar.lua
 Settings.lua

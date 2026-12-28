@@ -115,7 +115,7 @@ function Planner.LayOutCooldownTimeline(entries, clockNow, room, widthOf)
 	local comingOn = {}
 	for dayOffset = 0, 3 do comingOn[dayOffset] = {} end
 	for _, flag in ipairs(coming) do table.insert(comingOn[flag.day], flag) end
-	local function dayName(day) return day == 0 and "Today" or date("%A", midnights[day]) end
+	local function dayName(day) return day == 0 and "Today" or day == 1 and "Tomorrow" or date("%A", midnights[day]) end
 	local function goldText(copper) return "+" .. Planner.Style.GoldText(copper, "plain") end
 	local function labelWidth(text, copper)
 		return widthOf(text, sizes.label, true) + (copper and sizes.goldGap + widthOf(goldText(copper), sizes.gold, true) or 0)

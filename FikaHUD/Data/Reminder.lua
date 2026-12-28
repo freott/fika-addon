@@ -171,7 +171,7 @@ hud.reminderData = {
         { key = "aspect", label = "Aspect", itemKind = "selfBuff", classFile = "HUNTER", castSpellIDs = { 13165, 469145, 13163, 13161 },
             remembersLast = true, alsoCountSpellIDs = { 5118, 13159, 20043 }, notWhileMounted = true },
         -- Hunter ammo (player, 2026-12-07): under lowCount in the ammo slot's ammo, or in a city (IsResting) while the
-        -- ammo bags are not full. anyPlace: shows whatever the Where setting says. Ammo stacks to 200 (Wowhead Forever
+        -- ammo bags are not full. anyPlace: shows whatever Show in says. Ammo stacks to 200 (Wowhead Forever
         -- item=3030 and item=2515, read 2026-12-07); the quiver's size is read from the bag, so 8, 10 or 16 slots all work.
         { key = "ammo", label = "Ammo", itemKind = "ammo", classFile = "HUNTER", anyPlace = true, lowCount = 200, stackSize = 200,
             emptyTexture = "Interface\\Icons\\INV_Ammo_Arrow_02" },

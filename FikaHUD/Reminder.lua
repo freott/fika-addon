@@ -8,12 +8,34 @@ local data = hud.reminderData
 for itemID, item in pairs(Fika.weaponBuffs) do data.items[itemID] = item end
 
 hud.reminderMinSnoozeMinutes, hud.reminderMaxSnoozeMinutes, hud.reminderSnoozeStepMinutes = 5, 120, 5
-hud.reminderWarningSeconds = 30
--- In a raid a buff that runs out mid-pull costs the whole fight, so it warns before the next pull.
-hud.raidWarningSeconds = 6 * 60
+-- Where Your buffs and Group buffs show, in the order of the Show in rows. Never in a city or inn.
+hud.places = { { key = "solo", label = "Solo" }, { key = "party", label = "Party" }, { key = "raid", label = "Raid" },
+    { key = "battleground", label = "Battlegrounds" } }
+-- The stops of a place's slider: a buff with this many seconds left or less counts as missing. 0: only when gone.
+hud.warningSecondsStops = { 0, 30, 60, 120, 180, 240, 300, 360, 480, 600 }
 
-function hud.ReminderWarningSecondsFor(state)
-    return state.isInRaid and hud.raidWarningSeconds or hud.reminderWarningSeconds
+-- Out of combat. The place now, nil in a city or inn.
+function hud.CurrentPlace()
+    if IsResting() then return nil end
+    local _, instanceType = IsInInstance()
+    if instanceType == "pvp" then return "battleground" end
+    if IsInRaid() then return "raid" end
+    if IsInGroup() then return "party" end
+    return "solo"
+end
+
+-- A buff that lasts 10 minutes would show nearly always at 8 or 10 minutes: half its time at most.
+function hud.WarningSecondsFor(placeSeconds, duration)
+    return duration and duration > 0 and math.min(placeSeconds, duration / 2) or placeSeconds
+end
+
+function hud.WarningSecondsText(seconds)
+    if seconds == 0 then return "only when gone" end
+    return "under " .. (seconds < 60 and seconds .. " s" or seconds / 60 .. " min")
+end
+
+local function placeSecondsFor(state, settings)
+    return state.place and settings.reminderWarningSeconds[state.place] or 0
 end
 -- About 2 minutes of fighting: a 20 to 30% poison on a weapon that hits every 1.5 to 2 seconds.
 hud.reminderWarningCharges = 20
@@ -28,12 +50,25 @@ local kindSettings = { food = "isReminderFoodOn", elixir = "isReminderBuffsOn", 
     healthstone = "isReminderHealthstoneOn", firestone = "isReminderFirestoneOn", manaGem = "isReminderManaGemsOn",
     ammo = "isReminderAmmoOn" }
 
-local defaults = { isReminderShown = true, reminderWhere = "notInCities", isReminderFoodOn = true, isReminderBuffsOn = true,
-    isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true, isReminderExpiringOn = true,
+local defaults = { isReminderShown = true, isReminderFoodOn = true, isReminderBuffsOn = true,
+    isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true,
     isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetStatusOn = true,
     isReminderAmmoOn = true, isConsumableBarShown = true, isCombatReminderShown = false, isReminderInCombat = true }
 local movedKeys = { "isReminderShown", "reminderWhere", "isReminderFoodOn", "isReminderBuffsOn", "isReminderStonesOn",
     "isReminderExpiringOn", "reminderPosition", "reminderSnoozes" }
+
+-- Old saves have one of three places (reminderWhere) and a switch for the time left (30 seconds, 6 minutes in a raid).
+local function takeOverOldPlaces(settings)
+    if settings.reminderWhere ~= nil then
+        local isAnywhere = settings.reminderWhere ~= "dungeonsOnly"
+        settings.reminderPlaces = { solo = isAnywhere, party = true, raid = true, battleground = isAnywhere }
+    end
+    if settings.isReminderExpiringOn ~= nil then
+        settings.reminderWarningSeconds = settings.isReminderExpiringOn and { solo = 30, party = 30, raid = 360, battleground = 30 }
+            or { solo = 0, party = 0, raid = 0, battleground = 0 }
+    end
+    settings.reminderWhere, settings.isReminderExpiringOn = nil, nil
+end
 
 -- Old saves keep the reminder settings in FikaPlannerDB.settings, so they are copied over once.
 -- At PLAYER_LOGIN the saved data of both addons is loaded, whichever addon loads first.
@@ -56,14 +91,24 @@ function hud.LoadReminderSettings()
         FikaHUDDB.combatReminderPlaces = { raid = true, party = not isOldSave or FikaHUDDB.isCombatReminderInParty }
         FikaHUDDB.isCombatReminderInParty = nil
     end
+    takeOverOldPlaces(FikaHUDDB)
+    for _, characterSettings in pairs(FikaHUDDB.reminderSettings) do takeOverOldPlaces(characterSettings) end
+    FikaHUDDB.reminderPlaces = FikaHUDDB.reminderPlaces or { solo = true, party = true, raid = true, battleground = true }
+    -- In a raid a buff that runs out mid-pull costs the whole fight, so it warns before the next pull.
+    FikaHUDDB.reminderWarningSeconds = FikaHUDDB.reminderWarningSeconds or { solo = 30, party = 30, raid = 360, battleground = 30 }
+    FikaHUDDB.combatReminderWarningSeconds = FikaHUDDB.combatReminderWarningSeconds or { solo = 30, party = 30, raid = 360, battleground = 30 }
     for key, value in pairs(defaults) do
         if FikaHUDDB[key] == nil then FikaHUDDB[key] = value end
     end
 end
 
--- The bar's own settings, per character. A character that never changed one has the value every character shared before.
-local characterKeys = { isReminderShown = true, reminderWhere = true, isReminderInCombat = true, isReminderExpiringOn = true, reminderPosition = true,
+-- The settings of Your buffs and Group buffs, per character. A character that never changed one has the value every
+-- character shared before.
+local groupBuffKeys = { isCombatReminderShown = true, combatReminderPlaces = true, combatReminderWarningSeconds = true,
+    combatReminderDelaySeconds = true, combatReminderPosition = true, combatReminderSize = true }
+local characterKeys = { isReminderShown = true, reminderPlaces = true, reminderWarningSeconds = true, isReminderInCombat = true, reminderPosition = true,
     reminderSnoozeMinutes = true, reminderSnoozes = true }
+for key in pairs(groupBuffKeys) do characterKeys[key] = true end
 
 local function ownReminderSettings()
     local guid = UnitGUID("player") or "player"
@@ -73,7 +118,14 @@ end
 
 function hud.SetReminderSetting(key, value)
     ownReminderSettings()[key] = value
-    hud.RequestReminderRefresh()
+    if groupBuffKeys[key] then hud.ApplyCombatReminders() else hud.RequestReminderRefresh() end
+end
+
+-- One place's value in a setting that has one per place (reminderPlaces, reminderWarningSeconds and Group buffs' own two).
+function hud.SetReminderPlaceSetting(key, placeKey, value)
+    local values = CopyTable(hud.ReminderSettings()[key])
+    values[placeKey] = value
+    hud.SetReminderSetting(key, values)
 end
 
 -- The settings as this character has them, to read only.
@@ -107,18 +159,7 @@ for _, item in pairs(data.items) do
 end
 for _, imbue in pairs(data.imbues) do imbueByEnchantID[imbue.enchantID] = imbue end
 
--- Whether the reminder shows here. "Not in cities" uses IsResting: true in every city and inn (rest areas), which
--- the zone's flags do not say. "Dungeons only" means a party or raid instance.
-function hud.IsReminderPlace(where)
-    if where == "notInCities" then return not IsResting() end
-    if where == "dungeonsOnly" then
-        local _, instanceType = IsInInstance()
-        return instanceType == "party" or instanceType == "raid"
-    end
-    return true
-end
-
--- Whether a slot that shows whatever the Where setting says (anyPlace) is for this character's class.
+-- Whether a slot that shows whatever the Show in setting says (anyPlace) is for this character's class.
 function hud.HasAnyPlaceSlot()
     local classFile = select(2, UnitClass("player"))
     for _, slot in ipairs(data.slots) do
@@ -214,18 +255,25 @@ function hud.ReadReminderState(bagCounts)
     local now = GetTime()
     local state = { slotSecondsLeft = {}, slotCharges = {}, isEating = false, weaponSubclasses = {}, stonePlaceTaken = {},
         classFile = select(2, UnitClass("player")), knownImbues = {}, classBuffSlots = {}, knownClassBuffSlots = {},
-        classBuffSecondsLeft = {}, knownSelfBuffs = {}, selfBuffOn = {}, lastSelfBuffs = {}, otherBuffAmounts = {}, knownSummons = {} }
+        classBuffSecondsLeft = {}, knownSelfBuffs = {}, selfBuffOn = {}, lastSelfBuffs = {}, otherBuffAmounts = {}, knownSummons = {},
+        slotDurations = {}, classBuffDurations = {}, place = hud.CurrentPlace() }
     if state.classFile == "SHAMAN" then
         for spellID in pairs(data.imbues) do
             if C_SpellBook.IsSpellKnown(spellID) then state.knownImbues[spellID] = true end
         end
     end
-    local function record(slotKey, secondsLeft)
+    local function record(slotKey, secondsLeft, duration)
         local known = state.slotSecondsLeft[slotKey]
-        if not known or secondsLeft > known then state.slotSecondsLeft[slotKey] = secondsLeft end
+        if not known or secondsLeft > known then state.slotSecondsLeft[slotKey], state.slotDurations[slotKey] = secondsLeft, duration end
+    end
+    local function recordClassBuff(slotKey, secondsLeft, duration)
+        state.classBuffSlots[slotKey] = true
+        if secondsLeft > (state.classBuffSecondsLeft[slotKey] or 0) then
+            state.classBuffSecondsLeft[slotKey], state.classBuffDurations[slotKey] = secondsLeft, duration
+        end
     end
     local function auraSecondsLeft(aura)
-        if Fika.IsSecret(aura.expirationTime) then return nil end
+        if Fika.IsSecret(aura.expirationTime) or Fika.IsSecret(aura.duration) then return nil end
         return aura.expirationTime == 0 and math.huge or aura.expirationTime - now
     end
     local itemBuffSpellIDs = {}
@@ -239,7 +287,7 @@ function hud.ReadReminderState(bagCounts)
                 local secondsLeft = auraSecondsLeft(aura)
                 if not secondsLeft then return nil end
                 -- A food's own spell is the eating aura; the buff comes after, as Well Fed.
-                if isBuff then record(item.slot, secondsLeft) else state.isEating = true end
+                if isBuff then record(item.slot, secondsLeft, aura.duration) else state.isEating = true end
             end
         end
     end
@@ -248,7 +296,7 @@ function hud.ReadReminderState(bagCounts)
     if wellFed then
         local secondsLeft = auraSecondsLeft(wellFed)
         if not secondsLeft then return nil end
-        record("food", secondsLeft)
+        record("food", secondsLeft, wellFed.duration)
     end
     -- Any other buff of a scroll's stat (a camp's Incense Candle, a class buff): the biggest amount per stat.
     for index = 1, 40 do
@@ -272,8 +320,7 @@ function hud.ReadReminderState(bagCounts)
             if aura then
                 local secondsLeft = auraSecondsLeft(aura)
                 if not secondsLeft then return nil end
-                state.classBuffSlots[slotKey] = true
-                state.classBuffSecondsLeft[slotKey] = math.max(state.classBuffSecondsLeft[slotKey] or 0, secondsLeft)
+                recordClassBuff(slotKey, secondsLeft, aura.duration)
             end
             if C_SpellBook.IsSpellKnown(spellID) or (IsPlayerSpell and IsPlayerSpell(spellID)) then
                 state.knownClassBuffSlots[slotKey] = true
@@ -298,7 +345,7 @@ function hud.ReadReminderState(bagCounts)
             if aura then
                 local secondsLeft = auraSecondsLeft(aura)
                 if not secondsLeft then return nil end
-                record(slot.key, secondsLeft)
+                record(slot.key, secondsLeft, aura.duration)
             end
         end
         if slot.itemKind == "selfBuff" and slot.classFile == state.classFile then
@@ -311,8 +358,7 @@ function hud.ReadReminderState(bagCounts)
                 if aura then
                     local secondsLeft = auraSecondsLeft(aura)
                     if not secondsLeft then return nil end
-                    state.classBuffSlots[slot.key] = true
-                    state.classBuffSecondsLeft[slot.key] = math.max(state.classBuffSecondsLeft[slot.key] or 0, secondsLeft)
+                    recordClassBuff(slot.key, secondsLeft, aura.duration)
                     state.selfBuffOn[slot.key] = state.selfBuffOn[slot.key] or spellID
                 end
             end
@@ -523,11 +569,10 @@ local function classBuffToCast(slot, state, settings)
     end
     if not spellID then return nil end
     local secondsLeft = (state.classBuffSecondsLeft or {})[slot.key]
-    if (state.classBuffSlots or {})[slot.key] and not (secondsLeft and settings.isReminderExpiringOn
-        and secondsLeft <= hud.ReminderWarningSecondsFor(state)) then
-        return nil
-    end
-    return spellID
+    local warningSeconds = hud.WarningSecondsFor(placeSecondsFor(state, settings), (state.classBuffDurations or {})[slot.key])
+    local isRunningOut = secondsLeft ~= nil and warningSeconds > 0 and secondsLeft <= warningSeconds
+    if (state.classBuffSlots or {})[slot.key] and not isRunningOut then return nil end
+    return spellID, isRunningOut and secondsLeft or nil
 end
 
 -- The demon out last, else the Imp. Without a Soul Shard the Imp, which needs none.
@@ -594,20 +639,20 @@ local function ammoToBuy(slot, state)
         room = ammo.room, texture = not ammo.itemID and slot.emptyTexture or nil }
 end
 
--- A stone is not asked for on a hand whose stone place a poison holds or gets. onlyAnyPlace: the Where setting says
+-- A stone is not asked for on a hand whose stone place a poison holds or gets. onlyAnyPlace: the Show in setting says
 -- not here, so only the anyPlace slots (ammo).
 function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAnyPlace)
     level = level or UnitLevel("player")
     local icons = {}
     local stonePlaceTaken = {}
     for hand, isTaken in pairs(state.stonePlaceTaken or {}) do stonePlaceTaken[hand] = isTaken end
-    local warningSeconds = hud.ReminderWarningSecondsFor(state)
+    local placeSeconds = placeSecondsFor(state, settings)
     for _, slot in ipairs(data.slots) do
         local secondsLeft = state.slotSecondsLeft[slot.key]
         local chargesLeft = (state.slotCharges or {})[slot.key]
-        local isLowOnTime = secondsLeft ~= nil and secondsLeft <= warningSeconds
+        local isLowOnTime = secondsLeft ~= nil and secondsLeft <= hud.WarningSecondsFor(placeSeconds, (state.slotDurations or {})[slot.key])
         local isLowOnCharges = chargesLeft ~= nil and chargesLeft <= hud.reminderWarningCharges
-        local isRunningOut = (isLowOnTime or isLowOnCharges) and settings.isReminderExpiringOn
+        local isRunningOut = (isLowOnTime or isLowOnCharges) and placeSeconds > 0
         local isSnoozed = (settings.reminderSnoozes[slot.key] or 0) > clockTime
         local isForClass = (slot.classFile == nil or slot.classFile == state.classFile) and hud.IsReminderSlotChosen(settings, slot)
             and (slot.anyPlace or not onlyAnyPlace) and (not slot.onlyInInstance or state.isInInstance) and (not slot.onlyInRaid or state.isInRaid)
@@ -616,7 +661,8 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
         -- Arcane Intellect).
         local isOwnKind = slot.itemKind == "pet" or slot.itemKind == "healthstone" or slot.itemKind == "firestone"
             or slot.itemKind == "manaGem" or slot.itemKind == "ammo"
-        local classBuffSpellID = not isSnoozed and isForClass and not isOwnKind and classBuffToCast(slot, state, settings)
+        local classBuffSpellID, classBuffLeft
+        if not isSnoozed and isForClass and not isOwnKind then classBuffSpellID, classBuffLeft = classBuffToCast(slot, state, settings) end
         if slot.itemKind == "firestone" then
             local icon = not isSnoozed and isForClass and firestoneToUse(slot, state, secondsLeft, isRunningOut and isLowOnTime)
             if icon then icons[#icons + 1] = icon end
@@ -637,9 +683,7 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
                     soulShards = state.soulShards or 0 }
             end
         elseif classBuffSpellID then
-            local classBuffLeft = (state.classBuffSecondsLeft or {})[slot.key]
-            icons[#icons + 1] = { slot = slot, spellID = classBuffSpellID, isClassBuff = true,
-                secondsLeft = classBuffLeft and classBuffLeft <= warningSeconds and classBuffLeft or nil }
+            icons[#icons + 1] = { slot = slot, spellID = classBuffSpellID, isClassBuff = true, secondsLeft = classBuffLeft }
         elseif (secondsLeft == nil or isRunningOut) and not isSnoozed and not (slot.key == "food" and state.isEating)
             and isForClass and isStonePlaceFree then
             local itemID, alternativeIDs, isPicked
@@ -765,19 +809,18 @@ end
 
 function hud.ReminderNextCheck(state, settings, clockTime)
     local nextCheck
-    local warningSeconds = hud.ReminderWarningSecondsFor(state)
+    local placeSeconds = placeSecondsFor(state, settings)
     local function consider(seconds)
         if seconds > 0 and (not nextCheck or seconds < nextCheck) then nextCheck = seconds end
     end
-    local allSecondsLeft = {}
-    for _, secondsLeft in pairs(state.slotSecondsLeft) do allSecondsLeft[#allSecondsLeft + 1] = secondsLeft end
-    for _, secondsLeft in pairs(state.classBuffSecondsLeft or {}) do allSecondsLeft[#allSecondsLeft + 1] = secondsLeft end
-    for _, secondsLeft in ipairs(allSecondsLeft) do
-        if secondsLeft ~= math.huge then
-            local isBeforeWarning = settings.isReminderExpiringOn and secondsLeft > warningSeconds
-            consider(isBeforeWarning and secondsLeft - warningSeconds or secondsLeft)
+    local function considerBuffs(secondsLeftByKey, durations)
+        for key, secondsLeft in pairs(secondsLeftByKey) do
+            local warningSeconds = hud.WarningSecondsFor(placeSeconds, durations[key])
+            if secondsLeft ~= math.huge then consider(secondsLeft > warningSeconds and secondsLeft - warningSeconds or secondsLeft) end
         end
     end
+    considerBuffs(state.slotSecondsLeft, state.slotDurations or {})
+    considerBuffs(state.classBuffSecondsLeft or {}, state.classBuffDurations or {})
     -- From here on what sits on a weapon gets a place in a fight.
     for _, slot in ipairs(settings.isReminderInCombat and data.slots or {}) do
         local secondsLeft = slot.hand and state.slotSecondsLeft[slot.key]

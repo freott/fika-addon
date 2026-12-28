@@ -13,7 +13,7 @@ local iconSize, iconGap, edgeSize = hud.reminderIconSize, hud.reminderIconGap, 2
 local flyoutIconSize, flyoutGap = 36, 4
 local buttons, flyoutButtons = {}, {}
 local isDriverOn, isRefreshPending = false, false
-local nextCheckTimer, countdownTicker
+local nextCheckTimer, countdownTicker, shownPlace
 
 local bar = CreateFrame("Frame", "ForeverHUDReminderBar", UIParent)
 bar:SetSize(iconSize, iconSize)
@@ -487,6 +487,7 @@ local function refreshNow()
     -- Combat lockdown: no Show, Hide or SetAttribute on the bar or its buttons. PLAYER_REGEN_ENABLED refreshes.
     if InCombatLockdown() then return end
     local settings = hud.ReminderSettings()
+    shownPlace = hud.CurrentPlace()
     if nextCheckTimer then nextCheckTimer:Cancel() end
     nextCheckTimer = nil
     -- Placed also when off: the combat reminders and the pet status fallback anchor to the bar.
@@ -503,7 +504,7 @@ local function refreshNow()
     isDriverOn = true
     local icons, fightIcons = {}, {}
     -- Not a place for the reminder: only the slots that show anywhere (ammo), for a class that has one.
-    local isPlace = hud.IsReminderPlace(settings.reminderWhere)
+    local isPlace = shownPlace ~= nil and settings.reminderPlaces[shownPlace] == true
     if isPlace or hud.HasAnyPlaceSlot() then
         local bagCounts = hud.ReminderBagCounts()
         local state = hud.ReadReminderState(bagCounts)
@@ -591,7 +592,7 @@ local function listenOutOfCombat()
     -- A hunter's pet that dies or is revived stays the same pet: no other event says so.
     if select(2, UnitClass("player")) == "HUNTER" then bar:RegisterUnitEvent("UNIT_FLAGS", "pet") end
     for _, eventName in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "ZONE_CHANGED_NEW_AREA", "PLAYER_CONTROL_GAINED",
-        "PLAYER_ENTERING_WORLD", "PLAYER_UPDATE_RESTING", "GET_ITEM_INFO_RECEIVED", "LEARNED_SPELL_IN_SKILL_LINE" }) do
+        "PLAYER_ENTERING_WORLD", "PLAYER_UPDATE_RESTING", "GROUP_ROSTER_UPDATE", "GET_ITEM_INFO_RECEIVED", "LEARNED_SPELL_IN_SKILL_LINE" }) do
         bar:RegisterEvent(eventName)
     end
 end
@@ -602,6 +603,9 @@ bar:SetScript("OnEvent", function(_, event, ...)
         -- Only the reminder's own items: other addons load thousands of items, at the AH for one.
         local itemID, isLoaded = ...
         if not isLoaded or not hud.reminderData.items[itemID] then return end
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        -- Only solo, party or raid counts, not who is in it.
+        if hud.CurrentPlace() == shownPlace then return end
     elseif event == "PLAYER_LOGIN" then
         hud.LoadReminderSettings()
         if InCombatLockdown() then bar:RegisterEvent("PLAYER_REGEN_ENABLED") else listenOutOfCombat() end

@@ -3,7 +3,92 @@
 local _, hud = ...
 local Style = Fika.Style
 
-local reminderWhereKeys = { "everywhere", "notInCities", "dungeonsOnly" }
+-- Show in: a check box per place (hud.places) and, while it is on, a slider for the time left at which a buff counts as missing.
+-- An off place keeps its row, so nothing moves. placesKey and secondsKey: the settings of the page.
+local function showInRows(page, parent, placesKey, secondsKey)
+    local row = CreateFrame("Frame", nil, parent)
+    local headHeight, lineHeight, sliderX, valueWidth = 38, 38, 180, 124
+    row.label = Style.Text(row, Style.size.body, "text")
+    row.label:SetPoint("TOPLEFT", 0, -12)
+    row.label:SetText("Show in")
+    local sliderHead = Style.Text(row, Style.size.caption, "faint")
+    sliderHead:SetPoint("TOPLEFT", sliderX, -14)
+    sliderHead:SetText("Remind when time left is")
+    row.lines = {}
+    for index, place in ipairs(hud.places) do
+        -- The name toggles the box too.
+        local line = CreateFrame("Button", nil, row)
+        line.placeKey = place.key
+        line:SetPoint("TOPLEFT", 0, -headHeight - (index - 1) * lineHeight)
+        line:SetSize(sliderX - 12, lineHeight)
+        line.box = Style.Checkbox(line, function(isChecked)
+            hud.SetReminderPlaceSetting(placesKey, place.key, isChecked)
+            page:Render()
+        end)
+        line.box:SetPoint("LEFT")
+        line:SetScript("OnClick", function() if line.box:IsEnabled() then line.box:Click() end end)
+        line.label = Style.Text(line, Style.size.body, "text")
+        line.label:SetPoint("LEFT", 30, 0)
+        line.label:SetText(place.label)
+        line.value = Style.Text(row, Style.size.body, "textDim")
+        line.value:SetPoint("RIGHT", row, "TOPRIGHT", 0, -headHeight - (index - 0.5) * lineHeight)
+        line.slider = Style.Slider(row)
+        line.slider:SetPoint("LEFT", row, "TOPLEFT", sliderX, -headHeight - (index - 0.5) * lineHeight)
+        line.slider:SetPoint("RIGHT", row, "TOPRIGHT", -valueWidth, -headHeight - (index - 0.5) * lineHeight)
+        line.slider:SetMinMaxValues(1, #hud.warningSecondsStops)
+        line.slider:SetValueStep(1)
+        line.slider:EnableMouseWheel(false)
+        local function show(stop)
+            line.value:SetText(hud.WarningSecondsText(hud.warningSecondsStops[stop]))
+            line.slider.track:SetProgress((stop - 1) / (#hud.warningSecondsStops - 1))
+        end
+        line.slider:SetScript("OnValueChanged", function(_, value, isUserInput)
+            local stop = math.floor(value + 0.5)
+            show(stop)
+            if isUserInput then hud.SetReminderPlaceSetting(secondsKey, place.key, hud.warningSecondsStops[stop]) end
+        end)
+        line.slider:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("Out of combat. A short buff counts at half its time at most.", 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        line.slider:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        function line:SetSeconds(seconds)
+            for stop, stopSeconds in ipairs(hud.warningSecondsStops) do
+                if stopSeconds == seconds then
+                    self.slider:SetValue(stop)
+                    show(stop)
+                end
+            end
+        end
+        row.lines[index] = line
+    end
+    function row:Measure() return headHeight + #hud.places * lineHeight + 8 end
+    function row:Render(settings, isEnabled)
+        Style.SetTextColor(self.label, isEnabled and "text" or "faint")
+        for _, line in ipairs(self.lines) do
+            local isOn = settings[placesKey][line.placeKey] == true
+            line.box:SetChecked(isOn)
+            line.box:SetEnabled(isEnabled)
+            Style.SetTextColor(line.label, isEnabled and "text" or "faint")
+            line:SetSeconds(settings[secondsKey][line.placeKey])
+            line.slider:SetShown(isOn)
+            line.value:SetShown(isOn)
+            line.slider:EnableMouse(isEnabled)
+            line.slider:SetAlpha(isEnabled and 1 or 0.4)
+            Style.SetTextColor(line.value, isEnabled and "textDim" or "faint")
+        end
+    end
+    return row
+end
+
+-- The whole page is per character, so it stands once, beside the title.
+local function addPerCharacterText(page)
+    local perCharacter = Style.Text(page, Style.size.caption, "faint")
+    -- Clear of the Fika window's close button, which covers the last 46.
+    perCharacter:SetPoint("TOPRIGHT", -58, -28)
+    perCharacter:SetText("This character only")
+end
 
 -- A Size slider. Returns the function that draws it.
 local function addSizeRow(section, content, minSize, maxSize, readSize, saveSize)
@@ -15,7 +100,7 @@ local function addSizeRow(section, content, minSize, maxSize, readSize, saveSize
     end
 end
 
--- Your buffs, the buff reminder: Show with where, in combat, and the 30 seconds rule; the picks in one card, a chip per slot.
+-- Your buffs, the buff reminder: Show with the places and in combat; the picks in one card, a chip per slot.
 -- What a slot's tooltip says when it has no items of its own to list.
 local slotTooltips = {
     food = "Well Fed food.",
@@ -74,30 +159,14 @@ local reminderPage = Style.SettingsPage("Your buffs", function(page)
     end
 
     local main = Style.SettingsSection(content, nil, "wide", true)
-    -- The whole page is per character, so it stands once, beside the title.
-    local perCharacter = Style.Text(page, Style.size.caption, "faint")
-    -- Clear of the Fika window's close button, which covers the last 46.
-    perCharacter:SetPoint("TOPRIGHT", -58, -28)
-    perCharacter:SetText("This character only")
+    addPerCharacterText(page)
     local function checkRow(key, label, tooltip, isChild)
         checkRows[key] = main:Add(Style.CheckRow(content, label, function(isChecked) save(key, isChecked) end, tooltip), isChild)
     end
     checkRow("isReminderShown", "Show", "Icons above your action bars for missing buffs you can put on. Click one to put it on.")
-    local where = main:Add(Style.SegmentRow(content, "Where", { "Everywhere", "Not in cities", "Dungeons only" }, function(index)
-        save("reminderWhere", reminderWhereKeys[index])
-    end), true)
-    -- Hooked: the Segment's own hover colors its label.
-    local notInCities = where.segment.buttons[2]
-    notInCities:HookScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Inns count as cities.", 1, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    notInCities:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    local places = main:Add(showInRows(page, content, "reminderPlaces", "reminderWarningSeconds"), true)
     checkRow("isReminderInCombat", "Show in combat",
         "The icons stay when a fight starts. One goes when its buff is on, and comes when a buff is lost. No food, pet or ammo in a fight.", true)
-    checkRow("isReminderExpiringOn", "Buffs with less than 30 seconds left",
-        "Out of combat, shows the icon again with the time or charges left. In a raid: 6 minutes.", true)
     local snooze = main:Add(Style.SliderRow(content, "Right-click hides an icon for", hud.reminderMinSnoozeMinutes, hud.reminderMaxSnoozeMinutes,
         hud.reminderSnoozeStepMinutes, function(value) return hud.SnoozeTimeText(math.floor(value + 0.5)) end,
         function(value) hud.SetReminderSetting("reminderSnoozeMinutes", math.floor(value + 0.5)) end), true)
@@ -154,10 +223,7 @@ local reminderPage = Style.SettingsPage("Your buffs", function(page)
             row:SetChecked(settings[key])
             if key ~= "isReminderShown" then row:SetEnabled(isShown) end
         end
-        for index, key in ipairs(reminderWhereKeys) do
-            if settings.reminderWhere == key then where.segment:Select(index) end
-        end
-        where:SetEnabled(isShown)
+        places:Render(settings, isShown)
         snooze:SetValue(settings.reminderSnoozeMinutes)
         snooze:SetEnabled(isShown)
         for _, chip in ipairs(slotChips) do chip:SetOn(hud.IsReminderSlotChosen(FikaHUDDB, chip.slots[1])) end
@@ -166,7 +232,7 @@ local reminderPage = Style.SettingsPage("Your buffs", function(page)
     end
 end)
 
--- Group buffs, the combat reminders: Show, the delay, where, the size; the picks in two cards, buffs on you and debuffs on the boss.
+-- Group buffs, the combat reminders: Show, the places, the size; the picks in two cards, out of combat and in combat.
 local function ShowCombatReminderTooltip(chip)
     GameTooltip:SetOwner(chip, "ANCHOR_RIGHT")
     GameTooltip:AddLine(chip.buff.label, 1, 1, 1)
@@ -176,60 +242,29 @@ local function ShowCombatReminderTooltip(chip)
     GameTooltip:Show()
 end
 
--- A label left and toggle chips right, one per place.
-local function placeChipsRow(parent, onToggle)
-    local row = CreateFrame("Frame", nil, parent)
-    row.label = Style.Text(row, Style.size.body, "text")
-    row.label:SetPoint("LEFT")
-    row.label:SetText("Show in")
-    row.chips = {}
-    for index = #hud.combatReminderPlaces, 1, -1 do
-        local place = hud.combatReminderPlaces[index]
-        local chip = Style.ToggleChip(row, function(self) onToggle(self.placeKey, not self.isOn) end)
-        chip.placeKey = place.key
-        chip:SetLabel(place.label)
-        local last = row.chips[#row.chips]
-        if last then chip:SetPoint("RIGHT", last, "LEFT", -6, 0) else chip:SetPoint("RIGHT") end
-        row.chips[#row.chips + 1] = chip
-    end
-    function row:Measure() return 52 end
-    function row:SetEnabled(isEnabled)
-        Style.SetTextColor(self.label, isEnabled and "text" or "faint")
-        for _, chip in ipairs(self.chips) do
-            chip:SetAlpha(isEnabled and 1 or 0.4)
-            chip:EnableMouse(isEnabled)
-        end
-    end
-    return row
-end
+-- The class rows of a card, the same order in each.
+local classOrder = { "own", "PRIEST", "DRUID", "MAGE", "PALADIN", "SHAMAN", "WARRIOR", "HUNTER", "WARLOCK" }
 
 local combatReminderPage = Style.SettingsPage("Group buffs", function(page)
     local content = page.content
+    addPerCharacterText(page)
     local main = Style.SettingsSection(content, nil, "wide", true)
     local show = main:Add(Style.CheckRow(content, "Show", function(isChecked)
-        FikaHUDDB.isCombatReminderShown = isChecked
-        hud.ApplyCombatReminders()
+        hud.SetReminderSetting("isCombatReminderShown", isChecked)
         page:Render()
-    end, "In a fight, an icon for each buff and debuff you picked that your group should keep up and that is missing. Nothing to click."))
-    local delay = main:Add(Style.SliderRow(content, "Show after combat starts", 0, hud.combatReminderMaxDelaySeconds, 1, function(value)
-        local seconds = math.floor(value + 0.5)
-        return seconds == 0 and "At once" or seconds .. " s"
-    end, function(value) hud.SetCombatReminderDelay(value) end), true)
-    local places = main:Add(placeChipsRow(content, function(placeKey, isOn)
-        hud.SetCombatReminderPlace(placeKey, isOn)
-        page:Render()
-    end), true)
+    end, "An icon for each buff and debuff you picked that your group should keep up and that is missing. Never in a city or inn."))
+    local places = main:Add(showInRows(page, content, "combatReminderPlaces", "combatReminderWarningSeconds"), true)
     local renderSize = addSizeRow(main, content, hud.combatReminderMinSize, hud.combatReminderMaxSize,
-        function() return FikaHUDDB.combatReminderSize or hud.combatReminderDefaultSize end,
+        function() return hud.ReminderSettings().combatReminderSize or hud.combatReminderDefaultSize end,
         hud.SetCombatReminderSize)
 
-    -- A row per class that gives the buff, in the order of the list. Your own totems only on a shaman.
+    -- A row per class that gives the buff. Your own totems only on a shaman, and not what Your buffs casts.
     local chips = {}
-    local function chipRowFor(unit)
-        local groups, groupByClass = {}, {}
+    local function chipRowFor(unit, isOutOfCombat)
+        local groupByClass, groups = {}, {}
         local playerClass = select(2, UnitClass("player"))
-        for _, buff in ipairs(hud.combatReminderBuffs) do
-            if buff.unit == unit and hud.IsCombatReminderForPlayer(buff, playerClass) then
+        for _, buff in ipairs(hud.groupBuffs) do
+            if buff.unit == unit and (buff.isOutOfCombat or false) == isOutOfCombat and hud.IsCombatReminderForPlayer(buff, playerClass) then
                 local groupKey = buff.totemSlot and "own" or buff.class
                 local group = groupByClass[groupKey]
                 if not group then
@@ -237,7 +272,6 @@ local combatReminderPage = Style.SettingsPage("Group buffs", function(page)
                     group = { label = buff.totemSlot and "Your totems" or hud.combatReminderClassNames[buff.class],
                         iconAtlas = atlas and C_Texture.GetAtlasInfo(atlas) and atlas or nil, chips = {} }
                     groupByClass[groupKey] = group
-                    groups[#groups + 1] = group
                 end
                 local chip = Style.ToggleChip(content, function(self)
                     hud.SetCombatReminderChosen(self.buff, not hud.IsCombatReminderChosen(FikaHUDDB, self.buff))
@@ -251,31 +285,52 @@ local combatReminderPage = Style.SettingsPage("Group buffs", function(page)
                 chips[#chips + 1] = chip
             end
         end
+        for _, groupKey in ipairs(classOrder) do groups[#groups + 1] = groupByClass[groupKey] end
         local row = Style.ChipRow(content, 150)
         row:SetGroups(groups)
         return row
     end
-    local onYou = Style.SettingsSection(content, "On you", "wide")
-    local onYouChips = onYou:Add(chipRowFor("player"))
-    local perCharacter = Style.Text(content, Style.size.caption, "faint")
-    perCharacter:SetPoint("BOTTOMRIGHT", onYou.card, "TOPRIGHT", 0, 8)
-    perCharacter:SetText("This character only")
-    local onBoss = Style.SettingsSection(content, "On the boss", "wide")
-    local onBossChips = onBoss:Add(chipRowFor("boss"))
+    -- A chip row under a small heading, for a card with more than one.
+    local function headedRow(heading, chipRow)
+        local row = CreateFrame("Frame", nil, content)
+        row.label = Style.Text(row, Style.size.body, "text", true)
+        row.label:SetPoint("TOPLEFT", 0, -12)
+        row.label:SetText(heading)
+        chipRow:SetParent(row)
+        chipRow:SetPoint("TOPLEFT", 0, -38)
+        function row:Measure(width)
+            local height = chipRow:Measure(width)
+            chipRow:SetSize(width, height)
+            return 38 + height
+        end
+        function row:SetEnabled(isEnabled)
+            Style.SetTextColor(self.label, isEnabled and "text" or "faint")
+            chipRow:SetEnabled(isEnabled)
+        end
+        return row
+    end
+    local outOfCombat = Style.SettingsSection(content, "Out of combat", "wide")
+    local outOfCombatChips = outOfCombat:Add(chipRowFor("player", true))
+    local inCombat = Style.SettingsSection(content, "In combat", "wide", true)
+    local delay = inCombat:Add(Style.SliderRow(content, "Show after combat starts", 0, hud.combatReminderMaxDelaySeconds, 1, function(value)
+        local seconds = math.floor(value + 0.5)
+        return seconds == 0 and "At once" or seconds .. " s"
+    end, function(value) hud.SetCombatReminderDelay(value) end))
+    local onYou = inCombat:Add(headedRow("On you", chipRowFor("player", false)))
+    local onBoss = inCombat:Add(headedRow("On the boss", chipRowFor("boss", false)))
 
-    local sections = { main, onYou, onBoss }
+    local sections = { main, outOfCombat, inCombat }
     page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
     function page:Render()
-        local isOn = FikaHUDDB.isCombatReminderShown
+        local settings = hud.ReminderSettings()
+        local isOn = settings.isCombatReminderShown
         show:SetChecked(isOn)
-        delay:SetValue(hud.CombatReminderDelaySeconds(FikaHUDDB))
+        places:Render(settings, isOn)
+        delay:SetValue(hud.CombatReminderDelaySeconds(settings))
         delay:SetEnabled(isOn)
-        for _, chip in ipairs(places.chips) do chip:SetOn(FikaHUDDB.combatReminderPlaces[chip.placeKey]) end
-        places:SetEnabled(isOn)
         renderSize(isOn)
         for _, chip in ipairs(chips) do chip:SetOn(hud.IsCombatReminderChosen(FikaHUDDB, chip.buff)) end
-        onYouChips:SetEnabled(isOn)
-        onBossChips:SetEnabled(isOn)
+        for _, row in ipairs({ outOfCombatChips, onYou, onBoss }) do row:SetEnabled(isOn) end
         Style.LayoutSettings(self, sections)
     end
 end)
