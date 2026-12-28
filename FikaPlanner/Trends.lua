@@ -1211,8 +1211,8 @@ function Planner.NoteCooldownScanAnswer(itemID)
 	if scan.answered >= #scan.itemIDs then endCooldownScan(true) else Planner.RequestRefresh("cooldownScan") end
 end
 
--- Only at AH, from a click, never in combat.
-function Planner.StartCooldownScan()
+-- Only at AH, never in combat. isQuiet: by itself (Planner.RefreshCooldownPrices), its searches give way to everything else.
+function Planner.StartCooldownScan(isQuiet)
 	if not Planner.isAuctionHouseOpen or InCombatLockdown() then return false end
 	local groups, itemIDs, isAsked = Planner.CooldownScanGroups(), {}, {}
 	for _, group in ipairs({ groups.crafts, groups.essences }) do
@@ -1222,10 +1222,27 @@ function Planner.StartCooldownScan()
 	cooldownScan = scan
 	-- A search can wait for ever (an item key that never loads): the scan ends after 10 s plus 2 s an item, saved.
 	C_Timer.After(10 + 2 * #itemIDs, function()
-		if cooldownScan == scan then endCooldownScan(not isScanVisitOver(scan)) end
+		-- Quiet searches can still wait then (Blizzard's sell view shows): without most answers the prices are not new.
+		if cooldownScan == scan then endCooldownScan(not isScanVisitOver(scan) and (not isQuiet or scan.answered * 2 >= #itemIDs)) end
 	end)
-	Planner.SearchLowestListings(itemIDs, true)
+	Planner.SearchLowestListings(itemIDs, true, isQuiet)
 	return true
+end
+
+-- When the prices of the cooldown crafts were last read: Scan cooldowns or Auctionator's full scan, the newer one.
+function Planner.CooldownPricesAt()
+	return Planner.CooldownScanAt() or Planner.AuctionatorScanTime()
+end
+
+-- The Cooldowns tab shows at AH: prices older than this are read again by itself.
+local freshPriceSeconds = 5 * 60
+-- One that got no answers is not tried again before a minute.
+local retrySeconds, triedAt, triedVisit = 60, nil, nil
+function Planner.RefreshCooldownPrices()
+	if not Planner.isAuctionHouseOpen or InCombatLockdown() or Planner.IsAuctionBusy() or Planner.CooldownScanProgress() then return end
+	if time() - (Planner.CooldownPricesAt() or 0) < freshPriceSeconds or triedVisit == Planner.auctionVisit and GetTime() - triedAt < retrySeconds then return end
+	triedAt, triedVisit = GetTime(), Planner.auctionVisit
+	Planner.StartCooldownScan(true)
 end
 
 -- answered, total while a scan runs this AH visit, else nil.

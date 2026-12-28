@@ -1,6 +1,6 @@
 -- Upgrades at AH (spec/gear.md, Upgrades at AH): per slot the piece to buy now, against what the planned character wears.
 -- Never a quest or a drop, and never picked by itself: the player picks a piece, and it joins the timeline and the
--- shopping list. The Gear tab shows them beside the timeline, the mini planner as a list, the biggest first.
+-- shopping list. The Leveling view shows them beside the timeline.
 
 local _, Planner = ...
 
@@ -215,7 +215,7 @@ function Planner.ToggleAuctionUpgrade(guid, offer)
 	Planner.ToggleGearTick(guid, offer.rowKey, offer.entry, not offer.isPicked)
 end
 
--- What the Gear tab and the mini planner's Gear view shop for: the planned character's gear, its picks and the levels from
+-- What the Leveling view shops for: the planned character's gear, its picks and the levels from
 -- its own up to the picked one (windowState.gearLevel; a level at or below its own alone). Nil without a gear plan.
 -- The same table until the plan, your gear, the prices, the listings, the levels or your gold change, so a redraw that
 -- changes nothing costs nothing; its upgrades and searches are kept on it.
@@ -244,42 +244,32 @@ function Planner.GearShopping(plan)
 	return keptShopping
 end
 
--- Check AH for them: { label, shortLabel, isEnabled, tooltip, Start() }.
-function Planner.GearCheckState(shopping)
-	local answered, total = Planner.GearCheckProgress(shopping.checkOwner)
-	local isChecking = answered ~= nil and answered < total
+-- What Check AH searches for the picks, the enchants and the upgrades of the levels to shop for.
+function Planner.GearShoppingRequests(shopping)
 	shopping.requests = shopping.requests
 		or Planner.GearCheckRequests(shopping.range, shopping.ownership, shopping.enchantRows, Planner.AuctionUpgradeChecks(shopping))
-	local requests = shopping.requests
-	local blocker = not Planner.isAuctionHouseOpen and "Open the Auction House"
-		or #requests.itemIDs + #requests.browses == 0 and "Nothing to check for these levels" or nil
+	return shopping.requests
+end
+
+-- Check AH on a gear view: { label, shortLabel, isEnabled, GetTooltip(), Start() }. checkOwner: the view, so each shows only its
+-- own progress. getRequests: gives the searches (Planner.GearCheckRequests), asked for at the hover and the click; nil while
+-- there is nothing to check yet.
+function Planner.GearCheckState(checkOwner, getRequests)
+	local answered, total = Planner.GearCheckProgress(checkOwner)
+	local isChecking = answered ~= nil and answered < total
 	return { label = isChecking and ("Checking " .. answered .. " / " .. total) or "Check AH",
-		shortLabel = isChecking and (answered .. " / " .. total) or "Check AH", isEnabled = blocker == nil and not isChecking,
-		tooltip = blocker or string.format("Searches %d %s and %s.", #requests.itemIDs, #requests.itemIDs == 1 and "item" or "items",
-			#requests.browses == 1 and "browses 1 slot" or ("browses " .. #requests.browses .. " slots")),
+		shortLabel = isChecking and (answered .. " / " .. total) or "Check AH", isEnabled = Planner.isAuctionHouseOpen == true and getRequests ~= nil and not isChecking,
+		GetTooltip = function()
+			if not Planner.isAuctionHouseOpen then return "Open the Auction House" end
+			local requests = getRequests and getRequests()
+			if not requests or #requests.itemIDs + #requests.browses == 0 then return "Nothing to check for these levels" end
+			return string.format("Searches %d %s and %s.", #requests.itemIDs, #requests.itemIDs == 1 and "item" or "items",
+				#requests.browses == 1 and "browses 1 slot" or ("browses " .. #requests.browses .. " slots"))
+		end,
 		Start = function()
-			if Planner.StartGearCheck(requests, shopping.checkOwner) then
+			if Planner.StartGearCheck(getRequests(), checkOwner) then
 				Planner.RefreshWindow()
 				Planner.RefreshMini()
 			end
 		end }
-end
-
--- The upgrades of half again as good as what you wear or more, not picked yet: the count on the mini planner's Gear
--- switch. isShown: the Gear view shows, so the count is its list's; else new prices count at most every 10 s: at AH they
--- come all the time.
-local hugeCount = { value = 0 }
-function Planner.HugeAuctionUpgradeCount(isShown)
-	local plan = Planner.ResolvePlan()
-	local key = table.concat({ tostring(plan.characterGUID), tostring(plan.classFile), tostring(plan.specName), Planner.planVersion, Planner.bagsVersion,
-		Planner.itemDataVersion, Planner.scannedGearVersion, tostring(Planner.WindowState().gearLevel), GetMoney() }, ":")
-	if not isShown and hugeCount.key == key and GetTime() - hugeCount.countedAt < 10 then return hugeCount.value end
-	hugeCount.key, hugeCount.countedAt, hugeCount.value = key, GetTime(), 0
-	local shopping = Planner.GearShopping(plan)
-	if not shopping then return 0 end
-	local _, offers = Planner.AuctionUpgrades(shopping)
-	for _, offer in ipairs(offers) do
-		if offer.percent >= 0.5 and not offer.isPicked then hugeCount.value = hugeCount.value + 1 end
-	end
-	return hugeCount.value
 end

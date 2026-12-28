@@ -387,8 +387,8 @@ local soonSoldShare, planUnits, maxCostTiers, tierStep = 0.1, 100, 300, 1.03
 local savedPlanPriceDays = 3
 -- The Gear tab's Check AH: one browse per random-suffix slot, one at a time, after the item searches.
 local browseQueue, pendingBrowse, answeredBrowses, gearCheck = {}, nil, {}, nil
--- The Gear tab works out its slots again when this goes up.
-Planner.gearListingsVersion = 0
+-- The Gear tab works out its slots again when this goes up. The second one goes up only for a piece this visit had not seen.
+Planner.gearListingsVersion, Planner.seenGearVersion = 0, 0
 -- The AH's own frame sends its searches without waiting for a free message, and the AH drops a message sent while it
 -- is busy: its list then says "Searching..." for good. So the planner sends nothing while one of them waits for its
 -- answer (at most 5 s), and sends a dropped one again. At open the frame searches your favorites.
@@ -1075,6 +1075,7 @@ local function rememberListings(browseResults)
 		if itemKey and price and price > 0 then
 			if itemKey.itemSuffix == 0 then
 				if browsedPrices[itemKey.itemID] ~= price and isGear(itemKey.itemID) then
+					if not browsedPrices[itemKey.itemID] then Planner.seenGearVersion = Planner.seenGearVersion + 1 end
 					browsedPrices[itemKey.itemID], isChanged = price, true
 					if scannedNamed then scannedNamed[itemKey.itemID] = price end
 				end
@@ -1084,6 +1085,7 @@ local function rememberListings(browseResults)
 				local listing = listings[key]
 				if not listing then
 					listings[key], isChanged = { itemKey = itemKey, price = price, seenAt = now }, true
+					Planner.seenGearVersion = Planner.seenGearVersion + 1
 				else
 					isChanged = isChanged or listing.price ~= price
 					listing.itemKey, listing.price, listing.seenAt = itemKey, price, now
@@ -1688,11 +1690,27 @@ function Planner.IsBoughtSince(request)
 	return request.bagsVersion ~= nil and (boughtAtVersion[request.itemID] or 0) > request.bagsVersion
 end
 
-local function recordBought(itemID, count)
+-- Whether the pieces of an item bought and still in the mail include one with this random suffix. One bought before the
+-- suffix was noted counts as any.
+function Planner.IsSuffixInMail(itemID, suffixID)
+	local entry = (Planner.PlanSettings().boughtInMail or {})[itemID]
+	return not (entry and entry.suffixIDs) or entry.suffixIDs[suffixID] ~= nil
+end
+-- The random suffixes of an item bought and still in the mail: suffix id to item level.
+function Planner.SuffixesInMail(itemID)
+	local entry = (Planner.PlanSettings().boughtInMail or {})[itemID]
+	return entry and entry.suffixIDs or {}
+end
+
+local function recordBought(itemID, count, itemKey)
 	Planner.ItemsInMail()
 	local planSettings = Planner.PlanSettings()
 	planSettings.boughtInMail = planSettings.boughtInMail or {}
 	local entry = planSettings.boughtInMail[itemID] or { count = 0, bagCount = Planner.CountBagItems()[itemID] or 0 }
+	if itemKey and (entry.count == 0 or entry.suffixIDs) then
+		entry.suffixIDs = entry.suffixIDs or {}
+		entry.suffixIDs[itemKey.itemSuffix] = itemKey.itemLevel
+	end
 	entry.count = entry.count + count
 	planSettings.boughtInMail[itemID] = entry
 	Planner.bagsVersion = Planner.bagsVersion + 1
@@ -1748,7 +1766,7 @@ local function noteQuote(itemID, count, total)
 end
 
 local function succeed()
-	recordBought(purchase.itemID, purchase.count)
+	recordBought(purchase.itemID, purchase.count, purchase.itemKey)
 	if not purchase.itemKey then Planner.NoteScannedPrice(purchase.itemID, nil) end
 	if browsedPrices[purchase.itemID] then
 		browsedPrices[purchase.itemID] = nil

@@ -1006,12 +1006,14 @@ function Style.Segment(parent, labels, onSelect, isTabBar)
 	local function layout()
 		local x = inset
 		for _, button in ipairs(segment.buttons) do
-			local badgeWidth = button.badge and button.badge:IsShown() and (button.badge:GetWidth() + 6) or 0
-			local width = button.labelWidth + 2 * padding + badgeWidth
-			button.label:SetPoint("CENTER", -badgeWidth / 2, 0)
-			button:SetSize(width, height - 2 * inset)
-			button:SetPoint("LEFT", x, 0)
-			x = x + width + (isTabBar and 0 or 2)
+			if not button.isLeftOut then
+				local badgeWidth = button.badge and button.badge:IsShown() and (button.badge:GetWidth() + 6) or 0
+				local width = button.labelWidth + 2 * padding + badgeWidth
+				button.label:SetPoint("CENTER", -badgeWidth / 2, 0)
+				button:SetSize(width, height - 2 * inset)
+				button:SetPoint("LEFT", x, 0)
+				x = x + width + (isTabBar and 0 or 2)
+			end
 		end
 		segment:SetWidth(x - (isTabBar and 0 or 2) + inset)
 	end
@@ -1072,6 +1074,14 @@ function Style.Segment(parent, labels, onSelect, isTabBar)
 		if button.offReason == reason then return end
 		button.offReason = reason
 		if self.selected ~= index then Style.SetTextColor(button.label, reason and "faint" or "textDim") end
+	end
+	-- An option that says nothing now goes, and the others close up.
+	function segment:SetOptionShown(index, isShown)
+		local button = self.buttons[index]
+		if button.isLeftOut == not isShown then return end
+		button.isLeftOut = not isShown
+		button:SetShown(isShown)
+		layout()
 	end
 	function segment:SetBadge(index, count)
 		local button = self.buttons[index]

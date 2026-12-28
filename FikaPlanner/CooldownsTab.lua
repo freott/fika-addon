@@ -13,6 +13,10 @@ local ringWidth = 2
 -- The text's center sits this much lower than a bigger text's beside it, so both stand on one line.
 local function baselineShift(bigSize, smallSize) return -math.floor((bigSize - smallSize) * 0.388 + 0.5) end
 
+-- How an entry's reagents stand (Planner.CooldownSupply): the glyph on its icon and the words in its tooltip.
+local badgeNames = { toBuy = "cart", unpicked = "cart", toSend = "arrow", inMail = "mail" }
+local reagentTexts = { toBuy = "On the shopping list", unpicked = "Not on the shopping list", toSend = "Bought, to send", inMail = "In the mail" }
+
 local function showEntryTooltip(owner)
 	local entry = owner.entry
 	local place, clockNow = entry.place, time()
@@ -26,13 +30,8 @@ local function showEntryTooltip(owner)
 	-- The timeline shows the class only.
 	if not (entry.owners and #entry.owners > 1) then tooltip.characterTitle = Planner.CharacterTitle(entry.classFile, entry.name) end
 	local supply = entry.supply
-	if supply and supply.badge then
-		local rows = {}
-		for _, line in ipairs({ { "Has reagents", supply.atCrafter, "text" }, { "In the mail", supply.inMail, "amber" }, { "Bought, to send", supply.toSend, "amber" },
-			{ "To buy", supply.toBuy, "amber" }, { "Not on the list", supply.unpicked, "textDim" } }) do
-			if line[2] > 0 then rows[#rows + 1] = { name = line[1], count = Style.Colorize(line[3], line[2] == 1 and "1 craft" or line[2] .. " crafts") } end
-		end
-		table.insert(tooltip.sections, 1, { caption = "REAGENTS", rows = rows })
+	if supply and badgeNames[supply.reagents] then
+		table.insert(tooltip.sections, 1, { caption = "REAGENTS", rows = { { name = reagentTexts[supply.reagents], count = " " } } })
 	end
 	if entry.isMissing then table.insert(tooltip.sections, 1, { caption = "MISSING", rows = entry.missingRows }) end
 	if entry.owners and #entry.owners > 1 then
@@ -106,7 +105,7 @@ local function createBadge(icon)
 end
 local function setBadge(icon, entry)
 	local supply = entry.supply
-	local name = supply and supply.badge
+	local name = supply and badgeNames[supply.reagents]
 	if not icon.supplyBadge then
 		if not name then return end
 		icon.supplyBadge = createBadge(icon)
@@ -114,7 +113,7 @@ local function setBadge(icon, entry)
 	local badge = icon.supplyBadge
 	badge:SetShown(name ~= nil)
 	badge.name, badge.entry = name, entry
-	badge.isOnList = name == "cart" and supply.unpicked == 0
+	badge.isOnList = name == "cart" and supply.reagents == "toBuy"
 	badge.isSwitch = name == "cart" and not entry.place.isReady
 	-- Without a switch the icon under it keeps its hover and click.
 	badge:EnableMouse(badge.isSwitch)
@@ -383,7 +382,7 @@ function Planner.BuildCooldownsTab(panel)
 			parts[#parts + 1] = table.concat({ entry.name, place.name, place.endTime or "", place.timeText, place.isHeld and "held" or "",
 				entry.profit and math.floor(entry.profit / 100 + 0.5) or "" }, ":")
 			local crafts = entry.supply
-			if crafts then parts[#parts + 1] = table.concat({ crafts.atCrafter, crafts.inMail, crafts.toSend, crafts.toBuy, crafts.unpicked }, ",") end
+			if crafts then parts[#parts + 1] = crafts.reagents or "none" end
 			for _, row in ipairs(entry.missingRows) do parts[#parts + 1] = row.name .. row.count end
 		end
 		local signature = table.concat(parts, "|")
@@ -407,7 +406,9 @@ function Planner.BuildCooldownsTab(panel)
 
 		local hasChart = Planner.HasProfitHistory()
 		chartCard:SetShown(hasChart)
-		local hasShopping = next(supply.kinds) ~= nil
+		-- Also with nobody who can craft yet: its head reads the prices that say which craft pays.
+		local hasShopping = false
+		for _, entry in ipairs(entries) do hasShopping = hasShopping or not entry.place.isWeekly end
 		shoppingCard:SetShown(hasShopping)
 		local room = panel:GetHeight() - timelineHeight - 4 * cardPadding - Style.gap
 		local shoppingWidth = hasShopping and math.floor((width - Style.gap) / 2) or 0

@@ -474,7 +474,7 @@ local function showToast(readyCooldowns, crafts, step)
 		y = y + height
 	end
 	local isBuying, nextOwn = step ~= nil and step.kind == "buy", nil
-	Planner.SetReadyToastBuys(isBuying or Planner.isAuctionHouseOpen == true and #crafts > 0)
+	Planner.SetReadyToastBuys(isBuying or step ~= nil and step.kind == "sell" or Planner.isAuctionHouseOpen == true and #crafts > 0)
 	if isBuying then
 		local nextItemID = Planner.FillCooldownBuy(button, step.supply, step.item)
 		for index, item in ipairs(step.supply.items) do
@@ -482,6 +482,14 @@ local function showToast(readyCooldowns, crafts, step)
 			Planner.FillCooldownItemRow(row, { item = item, isNext = false })
 			place(row, rowHeight, item.itemID == nextItemID)
 			itemIDs[index] = item.itemID
+		end
+	elseif step and step.kind == "sell" then
+		button.step = step
+		setButton(step.label, step.price, step.blocker)
+		for index, craft in ipairs(step.rows) do
+			local row = toast.itemRows:Take()
+			Planner.FillCooldownItemRow(row, { item = craft, isNext = false })
+			place(row, rowHeight, index == 1 and not step.blocker)
 		end
 	elseif step then
 		button.step = step
@@ -553,6 +561,7 @@ local function showToast(readyCooldowns, crafts, step)
 	toast.card:SetHeight(y + rowInset)
 	toast:SetHeight(cardTop + buttonHeight + 12 + y + rowInset + 16)
 	toast:Show()
+	if step and step.kind == "sell" then Planner.ReadCraftPrices(step.rows) end
 	-- Only for a shown planner or pop-up.
 	if itemIDs[1] then Planner.CheckListings(itemIDs) end
 end

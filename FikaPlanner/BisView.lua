@@ -53,7 +53,7 @@ function Planner.BuildBisView(parent, viewSwitch)
 			end)
 		end
 	end)
-	buildMenu:SetSize(320, 32)
+	buildMenu:SetSize(260, 32)
 	buildMenu:SetPoint("LEFT", viewSwitch, "RIGHT", 16, 0)
 	local sourceSwitch = Style.Segment(view, { "wowsims", "Wowhead" }, function(index)
 		Planner.WindowState().isBisGuide = index == 2 or nil

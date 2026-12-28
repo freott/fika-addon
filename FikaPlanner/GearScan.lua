@@ -239,7 +239,8 @@ end
 
 ----------------------------------------------------------------------------------------------------
 -- What of the scan a gear plan lists. A full AH has about 20000 kinds of gear for sale: a redraw never walks them. In the
--- background, a few ms per frame, the pieces of the levels around yours are scored and all but the best deals dropped.
+-- background, a few ms per frame, every piece the class can wear is scored (piecesBySlot, for GearUpgrades.lua), and of the
+-- levels around yours the best deals are listed for the timeline.
 ----------------------------------------------------------------------------------------------------
 local offerMs, levelsBelow, levelsAbove = 4, 10, 12
 -- Goes up when the scan's prices or the items' data change what is a good deal.
@@ -274,6 +275,16 @@ function Planner.ScannedPrice(key)
 	return scan and (type(key) == "number" and scan.named or scan.suffixed)[key] or nil
 end
 
+-- Only what a comparison reads: thousands are kept.
+local function addPiece(job, slot, piece)
+	local pieces = job.piecesBySlot[slot]
+	if not pieces then
+		pieces = {}
+		job.piecesBySlot[slot] = pieces
+	end
+	pieces[#pieces + 1] = piece
+end
+
 -- One listing: its candidate joins its slot, or is dropped. Item data still to load comes with the next round.
 local function scoreOffer(job, key)
 	local itemID, itemLevel, suffixID = key, 0, 0
@@ -282,12 +293,23 @@ local function scoreOffer(job, key)
 		itemID, itemLevel, suffixID = tonumber(id), tonumber(level), tonumber(suffix)
 	end
 	local requiredLevel = itemID and job.scan.levels and job.scan.levels[itemID]
-	if not itemID or requiredLevel and (requiredLevel > job.to or requiredLevel < job.from) then return end
+	if not itemID or requiredLevel and requiredLevel > job.to then return end
+	-- Far below your level a piece is only compared with the worn one: its score there is enough.
+	if requiredLevel and requiredLevel < job.from then
+		local slot, score, dps = Planner.GearListingScore(itemID, suffixID, job.bands[Planner.CurrentBandIndex(job.bands, job.level)], job.extras)
+		if slot and (score > 0 or dps) then
+			addPiece(job, slot, { key = key, itemID = itemID, start = math.max(job.bands[1].minLevel, requiredLevel), dps = dps, isTwoHand = Planner.IsTwoHander(itemID), score = score })
+		end
+		return
+	end
 	local listing = { key = type(key) == "number" and "item:" .. key or key, scanKey = key,
 		itemKey = { itemID = itemID, itemLevel = itemLevel, itemSuffix = suffixID, battlePetSpeciesID = 0 }, price = job.scan[suffixID == 0 and "named" or "suffixed"][key] }
 	local slot, candidate = Planner.GearListingCandidate(listing, job.bands, job.extras)
-	if not listing.price or not candidate or candidate.start > job.to or candidate.start < job.from
+	if not listing.price or not candidate or candidate.start > job.to
 		or candidate.bestScore <= 0 and not candidate.option.dps then return end
+	addPiece(job, slot, { key = key, itemID = itemID, start = candidate.start, dps = candidate.option.dps, isTwoHand = candidate.isTwoHand,
+		score = candidate.scores[Planner.CurrentBandIndex(job.bands, math.max(job.level, candidate.start))] or candidate.bestScore })
+	if candidate.start < job.from then return end
 	listing.candidate, candidate.listing = candidate, listing
 	local list = job.bySlot[slot]
 	if not list then
@@ -337,7 +359,7 @@ local function stepOffers()
 	offersByPlan[job.bands], offersJob = job, nil
 	job.keys, job.bySlot, job.slots, job.extras = nil, nil, nil, nil
 	Planner.gearListingsVersion = Planner.gearListingsVersion + 1
-	-- The mini planner's count takes it at once (Planner.HugeAuctionUpgradeCount).
+	-- The mini planner's count takes it at once (Planner.BigGearUpgradeCount).
 	Planner.scannedGearVersion = Planner.scannedGearVersion + 1
 	Planner.RequestRefresh("listings")
 	Planner.RequestRefresh("prices")
@@ -351,25 +373,28 @@ end
 
 local function isFor(job, scan, bands, extras, from, to)
 	return job and job.scan == scan and job.bands == bands and job.classFile == extras.classFile and job.weights == extras.weights
-		and job.from == from and job.to == to
+		and job.from == from and job.to == to and job.level == extras.level
 end
 
--- The scan's good deals for a plan ({ key, scanKey, itemKey, candidate }): the last ones while new ones are worked out. A
--- shown list asks, so nothing is worked out for a hidden window.
+-- The scan's good deals for a plan ({ key, scanKey, itemKey, candidate }), and every piece of it the class can wear by slot
+-- ({ key (its key in the scan), itemID, start, score (at the level it is worn first, or yours), dps, isTwoHand }): the last ones
+-- while new ones are worked out; isPending before the first. A shown list asks, so nothing is worked out for a hidden window.
 function Planner.ScannedGear(bands, extras)
 	local scan = Planner.GearScan()
-	if not scan or not extras.level then return noOffers end
+	if not scan or not extras.level then return noOffers, noOffers end
 	local from, to = levelRange(extras.level)
 	local offers = offersByPlan[bands]
 	local isCurrent = isFor(offers, scan, bands, extras, from, to)
 	if not (isCurrent and offers.scanVersion == scanVersion) and not (isFor(offersJob, scan, bands, extras, from, to) and offersJob.scanVersion == scanVersion) then
 		local isRunning = offersJob ~= nil
-		offersJob = { scan = scan, bands = bands, classFile = extras.classFile, weights = extras.weights, from = from, to = to, scanVersion = scanVersion,
-			extras = { classFile = extras.classFile, weights = extras.weights }, keys = {}, at = 1, bySlot = {}, slots = {}, slotAt = 1, steps = 0, list = {} }
+		offersJob = { scan = scan, bands = bands, classFile = extras.classFile, weights = extras.weights, from = from, to = to, scanVersion = scanVersion, level = extras.level,
+			extras = { classFile = extras.classFile, weights = extras.weights }, keys = {}, at = 1, bySlot = {}, slots = {}, slotAt = 1, steps = 0, list = {},
+			piecesBySlot = {} }
 		for itemID in pairs(scan.named) do offersJob.keys[#offersJob.keys + 1] = itemID end
 		for key in pairs(scan.suffixed) do offersJob.keys[#offersJob.keys + 1] = key end
 		if not isRunning then C_Timer.After(0, stepOffers) end
 	end
 	offers = offersByPlan[bands]
-	return isFor(offers, scan, bands, extras, from, to) and offers.list or noOffers
+	if not isFor(offers, scan, bands, extras, from, to) then return noOffers, noOffers, true end
+	return offers.list, offers.piecesBySlot
 end

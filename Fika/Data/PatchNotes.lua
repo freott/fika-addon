@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.319.0", entries = {
+		{ title = "Sell crafts step", author = "Fredrik", text = "Fika Planner: the cooldown pop-up posts your crafts at AH, and the Cooldowns tab refreshes AH prices by itself; Stock per crafter is gone.", time = 1798494034, addons = { "Planner" } },
+		{ title = "Gear upgrades view", author = "Fredrik", text = "Fika Planner: the Gear tab opens on Upgrades, what to buy now for each slot with a Buy on every row.", time = 1798494212, addons = { "Planner" } },
+	} },
 	{ version = "3.318.0", entries = {
 		{ title = "Enchants at a trade", author = "Fredrik", text = "Fika Planner: at a trade a small list shows your picked enchants, Give puts the reagents of one in the trade, and a pick leaves the list when the enchant or armor kit is on.", time = 1798493657, addons = { "Planner" } },
 	} },
@@ -94,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.303.1", entries = {
 		{ title = "One totem row", author = "Fredrik", text = "Fika HUD: the combat reminder totems sit in one row, Totems; each tooltip says when it counts.", time = 1798410719, addons = { "HUD" } },
-	} },
-	{ version = "3.303.0", entries = {
-		{ title = "BiS lists", author = "Fredrik", text = "The Gear tab has a BiS list for every DPS build, and Upgrades shows which set pieces are worth wearing together.", time = 1798408295, addons = { "Planner" } },
 	} },
 }

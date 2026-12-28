@@ -14,12 +14,6 @@ local slotNames = { MainHand = "Main Hand", OffHand = "Off Hand", Ranged = "Wand
 -- Planning for another character: their name, and plannedGUID keeps their choices, or a class plan's (Planner.GearPlanKey;
 -- nil: this character).
 local ownerName, plannedGUID
--- Where a piece you have is: the option row's chip, in green.
-local placeTexts = { equipped = "Equipped", bags = "In bags", bank = "In bank", bought = "Bought", mail = "In the mail" }
-local function placeText(place)
-	if place == "carried" then return "On " .. UnitName("player") end
-	return placeTexts[place]
-end
 -- Item stats as an option row shows them, in the order of the game's tooltips: "+2 spell damage · +3 Spirit".
 local statLabels = {
 	{ "ITEM_MOD_STRENGTH_SHORT", "Strength" }, { "ITEM_MOD_AGILITY_SHORT", "Agility" }, { "ITEM_MOD_STAMINA_SHORT", "Stamina" },
@@ -171,26 +165,6 @@ end
 ----------------------------------------------------------------------------------------------------
 local function textWidthOf(measure, text)
 	return math.ceil(Style.StringWidth(measure, (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))))
-end
-
--- The tooltip lines of a craft's parts.
-local function craftLines(craft)
-	local lines = {
-		{ "Reagents", craft.cost.unpriced and "No price yet" or Style.GoldText(craft.cost.craft), craft.cost.unpriced and "amber" or "text" },
-		{ "Pattern", craft.isKnown and "Known" or craft.favorCost and (craft.favorCost .. " Favor")
-			or craft.patternPrice and (craft.patternPrice > 0 and Style.GoldText(craft.patternPrice) or "Have it") or "No price yet",
-			craft.isKnown and "green" or (not craft.patternPrice) and "amber" or "text" },
-	}
-	if craft.cratePlan then
-		local plan, crate = craft.cratePlan, craft.crateChoice.crate
-		lines[#lines + 1] = { string.format("%d %s + %d %s", plan.crateCount, plan.crateCount == 1 and "crate" or "crates", plan.fillCount,
-			C_Item.GetItemInfo(crate.fillItemID) or crate.fillName), Style.GoldText(plan.cost) }
-		lines[#lines + 1] = { "Turn-in silver", "-" .. Style.GoldText(plan.cost - plan.netCost), "textDim" }
-	end
-	if craft.total then lines[#lines + 1] = { "Craft", Style.GoldText(craft.total) } end
-	local ageText = not craft.cost.unpriced and Planner.PriceAgeText(craft.cost.maxAge)
-	if ageText then lines[#lines + 1] = { ageText, nil, "amber" } end
-	return lines
 end
 
 -- Where a quest, drop or vendor piece is had, for its row's tooltip.
@@ -785,14 +759,7 @@ local function pieceTier(option, timeline)
 	return "hard"
 end
 
--- The color of an upgrade by its size; a worse piece is red.
-local function upgradeColor(percent)
-	if percent < 0 then return "worse" end
-	if percent < 0.10 then return "upgradeSmall" end
-	if percent < 0.25 then return "upgradeMedium" end
-	if percent < 0.50 then return "upgradeLarge" end
-	return "upgradeHuge"
-end
+local upgradeColor = Planner.GearGainColor
 local function percentText(percent, upgrade)
 	if percent == math.huge then return string.format("+%.1f", upgrade) end
 	local rounded = math.floor(math.abs(percent) * 100 + 0.5)
@@ -1355,16 +1322,14 @@ local function searchablePieces(ownership)
 	return pieces
 end
 
--- How an upgrade at AH reads, here and in the mini planner: name, quality, slotLabel, gainText, gainColor and priceText.
+-- How an upgrade at AH reads: name, quality, gainText, gainColor and priceText.
 -- "New": nothing on in that slot. A picked piece AH no longer has: "None".
-function Planner.AuctionUpgradeLook(offer, classFile)
+local function auctionUpgradeLook(offer)
 	local nameText, quality = entryName(offer.entry)
-	return { name = nameText or "", quality = quality, slotLabel = offer.slot == "Ranged" and (Planner.bowClasses[classFile] and "Ranged" or "Wand") or rowLabel(offer.rowKey),
+	return { name = nameText or "", quality = quality,
 		gainText = offer.isNew and "New" or percentText(offer.percent, offer.upgrade), gainColor = upgradeColor(offer.percent),
 		priceText = offer.price and Style.GoldText(offer.price) or Style.Colorize("amber", "None") }
 end
--- The game's tooltip of a listing's suffix, and the search by its full name, for the mini planner too.
-Planner.ShowGearOptionTooltip, Planner.SearchGearOption = showOptionTooltip, searchOptionAtAuction
 
 -- The upgrades at AH beside the timeline, a row per slot on the timeline's lines (Planner.AuctionUpgrades): the piece, the
 -- slot's other upgrades, how much better it is, its price, and a plus to pick it. handlers: Toggle(offer), OpenSlot(rowKey, entryKey).
@@ -1474,7 +1439,7 @@ local function buildAuctionUpgrades(parent, handlers)
 				row:Show()
 				row:ClearAllPoints()
 				row:SetPoint("TOPLEFT", 8, -timelineAxisHeight - (rowIndex - 1) * timelineRowHeight)
-				local look = Planner.AuctionUpgradeLook(offer)
+				local look = auctionUpgradeLook(offer)
 				row.icon:SetIcon(C_Item.GetItemIconByID(offer.entry.item.itemID), look.quality)
 				row.level:SetText(tostring(offer.start))
 				row.name:SetText(look.name)
@@ -1503,10 +1468,11 @@ local function buildAuctionUpgrades(parent, handlers)
 end
 
 function Planner.BuildGearTab(panel)
-	-- On top: the plan's gear, the best set of a build (BisView.lua), the upgrades from wowsims (SimsView.lua), or every
-	-- enchant to pick and buy (EnchantsView.lua). The pick is kept.
-	local gearViews = { "leveling", "bis", "sims", "enchants" }
-	local viewSwitch = Style.Segment(panel, { "Leveling", "Best in Slot", "Sims", "Enchants" }, function(index)
+	-- On top: what to buy for the level now (UpgradesView.lua), the plan for the levels to come, the best set of a build
+	-- (BisView.lua), the upgrades from wowsims (SimsView.lua), or every enchant to pick and buy (EnchantsView.lua). The pick
+	-- is kept.
+	local gearViews = { "upgrades", "leveling", "bis", "sims", "enchants" }
+	local viewSwitch = Style.Segment(panel, { "Upgrades", "Leveling", "Best in Slot", "Sims", "Enchants" }, function(index)
 		Planner.WindowState().gearView = gearViews[index]
 		Planner.RefreshWindow()
 	end)
@@ -1572,7 +1538,7 @@ function Planner.BuildGearTab(panel)
 	-- One Check AH for both: it searches the upgrades and what you picked.
 	local checkButton = Style.Button(auctionUpgrades, "Check AH", "secondary", function() shoppingCard.onCheck() end, "auction", 28)
 	checkButton:SetPoint("TOPRIGHT")
-	Style.SetTooltip(checkButton, function() return "Check AH", shoppingCard.checkTooltip end)
+	Style.SetTooltip(checkButton, function() return "Check AH", shoppingCard.getCheckTooltip and shoppingCard.getCheckTooltip() end)
 	local barState
 
 	-- The enchants: one row per slot with a chosen enchant or armor kit, the pieces of the shopping range it goes on (a
@@ -1854,7 +1820,7 @@ function Planner.BuildGearTab(panel)
 
 	local empty = createEmptyState(emptyCard, function(classFile) Planner.SelectPlan(nil, classFile) end)
 	-- The Enchants view is built at its first show: most visits never open it.
-	local enchantsView, drawEnchants, simsView, drawSims, bisView, drawBis
+	local enchantsView, drawEnchants, simsView, drawSims, bisView, drawBis, upgradesView, drawUpgrades
 
 	local timelineHandlers = {}
 	function timelineHandlers.PickLevel(level)
@@ -2007,7 +1973,7 @@ function Planner.BuildGearTab(panel)
 		local nameText, quality = entryName(choice.entry)
 		local tier = pieceTier(option, context.timeline)
 		local chips, segments = {}, nil
-		if option.place then chips[#chips + 1] = { "green", placeText(option.place) } end
+		if option.place then chips[#chips + 1] = { "green", Planner.GearPlaceText(option.place) } end
 		local cost
 		if craft and option.isSold then
 			local stored = ownership.choices[Planner.GearPickKey(choice.start, choice.entry.item)]
@@ -2015,7 +1981,7 @@ function Planner.BuildGearTab(panel)
 			segments = {
 				{ optionKey = option.key, label = "AH", costText = rowCost(option), isChosen = not isCraftChosen },
 				{ optionKey = "craft:" .. option.itemID, label = "Craft", costText = rowCost(option, craft), isChosen = isCraftChosen,
-					extraLines = craftLines(craft) },
+					extraLines = Planner.GearCraftLines(craft) },
 			}
 			cost = isCraftChosen and rowCost(option, craft) or rowCost(option)
 		else
@@ -2036,7 +2002,7 @@ function Planner.BuildGearTab(panel)
 				nil, choice.percent and upgradeColor(choice.percent) or "textDim" }
 		end
 		if craft then
-			for _, line in ipairs(craftLines(craft)) do extraLines[#extraLines + 1] = line end
+			for _, line in ipairs(Planner.GearCraftLines(craft)) do extraLines[#extraLines + 1] = line end
 		elseif not option.isSold and source.kind and source.kind ~= "crafted" and source.kind ~= "ah" and source.text then
 			for _, line in ipairs(sourceLines(option, context.plan.level)) do extraLines[#extraLines + 1] = line end
 		end
@@ -2137,8 +2103,21 @@ function Planner.BuildGearTab(panel)
 			if isOpening and windowState.gearLevel and windowState.gearLevel < plan.level then windowState.gearLevel = nil end
 			windowState.gearPlanKey = planKey
 		end
-		local isEnchants, isSims, isBis = windowState.gearView == "enchants", windowState.gearView == "sims", windowState.gearView == "bis"
-		viewSwitch:Select(isEnchants and 4 or isSims and 3 or isBis and 2 or 1)
+		-- A level 60 character has no levels to come.
+		local hasLeveling = plan.level < 60
+		viewSwitch:SetOptionShown(2, hasLeveling)
+		local shownView = windowState.gearView or "upgrades"
+		if shownView == "leveling" and not hasLeveling then shownView = "upgrades" end
+		local isEnchants, isSims, isBis, isUpgrades = shownView == "enchants", shownView == "sims", shownView == "bis", shownView == "upgrades"
+		for index, gearView in ipairs(gearViews) do if gearView == shownView then viewSwitch:Select(index) end end
+		local bands = Planner.GearBands(plan.classFile, plan.specName)
+		-- Without a gear plan both gear views show the empty state.
+		if isUpgrades and bands and not upgradesView then
+			upgradesView, drawUpgrades = Planner.BuildUpgradesView(panel)
+			upgradesView:SetPoint("TOPLEFT", 0, viewTop)
+			upgradesView:SetPoint("BOTTOMRIGHT")
+		end
+		if upgradesView then upgradesView:SetShown(isUpgrades and bands ~= nil) end
 		if isEnchants and not enchantsView then
 			enchantsView, drawEnchants = Planner.BuildEnchantsView(panel)
 			enchantsView:SetPoint("TOPLEFT", 0, viewTop)
@@ -2157,15 +2136,14 @@ function Planner.BuildGearTab(panel)
 			bisView:SetPoint("BOTTOMRIGHT")
 		end
 		if bisView then bisView:SetShown(isBis) end
-		if isEnchants or isSims or isBis then
+		if isEnchants or isSims or isBis or isUpgrades and bands then
 			closeAll()
 			enchantPopover.Close()
 			slotPopover.Close()
 			for _, card in ipairs({ timelineCard, shoppingCard, enchantCard, emptyCard }) do card:Hide() end
-			if isEnchants then drawEnchants(plan, Planner.GearPlanKey(plan)) elseif isBis then drawBis(plan) else drawSims(plan) end
+			if isEnchants then drawEnchants(plan, Planner.GearPlanKey(plan)) elseif isBis then drawBis(plan) elseif isSims then drawSims(plan) else drawUpgrades(plan) end
 			return
 		end
-		local bands = Planner.GearBands(plan.classFile, plan.specName)
 		-- A hunter's and a rogue's Ranged slot holds a bow, gun or crossbow; every other class's a wand.
 		slotNames.Ranged = Planner.bowClasses[plan.classFile] and "Ranged" or "Wand"
 		rowLabels.Ranged = slotNames.Ranged
@@ -2193,10 +2171,10 @@ function Planner.BuildGearTab(panel)
 
 		-- Check AH: every piece, reagent and kit of the range and its upgrades, with the planner's own searches; the progress
 		-- on the button.
-		local check = Planner.GearCheckState(shop)
+		local check = Planner.GearCheckState(shop.checkOwner, function() return Planner.GearShoppingRequests(shop) end)
 		checkButton:SetLabel(check.label)
 		checkButton:SetEnabled(check.isEnabled)
-		shoppingCard.checkTooltip, shoppingCard.onCheck = check.tooltip, check.Start
+		shoppingCard.getCheckTooltip, shoppingCard.onCheck = check.GetTooltip, check.Start
 
 		-- The enchants: a row per slot with a choice; "Enchant" offers the range's other slots that take one.
 		showEnchantRows(enchantRows)

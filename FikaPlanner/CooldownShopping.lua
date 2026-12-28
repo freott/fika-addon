@@ -7,13 +7,6 @@ local Style = Planner.Style
 local headHeight, captionHeight, footerHeight, rowHeight, rowPadding = 40, 32, 46, 45, 8
 local itemIconSize, stackIconSize, classIconSize = 29, 25, 26
 local buyWidth = 330
-local kindOrder = { "transmute", "mooncloth", "saltShaker" }
-
-local function trackedOf(key)
-	for _, tracked in ipairs(Planner.trackedCooldowns) do
-		if tracked.key == key then return tracked end
-	end
-end
 
 -- Shaman blue and warlock purple are too dark for a name on a card.
 local nameColors = { SHAMAN = { r = 0.353, g = 0.647, b = 0.969 }, WARLOCK = { r = 0.612, g = 0.616, b = 0.957 } }
@@ -21,8 +14,6 @@ local function setNameColor(fontString, classFile)
 	local classColor = nameColors[classFile] or RAID_CLASS_COLORS[classFile]
 	if classColor then fontString:SetTextColor(classColor.r, classColor.g, classColor.b) else Style.SetTextColor(fontString, "textDim") end
 end
-
-local function craftsText(count) return count == 1 and "1 craft" or count .. " crafts" end
 
 local function itemName(item)
 	local name = C_Item.GetItemInfo(item.itemID)
@@ -53,8 +44,9 @@ local function fillItemRow(row, data)
 		row.price:SetPoint("RIGHT", -rowPadding, 0)
 		row:EnableMouse(true)
 		row:SetScript("OnEnter", function(self)
-			local blockRows = { { "FOR", nil, "gold" } }
-			for _, owner in ipairs(self.item.owners) do blockRows[#blockRows + 1] = { owner.name, tostring(owner.count) } end
+			-- One of your crafts to sell is for nobody.
+			local blockRows = self.item.owners and { { "FOR", nil, "gold" } } or nil
+			for _, owner in ipairs(self.item.owners or {}) do blockRows[#blockRows + 1] = { owner.name, tostring(owner.count) } end
 			showItemTooltip(self, self.item.itemID, blockRows)
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -66,6 +58,13 @@ local function fillItemRow(row, data)
 	row.frame:SetColor("gold", data.isNext and 1 or 0)
 	row.icon:SetIcon(C_Item.GetItemIconByID(item.itemID))
 	row.name:SetText(itemName(item))
+	-- A craft to sell (Planner.CooldownRoundStep).
+	if item.postCount then
+		local count = item.postPrice and item.postCount or item.ahShare
+		row.count:SetText(count .. (item.ahCount > 0 and "   " .. item.ahCount .. " at AH" or "") .. (item.isFailed and Style.Colorize("amber", "   Not posted") or ""))
+		row.price:SetText(item.isPending and Style.Colorize("textDim", "Posting") or item.postPrice and Style.GoldText(item.postPrice * item.postCount) or Style.Colorize("textDim", "No price yet"))
+		return
+	end
 	local isShort = item.listed ~= nil and item.listed < item.buy
 	row.count:SetText(item.have .. "/" .. item.need .. (item.isVendor and "   from a vendor" or isShort and item.listed > 0 and Style.Colorize("amber", "   " .. item.listed .. " at AH") or ""))
 	local priceText = item.total and Style.GoldText(item.total) or Style.Colorize("amber", "No price")
@@ -202,27 +201,15 @@ function Planner.CreateCooldownShopping(parent)
 	local shopping = CreateFrame("Frame", nil, parent)
 	local picker = createPicker(shopping)
 	picker:SetPoint("TOPLEFT", 0, 2)
-	local stockLabel = Style.Text(shopping, Style.size.body, "textDim")
-	stockLabel:SetText("Stock per crafter")
-	local stocks = {}
-	for _, key in ipairs(kindOrder) do
-		local stock = CreateFrame("Frame", nil, shopping)
-		stock:SetHeight(28)
-		stock.icon = Style.Icon(stock, 22)
-		stock.icon:SetPoint("LEFT")
-		stock.icon:EnableMouse(true)
-		stock.stepper = Style.Stepper(stock, 24, 18, function(delta)
-			Planner.SetCooldownStock(key, math.max(0, math.min(Planner.cooldownStockMax, Planner.CooldownStock(key) + delta)))
-		end)
-		stock.stepper:SetPoint("LEFT", stock.icon, "RIGHT", 6, 0)
-		stock:SetWidth(22 + 6 + stock.stepper:GetWidth())
-		Style.SetTooltip(stock.icon, function()
-			return trackedOf(key).name, "Buys the reagents for " .. craftsText(Planner.CooldownStock(key)) .. " of each cooldown on the list."
-				.. (stock.isLosing and " It costs more than it sells for now, so nothing is bought for it." or "")
-		end)
-		Planner.SearchItemOnRightClick(stock.icon, function() return trackedOf(key).iconItemID end)
-		stocks[key] = stock
-	end
+	-- At the head's right: when the prices were last read, and a click that reads them now.
+	local refreshButton = Style.GlyphButton(shopping, "reset", function()
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		if Planner.StartCooldownScan() then Planner.RefreshWindow() end
+	end)
+	refreshButton:SetPoint("RIGHT", shopping, "TOPRIGHT", 0, -14)
+	if refreshButton.SetMotionScriptsWhileDisabled then refreshButton:SetMotionScriptsWhileDisabled(true) end
+	Style.SetTooltip(refreshButton, function() return "Refresh AH prices", "At AH this tab refreshes them by itself every 5 minutes." end)
+	local updatedLabel = Style.Text(shopping, Style.size.caption, "textDim")
 	local headLine = Style.Hairline(shopping, 0.12)
 	headLine:SetPoint("TOPLEFT", 0, -headHeight)
 	headLine:SetPoint("TOPRIGHT", 0, -headHeight)
@@ -241,33 +228,17 @@ function Planner.CreateCooldownShopping(parent)
 		isLettersPicked = not isLettersPicked
 		Planner.RefreshWindow()
 	end)
-	switch:SetPoint("BOTTOMLEFT", 0, 0)
 	local buyButton = Style.Button(shopping, "Buy", "primary", function(self) Planner.StartPurchase(self.request) end, nil, 36)
 	buyButton:SetPoint("BOTTOMRIGHT")
 	Style.SetTooltip(buyButton, function(self) return self.blocker, self.blockerText end)
 	Planner.HoldWhileHovered(buyButton)
-	shopping.picker, shopping.stocks, shopping.itemArea, shopping.letterArea, shopping.switch, shopping.buyButton, shopping.total = picker, stocks, itemArea, letterArea, switch, buyButton, total
+	switch:SetPoint("BOTTOMLEFT", 0, 2)
+	shopping.picker, shopping.itemArea, shopping.letterArea, shopping.switch, shopping.buyButton, shopping.total, shopping.refreshButton, shopping.updatedLabel = picker, itemArea, letterArea, switch, buyButton, total,
+		refreshButton, updatedLabel
 
 	function shopping:Fill(supply, width, height)
 		self:SetSize(width, height)
-		local right = 0
-		for index = #kindOrder, 1, -1 do
-			local key = kindOrder[index]
-			local stock = stocks[key]
-			stock:SetShown(supply.kinds[key] == true)
-			stock.isLosing = supply.losing[key]
-			if supply.kinds[key] then
-				local count = Planner.CooldownStock(key)
-				stock.icon:SetIcon(Planner.CooldownIcon(trackedOf(key)))
-				stock.stepper:Set(count, count > 0, count < Planner.cooldownStockMax)
-				stock:ClearAllPoints()
-				stock:SetPoint("RIGHT", self, "TOPRIGHT", -right, -14)
-				right = right + stock:GetWidth() + 14
-			end
-		end
-		stockLabel:ClearAllPoints()
-		stockLabel:SetPoint("RIGHT", self, "TOPRIGHT", -right, -14)
-		picker:Fill(width - right - math.ceil(stockLabel:GetStringWidth()) - 16)
+		picker:Fill(width - 220)
 
 		local hasItems, hasLetters = #supply.items > 0, #supply.letters > 0
 		if not hasLetters then isLettersPicked = false end
@@ -283,6 +254,14 @@ function Planner.CreateCooldownShopping(parent)
 		buyButton:SetWidth(math.max(buyWidth, buyButton:GetWidth()))
 		switch:SetShown(hasItems and hasLetters)
 		if hasItems and hasLetters then switch:SetLabel(isLetters and "Shopping list" or "Send", not isLetters and lettersText or nil) end
+		Planner.RefreshCooldownPrices()
+		local answered, searched = Planner.CooldownScanProgress()
+		local pricesAt = Planner.CooldownPricesAt()
+		refreshButton:SetShown(Planner.isAuctionHouseOpen or false)
+		refreshButton:SetEnabled(answered == nil and not InCombatLockdown())
+		updatedLabel:SetText(answered and (answered .. " / " .. searched) or pricesAt and "Updated " .. Planner.PeopleAgoText(pricesAt) or "")
+		updatedLabel:ClearAllPoints()
+		updatedLabel:SetPoint("RIGHT", self, "TOPRIGHT", refreshButton:IsShown() and -32 or -rowPadding, -14)
 
 		itemArea:SetShown(hasItems and not isLetters)
 		letterArea:SetShown(isLetters)

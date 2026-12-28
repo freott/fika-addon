@@ -57,7 +57,7 @@ Open your bank and mailbox once on each character, so the planner knows what is 
 
 - **Professions**: your path from your skill (cheapest, balanced or fastest) with its craft time, a shopping list, and one button that buys, trains and crafts. "Make gold" lists recipes by profit. [How it works](../spec/professions.md)
 - **Selling**: every craft and catch of your characters, the consumables you no longer need, gray junk and any item you add. First in line at AH, the rest to a vendor, or kept. One button posts or cancels the next one, and so does mouse 4 over the Selling tab; at a vendor one button sells the vendor share and the junk. [How it works](../spec/selling.md)
-- **Gear**: the best piece per slot for each level band, its price and where to get it, and a shopping list that buys at the AH. [How it works](../spec/gear.md)
+- **Gear**: what to buy now for each slot, the most upgrade for its cost (Upgrades), and a plan of the best pieces for the levels to come with a shopping list that buys at the AH (Leveling). [How it works](../spec/gear.md)
 - **Consumables**: what to carry per level band, with have/need per item and Buy. What you do not need shows up in Selling. [How it works](../spec/consumables.md)
 - **Talents**: the talent order for your class, and a glow on the next talent in the game's talent window. [How it works](../spec/talents.md)
 - **Cooldowns**: when every craft cooldown on your account is ready next, as a timeline, what is ready now, and your profit per day. [How it works](../spec/cooldowns.md)

@@ -360,7 +360,16 @@ local function listingPlace(ownership, item)
 	for _, piece in ipairs(ownership.pieces or {}) do
 		if piece.itemID == item.itemID and hasSuffix(piece, item.listingSuffix) then return piece.status end
 	end
-	return ownership.mailPlaces and ownership.mailPlaces[item.itemID] or nil
+	local place = ownership.mailPlaces and ownership.mailPlaces[item.itemID] or nil
+	-- Bought: only the suffix that was bought.
+	if place == "bought" and not Planner.IsSuffixInMail(item.itemID, item.itemKey.itemSuffix) then return nil end
+	return place
+end
+
+-- Where the character has a piece ({ itemID, itemKey, listingSuffix }), as ownedPlace, or nil.
+function Planner.GearPlace(item, ownership)
+	if item.itemKey then return listingPlace(ownership, item) end
+	return ownedPlace(ownership, item.itemID)
 end
 
 function Planner.IsGearOwned(item, ownership)
@@ -414,6 +423,7 @@ local function canUseListing(itemID, slot, classFile, level)
 	end
 	return false
 end
+Planner.CanUseGear = canUseListing
 
 -- The slot group of a slot in Planner.greenStatPoints: 1 head, chest and legs; 2 shoulders, hands, waist and feet;
 -- 3 neck, wrists, back, rings and held off-hands; 4 one-handed weapons; 5 ranged weapons and wands. A two-handed weapon
@@ -521,29 +531,39 @@ local function moneyOf(text)
 	return copper
 end
 
+-- A named piece's price at AH, whether this visit checked it, and whether AH has none.
+local function namedPrice(itemID)
+	local price, _, checkedAt, isNoneListed = Planner.ItemAuctionPrice(itemID)
+	-- A browse has seen it since the last search of it.
+	local browsedPrice = Planner.BrowsedGearPrice(itemID)
+	if browsedPrice then price, checkedAt, isNoneListed = browsedPrice, true, nil end
+	-- Else the full scan when it is the newest, or the only one that knows a price.
+	local scannedPrice = not browsedPrice and Planner.NewestScannedPrice(itemID)
+	if scannedPrice then price, checkedAt, isNoneListed = scannedPrice, true, nil end
+	if not price and not isNoneListed then price = Planner.ScannedPrice(itemID) end
+	return price, (checkedAt ~= nil or isNoneListed) or nil, isNoneListed or nil
+end
+Planner.NamedGearPrice = namedPrice
+
+-- Whether AH can sell a plan piece: an AH piece, or a crafted one that binds on equip.
+local function isSoldAtAuction(itemID, source)
+	if source.kind ~= "crafted" then return source.kind == "ah" end
+	local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(itemID)
+	if not name then Planner.RequestItemData(itemID) end
+	return bindType == 2
+end
+Planner.IsSoldAtAuction = isSoldAtAuction
+
 -- One option of a slot from the plan's piece or an alternative ({ itemID, score, source }). kind: "pick" or "alt".
--- isSold: the AH can sell it (an AH piece, or one that binds on equip); nil for a crafted piece that binds on pickup.
+-- isSold: the AH can sell it; nil for a crafted piece that binds on pickup.
 local function namedOption(entry, kind, ownership)
 	local itemID, source = entry.itemID, entry.source or {}
-	local isSold = source.kind == "ah"
-	if not isSold and source.kind == "crafted" then
-		local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(itemID)
-		if not name then Planner.RequestItemData(itemID) end
-		isSold = bindType == 2
-	end
+	local isSold = isSoldAtAuction(itemID, source)
 	-- Only the fields that have a value: every band keeps its options (memory budget).
 	local option = { key = "item:" .. itemID, kind = kind, entry = entry, itemID = itemID, source = source, score = entry.score or 0,
 		dps = entry.dps, isSold = isSold or nil, place = ownedPlace(ownership, itemID) }
 	if isSold then
-		local price, _, checkedAt, isNoneListed = Planner.ItemAuctionPrice(itemID)
-		-- A browse has seen it since the last search of it.
-		local browsedPrice = Planner.BrowsedGearPrice(itemID)
-		if browsedPrice then price, checkedAt, isNoneListed = browsedPrice, true, nil end
-		-- Else the full scan when it is the newest, or the only one that knows a price.
-		local scannedPrice = not browsedPrice and Planner.NewestScannedPrice(itemID)
-		if scannedPrice then price, checkedAt, isNoneListed = scannedPrice, true, nil end
-		if not price and not isNoneListed then price = Planner.ScannedPrice(itemID) end
-		option.price, option.isChecked, option.isNoneListed = price, (checkedAt ~= nil or isNoneListed) or nil, isNoneListed or nil
+		option.price, option.isChecked, option.isNoneListed = namedPrice(itemID)
 	end
 	return option
 end
@@ -586,6 +606,12 @@ local function namedPieceOf(itemID)
 	return piece or nil
 end
 
+-- The points a full green with a random suffix has in a slot at the level it needs (a one-hander in the Main Hand).
+function Planner.GreenGearPoints(slot, level)
+	local group = slot == "MainHand" and 4 or statPointGroups[slot] or 3
+	return (Planner.greenStatPoints[level + 5] or Planner.greenStatPoints[6])[group]
+end
+
 -- The base item of a listing with a random suffix: { link, requiredLevel }, kept from its first read too.
 local gearBaseByItemID = {}
 local function gearBaseOf(itemID)
@@ -600,6 +626,13 @@ local function gearBaseOf(itemID)
 		gearBaseByItemID[itemID] = base
 	end
 	return base
+end
+
+-- The name of a scanned or browsed item as it was read, and its quality: the game can forget an item.
+function Planner.KeptGearName(itemID)
+	local named, base = namedPieceByItemID[itemID], gearBaseByItemID[itemID]
+	if named then return named.name, named.quality end
+	if base and base.link then return base.link:match("%[(.-)%]"), 2 end
 end
 
 -- Keeps what the gear lists need of a loaded item: the level it needs, or nil when it is not loaded.
@@ -1042,6 +1075,7 @@ local rowOrder = { Head = 1, Neck = 2, Shoulder = 3, Back = 4, Chest = 5, Wrist 
 local rowKeyByInventorySlot = { [1] = "Head", [2] = "Neck", [3] = "Shoulder", [15] = "Back", [5] = "Chest", [9] = "Wrist",
 	[10] = "Hands", [6] = "Waist", [7] = "Legs", [8] = "Feet", [11] = "Finger", [12] = "Finger2", [13] = "Trinket", [14] = "Trinket2",
 	[16] = "MainHand", [17] = "OffHand", [18] = "Ranged" }
+Planner.gearRowKeyByInventorySlot = rowKeyByInventorySlot
 
 -- Named (no suffix), or with a suffix whose stats are known.
 local function isKnownListing(itemKey)
@@ -1064,6 +1098,8 @@ local function visitListings()
 	visitListingsCache.version, visitListingsCache.list = Planner.gearListingsVersion, list
 	return list
 end
+
+Planner.VisitGearListings = visitListings -- for GearUpgrades.lua
 
 -- The ticked named pieces ("item:ID") as listings without a price: one AH no longer shows stays while it is ticked. Every
 -- change of a tick moves planVersion.
@@ -1204,12 +1240,47 @@ local function listingCandidate(listing, slot, bands, extras)
 	return candidate or nil
 end
 
+-- A listing of this AH visit: its slot and its candidate, kept for the visit.
+function Planner.VisitGearCandidate(listing, bands, extras)
+	local itemID = listing.itemKey.itemID
+	local slot = slotOf(itemID)
+	if not slot or not fitsClassSlot(itemID, slot, extras.classFile) then return nil end
+	return slot, listingCandidate(listing, slot, bands, extras)
+end
+
 -- For the full scan (GearScan.lua): the slot and the candidate, not kept.
 function Planner.GearListingCandidate(listing, bands, extras)
 	local itemID = listing.itemKey.itemID
 	local slot = isKnownListing(listing.itemKey) and slotOf(itemID)
 	if not slot or not fitsClassSlot(itemID, slot, extras.classFile) then return nil end
 	return slot, (buildCandidate(listing, slot, bands, extras))
+end
+
+-- A listing's slot, its score in one band and, in the Ranged slot, its DPS; nil when the class cannot use it. Without a
+-- candidate: a full AH has thousands of pieces far below your level.
+function Planner.GearListingScore(itemID, suffixID, band, extras)
+	local slot, classFile = slotOf(itemID), extras.classFile
+	if not slot or not fitsClassSlot(itemID, slot, classFile) then return nil end
+	local weights = band.weights or extras.weights or {}
+	if suffixID == 0 then
+		if slot ~= "Ranged" and not canUseListing(itemID, slot, classFile, band.minLevel) then return nil end
+		local named = namedPieceOf(itemID)
+		if not named or named.classes and not named.classes:find(LOCALIZED_CLASS_NAMES_MALE[classFile] or "", 1, true) then return nil end
+		local dps = slot == "Ranged" and named.stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or nil
+		return slot, Planner.GearScore(named.stats, weights) - (dps or 0) * (weights.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or 0), dps
+	end
+	local suffix, base = Planner.randomSuffixes[suffixID], gearBaseOf(itemID)
+	if not suffix or not base or not canUseListing(itemID, slot, classFile, band.minLevel) then return nil end
+	local dps = (slot == "Ranged" or slot == "MainHand") and baseDpsOf(itemID, base.link) or nil
+	local score = slot == "MainHand" and (dps or 0) * (weights.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or 0) or 0
+	if variantBonusID(itemID, suffixID) then
+		local stats = variantStats(itemID, suffixID)
+		return stats and slot, stats and Planner.GearScore(stats, weights), slot == "Ranged" and dps or nil
+	end
+	local points = (Planner.greenStatPoints[base.requiredLevel + 5] or {})[slot == "MainHand" and (isTwoHander(itemID) and 1 or 4) or statPointGroups[slot]]
+	if not points then return nil end
+	for stat, share in pairs(suffix.shares) do score = score + (weights[stat] or 0) * math.floor(points * share / 10000 + 0.5) end
+	return slot, score, slot == "Ranged" and dps or nil
 end
 
 -- Whether cheaper listings of the slot beat one: from no later level, two-handed when it is, as much score in every band and
@@ -1756,12 +1827,12 @@ function Planner.GearCheckRequests(bandOrRange, ownership, enchantRows, upgradeC
 	-- An armor slot (no trinket), a wand slot and the Main Hand browse their category with no name: green listings of any
 	-- random suffix up to the last level join the slot's pieces. From 9 levels below it: a lower piece is weaker, and every
 	-- page is 50 listings (up to 4 pages are read).
-	local function addSlotBrowse(item, wearLevel, maxLevel)
+	local function addSlotBrowse(item, wearLevel, maxLevel, minLevel)
 		local classID, subClassID = select(6, C_Item.GetItemInfoInstant(item.itemID))
 		local isWand = item.slot == "Ranged" and classID == 2 and subClassID == 19
 		local isWeapon = item.slot == "MainHand" and #weaponFilters > 0
 		local isBow = item.slot == "Ranged" and #bowFilters > 0
-		local minLevel = math.max(1, maxLevel - 9)
+		minLevel = minLevel or math.max(1, maxLevel - 9)
 		local key = "any suffix|" .. item.slot .. "|" .. minLevel .. "|" .. maxLevel
 		if item.slot ~= "Trinket" and (classID == 4 or isWand or isWeapon or isBow) and not seenBrowses[key] then
 			seenBrowses[key] = true
@@ -1810,7 +1881,7 @@ function Planner.GearCheckRequests(bandOrRange, ownership, enchantRows, upgradeC
 	if upgradeChecks then
 		for _, itemID in ipairs(upgradeChecks.itemIDs) do addItem(itemID) end
 		for _, row in ipairs(upgradeChecks.rows) do
-			if row.item then addSlotBrowse(row.item, upgradeChecks.to, upgradeChecks.to) end
+			if row.item then addSlotBrowse(row.item, upgradeChecks.wearLevel or upgradeChecks.to, upgradeChecks.to, upgradeChecks.from) end
 		end
 	end
 	for _, enchantRow in ipairs(enchantRows or {}) do

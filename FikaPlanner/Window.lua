@@ -446,7 +446,7 @@ local tabDefinitions = {
 	{ name = "Tools", build = function(panel) return Planner.BuildToolsTab(panel) end,
 		reasons = { bags = true, macros = true, mail = true, mailbox = true } },
 	{ name = "Cooldowns", build = function(panel) return Planner.BuildCooldownsTab(panel) end,
-		reasons = { bags = true, prices = true, mail = true, cooldowns = true, auctionHouse = true, buy = true, money = true } },
+		reasons = { bags = true, prices = true, mail = true, cooldowns = true, auctionHouse = true, buy = true, money = true, cooldownScan = true } },
 }
 local sharedReasons = { all = true, plan = true, items = true }
 local professionsTabIndex, gearTabIndex, consumablesTabIndex, sellingTabIndex, peopleTabIndex, toolsTabIndex, cooldownsTabIndex = 1, 2, 3, 4, 7, 9, 10
@@ -942,9 +942,9 @@ function Planner.ShowConsumables()
 	Planner.SelectTab(consumablesTabIndex)
 end
 
--- The window on Gear, its timeline: from the mini planner's Gear view.
+-- The window on Gear, Upgrades: from the mini planner's Gear view.
 function Planner.ShowGear()
-	Planner.WindowState().gearView = "leveling"
+	Planner.WindowState().gearView = "upgrades"
 	Planner.SelectTab(gearTabIndex)
 end
 

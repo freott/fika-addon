@@ -533,10 +533,7 @@ local function createFooter(parent)
 	Planner.CreatePlaceLine(footer)
 	-- The state again first: the craft notice may have read the tab for another "Plan for" since.
 	footer.button = Style.Button(footer, "", "primary", function()
-		if footer.isGear then
-			local state = footer.heldState or footer.shownState
-			if state and state.mode == "ah" then Planner.StartPurchase(state.purchase) end
-		elseif footer.isVendorSell then
+		if footer.isVendorSell then
 			Planner.SellVendorItems()
 		elseif footer.isVendorBuy then
 			Planner.BuyFromMerchant(footer.shownState.offers)
@@ -587,7 +584,6 @@ local function createFooter(parent)
 		self.isSelling = state.isSelling or false
 		self.isVendorSell = state.isVendorSell or false
 		self.isVendorBuy = state.isVendorBuy or false
-		self.isGear = state.isGear or false
 		self.shownState = state
 		local lineState = state.second and state.second.mode == "away" and state.second or state
 		-- A Skill up craft says where it stops, as on the tab.
@@ -631,7 +627,7 @@ local function createFooter(parent)
 			self.secondTooltipTitle = self.secondTooltipTitle or (self.secondTooltip and secondLabel) or nil
 		end
 		local label, priceText = fit(state, primaryWidth, "plain")
-		self.craftBar:SetButtonWanted(state.label ~= nil, not self.isSelling and not self.isGear and not self.isVendorBuy)
+		self.craftBar:SetButtonWanted(state.label ~= nil, not self.isSelling and not self.isVendorBuy)
 		self.button:SetLabel(label, priceText)
 		self.button:SetWidth(primaryWidth)
 		self.button:SetEnabled(state.isEnabled)
@@ -738,23 +734,23 @@ local function trainerList(state)
 end
 
 ----------------------------------------------------------------------------------------------------
--- The Gear view: the Gear tab's upgrades at AH as a list, the biggest first
+-- The Gear view: the best buys of the Gear tab's Upgrades view as a list, the biggest first, each with Buy
 ----------------------------------------------------------------------------------------------------
-local gearRowHeight, gearMarkSize, gearGainWidth = 52, 28, 58
+local gearRowHeight, gearBuyWidth, gearGainWidth = 52, 56, 54
 local function createGearCard(parent)
 	local card = Style.Card(parent)
 	card:SetWidth(cardWidth)
-	card.caption = Style.Caption(card, "Upgrades at AH")
+	card.caption = Style.Caption(card, "Best buys")
 	card.caption:SetPoint("TOPLEFT", cardPadding, -cardPadding - 5)
 	card.check = Style.Button(card, "Check AH", "secondary", function() card.checkState.Start() end, "auction", 28)
 	card.check:SetPoint("TOPRIGHT", -cardPadding, -cardPadding)
-	Style.SetTooltip(card.check, function() return "Check AH", card.checkState.tooltip end)
+	Style.SetTooltip(card.check, function() return "Check AH", card.checkState.GetTooltip() end)
 	card.empty = Style.Wrap(Style.Text(card, Style.size.body, "textDim"))
 	card.empty:SetPoint("TOPLEFT", cardPadding, -cardPadding - 40)
 	card.empty:SetWidth(cardWidth - 2 * cardPadding)
 	card.empty:SetText("Nothing better at AH, or no prices yet.")
 	card.rows = {}
-	local nameWidth = cardWidth - 2 * cardPadding - 32 - 10 - gearGainWidth - 8 - gearMarkSize - 8
+	local nameWidth = cardWidth - 2 * cardPadding - 32 - 10 - gearGainWidth - 8 - gearBuyWidth - 8
 	local function rowAt(index)
 		local row = card.rows[index]
 		if row then return row end
@@ -768,44 +764,41 @@ local function createGearCard(parent)
 		row.name:SetWidth(nameWidth)
 		row.detail = Style.Wrap(Style.Text(row, Style.size.caption, "textDim"))
 		row.detail:SetWidth(nameWidth)
-		row.mark = Style.PickMark(row, gearMarkSize)
-		row.mark:SetPoint("RIGHT", -4, 0)
+		row.buy = Planner.CreateGearBuyButton(row, 28)
+		row.buy:SetPoint("RIGHT", -4, 0)
 		row.gain = Style.Text(row, Style.size.body, "text", true)
 		row.gain:SetJustifyH("RIGHT")
 		row.gain:SetWidth(gearGainWidth)
-		row.gain:SetPoint("RIGHT", row.mark, "LEFT", -8, 0)
+		row.gain:SetPoint("RIGHT", row.buy, "LEFT", -8, 0)
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		row:SetScript("OnClick", function(self, button)
-			if button == "RightButton" then Planner.SearchGearOption(self.offer.option) return end
-			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-			Planner.ToggleAuctionUpgrade(card.guid, self.offer)
-			Planner.RefreshMini()
-		end)
-		row:HookScript("OnEnter", function(self) Planner.ShowGearOptionTooltip(self, self.offer.option, self.offer.entry.item, "ANCHOR_RIGHT") end)
+		row:SetScript("OnClick", function(self, button) Planner.HandleGearOfferClick(self.offer, button) end)
+		row:HookScript("OnEnter", function(self) Planner.ShowGearOfferTooltip(self, self.offer, "ANCHOR_RIGHT") end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		card.rows[index] = row
 		return row
 	end
-	function card:Fill(shopping, offers)
-		self.guid = Planner.GearPlanKey(shopping.plan)
-		self.checkState = Planner.GearCheckState(shopping)
+	function card:Fill(upgrades)
+		local entries = Planner.GearBestBuys(upgrades).best
+		self.checkState = Planner.GearCheckState("upgrades", upgrades.isReady and function() return Planner.GearUpgradeRequests(upgrades) end or nil)
 		self.check:SetLabel(self.checkState.shortLabel)
 		self.check:SetEnabled(self.checkState.isEnabled)
-		self.empty:SetShown(#offers == 0)
+		self.empty:SetShown(upgrades.isReady and #entries == 0)
 		local y = cardPadding + 36
-		for index, offer in ipairs(offers) do
-			local row = rowAt(index)
-			local look = Planner.AuctionUpgradeLook(offer, shopping.plan.classFile)
+		for index, entry in ipairs(entries) do
+			local row, offer = rowAt(index), entry.offer
+			local name, quality = Planner.GearOfferFullName(offer), (select(3, Planner.GearOfferName(offer)))
 			row.offer = offer
-			row.icon:SetIcon(C_Item.GetItemIconByID(offer.entry.item.itemID), look.quality)
-			row.name:SetText(look.name)
-			Style.SetQualityColor(row.name, look.quality)
-			local detail = look.slotLabel .. " · Level " .. offer.start .. " · " .. look.priceText
+			row.icon:SetIcon(C_Item.GetItemIconByID(offer.itemID), quality)
+			row.name:SetText(name)
+			Style.SetQualityColor(row.name, quality)
+			local detail = Planner.GearSlotLabel(entry.row.key, upgrades.plan.classFile) .. " · " .. (offer.place and Style.Colorize("green", Planner.GearPlaceText(offer.place))
+				or "Level " .. offer.start .. (offer.price and " · " .. Style.GoldText(offer.price) or ""))
 			row.detail:SetText(detail)
-			row.gain:SetText(look.gainText)
-			Style.SetTextColor(row.gain, look.gainColor)
-			row.mark:SetPicked(offer.isPicked)
-			local nameHeight = 20 * Style.LineCount(measures.body, look.name, nameWidth)
+			row.gain:SetText(Planner.GearGainText(offer.gain))
+			Style.SetTextColor(row.gain, Planner.GearGainColor(offer.gain))
+			row.buy:SetShown(offer.place == nil)
+			if not offer.place then row.buy:Fill(offer, upgrades) end
+			local nameHeight = 20 * Style.LineCount(measures.body, name, nameWidth)
 			local detailHeight = 18 * Style.LineCount(measures.caption, plainText(detail), nameWidth)
 			local height = math.max(gearRowHeight, nameHeight + detailHeight + 12)
 			local top = math.floor((height - nameHeight - detailHeight) / 2)
@@ -819,8 +812,8 @@ local function createGearCard(parent)
 			row:Show()
 			y = y + height
 		end
-		for index = #offers + 1, #self.rows do self.rows[index]:Hide() end
-		if #offers == 0 then y = y + 28 end
+		for index = #entries + 1, #self.rows do self.rows[index]:Hide() end
+		if #entries == 0 then y = y + 28 end
 		self:SetHeight(y + cardPadding - 6)
 		self:Show()
 		return y + cardPadding - 6
@@ -1058,9 +1051,9 @@ local function drawMini()
 	-- A fishing session is always the logged-in character's.
 	header.planFor:SetShown(not fishing)
 	-- The Gear view needs no profession.
-	local gearShopping = view == "gear" and not fishing and Planner.GearShopping(Planner.ResolvePlan()) or nil
+	local gearUpgrades = view == "gear" and not fishing and Planner.GearUpgrades(Planner.ResolvePlan()) or nil
 	local profession
-	if gearShopping then
+	if gearUpgrades then
 		fillPlainHeader("Gear")
 	elseif view == "vendor" and not fishing then
 		fillPlainHeader("Vendor")
@@ -1078,7 +1071,7 @@ local function drawMini()
 	sellingCard:Hide()
 	watchRow:Hide()
 	-- Its rows take clicks: hidden only when this draw does not show them.
-	if gearCard and not gearShopping then gearCard:Hide() end
+	if gearCard and not gearUpgrades then gearCard:Hide() end
 	local isAuctionListShown = false
 	local selling, sale, vendorBuyState
 	local y = 0
@@ -1093,7 +1086,7 @@ local function drawMini()
 		for index, candidate in ipairs(views) do
 			if candidate == view then shownSegment:Select(index) end
 			if candidate == "trainer" then shownSegment:SetBadge(index, trainerCount) end
-			if candidate == "gear" then shownSegment:SetBadge(index, Planner.HugeAuctionUpgradeCount(view == "gear")) end
+			if candidate == "gear" then shownSegment:SetBadge(index, Planner.BigGearUpgradeCount(view == "gear")) end
 		end
 		shownSegment:Show()
 		place(shownSegment, shownSegment:GetHeight())
@@ -1124,17 +1117,10 @@ local function drawMini()
 		castCard.cast.Update(fishing.action)
 		if not InCombatLockdown() then footer.useItem:Hide() end
 		Planner.SetDisenchantTarget(footer.disenchant, nil)
-	elseif gearShopping then
+	elseif gearUpgrades then
 		gearCard = gearCard or createGearCard(body)
-		local _, offers = Planner.AuctionUpgrades(gearShopping)
-		place(gearCard, gearCard:Fill(gearShopping, offers))
-		-- The gold button buys the picks one after another, like the Gear tab's shopping list.
-		local rows = Planner.GearShoppingRows(gearShopping.range, gearShopping.ownership, Planner.PlanFavor(gearShopping.plan), gearShopping.enchantRows)
-		local buyState = Planner.BuyActionBarState(rows)
-		if buyState and buyState.mode == "ah" then
-			buyState.isGear, footer.hasRowBuy = true, false
-			isFooterShown = footer:Fill(Planner.HoldBuyTarget(footer, buyState))
-		end
+		-- No gold button at the bottom: each row has its Buy.
+		if gearCard:IsShown() and Planner.SkipsGearRedraw() then place(gearCard, gearCard:GetHeight()) else place(gearCard, gearCard:Fill(gearUpgrades)) end
 		if not InCombatLockdown() then footer.useItem:Hide() end
 		Planner.SetDisenchantTarget(footer.disenchant, nil)
 	elseif not state and view ~= "vendor" then
@@ -1247,7 +1233,7 @@ Planner.RefreshMini = Planner.Measured("redraw:mini", Planner.RefreshMini)
 
 -- The mini shows that profession's action button (or the craft bar in its place), not Selling's.
 function Planner.IsMiniButtonShown(professionName)
-	return footer ~= nil and footer:IsVisible() and not footer.isSelling and not footer.isGear and not footer.isVendorBuy and Planner.WindowState().professionName == professionName
+	return footer ~= nil and footer:IsVisible() and not footer.isSelling and not footer.isVendorBuy and Planner.WindowState().professionName == professionName
 		and (footer.button:IsVisible() or footer.secondButton:IsVisible() or footer.craftBar:IsVisible())
 end
 
@@ -1278,9 +1264,6 @@ function Planner.ShowMini(source, isAutomatic)
 	elseif not mini:IsShown() or autoOpenedBy then
 		autoOpenedBy = source
 	end
-	-- The levels to shop for start at yours again when you passed the picked one, like at the window's open.
-	local windowState = Planner.WindowState()
-	if not mini:IsShown() and windowState.gearLevel and windowState.gearLevel < Planner.ResolvePlan().level then windowState.gearLevel = nil end
 	-- An open mini keeps its size and place, also while it slides in after a shrink.
 	if mini:IsShown() then
 		Planner.RefreshMini()

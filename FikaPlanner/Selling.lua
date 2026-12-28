@@ -145,6 +145,8 @@ end
 local function changedNow()
 	version = version + 1
 	Planner.RefreshWindow()
+	-- The cooldown pop-up posts by the same rows.
+	if Planner.isReadyToastShown then Planner.RequestRefresh("readyPlace") end
 end
 
 -- An answer to your own post or cancel: drawn after the 0.2 s burst timer, without the 2 s price wait.

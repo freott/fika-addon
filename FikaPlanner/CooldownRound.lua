@@ -1,4 +1,4 @@
--- One round of the account's cooldowns, a step at a time: buy the reagents, take them from the mail or the bank, send them to
+-- One round of the account's cooldowns, a step at a time: sell the crafts, buy the reagents, take them from the mail or the bank, send them to
 -- the crafters, send the crafts back to your AH character. Says what the next step is where you stand and does it at a click.
 -- No frames here: the cooldown pop-up (ReadyNotice.lua) shows the step.
 
@@ -44,7 +44,7 @@ local function hasBagRoom()
 	return false
 end
 
--- The reagents the bags still miss, item id to count: the character's stock (for your AH character also what the crafters
+-- The reagents the bags still miss, item id to count: what the character's cooldowns take (for your AH character also what the crafters
 -- miss) and what its ready crafts need. ownGuides: Planner.CooldownGuide of each of those.
 local function missingReagents(ownGuides)
 	local wanted, missing, inBags = {}, {}, Planner.CountBagItems()
@@ -158,7 +158,7 @@ local function isFittingLetter(items)
 	return true
 end
 
--- The letters your AH character can send now: the whole crafts its bags hold beside its own stock, soonest cooldown first, as
+-- The letters your AH character can send now: the whole crafts its bags hold beside its own needs, soonest cooldown first, as
 -- many as one letter takes.
 local function lettersInBags(supply)
 	local left, letters, byGUID, bound = {}, {}, {}, Planner.CountBoundBagItems()
@@ -226,8 +226,70 @@ local function sendStep(kind, title, letters)
 	return { kind = kind, title = title, label = "Send to " .. letters[1].name, letters = letters, blocker = letters[1].blocker, blockerText = letters[1].blockerText }
 end
 
+-- Your crafts for sale in the AH character's bags, with Selling's prices, counts and rules (Planner.SellingRows): { kind = "sell", rows, label, price, blocker }, the
+-- first row is next. Nil when none is to post. Until AH answered what one costs the button waits, at most checkSeconds a visit; then a
+-- click asks.
+local checkSeconds = 10
+local checkVisit, checkUntil
+-- What this visit asked by itself, by item id.
+local askedItemIDs = {}
+
+-- The shown step's crafts without a price: each asked once a visit, also with the planner closed or the AH watch off.
+function Planner.ReadCraftPrices(rows)
+	if InCombatLockdown() or Planner.IsAuctionBusy() then return end
+	for _, row in ipairs(rows) do
+		if row.rowAction == "check" and not row.isChecking and not askedItemIDs[row.itemID] then
+			askedItemIDs[row.itemID] = true
+			Planner.CheckSellingItem(row.itemID)
+		end
+	end
+end
+
+local function sellStep()
+	local crafts, toPost, toCheck, isPosting = craftItemIDs(), {}, {}, false
+	for _, row in ipairs(Planner.SellingRows().rows) do
+		if crafts[row.itemID] then
+			if row.isPending then
+				-- Without pending AH took it, and the row only waits for the list of your auctions.
+				if row.pending and row.pending.kind == "post" then isPosting, toPost[#toPost + 1] = true, row end
+			elseif row.nextKind == "post" and row.postCount > 0 then
+				toPost[#toPost + 1] = row
+			elseif row.rowAction == "check" and (row.perPost ~= 0 or row.isOverridden) then
+				toCheck[#toCheck + 1] = row
+			end
+		end
+	end
+	if checkVisit ~= Planner.auctionVisit then
+		checkVisit, checkUntil, askedItemIDs = Planner.auctionVisit, GetTime() + checkSeconds, {}
+		C_Timer.After(checkSeconds, function() Planner.RequestRefresh("sellingAction") end)
+	end
+	local step = { kind = "sell", title = "Sell crafts" }
+	if toPost[1] then
+		-- One AH turned down goes after the others, then a post on its way: it leaves when AH answered.
+		local function rank(row) return row.isPending and 3 or row.isFailed and 2 or 1 end
+		table.sort(toPost, function(left, right)
+			if rank(left) ~= rank(right) then return rank(left) < rank(right) end
+			return left.itemID < right.itemID
+		end)
+		local nextRow = toPost[1]
+		step.rows, step.isFailed = toPost, rank(nextRow) == 2
+		for _, row in ipairs(toCheck) do toPost[#toPost + 1] = row end
+		if isPosting then
+			step.label, step.blocker = "Posting", "Posting"
+		else
+			step.label, step.price, step.blocker = "Post " .. nextRow.postCount .. " " .. nextRow.name .. " at", nextRow.postPrice, Planner.PostBlocker()
+		end
+	elseif toCheck[1] then
+		step.rows, step.label = toCheck, "Get the price of " .. toCheck[1].name
+		if toCheck[1].isChecking or GetTime() < checkUntil then step.label, step.blocker = "Reading prices", "Reading prices" end
+	else
+		return nil
+	end
+	return step
+end
+
 -- The next step where you stand, or nil: { kind, title, label, letters (the first one is next), blocker, blockerText }. kind:
--- "buy" (with supply and item: what Planner.CooldownBuyStep returned), "takeReagents", "takeBank", "takeCrafts",
+-- "sell" (sellStep), "buy" (with supply and item: what Planner.CooldownBuyStep returned), "takeReagents", "takeBank", "takeCrafts",
 -- "sendReagents" or "sendCrafts". A step that is blocked waits for one that is not.
 function Planner.CooldownRoundStep(ownGuides)
 	if InCombatLockdown() then return nil end
@@ -236,9 +298,13 @@ function Planner.CooldownRoundStep(ownGuides)
 	local supply = Planner.CooldownSupply(time())
 	local isBuyer = supply.buyerGUID == UnitGUID("player")
 	if Planner.isAuctionHouseOpen then
-		if not isBuyer or not supply.items[1] then return nil end
+		if not isBuyer then return nil end
+		-- Selling first: its gold pays for the reagents, and what came back is out of the bags.
+		local sell = sellStep()
+		-- A post AH turned down does not hold back the Buy.
+		if sell and not sell.isFailed or not supply.items[1] then return sell end
 		local item, total = Planner.CooldownBuyStep(supply)
-		return item and { kind = "buy", title = "Buy reagents", supply = supply, item = item, total = total } or nil
+		return item and { kind = "buy", title = "Buy reagents", supply = supply, item = item, total = total } or sell
 	end
 	local steps = {}
 	local function addTake(kind, title, label, letters)
@@ -472,6 +538,13 @@ end
 -- The click on the step's button, for every kind but "buy".
 function Planner.DoCooldownRoundStep(step, ownGuides)
 	if InCombatLockdown() or run or step.blocker then return end
+	if step.kind == "sell" then
+		-- Posting is Selling's own click: it checks the price and count shown here again.
+		local row = step.rows[1]
+		Planner.DoSellingNext(row.itemID, { row.rowAction, row.postPrice, row.postCount })
+		Planner.CheckReadyCooldowns()
+		return
+	end
 	-- The bags, what you keep or the AH character can have changed since it was drawn: then the click only draws the new step.
 	local stepNow = Planner.CooldownRoundStep(ownGuides)
 	if not isSameStep(step, stepNow) then
