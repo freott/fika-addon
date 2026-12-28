@@ -919,7 +919,12 @@ function Style.Stepper(parent, height, valueWidth, onStep, onType)
 			if typed then onType(typed) end
 		end
 		box:SetScript("OnEnterPressed", apply)
-		box:SetScript("OnEditFocusLost", function(self) if self:GetText() ~= stepper.text then apply(self) end end)
+		-- A click marks the whole number, so typing replaces it.
+		box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+		box:SetScript("OnEditFocusLost", function(self)
+			self:HighlightText(0, 0)
+			if self:GetText() ~= stepper.text then apply(self) end
+		end)
 		box:SetScript("OnEscapePressed", function(self)
 			self:SetText(stepper.text or "")
 			self:ClearFocus()

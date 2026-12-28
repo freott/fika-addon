@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.305.1", entries = {
+		{ title = "Consumables right-click search", author = "Fredrik", text = "Right-click an item in the Consumables tab to search it at AH, and click a count to mark the whole number.", time = 1798454470, addons = { "Planner" } },
+	} },
 	{ version = "3.305.0", entries = {
 		{ title = "Buff reminder in fights", author = "Fredrik", text = "Fika HUD: buff reminders stay clickable in fights, their settings are per character on a new page, and hunters get a pet reminder.", time = 1798453401, addons = { "Planner", "HUD" } },
 	} },
@@ -88,8 +91,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.290.1", entries = {
 		{ title = "Clearer shopping counts", author = "Fredrik", text = "The shopping list shows what you have and need in white under every name, and at AH the Buy button shows how many it buys.", time = 1798381454, addons = { "Planner" } },
-	} },
-	{ version = "3.290.0", entries = {
-		{ title = "Buy vendor items at AH", author = "Fredrik", text = "At AH the big button now also buys what a vendor sells cheaper, with the vendor's price above it.", time = 1798381009, addons = { "Planner" } },
 	} },
 }

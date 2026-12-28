@@ -244,7 +244,7 @@ local function createTile(parent, owner)
 		if IsModifiedClick() then
 			HandleModifiedItemClick(select(2, C_Item.GetItemInfo(itemID)))
 		elseif mouseButton == "RightButton" then
-			if self.data.need ~= self.data.defaultNeed then owner.ChangeCount(self, self.data.defaultNeed) end
+			Planner.SearchItemAtAuction(itemID, (self.data.pick or self.data.camp).name)
 		else
 			owner.TileClick(self)
 		end
@@ -588,7 +588,7 @@ local function showCarryTooltip(tile, blocker)
 			for index = 2, #pick.itemIDs do others[#others + 1] = Planner.ConsumableName(pick.itemIDs[index], pick) end
 			addLine("Also counts: " .. table.concat(others, ", "))
 		end
-		if data.need ~= data.defaultNeed then addLine("Plan: " .. data.defaultNeed .. ". Right-click resets.") end
+		if data.need ~= data.defaultNeed then addLine("Plan: " .. data.defaultNeed) end
 		local vendorPrice, auctionPrice = Planner.VendorPrice(itemID), Planner.AuctionPlanPrice(itemID)
 		local atVendor = isVendorBuy(pick)
 		local priceText
