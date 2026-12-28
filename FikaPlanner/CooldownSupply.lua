@@ -1,10 +1,9 @@
--- The reagents of the account's cooldowns: every crafter keeps a few crafts of them, and your AH character buys and mails
--- what is missing. No frames here, so the offline test can run all of it.
+-- The reagents of the account's cooldowns: your AH character buys what the ready and picked ones miss, and mails it. No frames here, so the offline test can run all of it.
 
 local _, Planner = ...
 
--- How many crafts of reagents each crafter keeps, by cooldown key: one of the dear transmute, three of the cheap ones.
-Planner.cooldownStockDefaults = { transmute = 1, mooncloth = 3, saltShaker = 3 }
+-- How many crafts of reagents each crafter keeps, by cooldown key: only the one that is ready, more is the player's pick.
+Planner.cooldownStockDefaults = { transmute = 1, mooncloth = 1, saltShaker = 1 }
 Planner.cooldownStockMax = 9
 
 function Planner.CooldownStock(key)
@@ -15,6 +14,23 @@ function Planner.SetCooldownStock(key, count)
 	FikaPlannerDB.settings.cooldownStock[key] = count ~= Planner.cooldownStockDefaults[key] and count or nil
 	Planner.RefreshWindow()
 	-- An open pop-up can have a letter for the old choice.
+	Planner.RequestRefresh("cooldownSupply")
+end
+
+-- Reagents are bought for ready cooldowns, and for a running one the player picked (settings.cooldownsBoughtAhead: GUID and
+-- key to the end it was picked at). The next cooldown has another end, so a pick is for one craft. A saved end reads up to 2 s apart.
+local function isBoughtAhead(guid, key, endTime)
+	local pickedEnd = FikaPlannerDB.settings.cooldownsBoughtAhead[guid .. ":" .. key]
+	return pickedEnd ~= nil and math.abs(pickedEnd - endTime) <= 2
+end
+
+-- Moves with each pick, for the cached supply.
+local pickVersion = 0
+function Planner.ToggleCooldownBoughtAhead(guid, key, endTime)
+	local isPicked = isBoughtAhead(guid, key, endTime)
+	FikaPlannerDB.settings.cooldownsBoughtAhead[guid .. ":" .. key] = not isPicked and endTime or nil
+	pickVersion = pickVersion + 1
+	Planner.RefreshWindow()
 	Planner.RequestRefresh("cooldownSupply")
 end
 
@@ -114,10 +130,12 @@ local function stockedCraft(place, places, own, clockNow)
 end
 
 -- Works out who misses what. Every craft of every crafter's stock takes from its own bags, bank and mail first; then,
--- soonest cooldown first, from what your AH character has, only whole crafts; the rest is to buy. Returns
+-- soonest cooldown first, from what your AH character has, only whole crafts; the rest is to buy, for the ready and picked
+-- cooldowns. Returns
 -- { buyerGUID, items = { itemID, name, need, have, buy, owners } in the order to buy, crafts = the crafts to buy for
 -- (each item id to count), letters = { guid, name, classFile, items }, wholeCrafts = the same craft by craft, soonest first, states = GUID to cooldown key to { stock, atCrafter,
--- inMail, toSend, toBuy, badge }, ownNeeds = item id to count of your AH character's own stock, kinds = cooldown key to true, losing = the same for crafts that lose gold }.
+-- inMail, toSend, toBuy, unpicked (crafts of a running cooldown nothing is bought for), isPicked, badge }, nextEnd = when the next
+-- running cooldown is ready, ownNeeds = item id to count of your AH character's own stock, kinds = cooldown key to true, losing = the same for crafts that lose gold }.
 local function workOut(clockNow)
 	local buyerGUID = Planner.AuctionCharacterGUID()
 	local characters, buyer = Planner.AccountCharacters(), nil
@@ -127,17 +145,35 @@ local function workOut(clockNow)
 			break
 		end
 	end
+	-- What is bought for comes first, in a character and between them: what is there goes to those before anything is bought.
+	local stockedByGUID, isBoughtFor, ordered = {}, {}, {}
+	for _, character in ipairs({ buyer, unpack(characters) }) do
+		local bought, running = {}, {}
+		for _, place in ipairs(Planner.CooldownPlaces(character, clockNow)) do
+			local key = place.cooldown and place.cooldown.tracked.key
+			if key and Planner.cooldownStockDefaults[key] then
+				local isBought = place.isReady or isBoughtAhead(character.guid, key, place.endTime)
+				table.insert(isBought and bought or running, place)
+				isBoughtFor[place] = isBought
+			end
+		end
+		stockedByGUID[character.guid] = { hasBought = bought[1] ~= nil, places = bought }
+		for _, place in ipairs(running) do bought[#bought + 1] = place end
+	end
 	-- Your AH character takes for its own cooldowns first; what is left is for the others.
-	table.insert(characters, 1, buyer)
+	for _, hasBought in ipairs({ true, false }) do
+		for _, character in ipairs(characters) do
+			if stockedByGUID[character.guid].hasBought == hasBought then ordered[#ordered + 1] = character end
+		end
+	end
+	characters = { buyer, unpack(ordered) }
 	local supply = { buyerGUID = buyerGUID, items = {}, crafts = {}, letters = {}, states = {}, kinds = {}, losing = {}, ownNeeds = {}, wholeCrafts = {} }
 	-- freeForPick: the pool less what the crafts picked so far take, so one essence is no reason for two characters to make its craft.
-	local needs, toSend, pool, freeForPick, waiting = {}, {}, {}, {}, {}
+	-- ownRunning: what your AH character has for its own running cooldowns; it goes to a ready craft before that is bought for.
+	local needs, toSend, pool, freeForPick, waiting, ownRunning = {}, {}, {}, {}, {}, {}
 	for _, character in ipairs(characters) do
 		local guid = character.guid
-		local stockedPlaces = {}
-		for _, place in ipairs(Planner.CooldownPlaces(character, clockNow)) do
-			if place.cooldown and Planner.cooldownStockDefaults[place.cooldown.tracked.key] then stockedPlaces[#stockedPlaces + 1] = place end
-		end
+		local stockedPlaces = stockedByGUID[guid].places
 		local places = (character == buyer or stockedPlaces[1]) and Planner.ReagentPlaces(character) or {}
 		local own, near = {}, {}
 		for placeName, place in pairs(places) do
@@ -156,7 +192,9 @@ local function workOut(clockNow)
 			if craft then
 				supply.kinds[key], supply.losing[key] = true, craft.isLosing or supply.losing[key]
 				local stock = Planner.CooldownStock(key)
-				local state = { stock = stock, atCrafter = 0, inMail = 0, toSend = 0, toBuy = 0 }
+				local isPicked = not place.isReady and isBoughtFor[place]
+				local state = { stock = stock, atCrafter = 0, inMail = 0, toSend = 0, toBuy = 0, unpicked = 0, isPicked = isPicked }
+				if not place.isReady then supply.nextEnd = math.min(supply.nextEnd or place.endTime, place.endTime) end
 				supply.states[guid][key] = state
 				for index = 1, stock do
 					local missing, isMissing, isNear = {}, false, true
@@ -167,11 +205,12 @@ local function workOut(clockNow)
 						near[itemID] = math.max(0, (near[itemID] or 0) - count)
 						local taken = math.min(own[itemID] or 0, count)
 						own[itemID] = (own[itemID] or 0) - taken
+						if character == buyer then add(isBoughtFor[place] and supply.ownNeeds or ownRunning, itemID, isBoughtFor[place] and count or taken) end
 						if taken < count then missing[#missing + 1], isMissing = { itemID = itemID, name = reagent.name, count = count - taken, reagent = reagent }, true end
 					end
 					if isMissing then
 						for _, reagent in ipairs(missing) do freeForPick[reagent.itemID] = math.max(0, (freeForPick[reagent.itemID] or 0) - reagent.count) end
-						waiting[#waiting + 1] = { guid = guid, name = crafterName, classFile = classFile, state = state, missing = missing, order = #waiting, isLosing = craft.isLosing,
+						waiting[#waiting + 1] = { guid = guid, name = crafterName, classFile = classFile, state = state, missing = missing, order = #waiting, isLosing = craft.isLosing, isBought = not craft.isLosing and isBoughtFor[place],
 							needAt = math.max(place.endTime, clockNow) + (index - 1) * craft.hours * 3600 }
 					else
 						local field = isNear and "atCrafter" or "inMail"
@@ -183,75 +222,93 @@ local function workOut(clockNow)
 		end
 		if character == buyer then
 			-- Its professions' reagents too: held back, a bought one would never count and be bought again.
-			for itemID, count in pairs(needs[guid]) do supply.ownNeeds[itemID] = count end
 			for itemID, count in pairs(own) do pool[itemID], freeForPick[itemID] = count, count end
+			for itemID, count in pairs(ownRunning) do add(pool, itemID, count) end
 		end
 	end
 	table.sort(waiting, function(left, right)
+		if left.isBought ~= right.isBought then return left.isBought end
 		if left.needAt ~= right.needAt then return left.needAt < right.needAt end
 		return left.order < right.order
 	end)
 	local itemByID, letterByGUID = {}, {}
+	local isOwnHeld = false
+	-- After the crafts that are bought for: the rest of its own stays with your AH character.
+	local function holdOwn()
+		isOwnHeld = true
+		for itemID, count in pairs(ownRunning) do
+			local held = math.min(count, pool[itemID] or 0)
+			pool[itemID] = (pool[itemID] or 0) - held
+			add(supply.ownNeeds, itemID, held)
+		end
+	end
 	for _, craft in ipairs(waiting) do
+		if not craft.isBought and not isOwnHeld then holdOwn() end
 		local isForBuyer, isWhole = craft.guid == buyerGUID, true
 		for _, reagent in ipairs(craft.missing) do isWhole = isWhole and not isForBuyer and (pool[reagent.itemID] or 0) >= reagent.count end
 		local toBuy = {}
 		if not isForBuyer then
 			for _, reagent in ipairs(craft.missing) do add(needs[buyerGUID], reagent.itemID, reagent.count) end
 		end
-		for _, reagent in ipairs(craft.isLosing and not isWhole and {} or craft.missing) do
+		local isListed = isWhole or craft.isBought
+		for _, reagent in ipairs(craft.missing) do
 			local itemID, count = reagent.itemID, reagent.count
 			local have = isForBuyer and 0 or math.min(pool[itemID] or 0, count)
 			pool[itemID] = (pool[itemID] or 0) - have
-			local item = itemByID[itemID]
-			if not item then
-				item = { itemID = itemID, name = reagent.name, reagent = reagent.reagent, need = 0, have = 0, buy = 0, owners = {} }
-				itemByID[itemID] = item
-			end
-			item.need, item.have, item.buy = item.need + count, item.have + have, item.buy + count - have
-			local owner
-			for _, known in ipairs(item.owners) do if known.guid == craft.guid then owner = known end end
-			if not owner then
-				owner = { guid = craft.guid, name = craft.name, classFile = craft.classFile, count = 0 }
-				item.owners[#item.owners + 1] = owner
-			end
-			owner.count = owner.count + count
-			if count > have then
-				toBuy[#toBuy + 1] = { itemID = itemID, count = count - have }
-				if not item.isToBuy then item.isToBuy, supply.items[#supply.items + 1] = true, item end
-			end
 			if have > 0 then
 				toSend[craft.guid] = toSend[craft.guid] or {}
 				add(toSend[craft.guid], itemID, have)
 			end
-			if isWhole then
-				local letter = letterByGUID[craft.guid]
-				if not letter then
-					letter = { guid = craft.guid, name = craft.name, classFile = craft.classFile, items = {} }
-					letterByGUID[craft.guid], supply.letters[#supply.letters + 1] = letter, letter
+			if isListed then
+				local item = itemByID[itemID]
+				if not item then
+					item = { itemID = itemID, name = reagent.name, reagent = reagent.reagent, need = 0, have = 0, buy = 0, owners = {} }
+					itemByID[itemID] = item
 				end
-				local stack
-				for _, known in ipairs(letter.items) do if known.itemID == itemID then stack = known end end
-				if not stack then
-					stack = { itemID = itemID, name = reagent.name, count = 0 }
-					letter.items[#letter.items + 1] = stack
+				item.need, item.have, item.buy = item.need + count, item.have + have, item.buy + count - have
+				local owner
+				for _, known in ipairs(item.owners) do if known.guid == craft.guid then owner = known end end
+				if not owner then
+					owner = { guid = craft.guid, name = craft.name, classFile = craft.classFile, count = 0 }
+					item.owners[#item.owners + 1] = owner
 				end
-				stack.count = stack.count + count
+				owner.count = owner.count + count
+				if count > have then
+					toBuy[#toBuy + 1] = { itemID = itemID, count = count - have }
+					if not item.isToBuy then item.isToBuy, supply.items[#supply.items + 1] = true, item end
+				end
+				if isWhole then
+					local letter = letterByGUID[craft.guid]
+					if not letter then
+						letter = { guid = craft.guid, name = craft.name, classFile = craft.classFile, items = {} }
+						letterByGUID[craft.guid], supply.letters[#supply.letters + 1] = letter, letter
+					end
+					local stack
+					for _, known in ipairs(letter.items) do if known.itemID == itemID then stack = known end end
+					if not stack then
+						stack = { itemID = itemID, name = reagent.name, count = 0 }
+						letter.items[#letter.items + 1] = stack
+					end
+					stack.count = stack.count + count
+				end
 			end
 		end
 		if isWhole then
 			craft.state.toSend = craft.state.toSend + 1
 			table.insert(supply.wholeCrafts, craft)
-		elseif not craft.isLosing then
+		elseif craft.isBought then
 			craft.state.toBuy = craft.state.toBuy + 1
 			supply.crafts[#supply.crafts + 1] = toBuy
+		elseif not craft.isLosing then
+			craft.state.unpicked = craft.state.unpicked + 1
 		end
 	end
 	for _, states in pairs(supply.states) do
 		for _, state in pairs(states) do
-			state.badge = state.toBuy > 0 and "cart" or state.toSend > 0 and "arrow" or state.isNextInMail and "mail" or nil
+			state.badge = (state.toBuy > 0 or state.unpicked > 0) and "cart" or state.toSend > 0 and "arrow" or state.isNextInMail and "mail" or nil
 		end
 	end
+	if not isOwnHeld then holdOwn() end
 	saveSupply(needs, toSend)
 	return supply
 end
@@ -262,14 +319,15 @@ function Planner.CooldownSupply(clockNow)
 	local settings, record = FikaPlannerDB.settings, Planner.CharacterRecord()
 	local function keyNow()
 		local parts = { Planner.AuctionCharacterGUID(), Planner.priceVersion, Planner.priceSearchCount, Planner.bagsVersion, Planner.planVersion, Planner.itemDataVersion,
-			Planner.professionNeedsVersion, Planner.keepVersion, math.floor(clockNow / 3600), UnitGUID("player") }
+			Planner.professionNeedsVersion, Planner.keepVersion, pickVersion, math.floor(clockNow / 3600), UnitGUID("player") }
 		for _, tracked in ipairs(Planner.trackedCooldowns) do
 			parts[#parts + 1] = settings.cooldownStock[tracked.key] or ""
 			parts[#parts + 1] = record.cooldowns and record.cooldowns[tracked.key] or ""
 		end
 		return table.concat(parts, ":")
 	end
-	if cached.key ~= keyNow() or cached.mail ~= record.mail or cached.characters ~= FikaPlannerDB.characters then
+	if cached.key ~= keyNow() or cached.mail ~= record.mail or cached.characters ~= FikaPlannerDB.characters
+		or cached.supply.nextEnd and clockNow >= cached.supply.nextEnd then
 		cached.supply = workOut(clockNow)
 		-- Its own save moves professionNeedsVersion.
 		cached.key, cached.mail, cached.characters = keyNow(), record.mail, FikaPlannerDB.characters

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.316.0", entries = {
+		{ title = "Buy ready cooldowns", author = "Fredrik", text = "Fika Planner: the Cooldowns shopping list buys only for ready cooldowns; click the cart on another one to add it.", time = 1798488729, addons = { "Planner" } },
+	} },
 	{ version = "3.315.0", entries = {
 		{ title = "Cooldown mail round", author = "Fredrik", text = "Fika Planner: the cooldown pop-up now sends reagents to your crafters, takes them from the mail and sends the crafts back, one gold button at a time.", time = 1798467336, addons = { "Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.301.0", entries = {
 		{ title = "New addon: Fika Media", author = "Fredrik", text = "Restart the game after this update. Fika Media adds the Jedi sound, spoken callouts and other short sounds to the sound menus of addons like EllesmereUI, and you can turn it off in the Fika window.", time = 1798397286, addons = { "Media", "Fika" } },
-	} },
-	{ version = "3.300.0", entries = {
-		{ title = "Clickable semla in popups", author = "Fredrik", text = "Click the semla at the top left of What's new, the craft notice or the cooldown notice to open Fika Planner.", time = 1798396812, addons = { "Planner", "Fika" } },
 	} },
 }

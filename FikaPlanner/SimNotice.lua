@@ -1,6 +1,6 @@
--- "Upgrade sims out of date": a notice when you equip gear the wowsims results (UpgradeSims.lua) did not have, once per
+-- "Upgrade sims out of date": a notice when you equip gear the wowsims results (SimUpgrades.lua) did not have, once per
 -- item, and the amber dot on the Gear tab until the next run. "Wear your set pieces now": once per group of pieces
--- (UpgradeGroups.lua), when you have its last one. Nothing shows in combat.
+-- (SimGroups.lua), when you have its last one. Nothing shows in combat.
 
 local _, Planner = ...
 local Style = Planner.Style
@@ -9,7 +9,7 @@ local notice
 local ownPlan = {}
 
 local function createNotice()
-	notice = CreateFrame("Frame", "ForeverPlannerUpgradeNotice", UIParent)
+	notice = CreateFrame("Frame", "ForeverPlannerSimNotice", UIParent)
 	notice:SetFrameStrata("DIALOG")
 	notice:SetSize(Style.noticeWidth, 176)
 	notice:Hide()
@@ -59,12 +59,12 @@ function Planner.RefreshGearDot()
 	local sims = Planner.CharacterRecord().upgradeSims
 	local changes = sims and Planner.SimChanges(sims, ownPlan)
 	Planner.SetGearDot(changes ~= nil)
-	if not changes and notice and notice.onClick == Planner.ShowUpgradeSteps then notice:Hide() end
+	if not changes and notice and notice.onClick == Planner.ShowSimSteps then notice:Hide() end
 	return sims, changes
 end
 
 -- After the worn gear was read (login, a gear change).
-function Planner.CheckUpgradeSims()
+function Planner.CheckSimUpgrades()
 	if InCombatLockdown() then return end
 	local sims, changes = Planner.RefreshGearDot()
 	if not changes then return end
@@ -74,15 +74,15 @@ function Planner.CheckUpgradeSims()
 		if not sims.toldItems[itemID] then newItemID, sims.toldItems[itemID] = newItemID or itemID, true end
 	end
 	if not newItemID then return end
-	showNotice("Upgrade sims out of date", newItemID, (C_Item.GetItemInfo(newItemID) or "New gear") .. " equipped", "Run sims", Planner.ShowUpgradeSteps)
+	showNotice("Upgrade sims out of date", newItemID, (C_Item.GetItemInfo(newItemID) or "New gear") .. " equipped", "Run sims", Planner.ShowSimSteps)
 end
 
 -- After a bag change, for a character with simmed groups.
-function Planner.CheckUpgradeGroups()
+function Planner.CheckSimGroups()
 	local found = Planner.CharacterRecord().upgradeGroups
 	if not found or InCombatLockdown() then return end
 	local plan = Planner.ResolvePlan(true)
-	local shown = Planner.UpgradeGroups(plan, Planner.CollectOwnership(plan))
+	local shown = Planner.SimGroups(plan, Planner.CollectOwnership(plan))
 	local row = shown and not shown.isOtherSetup and shown.rows[1]
 	if not row or row.missingCount > 0 then return end
 	local group, itemIDs = row.groups[1], {}

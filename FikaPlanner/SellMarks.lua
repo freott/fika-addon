@@ -178,7 +178,7 @@ local gearPlanCache = {}
 local noGearNeeds = { counts = {}, suffixIDs = {} }
 local function gearPlanNeeds(plan, planSettings)
 	local bands = Planner.GearBands(plan.classFile, plan.specName)
-	local groupItemIDs, groupsSavedAt = Planner.UpgradeGroupItemIDs(plan)
+	local groupItemIDs, groupsSavedAt = Planner.SimGroupItemIDs(plan)
 	if not bands and not next(groupItemIDs) then return noGearNeeds end
 	local ownership = Planner.CollectOwnership(plan)
 	local parts = { Planner.planVersion, Planner.itemDataVersion, UnitGUID("player"), groupsSavedAt }

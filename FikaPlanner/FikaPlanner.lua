@@ -136,7 +136,7 @@ local function loadSavedData()
 		if not character.professions and character.savedAt and character.savedAt == FikaPlannerDB.savedAt then
 			character.professions, character.bags = FikaPlannerDB.skills, FikaPlannerDB.bags
 		end
-		-- The best full sets, now upgradeGroups (UpgradeGroups.lua).
+		-- The best full sets, now upgradeGroups (SimGroups.lua).
 		character.bestSets = nil
 	end
 	-- Window settings stay out of the export: the AI chat does not need them.
@@ -180,6 +180,11 @@ local function loadSavedData()
 	end
 	-- How many crafts of reagents each crafter keeps, by cooldown key, where it is not the default (CooldownSupply.lua).
 	settings.cooldownStock = settings.cooldownStock or {}
+	-- Running cooldowns the player buys reagents for: "GUID:key" to the end it was picked at. One that is over is dropped.
+	settings.cooldownsBoughtAhead = settings.cooldownsBoughtAhead or {}
+	for pick, endTime in pairs(settings.cooldownsBoughtAhead) do
+		if endTime < time() then settings.cooldownsBoughtAhead[pick] = nil end
+	end
 	-- Old saves keep true for "Keep mine" in a Gear slot: true is now your own piece. "Missing pieces only" is gone.
 	settings.showMissingGearOnly = nil
 	for _, planSettings in pairs(settings.plans) do
@@ -196,6 +201,18 @@ local function loadSavedData()
 		end
 	end
 	FikaPlannerDB.people = FikaPlannerDB.people or { entries = {}, peers = {} }
+	-- The Gear tab's views got other names: "upgrades" was the Sims view.
+	if not settings.hasSimsView then
+		local renamedViews = { gear = "leveling", upgrades = "sims", shop = "enchants" }
+		for _, planSettings in pairs(settings.plans) do
+			local window = planSettings.window
+			if window then
+				window.gearView = renamedViews[window.gearView] or window.gearView
+				window.isSimSlots, window.isUpgradeSlots = window.isUpgradeSlots, nil
+			end
+		end
+		settings.hasSimsView = true
+	end
 	-- The old spare reagents slider: off stays off.
 	if settings.spareReagentChance == 0 then settings.buysSpareReagents = false end
 	settings.spareReagentChance = nil
@@ -520,15 +537,15 @@ readStateWhenDue = Planner.Measured("timer:state", function()
 	end
 	stateReadDue, stateReadScheduledFor = nil, nil
 	Planner.CollectState()
-	Planner.CheckUpgradeSims()
-	Planner.CheckUpgradeGroups()
+	Planner.CheckSimUpgrades()
+	Planner.CheckSimGroups()
 	Planner.RequestRefresh("plan")
 end)
--- The last piece of an upgrade group in the bags (UpgradeNotice.lua): one look after a burst of bag events.
+-- The last piece of an upgrade group in the bags (SimNotice.lua): one look after a burst of bag events.
 local isGroupCheckPending = false
-local checkUpgradeGroups = Planner.Measured("timer:upgrade-groups", function()
+local checkSimGroups = Planner.Measured("timer:sim-groups", function()
 	isGroupCheckPending = false
-	if InCombatLockdown() then isStateReadAfterCombat = true else Planner.CheckUpgradeGroups() end
+	if InCombatLockdown() then isStateReadAfterCombat = true else Planner.CheckSimGroups() end
 end)
 local function requestStateRead(delay)
 	local due = GetTime() + delay
@@ -725,8 +742,8 @@ local function onEvent(_, event, ...)
 		C_Timer.After(5, function()
 			if InCombatLockdown() then isStateReadAfterCombat = true end
 			Planner.CollectState()
-			Planner.CheckUpgradeSims()
-			Planner.CheckUpgradeGroups()
+			Planner.CheckSimUpgrades()
+			Planner.CheckSimGroups()
 			-- Before the pop-up: it says what your AH character has for you.
 			if not InCombatLockdown() then Planner.CooldownSupply(time()) end
 			Planner.StartReadyNotices()
@@ -755,7 +772,7 @@ local function onEvent(_, event, ...)
 		Planner.RequestRefresh("bags")
 		if not isGroupCheckPending and Planner.CharacterRecord().upgradeGroups then
 			isGroupCheckPending = true
-			C_Timer.After(1, checkUpgradeGroups)
+			C_Timer.After(1, checkSimGroups)
 		end
 		if IsResting() then Planner.RequestRefillCheck() end
 	elseif event == "PLAYER_UPDATE_RESTING" then

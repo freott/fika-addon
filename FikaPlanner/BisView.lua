@@ -1,4 +1,4 @@
--- The Gear tab's BiS view: the best set of a build, the same whatever you wear (left), and the ranking of the picked slot (right).
+-- The Gear tab's Best in Slot view: the best set of a build, the same whatever you wear (left), and the ranking of the picked slot (right).
 -- A switch on top: wowsims' set with its sims, or the one of Wowhead's guide with its ranks. The logic is BisList.lua.
 
 local _, Planner = ...

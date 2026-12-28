@@ -1,7 +1,7 @@
--- The Gear tab's Upgrades view: the results of a wowsims Drops run. Left, by the switch: each raid, dungeon or zone with
+-- The Gear tab's Sims view: the results of a wowsims Drops run. Left, by the switch: each raid, dungeon or zone with
 -- its upgrades and what a run gives, or each gear slot with what you wear and its best upgrade. Right: the upgrades of the
 -- picked place or slot, or all, best first. "Run sims" opens the steps: copy the character, sim on wowsims, paste its CSV.
--- The logic is UpgradeSims.lua.
+-- The logic is SimUpgrades.lua.
 
 local _, Planner = ...
 local Style = Planner.Style
@@ -68,7 +68,7 @@ local function buildSteps(parent, onResults, onClear)
 		local problem = onResults(text)
 		steps.SetMessage(problem or "")
 		if not problem then steps.Close() end
-	end, function() return Planner.HasAllUpgrades end)
+	end, function() return Planner.HasAllSimUpgrades end)
 	steps.AddStep("Copy your character", { characterBox })
 	steps.AddStep("Paste it on wowsims", { addressBox, steps.Path({ "Import", "Addon", "Paste" }) })
 	-- World drops are many items; Vendors has the Tier 0.5 set, which no quick pick of the site covers.
@@ -100,7 +100,7 @@ end
 -- The view
 ----------------------------------------------------------------------------------------------------
 -- Builds the view in parent; its status line and Run sims go on viewSwitch's line. Returns the view and draw(plan).
-function Planner.BuildUpgradesView(parent, viewSwitch)
+function Planner.BuildSimsView(parent, viewSwitch)
 	local view = CreateFrame("Frame", nil, parent)
 	local placesCard, upgradesCard = Style.Card(view), Style.Card(view)
 	placesCard:SetPoint("TOPLEFT")
@@ -145,7 +145,7 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 
 	-- "Places | Slots": the pick is kept, and each list keeps its own picked row.
 	local listSwitch = Style.Segment(placesCard, { "Places", "Slots" }, function(index)
-		Planner.WindowState().isUpgradeSlots = index == 2 or nil
+		Planner.WindowState().isSimSlots = index == 2 or nil
 		state.isScrollToTop, state.isListScrollToTop = true, true
 		Planner.RefreshWindow()
 	end)
@@ -201,8 +201,8 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 			local windowState = Planner.WindowState()
 			-- A group on the right hides the place's list: the click brings it back.
-			windowState.upgradePlace = (windowState.upgradeGroup or windowState.upgradePlace ~= self.place.name) and self.place.name or nil
-			windowState.upgradeGroup = nil
+			windowState.simPlace = (windowState.simGroup or windowState.simPlace ~= self.place.name) and self.place.name or nil
+			windowState.simGroup = nil
 			state.isScrollToTop = true
 			Planner.RefreshWindow()
 		end)
@@ -278,14 +278,14 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 			if not self.canPick then return end
 			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 			local windowState = Planner.WindowState()
-			-- Without an upgrade: the slot's ranking in the BiS view.
+			-- Without an upgrade: the slot's ranking in the Best in Slot view.
 			if #self.slot.entries == 0 then
 				windowState.gearView, windowState.bisSlot, windowState.isBisGuide = "bis", self.slot.name, nil
 				-- The character's build, not the one looked at last.
 				Planner.PickBisBuild(state.plan.classFile, nil)
 			else
-				windowState.upgradeSlot = (windowState.upgradeGroup or windowState.upgradeSlot ~= self.slot.name) and self.slot.name or nil
-				windowState.upgradeGroup = nil
+				windowState.simSlot = (windowState.simGroup or windowState.simSlot ~= self.slot.name) and self.slot.name or nil
+				windowState.simGroup = nil
 				state.isScrollToTop = true
 			end
 			Planner.RefreshWindow()
@@ -295,16 +295,16 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 	end
 
 	-- The upgrade groups: rows over the places and the slots, and the pieces of the picked one on the right.
-	local drawGroupRows = Planner.BuildUpgradeGroupRows(placesArea.content, function(missingCount)
+	local drawGroupRows = Planner.BuildSimGroupRows(placesArea.content, function(missingCount)
 		local windowState = Planner.WindowState()
-		windowState.upgradeGroup = windowState.upgradeGroup ~= missingCount and missingCount or nil
+		windowState.simGroup = windowState.simGroup ~= missingCount and missingCount or nil
 		state.isScrollToTop = true
 		Planner.RefreshWindow()
 	end, function()
 		steps.Close(true)
 		groupSteps.Open(state.plan, state.ownership)
 	end)
-	local drawGroupPanel = Planner.BuildUpgradeGroupPanel(upgradesCard)
+	local drawGroupPanel = Planner.BuildSimGroupPanel(upgradesCard)
 
 	-- The upgrades.
 	local upgradesList = CreateFrame("Frame", nil, upgradesCard)
@@ -321,7 +321,7 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 	pickChip:SetScript("OnClick", function()
 		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
 		local windowState = Planner.WindowState()
-		if windowState.isUpgradeSlots then windowState.upgradeSlot = nil else windowState.upgradePlace = nil end
+		if windowState.isSimSlots then windowState.simSlot = nil else windowState.simPlace = nil end
 		state.isScrollToTop = true
 		Planner.RefreshWindow()
 	end)
@@ -374,7 +374,7 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		if not problem then
 			state.done = done
 			local windowState = Planner.WindowState()
-			windowState.upgradePlace, windowState.upgradeSlot, windowState.upgradeGroup = nil, nil, nil
+			windowState.simPlace, windowState.simSlot, windowState.simGroup = nil, nil, nil
 			Planner.RefreshGearDot()
 		end
 		return problem
@@ -385,10 +385,10 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		Planner.RefreshWindow()
 	end)
 	steps.onClose = function() Planner.RefreshWindow() end
-	groupSteps = Planner.BuildUpgradeGroupSteps(view, function(text)
-		local problem = Planner.SaveUpgradeGroups(state.plan, state.ownership, text)
+	groupSteps = Planner.BuildSimGroupSteps(view, function(text)
+		local problem = Planner.SaveSimGroups(state.plan, state.ownership, text)
 		if not problem then
-			Planner.WindowState().upgradeGroup = nil
+			Planner.WindowState().simGroup = nil
 			state.isListScrollToTop = true
 		end
 		return problem
@@ -567,7 +567,7 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		local problem = plan.isClassPlan and "Pick one of your characters to sim its gear"
 			or plan.level < Planner.upgradeSimLevel and ("wowsims only sims level " .. Planner.upgradeSimLevel) or nil
 		local ownership = not problem and Planner.CollectOwnership(plan) or nil
-		local model = not problem and Planner.UpgradeSims(plan, ownership) or nil
+		local model = not problem and Planner.SimUpgrades(plan, ownership) or nil
 		state.ownership = ownership
 		state.model = model
 		state.metric = model and model.sims.metric:upper() or "DPS"
@@ -578,8 +578,8 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		placesCard:SetShown(model ~= nil)
 		upgradesCard:SetShown(model ~= nil)
 		drawStatus(model)
-		local isAsked = Planner.isUpgradeStepsAsked
-		Planner.isUpgradeStepsAsked = nil
+		local isAsked = Planner.isSimStepsAsked
+		Planner.isSimStepsAsked = nil
 		if not model then groupSteps.Close(true) elseif groupSteps:IsShown() then groupSteps.Update(plan, ownership) end
 		if problem then
 			steps.Close(true)
@@ -595,14 +595,14 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 		upgradeGainHead.label:SetText(state.metric)
 		slotGainHead.label:SetText(state.metric)
 		local windowState = Planner.WindowState()
-		local isSlots = windowState.isUpgradeSlots == true
+		local isSlots = windowState.isSimSlots == true
 		listSwitch:Select(isSlots and 2 or 1)
 		for _, head in ipairs(placeHeads) do head:SetShown(not isSlots) end
 		for _, head in ipairs(slotHeads) do head:SetShown(isSlots) end
-		model.upgradeGroups = Planner.UpgradeGroups(plan, ownership)
+		model.upgradeGroups = Planner.SimGroups(plan, ownership)
 		local shownRow
 		for _, row in ipairs(model.upgradeGroups and model.upgradeGroups.rows or {}) do
-			if row.missingCount == windowState.upgradeGroup then shownRow = row end
+			if row.missingCount == windowState.simGroup then shownRow = row end
 		end
 		local top = drawGroupRows(model.upgradeGroups, shownRow and shownRow.missingCount)
 		drawGroupPanel(shownRow, state.metric, model.upgradeGroups and model.upgradeGroups.savedAt)
@@ -616,12 +616,12 @@ function Planner.BuildUpgradesView(parent, viewSwitch)
 					if item.isBis and not item.isWorn and not item.suffix then model.bisPieceBySlot[slot.name] = model.bisPieceBySlot[slot.name] or item end
 				end
 			end
-			local picked = model.slotByName[windowState.upgradeSlot or ""]
+			local picked = model.slotByName[windowState.simSlot or ""]
 			if picked and #picked.entries == 0 then picked = nil end
 			drawSlots(model, not shownRow and picked and picked.name or nil, top)
 			drawUpgrades(model, picked)
 		else
-			local picked = model.placeByName[windowState.upgradePlace or ""]
+			local picked = model.placeByName[windowState.simPlace or ""]
 			drawPlaces(model, not shownRow and picked and picked.name or nil, top)
 			drawUpgrades(model, picked)
 		end

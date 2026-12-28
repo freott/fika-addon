@@ -1,5 +1,5 @@
 -- Gear upgrades from wowsims: the text its Import > Addon reads, the CSV its Drops results export, what each upgrade
--- drops from (Data/ItemSources.lua) and whether the sims still fit the worn gear. The view is UpgradesView.lua.
+-- drops from (Data/ItemSources.lua) and whether the sims still fit the worn gear. The view is SimsView.lua.
 
 local _, Planner = ...
 
@@ -127,7 +127,7 @@ end
 
 -- A Drops result lists the biggest gain first and the worn gear, the only row without a rank, where the losses start: after
 -- that row no upgrade comes.
-function Planner.HasAllUpgrades(text)
+function Planner.HasAllSimUpgrades(text)
 	return text:find("[,\t][,\t]yes[,\t]") ~= nil
 end
 
@@ -252,7 +252,7 @@ end
 
 -- A worn item the sims did not have makes them out of date when it is one of their upgrades, or when they do not rate it
 -- and it is of a higher item level than the piece it took the place of. So a fishing pole or a riding trinket changes
--- nothing. The losses at the end of a long paste are not read (Planner.HasAllUpgrades), so "not rated" can be a loss.
+-- nothing. The losses at the end of a long paste are not read (Planner.HasAllSimUpgrades), so "not rated" can be a loss.
 local function isNewGear(sims, itemID, slotIndex)
 	for _, upgrade in ipairs(sims.upgrades) do
 		if upgrade.itemID == itemID then return true end
@@ -305,7 +305,7 @@ local function simDifference(sims, result)
 end
 
 -- Adds the earlier results of the same character to the new ones. An item in both keeps its new result; an earlier upgrade
--- that is now a loss stays when a long paste did not get to it (Planner.HasAllUpgrades).
+-- that is now a loss stays when a long paste did not get to it (Planner.HasAllSimUpgrades).
 local function addEarlier(result, sims)
 	local isNew, others = {}, { result.others:sub(2, -2) }
 	for _, upgrade in ipairs(result.upgrades) do isNew[upgrade.itemID] = true end
@@ -356,7 +356,7 @@ end
 function Planner.ClearSimResults(plan)
 	local character = planCharacter(plan)
 	character.upgradeSims, character.upgradeGroups = nil, nil
-	Planner.NoteUpgradeGroupsChanged()
+	Planner.NoteSimGroupsChanged()
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -392,7 +392,7 @@ end
 
 local indexByInventorySlot = {}
 for slotIndex, slot in ipairs(simSlots) do indexByInventorySlot[slot[2]] = slotIndex end
--- For the BiS lists (BisList.lua) and the upgrade groups (UpgradeGroups.lua).
+-- For the BiS lists (BisList.lua) and the upgrade groups (SimGroups.lua).
 Planner.simParts = { indexByInventorySlot = indexByInventorySlot, slots = simSlots, minPercent = minPercent, readResults = readResults, pieceName = pieceName, wornGear = wornGear, planCharacter = planCharacter,
 	sourcesOf = sourcesOf, bestSource = bestSource }
 
@@ -405,7 +405,7 @@ local sourcesCache = {}
 -- (percent that one of the upgrades still to get drops in a run), gainPerRun, reserve (the entry to soft reserve), standing }.
 -- slots: { { name, worn = { { itemID, link }, ... }, entries, best (the biggest one you do not have) }, ... }, every slot in the game's order.
 -- nil without results.
-function Planner.UpgradeSims(plan, ownership)
+function Planner.SimUpgrades(plan, ownership)
 	local sims = planCharacter(plan).upgradeSims
 	if not sims then return nil end
 	if sourcesCache.sims ~= sims then sourcesCache = { sims = sims, sources = sourcesOf(sims.upgrades) } end

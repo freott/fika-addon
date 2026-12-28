@@ -1,6 +1,6 @@
 -- Upgrade groups: pieces that pay off only together. A Drops run compares one piece at a time, so a worn set (Darkmantle) beats
 -- every single piece, and a new set's bonus never shows. This picks the pieces to try from the BiS list (BisList.lua), writes them as text for
--- wowsims' Combinations > Import From Bags, and reads the CSV of its full sets. The view is UpgradeGroupsView.lua.
+-- wowsims' Combinations > Import From Bags, and reads the CSV of its full sets. The view is SimGroupsView.lua.
 
 local _, Planner = ...
 local sim = Planner.simParts
@@ -86,7 +86,7 @@ end
 -- The pieces to try: { target (targetSet), slots = { { name, items = { { itemID, isOwned }, ... } }, ... }, combinations (full sets with
 -- the worn pieces), text (for Import From Bags) }. nil when no set is in the way or to complete, and without a BiS list for
 -- the character's talents.
-function Planner.UpgradeGroupPieces(plan, ownership)
+function Planner.SimGroupPieces(plan, ownership)
 	local build = Planner.CharacterBisBuild(plan)
 	local gear = sim.wornGear(plan)
 	local target = build and targetSet(gear, build)
@@ -189,7 +189,7 @@ end
 -- The results
 ----------------------------------------------------------------------------------------------------
 -- A Combinations result lists the best set first and ranks the worn gear with the rest: after its row no better set comes.
-function Planner.HasAllUpgradeGroups(text)
+function Planner.HasAllSimGroups(text)
 	return text:find("[,\t]%d+[,\t]yes[,\t]") ~= nil
 end
 
@@ -221,7 +221,7 @@ end
 -- The groups of a Combinations result that beat the worn gear: { gear, talents, metric, isTopOnly (the site listed its 5 best sets only), groups =
 -- { { gain, percent, pieces = { { slotIndex, itemID, name }, ... } }, ... } }, smallest first, or nil when the text is something
 -- else. Left out: a group no better than its parts, worn side by side (a helm that wins alone beside two set pieces).
-function Planner.ParseUpgradeGroups(text)
+function Planner.ParseSimGroups(text)
 	local results = sim.readResults(text)
 	-- In a Drops result the worn gear has no rank.
 	if not results or results.worn.rank == "" then return nil end
@@ -252,22 +252,22 @@ local function setupText(gear, talents)
 	return table.concat(gear, ",", 1, armorSlotCount) .. "|" .. (talents or "")
 end
 
--- The bag tags keep the pieces of the groups (Planner.UpgradeGroupItemIDs).
-function Planner.NoteUpgradeGroupsChanged()
+-- The bag tags keep the pieces of the groups (Planner.SimGroupItemIDs).
+function Planner.NoteSimGroupsChanged()
 	Planner.planVersion = Planner.planVersion + 1
 	Planner.RequestRefresh("plan")
 end
 
 -- Saves a pasted Combinations result. Returns what is wrong with it, or nil.
-function Planner.SaveUpgradeGroups(plan, ownership, text)
-	local found = Planner.ParseUpgradeGroups(text)
+function Planner.SaveSimGroups(plan, ownership, text)
+	local found = Planner.ParseSimGroups(text)
 	if not found then return "This is not a Combinations result. Open the file in Notepad, copy all and paste it here." end
 	local gear = sim.wornGear(plan)
 	for slotIndex = 1, armorSlotCount do
 		if found.gear[slotIndex] ~= gear[slotIndex] then return "This result is for other gear than you wear. Use Run sims first, so wowsims has your gear." end
 	end
 	-- Without All the site lists its 5 best sets, which need the most pieces.
-	local pieces = Planner.UpgradeGroupPieces(plan, ownership)
+	local pieces = Planner.SimGroupPieces(plan, ownership)
 	if found.isTopOnly and pieces and pieces.combinations > 8 then
 		return "This result has only the 5 best sets. Tick All at Top results on wowsims, then sim again."
 	end
@@ -277,7 +277,7 @@ function Planner.SaveUpgradeGroups(plan, ownership, text)
 	end
 	found.savedAt, found.isTopOnly, found.triedItemIDs = time(), nil, "," .. table.concat(triedItemIDs, ",") .. ","
 	sim.planCharacter(plan).upgradeGroups = found
-	Planner.NoteUpgradeGroupsChanged()
+	Planner.NoteSimGroupsChanged()
 end
 
 -- Per saved result, until the next paste drops it.
@@ -296,10 +296,10 @@ end
 -- isOld (other armor or talents since, or a piece of yours the sim did not try), isOtherSetup (other talents, or armor no sim knows), savedAt, rows = { { missingCount, groups = { { gain, percent, pieces = { { slot,
 -- itemID, name, wornID, wornLink, isOwned, who, place, kind, chance }, ... } }, ... } }, ... } }: per count of pieces still to get the best groups,
 -- the fewest first, each row better than the one before. nil without pieces to try or results of a Drops run.
-function Planner.UpgradeGroups(plan, ownership)
+function Planner.SimGroups(plan, ownership)
 	local character = sim.planCharacter(plan)
 	local gear = sim.wornGear(plan)
-	local pieces = character.upgradeSims and Planner.UpgradeGroupPieces(plan, ownership)
+	local pieces = character.upgradeSims and Planner.SimGroupPieces(plan, ownership)
 	if not pieces then return nil end
 	local found = character.upgradeGroups
 	if not found then return { setName = pieces.target.name, isCompleting = pieces.target.isCompleting, state = "none", rows = {} } end
@@ -376,7 +376,7 @@ function Planner.UpgradeGroups(plan, ownership)
 end
 
 -- The pieces you hold for a group, for the bag tags: they are not for sale while you wait for the rest.
-function Planner.UpgradeGroupItemIDs(plan)
+function Planner.SimGroupItemIDs(plan)
 	local itemIDs = {}
 	local found = sim.planCharacter(plan).upgradeGroups
 	for _, group in ipairs(found and found.groups or {}) do

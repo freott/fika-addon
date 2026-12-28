@@ -70,7 +70,7 @@ function Planner.SelectPlan(characterGUID, classFile)
 	local windowState = Planner.WindowState()
 	windowState.stepByRoute = {}
 	windowState.gearLevel, windowState.gearTimelineFrom, windowState.consumablesBandMinLevel = nil, nil, nil
-	windowState.upgradePlace, windowState.upgradeSlot, windowState.upgradeGroup = nil, nil, nil
+	windowState.simPlace, windowState.simSlot, windowState.simGroup = nil, nil, nil
 	local character = characterGUID and FikaPlannerDB.characters[characterGUID]
 	-- Gear for the planned character goes in the mail to them, unless the player typed another name: only an empty
 	-- box or the name a plan put there changes. An old record has no last name.
@@ -944,25 +944,25 @@ end
 
 -- The window on Gear, its timeline: from the mini planner's Gear view.
 function Planner.ShowGear()
-	Planner.WindowState().gearView = "gear"
+	Planner.WindowState().gearView = "leveling"
 	Planner.SelectTab(gearTabIndex)
 end
 
--- The window on Gear, Upgrades, with the steps to run the sims open: from the upgrade notice.
-function Planner.ShowUpgradeSteps()
+-- The window on Gear, Sims, with the steps to run the sims open: from the upgrade notice.
+function Planner.ShowSimSteps()
 	openPlanner()
 	Planner.PlanForThisCharacter()
-	Planner.WindowState().gearView = "upgrades"
-	Planner.isUpgradeStepsAsked = true
+	Planner.WindowState().gearView = "sims"
+	Planner.isSimStepsAsked = true
 	Planner.SelectTab(gearTabIndex)
 end
 
--- The window on Gear, Upgrades, with the pieces to wear now: from the same notice.
+-- The window on Gear, Sims, with the pieces to wear now: from the same notice.
 function Planner.ShowGroupToWear()
 	openPlanner()
 	Planner.PlanForThisCharacter()
 	local windowState = Planner.WindowState()
-	windowState.gearView, windowState.upgradeGroup = "upgrades", 0
+	windowState.gearView, windowState.simGroup = "sims", 0
 	Planner.SelectTab(gearTabIndex)
 end
 

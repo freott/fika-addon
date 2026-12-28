@@ -1,4 +1,4 @@
--- The upgrade groups in the Upgrades view (UpgradeGroups.lua): the rows on top of the slots, one per count of pieces still to get,
+-- The upgrade groups in the Sims view (SimGroups.lua): the rows on top of the slots, one per count of pieces still to get,
 -- the pieces of the picked one on the right, and the steps to find them.
 
 local _, Planner = ...
@@ -11,7 +11,7 @@ local gainText = Planner.GainText
 
 -- The rows in parent, from its top: a head with the worn set and its button, then the groups. onPick(missing count) on a click
 -- of a row, onFind() on the button. Returns draw(shown, pickedCount), which gives the height they take.
-function Planner.BuildUpgradeGroupRows(parent, onPick, onFind)
+function Planner.BuildSimGroupRows(parent, onPick, onFind)
 	local head = CreateFrame("Frame", nil, parent)
 	head:SetHeight(headHeight)
 	head:SetPoint("TOPLEFT")
@@ -107,7 +107,7 @@ end
 
 -- The pieces of the picked row on the right card: the gains on top switch between its groups. Returns draw(row, metric, savedAt):
 -- row nil hides it.
-function Planner.BuildUpgradeGroupPanel(card)
+function Planner.BuildSimGroupPanel(card)
 	local panel = CreateFrame("Frame", nil, card)
 	panel:SetAllPoints(card)
 	panel:Hide()
@@ -200,7 +200,7 @@ end
 
 -- The steps to find the groups. onResults(text) takes the paste: it returns what is wrong, or nil. steps.Open(plan, ownership)
 -- shows them; steps.Update(plan, ownership) brings the pieces up to date while they are open.
-function Planner.BuildUpgradeGroupSteps(parent, onResults)
+function Planner.BuildSimGroupSteps(parent, onResults)
 	local steps = Planner.CreateSimSteps(parent, "Replace your set")
 	-- The pieces it tries, by slot; a green check on the ones you have.
 	local pieces = CreateFrame("Frame", nil, steps)
@@ -213,7 +213,7 @@ function Planner.BuildUpgradeGroupSteps(parent, onResults)
 		if not problem then steps.Close() end
 	end, function()
 		-- A Drops result, megabytes of it, is the wrong file: enough read to say so.
-		return function(text) return Planner.HasAllUpgradeGroups(text) or Planner.HasAllUpgrades(text) end
+		return function(text) return Planner.HasAllSimGroups(text) or Planner.HasAllSimUpgrades(text) end
 	end)
 	steps.AddStep("Copy the pieces to try", { pieces, textBox })
 	-- The site keeps the pieces of the last run, so they are cleared first.
@@ -226,7 +226,7 @@ function Planner.BuildUpgradeGroupSteps(parent, onResults)
 	steps.Finish()
 
 	function steps.Update(plan, ownership)
-		local found = Planner.UpgradeGroupPieces(plan, ownership)
+		local found = Planner.SimGroupPieces(plan, ownership)
 		if not found then
 			steps.Close(true)
 			return

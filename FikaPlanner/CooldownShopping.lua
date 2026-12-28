@@ -217,7 +217,7 @@ function Planner.CreateCooldownShopping(parent)
 		stock.stepper:SetPoint("LEFT", stock.icon, "RIGHT", 6, 0)
 		stock:SetWidth(22 + 6 + stock.stepper:GetWidth())
 		Style.SetTooltip(stock.icon, function()
-			return trackedOf(key).name, "Each crafter keeps the reagents for " .. craftsText(Planner.CooldownStock(key)) .. "."
+			return trackedOf(key).name, "Buys the reagents for " .. craftsText(Planner.CooldownStock(key)) .. " of each cooldown on the list."
 				.. (stock.isLosing and " It costs more than it sells for now, so nothing is bought for it." or "")
 		end)
 		Planner.SearchItemOnRightClick(stock.icon, function() return trackedOf(key).iconItemID end)

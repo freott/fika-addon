@@ -29,7 +29,7 @@ local function showEntryTooltip(owner)
 	if supply and supply.badge then
 		local rows = {}
 		for _, line in ipairs({ { "Has reagents", supply.atCrafter, "text" }, { "In the mail", supply.inMail, "amber" }, { "Bought, to send", supply.toSend, "amber" },
-			{ "To buy", supply.toBuy, "amber" } }) do
+			{ "To buy", supply.toBuy, "amber" }, { "Not on the list", supply.unpicked, "textDim" } }) do
 			if line[2] > 0 then rows[#rows + 1] = { name = line[1], count = Style.Colorize(line[3], line[2] == 1 and "1 craft" or line[2] .. " crafts") } end
 		end
 		table.insert(tooltip.sections, 1, { caption = "REAGENTS", rows = rows })
@@ -63,23 +63,62 @@ local function createEntryButton(parent, openGuide)
 	return button
 end
 
--- The dark spot on an icon's top right corner while its reagents need work: a cart (to buy), an arrow (bought, to send) or an
--- envelope (in the crafter's mail).
+-- The spot on an icon's top right corner while its reagents need work: a cart on gold (on the shopping list), an arrow
+-- (bought, to send) or an envelope (in the crafter's mail) in amber on dark. A running cooldown nothing is bought for has a gray cart. On
+-- a running one the cart is a switch: a click puts its reagents on the list or takes them off.
 local badgeSize, badgeGlyphSize = 18, 11
-local function setBadge(icon, badgeName)
+local function paintBadge(badge)
+	local isHovered = badge.isSwitch and badge.isHovered
+	badge.face:SetColor(badge.isOnList and (isHovered and "goldHover" or "gold") or "panel3", 1)
+	Style.SetGlyph(badge.glyph, badge.name, badge.isOnList and "ink" or badge.name ~= "cart" and "amber" or isHovered and "text" or "textDim")
+end
+local function createBadge(icon)
+	local badge = CreateFrame("Button", nil, icon)
+	badge:SetSize(badgeSize, badgeSize)
+	badge:SetPoint("TOPRIGHT", 7, 5)
+	badge:SetFrameLevel(icon:GetFrameLevel() + 4)
+	-- A bigger target, to the right: the class icon is under it, another flag can be close over it.
+	badge:SetHitRectInsets(-3, -7, -3, -2)
+	badge.face = Style.Pill(badge, badgeSize, "panel3")
+	badge.glyph = Style.Glyph(badge, "cart", badgeGlyphSize, "amber")
+	badge.glyph:SetPoint("CENTER")
+	badge:SetScript("OnEnter", function(self)
+		self.isHovered = true
+		paintBadge(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(self.isOnList and "Remove from the shopping list" or "Buy reagents now", 1, 1, 1)
+		Style.ShowTooltip()
+	end)
+	badge:SetScript("OnLeave", function(self)
+		self.isHovered = false
+		paintBadge(self)
+		GameTooltip:Hide()
+	end)
+	badge:SetScript("OnHide", function(self) self.isHovered = false end)
+	badge:SetScript("OnClick", function(self)
+		local entry = self.entry
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		GameTooltip:Hide()
+		Planner.ToggleCooldownBoughtAhead(entry.guid, entry.place.cooldown.tracked.key, entry.place.endTime)
+	end)
+	Planner.SearchItemOnRightClick(badge, function(self) return self.entry.place.cooldown.tracked.iconItemID end)
+	return badge
+end
+local function setBadge(icon, entry)
+	local supply = entry.supply
+	local name = supply and supply.badge
 	if not icon.supplyBadge then
-		if not badgeName then return end
-		icon.supplyBadge = CreateFrame("Frame", nil, icon)
-		icon.supplyBadge:SetSize(badgeSize, badgeSize)
-		icon.supplyBadge:SetPoint("TOPRIGHT", 7, 5)
-		icon.supplyBadge:SetFrameLevel(icon:GetFrameLevel() + 2)
-		Style.Pill(icon.supplyBadge, badgeSize, "panel3")
-		icon.supplyBadge.glyph = Style.Glyph(icon.supplyBadge, badgeName, badgeGlyphSize, "amber")
-		icon.supplyBadge.glyph:SetPoint("CENTER")
+		if not name then return end
+		icon.supplyBadge = createBadge(icon)
 	end
-	icon.supplyBadge:SetShown(badgeName ~= nil)
-	icon.supplyBadge.name = badgeName
-	if badgeName then Style.SetGlyph(icon.supplyBadge.glyph, badgeName, "amber") end
+	local badge = icon.supplyBadge
+	badge:SetShown(name ~= nil)
+	badge.name, badge.entry = name, entry
+	badge.isOnList = name == "cart" and supply.unpicked == 0
+	badge.isSwitch = name == "cart" and not entry.place.isReady
+	-- Without a switch the icon under it keeps its hover and click.
+	badge:EnableMouse(badge.isSwitch)
+	if name then paintBadge(badge) end
 end
 
 -- A ready craft: its icon in a ring, green when it can be made now, amber when it misses something, with its badge. Also in the
@@ -95,7 +134,7 @@ function Planner.CreateReadyCraft(parent, onClick)
 		self.ring:SetColor(entry.isMissing and "amber" or "green", 1)
 		self.icon:SetSize(iconSize, iconSize)
 		self.icon:SetIcon(entry.place.icon)
-		setBadge(self.icon, entry.supply and entry.supply.badge)
+		setBadge(self.icon, entry)
 	end
 	return craft
 end
@@ -256,7 +295,7 @@ local function drawTimeline(timeline, plan)
 		flag.classRing:SetClass(entry.classFile)
 		flag.count:SetShown(isShared)
 		if isShared then flag.count.label:SetText(#entry.owners) end
-		setBadge(flag.icon, entry.supply and entry.supply.badge)
+		setBadge(flag.icon, entry)
 		local textX, middle = size.icon + size.gap, data.grow + size.icon / 2
 		flag.timeLeft:SetFontObject(Style.FontObject(size.time, true))
 		flag.timeLeft:SetText(data.flag.timeText)
@@ -344,7 +383,7 @@ function Planner.BuildCooldownsTab(panel)
 			parts[#parts + 1] = table.concat({ entry.name, place.name, place.endTime or "", place.timeText, place.isHeld and "held" or "",
 				entry.profit and math.floor(entry.profit / 100 + 0.5) or "" }, ":")
 			local crafts = entry.supply
-			if crafts then parts[#parts + 1] = table.concat({ crafts.atCrafter, crafts.inMail, crafts.toSend, crafts.toBuy }, ",") end
+			if crafts then parts[#parts + 1] = table.concat({ crafts.atCrafter, crafts.inMail, crafts.toSend, crafts.toBuy, crafts.unpicked }, ",") end
 			for _, row in ipairs(entry.missingRows) do parts[#parts + 1] = row.name .. row.count end
 		end
 		local signature = table.concat(parts, "|")

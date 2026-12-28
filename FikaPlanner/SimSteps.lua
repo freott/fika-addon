@@ -1,5 +1,5 @@
--- The card with numbered steps over the Upgrades view: copy a text, click through wowsims, paste its result. Run sims
--- (UpgradesView.lua) and the upgrade groups (UpgradeGroupsView.lua) fill it.
+-- The card with numbered steps over the Sims view: copy a text, click through wowsims, paste its result. Run sims
+-- (SimsView.lua) and the upgrade groups (SimGroupsView.lua) fill it.
 
 local _, Planner = ...
 local Style = Planner.Style

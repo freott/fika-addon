@@ -1503,10 +1503,10 @@ local function buildAuctionUpgrades(parent, handlers)
 end
 
 function Planner.BuildGearTab(panel)
-	-- On top: the plan's gear, the BiS list of a build (BisView.lua), the upgrades from wowsims (UpgradesView.lua), or every
+	-- On top: the plan's gear, the best set of a build (BisView.lua), the upgrades from wowsims (SimsView.lua), or every
 	-- enchant to pick and buy (EnchantShopView.lua). The pick is kept.
-	local gearViews = { "gear", "bis", "upgrades", "shop" }
-	local viewSwitch = Style.Segment(panel, { "Gear", "BiS", "Upgrades", "Enchant shop" }, function(index)
+	local gearViews = { "leveling", "bis", "sims", "enchants" }
+	local viewSwitch = Style.Segment(panel, { "Leveling", "Best in Slot", "Sims", "Enchants" }, function(index)
 		Planner.WindowState().gearView = gearViews[index]
 		Planner.RefreshWindow()
 	end)
@@ -1853,8 +1853,8 @@ function Planner.BuildGearTab(panel)
 	end
 
 	local empty = createEmptyState(emptyCard, function(classFile) Planner.SelectPlan(nil, classFile) end)
-	-- The Enchant shop is built at its first show: most visits never open it.
-	local shopView, drawShop, upgradesView, drawUpgrades, bisView, drawBis
+	-- The Enchants view is built at its first show: most visits never open it.
+	local shopView, drawShop, simsView, drawSims, bisView, drawBis
 
 	local timelineHandlers = {}
 	function timelineHandlers.PickLevel(level)
@@ -2137,32 +2137,32 @@ function Planner.BuildGearTab(panel)
 			if isOpening and windowState.gearLevel and windowState.gearLevel < plan.level then windowState.gearLevel = nil end
 			windowState.gearPlanKey = planKey
 		end
-		local isShop, isUpgrades, isBis = windowState.gearView == "shop", windowState.gearView == "upgrades", windowState.gearView == "bis"
-		viewSwitch:Select(isShop and 4 or isUpgrades and 3 or isBis and 2 or 1)
-		if isShop and not shopView then
+		local isEnchants, isSims, isBis = windowState.gearView == "enchants", windowState.gearView == "sims", windowState.gearView == "bis"
+		viewSwitch:Select(isEnchants and 4 or isSims and 3 or isBis and 2 or 1)
+		if isEnchants and not shopView then
 			shopView, drawShop = Planner.BuildEnchantShop(panel)
 			shopView:SetPoint("TOPLEFT", 0, viewTop)
 			shopView:SetPoint("BOTTOMRIGHT")
 		end
-		if shopView then shopView:SetShown(isShop) end
-		if isUpgrades and not upgradesView then
-			upgradesView, drawUpgrades = Planner.BuildUpgradesView(panel, viewSwitch)
-			upgradesView:SetPoint("TOPLEFT", 0, viewTop)
-			upgradesView:SetPoint("BOTTOMRIGHT")
+		if shopView then shopView:SetShown(isEnchants) end
+		if isSims and not simsView then
+			simsView, drawSims = Planner.BuildSimsView(panel, viewSwitch)
+			simsView:SetPoint("TOPLEFT", 0, viewTop)
+			simsView:SetPoint("BOTTOMRIGHT")
 		end
-		if upgradesView then upgradesView:SetShown(isUpgrades) end
+		if simsView then simsView:SetShown(isSims) end
 		if isBis and not bisView then
 			bisView, drawBis = Planner.BuildBisView(panel, viewSwitch)
 			bisView:SetPoint("TOPLEFT", 0, viewTop)
 			bisView:SetPoint("BOTTOMRIGHT")
 		end
 		if bisView then bisView:SetShown(isBis) end
-		if isShop or isUpgrades or isBis then
+		if isEnchants or isSims or isBis then
 			closeAll()
 			enchantPopover.Close()
 			slotPopover.Close()
 			for _, card in ipairs({ timelineCard, shoppingCard, enchantCard, emptyCard }) do card:Hide() end
-			if isShop then drawShop(plan, plan.characterGUID) elseif isBis then drawBis(plan) else drawUpgrades(plan) end
+			if isEnchants then drawShop(plan, plan.characterGUID) elseif isBis then drawBis(plan) else drawSims(plan) end
 			return
 		end
 		local bands = Planner.GearBands(plan.classFile, plan.specName)

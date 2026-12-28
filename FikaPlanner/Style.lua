@@ -1164,3 +1164,67 @@ function Style.SetQualityColor(fontString, quality)
 	if qualityColor then fontString:SetTextColor(qualityColor.r, qualityColor.g, qualityColor.b)
 	else Style.SetTextColor(fontString, "text") end
 end
+
+-- What a thing costs: a bar as long as its share of your gold (a square root, so small prices still differ), then the
+-- price. Red over your gold. Without a price only priceText shows. Set(copper, money, priceText).
+function Style.CostBar(parent, barWidth, priceWidth)
+	local cost = CreateFrame("Frame", nil, parent)
+	cost:SetSize(barWidth + 8 + priceWidth, 20)
+	cost.bar = Style.Bar(cost, 8, "textDim")
+	cost.bar:SetPoint("LEFT")
+	cost.bar:SetWidth(barWidth)
+	cost.price = Style.Text(cost, Style.size.body)
+	cost.price:SetPoint("RIGHT")
+	cost.price:SetJustifyH("RIGHT")
+	function cost:Set(copper, money, priceText)
+		local isOverMoney = copper ~= nil and copper > money
+		self.bar:SetShown(copper ~= nil)
+		if copper then
+			self.bar:SetFillColor(isOverMoney and "worse" or "textDim")
+			self.bar:SetProgress(isOverMoney and 1 or math.max(0.05, math.sqrt(copper / math.max(1, money))))
+		end
+		self.price:SetText(priceText)
+		Style.SetTextColor(self.price, isOverMoney and "redHi" or "text")
+	end
+	return cost
+end
+
+-- "Max per item" with its slider: maxPerItem.maxCopper is nil at Any, where it starts at every visit (Reset), so it never
+-- hides something the player does not expect. onChange() runs on the player's own drags.
+local maxPerItemSteps = { 500, 1000, 2500, 5000, 10000, 20000, 50000, 100000, 250000, 500000, 1000000 }
+function Style.MaxPerItem(parent, onChange)
+	local maxPerItem = CreateFrame("Frame", nil, parent)
+	local label = Style.Text(maxPerItem, Style.size.body, "textDim")
+	label:SetPoint("LEFT")
+	label:SetText("Max per item")
+	local value = Style.Text(maxPerItem, Style.size.body)
+	local labelWidth = math.ceil(label:GetStringWidth())
+	local slider = Style.Slider(maxPerItem)
+	slider:SetPoint("LEFT", labelWidth + 12, 0)
+	slider:SetWidth(100)
+	value:SetPoint("LEFT", labelWidth + 12 + 100 + 12, 0)
+	value:SetText(Style.GoldText(maxPerItemSteps[#maxPerItemSteps]))
+	maxPerItem:SetSize(labelWidth + 124 + math.ceil(value:GetStringWidth()), 32)
+	maxPerItem.slider, maxPerItem.value = slider, value
+	local anyStep = #maxPerItemSteps + 1
+	slider:SetMinMaxValues(1, anyStep)
+	slider:SetValueStep(1)
+	slider:EnableMouseWheel(false)
+	local function show(step)
+		maxPerItem.maxCopper = maxPerItemSteps[step]
+		value:SetText(maxPerItem.maxCopper and Style.GoldText(maxPerItem.maxCopper) or "Any")
+		slider.track:SetProgress((step - 1) / (anyStep - 1))
+	end
+	slider:SetScript("OnValueChanged", function(_, step, isUserInput)
+		step = math.floor(step + 0.5)
+		if maxPerItemSteps[step] == maxPerItem.maxCopper then return end
+		show(step)
+		if isUserInput then onChange() end
+	end)
+	function maxPerItem:Reset()
+		slider:SetValue(anyStep)
+		show(anyStep)
+	end
+	maxPerItem:Reset()
+	return maxPerItem
+end

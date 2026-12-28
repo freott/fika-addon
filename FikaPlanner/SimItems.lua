@@ -1,4 +1,4 @@
--- What the BiS view, the Upgrades view and its groups show of an item: its icon, name, source and drop chance, and the column
+-- What the Best in Slot view, the Sims view and its groups show of an item: its icon, name, source and drop chance, and the column
 -- heads over them.
 
 local _, Planner = ...

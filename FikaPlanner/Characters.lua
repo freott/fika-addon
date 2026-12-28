@@ -483,6 +483,7 @@ function Planner.RemoveCharacter(guid)
 	for _, tracked in ipairs(Planner.trackedCooldowns) do settings.announcedCooldowns[guid .. ":" .. tracked.key] = nil end
 	db.sentMail[guid] = nil
 	if settings.auctionCharacterGUID == guid then settings.auctionCharacterGUID = nil end
+	for _, tracked in ipairs(Planner.trackedCooldowns) do settings.cooldownsBoughtAhead[guid .. ":" .. tracked.key] = nil end
 	if db.countDisenchanting then db.countDisenchanting[guid] = nil end
 	Planner.ForgetProfitChanges(record)
 	Planner.ForgetFavorites(guid)
