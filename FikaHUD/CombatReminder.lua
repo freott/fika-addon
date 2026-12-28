@@ -11,7 +11,7 @@ local _, hud = ...
 
 hud.combatReminderDefaultDelaySeconds, hud.combatReminderMaxDelaySeconds = 3, 30
 hud.combatReminderRosterSeconds = 0.5
-hud.combatReminderMinSize, hud.combatReminderMaxSize, hud.combatReminderDefaultSize = 24, 64, 44
+hud.combatReminderMinSize, hud.combatReminderMaxSize, hud.combatReminderDefaultSize = 24, 64, hud.reminderIconSize
 
 -- Every rank of the spells that Your buffs knows too (Data/Reminder.lua).
 local function ranksOf(...)
@@ -214,50 +214,36 @@ local cells, shownCells, bossCells, totemCells = {}, {}, {}, {}
 local isInFight, isLayoutWaiting, delayTimer, rosterTimer = false, false, nil, nil
 local frame
 
--- Wide enough for the longest word ("Recklessness") and three lines, so a name is never cut.
-local function cellSizeFor(size)
-    local fontSize = math.max(14, math.floor(size * 0.32 + 0.5))
-    return math.max(math.floor(size * 2.2 + 0.5), math.floor(fontSize * 7 + 0.5)), size + 4 + 3 * (fontSize + 2), fontSize
-end
-
--- The look of a missing buff, the same in and out of combat: the icon with an amber edge, its name under it. owner gets the
--- parts edge, icon and label; parent draws them.
+-- The look of an icon of Your buffs, the same in and out of combat. owner gets the parts edge and icon; parent draws them.
 function hud.CreateGroupBuffLook(owner, parent, buff)
     owner.edge = parent:CreateTexture(nil, "BORDER")
-    owner.edge:SetColorTexture(AMBER[1], AMBER[2], AMBER[3], 1)
+    owner.edge:SetPoint("TOPLEFT", owner, "TOPLEFT")
     owner.icon = parent:CreateTexture(nil, "ARTWORK")
     owner.icon:SetPoint("TOPLEFT", owner.edge, "TOPLEFT", 2, -2)
     owner.icon:SetPoint("BOTTOMRIGHT", owner.edge, "BOTTOMRIGHT", -2, 2)
     owner.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     owner.icon:SetTexture(C_Spell.GetSpellTexture(buff.iconSpellID) or 134400)
-    owner.label = parent:CreateFontString(nil, "OVERLAY")
-    owner.label:SetFont(hud.fontFile, 14, "OUTLINE")
-    owner.label:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
-    owner.label:SetJustifyH("CENTER")
-    owner.label:SetJustifyV("TOP")
-    owner.label:SetPoint("TOP", owner.edge, "BOTTOM", 0, -4)
-    owner.label:SetText(buff.label)
 end
 
--- Returns the cell's width and height for this icon size.
-function hud.SizeGroupBuffLook(cell, size)
-    local width, height, fontSize = cellSizeFor(size)
-    if cell.size == size then return width, height end
-    cell.size = size
-    cell:SetSize(width, height)
-    cell.edge:ClearAllPoints()
-    cell.edge:SetPoint("TOP", cell, "TOP", 0, 0)
-    cell.edge:SetSize(size, size)
-    cell.label:SetFont(hud.fontFile, fontSize, "OUTLINE")
-    cell.label:SetWidth(width)
-    return width, height
+-- Amber in a fight and for a buff that runs low. Gray is the plain edge of Your buffs: white at 20% on its near black.
+function hud.SetGroupBuffAmber(owner, isAmber)
+    if isAmber then owner.edge:SetColorTexture(AMBER[1], AMBER[2], AMBER[3], 1) else owner.edge:SetColorTexture(0.24, 0.24, 0.24, 1) end
 end
+
+function hud.SizeGroupBuffLook(cell, size)
+    cell:SetSize(size, size)
+    cell.edge:SetSize(size, size)
+end
+
+-- The left edge of a row's icon, and the width of a row of count icons.
+function hud.GroupBuffLeft(index, size) return (index - 1) * (size + hud.reminderIconGap) end
+function hud.GroupBuffRowWidth(count, size) return math.max(1, count) * (size + hud.reminderIconGap) - hud.reminderIconGap end
 
 -- An aura's container and the clip that shows only while the aura is absent (MissingAura.lua).
 local function addContainer(cell, buff)
-    local width, height = cellSizeFor(hud.combatReminderDefaultSize)
+    local size = hud.combatReminderDefaultSize
     local clip = CreateFrame("Frame", nil, cell, "DisableUntrustedLayoutScriptsTemplate")
-    hud.ShowWhileAuraMissing(clip, cell, buff.key, buff.label, buff.unit == "boss" and "boss1" or "player", buff.auraSpellIDs, width, height)
+    hud.ShowWhileAuraMissing(clip, cell, buff.key, buff.label, buff.unit == "boss" and "boss1" or "player", buff.auraSpellIDs, size, size)
     return clip
 end
 
@@ -279,18 +265,18 @@ local function buildCell(buff)
 end
 
 local function sizeCell(cell, size)
-    local isSameSize = cell.size == size
-    local width, height = hud.SizeGroupBuffLook(cell, size)
-    if not isSameSize then hud.SetAuraContainerSize(cell, width, height) end
+    if cell.size == size then return end
+    cell.size = size
+    hud.SizeGroupBuffLook(cell, size)
+    hud.SetAuraContainerSize(cell, size, size)
 end
 
 -- Lays out the row out of combat: one spot per counting buff (in edit mode every pick), in the order of the list.
 -- Returns the row's width and height for MovableRow's ApplyLook. In a fight it waits for combat end.
 local function layout(size)
-    local width, height = cellSizeFor(size)
     if isInFight or InCombatLockdown() then
         isLayoutWaiting = true
-        return math.max(frame:GetWidth(), width), math.max(frame:GetHeight(), height)
+        return math.max(frame:GetWidth(), size), math.max(frame:GetHeight(), size)
     end
     isLayoutWaiting = false
     local buffs
@@ -315,12 +301,13 @@ local function layout(size)
         cells[buff.key] = cell
         sizeCell(cell, size)
         cell:ClearAllPoints()
-        cell:SetPoint("TOPLEFT", frame, "TOPLEFT", (index - 1) * width, 0)
+        cell:SetPoint("TOPLEFT", frame, "TOPLEFT", hud.GroupBuffLeft(index, size), 0)
         cell:SetAlpha(1)
         cell.clip:SetAlpha(1)
         cell:Show()
         -- In edit mode every pick shows as missing: without its group the container stays 1 px wide.
         hud.SetAuraContainerOn(cell, not frame.isEditing)
+        hud.SetGroupBuffAmber(cell, not frame.isEditing)
         shownCells[#shownCells + 1] = cell
         if buff.unit == "boss" then bossCells[#bossCells + 1] = cell end
         if buff.totemSlot then totemCells[#totemCells + 1] = cell end
@@ -332,7 +319,7 @@ local function layout(size)
             hud.SetAuraContainerOn(cell, false)
         end
     end
-    return math.max(1, #buffs) * width, height
+    return hud.GroupBuffRowWidth(#buffs, size), size
 end
 
 local function isFighting()
@@ -361,7 +348,7 @@ frame = hud.CreateMovableRow({ frameName = "ForeverHUDCombatReminders", pageName
     saveSetting = function(key, value) hud.SetReminderSetting(key, value) end,
     isOn = function() return hud.ReminderSettings().isCombatReminderShown end, previewIcons = previewIcons,
     -- Clear of the consumable bar's default place, which can be 64 high.
-    anchor = function(row) row:SetPoint("BOTTOM", ForeverHUDReminderBar, "TOP", 0, 140) end })
+    anchor = function(row) row:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, hud.ActionBarsTop() + 210) end })
 
 hud.SetCombatReminderSize = frame.SetRowSize
 

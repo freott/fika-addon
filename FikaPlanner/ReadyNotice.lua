@@ -247,62 +247,10 @@ local function readyAction(cooldown)
 	return action
 end
 
--- The notice scale and the saved spot (settings.noticePosition, the top left corner in screen pixels), else the top
--- middle of the screen. The corner lands on a whole pixel, so the text stays sharp.
--- One unit of a notice (Style.NoticeScale) is this many screen pixels.
-local function noticePixelsPerUnit()
-	return Style.baseScale * FikaPlannerDB.settings.windowScale
-end
-local function placeAtNoticeSpot(frame)
-	frame:SetScale(Style.NoticeScale())
-	frame:ClearAllPoints()
-	local pixelsPerUnit = noticePixelsPerUnit()
-	local position = FikaPlannerDB.settings.noticePosition
-	local left, top
-	if position then
-		left, top = position.left, position.top
-	else
-		local screenWidth, screenHeight = GetPhysicalScreenSize()
-		left, top = math.floor((screenWidth - frame:GetWidth() * pixelsPerUnit) / 2), screenHeight - 140
-	end
-	frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left / pixelsPerUnit, top / pixelsPerUnit)
-	if frame == toast then Fika.RefreshEditMode() end
-end
-Planner.PlaceAtNoticeSpot = placeAtNoticeSpot
-
-local function noticeSpotOf(frame)
-	local pixelsPerUnit = noticePixelsPerUnit()
-	return { left = math.floor(frame:GetLeft() * pixelsPerUnit + 0.5), top = math.floor(frame:GetTop() * pixelsPerUnit + 0.5) }
-end
-
--- A notice dropped after a drag: its top left corner is the spot of every notice from now on.
-function Planner.SaveNoticeSpot(frame)
-	FikaPlannerDB.settings.noticePosition = noticeSpotOf(frame)
-	placeAtNoticeSpot(frame)
-end
-
--- A new window scale: the shown notices take it at once.
-function Planner.RescaleNotices()
-	for _, name in ipairs({ "ForeverPlannerReadyToast", "ForeverPlannerCraftNotice", "ForeverPlannerSellingNotice", "ForeverPlannerUpgradeNotice" }) do
-		local frame = _G[name]
-		if frame and frame:IsShown() then placeAtNoticeSpot(frame) end
-	end
-	local refillToast = _G.ForeverPlannerRefillToast
-	if refillToast and refillToast:IsShown() then
-		refillToast:SetScale(Style.NoticeScale())
-		if not (toast and toast:IsShown()) then placeAtNoticeSpot(refillToast) end
-	end
-	Planner.RestackCheapNotice()
-end
-
-local endNoticeTest
-
 local function createToast()
 	toast = CreateFrame("Frame", "ForeverPlannerReadyToast", UIParent)
 	toast:SetFrameStrata("DIALOG")
 	toast:SetWidth(Style.noticeWidth)
-	placeAtNoticeSpot(toast)
-	Style.MakeMovable(toast, Planner.SaveNoticeSpot)
 	toast:Hide()
 	-- Planner.RequestRefresh redraws the shown toast on the reasons its step reads.
 	toast:SetScript("OnShow", function()
@@ -313,6 +261,7 @@ local function createToast()
 		Planner.isReadyToastShown = false
 		Planner.RefreshReadyButtons()
 	end)
+	Planner.AddNotice(toast)
 	Style.Notice(toast)
 	toast.card = Style.Card(toast)
 	toast.card:SetPoint("TOPLEFT", 16, -cardTop)
@@ -333,11 +282,10 @@ local function createToast()
 end
 
 -- The toast lists what is ready: the craft with the character's class icon on its corner, its name and whose it is;
--- on your own rows the button that uses it ("You" when there is none, and in the test), and under the head the
+-- on your own rows the button that uses it ("You" when there is none), and under the head the
 -- reagent step with its icon and, where you stand, the button that gets it.
-local function showToast(readyCooldowns, isTest)
+local function showToast(readyCooldowns)
 	if not toast then createToast() end
-	if toast.isTesting then endNoticeTest() end
 	local hasAction = false
 	local cardWidth = Style.noticeWidth - 32
 	local cardHeight = 0
@@ -352,7 +300,7 @@ local function showToast(readyCooldowns, isTest)
 		local classFile = character.isYou and select(2, UnitClass("player")) or character.record.class
 		row.classRing:SetClass(classFile)
 		row.name:SetText(character.isYou and Planner.PlayerFullName() or Planner.CharacterName(character.record))
-		local action = character.isYou and not isTest and readyAction(cooldown) or nil
+		local action = character.isYou and readyAction(cooldown) or nil
 		local hasButton = action ~= nil and action.label ~= nil
 		row.action = hasButton and action or nil
 		local tracked = cooldown.tracked
@@ -438,54 +386,8 @@ local function showToast(readyCooldowns, isTest)
 	end
 	toast.card:SetHeight(cardHeight)
 	toast:SetHeight(cardTop + cardHeight + 16 + 32 + 16)
-	placeAtNoticeSpot(toast)
 	toast:Show()
-	Planner.RestackCheapNotice()
 end
-
-function endNoticeTest()
-	toast.isTesting = false
-	toast:Hide()
-end
-
--- The ready toast with this account's tracked crafts (or Transmute when none is tracked), to place every notice in Fika's
--- edit mode. Out of combat only.
-local isRealNoticeCovered = false
-local function showNoticeTest()
-	isRealNoticeCovered = toast ~= nil and toast:IsShown() and not toast.isTesting
-	local samples = {}
-	for _, cooldown in ipairs(Planner.AccountCooldowns(time())) do
-		if #samples < 3 then samples[#samples + 1] = cooldown end
-	end
-	if #samples == 0 then
-		local you
-		for _, character in ipairs(Planner.AccountCharacters()) do
-			if character.isYou then you = character end
-		end
-		samples[1] = { character = you, tracked = Planner.trackedCooldowns[1] }
-	end
-	showToast(samples, true)
-	toast.isTesting = true
-	return toast
-end
-
-Fika.RegisterMovable({
-	name = "Notices", folder = "FikaPlanner", pageName = "General",
-	isOn = function() return true end,
-	readPlace = function() return FikaPlannerDB.settings.noticePosition end,
-	writePlace = function(place)
-		FikaPlannerDB.settings.noticePosition = place
-		-- The notices hold secure buttons. In a fight they take the place at their next show.
-		if not InCombatLockdown() then Planner.RescaleNotices() end
-	end,
-	placeOf = noticeSpotOf,
-	startEditing = showNoticeTest,
-	stopEditing = function()
-		if not toast.isTesting then return end
-		endNoticeTest()
-		if isRealNoticeCovered then Planner.CheckReadyCooldowns(true) end
-	end,
-})
 
 local function nameAndCraft(cooldown)
 	local character = cooldown.character
@@ -599,7 +501,7 @@ function Planner.CheckReadyCooldowns(isAsked)
 		end
 	end
 	-- A shown toast follows the cooldowns: a used one leaves it, and Open becomes Craft once the window is open.
-	local isToastShown = toast and toast:IsShown() and not toast.isTesting
+	local isToastShown = toast and toast:IsShown()
 	local isReturning = Planner.isReadyReturnDue and not isToastShown and hasActionHere(ownReadyCooldowns)
 	if hasNewEnd or (isToastAsked and #readyCooldowns > 0) or isToastShown or isReturning then showToast(readyCooldowns) end
 	isToastAsked = false
@@ -666,13 +568,9 @@ end
 local function createRefillToast()
 	refillToast = CreateFrame("Frame", "ForeverPlannerRefillToast", UIParent)
 	refillToast:SetFrameStrata("DIALOG")
-	refillToast:SetScale(Style.NoticeScale())
 	refillToast:SetWidth(Style.noticeWidth)
-	-- Under the ready toast it moves on its own; alone it moves the notice spot.
-	Style.MakeMovable(refillToast, function(self)
-		if not (toast and toast:IsShown()) then Planner.SaveNoticeSpot(self) end
-	end)
 	refillToast:Hide()
+	Planner.AddNotice(refillToast)
 	Style.Notice(refillToast)
 	refillToast.card = Style.Card(refillToast)
 	refillToast.card:SetPoint("TOPLEFT", 16, -cardTop)
@@ -692,7 +590,7 @@ local function createRefillToast()
 	refillToast.icons = {}
 end
 
--- The toast lists the rows under half as icons with "have/need"; below the ready toast when that one shows.
+-- The toast lists the rows under half as icons with "have/need".
 local function showRefillToast(refillRows)
 	if not refillToast then createRefillToast() end
 	if #refillRows == 0 then return end
@@ -717,15 +615,7 @@ local function showRefillToast(refillRows)
 	local cardHeight = 2 * refillPadding + lines * (refillIconSize + refillIconGap) - refillIconGap + badgeOverhang
 	refillToast.card:SetHeight(cardHeight)
 	refillToast:SetHeight(cardTop + cardHeight + 16 + 32 + 16)
-	refillToast:ClearAllPoints()
-	if toast and toast:IsShown() then
-		refillToast:SetScale(Style.NoticeScale())
-		refillToast:SetPoint("TOP", toast, "BOTTOM", 0, -8)
-	else
-		placeAtNoticeSpot(refillToast)
-	end
 	refillToast:Show()
-	Planner.RestackCheapNotice()
 end
 
 -- The six capitals' map ids (Forever added no capitals, basics/world.md). Resting at a camp or an inn is not a city.

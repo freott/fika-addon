@@ -777,6 +777,7 @@ local function onEvent(_, event, ...)
 		Planner.RequestRefresh("trainer")
 		if Planner.isTrainerOpen then requestOpenWith("trainer", openWithTrainer) else Planner.CloseWith("trainer") end
 	elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+		if event == "PLAYER_REGEN_DISABLED" then Planner.StopNoticeDrag() elseif Planner.isRestackDue then Planner.RestackNotices() end
 		Planner.HandleBuyEvent(event)
 		Planner.HandlePostEvent(event)
 		for secureButton, overButton in pairs(Planner.secureButtons) do
@@ -994,8 +995,6 @@ SlashCmdList.FOREVERPLANNER = function(message)
 		Planner.ShowMacros()
 	elseif message == "buy" then
 		Planner.ShowQuickBuy()
-	elseif message == "notices" then
-		Fika.StartEditMode()
 	elseif message == "perf" then
 		showPerformance()
 	elseif message == "dump" then

@@ -410,7 +410,7 @@ local function placeBar(width, height)
     bar:ClearAllPoints()
     bar:SetSize(width, height)
     if position then
-        bar:SetPoint("CENTER", UIParent, "BOTTOMLEFT", position.x, position.y)
+        hud.PutAt(bar, position)
     else
         bar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, hud.ActionBarsTop() + 140)
     end
@@ -486,6 +486,7 @@ local function refreshNow()
     if not FikaHUDDB.isConsumableBarShown then
         applyPicks({})
         bar:Hide()
+        Fika.RefreshEditMode()
         return
     end
     applyPicks(hud.PickConsumables(hud.ScanConsumables(), select(2, UnitClass("player"))))
@@ -556,7 +557,6 @@ Fika.RegisterMovable({
         FikaHUDDB.consumableBarPosition = place
         refreshNow()
     end,
-    placeOf = hud.CenterOf,
     startEditing = function()
         refreshNow()
         return bar

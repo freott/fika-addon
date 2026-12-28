@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.313.0", entries = {
+		{ title = "Snapping and stacked notices", author = "Fredrik", text = "Fika HUD and Fika Planner: parts snap to each other in edit mode, Settings keeps it open, Group buffs looks like Your buffs, and notices stack instead of covering each other.", time = 1798465698, addons = { "Planner", "HUD" } },
+	} },
 	{ version = "3.312.2", entries = {
 		{ title = "Clearer cooldown hover", author = "Fredrik", text = "Fika Planner: hovering a cooldown on the Cooldowns tab starts with the character, big and in its class color, and the class icons show the whole picture.", time = 1798464839, addons = { "Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.298.0", entries = {
 		{ title = "Fika mug button", author = "Fredrik", text = "Restart the game after this update. The mug in the title bar opens the Fika window on What's new, where the versions you have not read have a gold frame.", time = 1798394116, addons = { "Fika" } },
-	} },
-	{ version = "3.297.0", entries = {
-		{ title = "Override keeps posting", author = "Fredrik", text = "Override post count posts its full count on every click, items with enough at AH move to ON AH, and Bags and On AH have their own columns.", time = 1798393817, addons = { "Planner" } },
 	} },
 }

@@ -564,7 +564,7 @@ local function createScaleControl()
 		animateScale(scale, knobOffset(self, scale))
 		-- The mini can be open beside another Fika page.
 		if ForeverPlannerMini then ForeverPlannerMini:SetScale(scale * Style.PixelScale()) end
-		Planner.RescaleNotices()
+		Planner.RestackNotices()
 	end)
 	slider:SetScript("OnMouseWheel", function(self, delta) self:SetValue(FikaPlannerDB.settings.windowScale + delta * 0.05) end)
 	slider:SetValue(FikaPlannerDB.settings.windowScale)
@@ -728,7 +728,6 @@ local function fillSettingsMenu(menu)
 			if not isPlacedBeside then placeHome() end
 		end)
 	end
-	menu:AddButton("Edit mode", Fika.StartEditMode)
 	menu:AddButton("All settings", Planner.OpenSettings)
 end
 

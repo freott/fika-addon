@@ -132,6 +132,8 @@ local function createMenu(parent)
     local glyph = Style.Glyph(whatsNewRow, "info", 16, "textDim")
     glyph:SetPoint("LEFT", 8, 0)
     local editModeButton = Style.Button(menu, "Edit mode", "outline", function() fika.StartEditMode() end, nil, PAGE_ROW)
+    -- Without Fika HUD there is nothing to place.
+    editModeButton:SetEnabled(fika.HasMovables())
     editModeButton:SetPoint("TOPLEFT", PAD, -MENU_TOP - PAGE_ROW - 8)
     editModeButton:SetPoint("TOPRIGHT", -PAD, -MENU_TOP - PAGE_ROW - 8)
     divider = Style.Hairline(menu)
@@ -143,6 +145,12 @@ local function createMenu(parent)
     reloadButton = Style.Button(menu, "Reload", "flat", function() ReloadUI() end, nil, 40)
     reloadButton:SetPoint("BOTTOMLEFT", PAD, PAD)
     reloadButton:SetPoint("BOTTOMRIGHT", -PAD, PAD)
+end
+
+-- Edit mode puts its boxes under the window while it is open.
+local function tellEditMode()
+    window:HookScript("OnShow", fika.NoteWindowShown)
+    window:HookScript("OnHide", fika.NoteWindowShown)
 end
 
 -- Fika's own window, while the planner is off: the menu and the page beside it.
@@ -178,6 +186,7 @@ local function createWindow()
 
     closeButton = Style.GlyphButton(window, "close", function() window:Hide() end)
     closeButton:SetPoint("TOPRIGHT", -6, -6)
+    tellEditMode()
 end
 
 -- Folds the menu out left of the planner's window or in again. The choice stays, also after a reload.
@@ -205,6 +214,7 @@ end
 function fika.AttachPlannerWindow(parts)
     plannerParts = parts
     window, closeButton = parts.frame, parts.frame.closeButton
+    tellEditMode()
     plannerPage = { folder = "FikaPlanner", name = "Planner", frame = parts.content }
     pageArea = CreateFrame("Frame", nil, window)
     pageArea:SetAllPoints(parts.content)
@@ -366,7 +376,6 @@ end
 -- /fika, /fp and the Open Fika button. folder and pageName open that page, with the menu beside it; without them the
 -- page shown last, as it was left, else the planner, or What's new while the planner is off.
 function fika.OpenWindow(folder, pageName)
-    if fika.LeaveEditModeForWindow(folder, pageName) then return end
     ensureWindow()
     local namedPage = folder and findPage(folder, pageName)
     if namedPage and menuButton and not FikaDB.isMenuOpen then setMenuOpen(true, window:IsShown()) end
@@ -376,6 +385,10 @@ end
 function fika.ToggleWindow()
     if window and window:IsShown() then window:Hide() else fika.OpenWindow() end
 end
+
+function fika.IsWindowShown() return window ~= nil and window:IsShown() end
+
+function fika.RaiseWindow() window:Raise() end
 
 -- Returns true when it was open.
 function fika.CloseWindow()

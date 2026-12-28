@@ -86,15 +86,15 @@ end
 
 
 
--- Drag a popup or notice anywhere with the left mouse button. onMoved(frame) runs after the drop and saves the spot;
--- without it the frame goes back to its own spot when it hides, so it opens by its button again.
-function Style.MakeMovable(frame, onMoved)
+-- Drag a popup anywhere with the left mouse button. It goes back to its own spot when it hides, so it opens by its button
+-- again. Notices have their own drag (NoticeStack.lua).
+function Style.MakeMovable(frame)
 	frame:SetMovable(true)
 	frame:SetClampedToScreen(true)
 	frame:EnableMouse(true)
 	frame:RegisterForDrag("LeftButton")
 	frame:SetScript("OnDragStart", function(self)
-		if not (onMoved or self.homePoints) then
+		if not self.homePoints then
 			self.homePoints = {}
 			for index = 1, self:GetNumPoints() do self.homePoints[index] = { self:GetPoint(index) } end
 		end
@@ -103,9 +103,7 @@ function Style.MakeMovable(frame, onMoved)
 	frame:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
 		if self:GetParent() == UIParent then Style.SnapWindow(self) end
-		if onMoved then onMoved(self) end
 	end)
-	if onMoved then return end
 	frame:HookScript("OnHide", function(self)
 		local homePoints = self.homePoints
 		if not homePoints then return end

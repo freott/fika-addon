@@ -3,10 +3,9 @@
 
 local _, hud = ...
 
--- The place of a part of the HUD: its center in UIParent units.
-function hud.CenterOf(frame)
-    local x, y = frame:GetCenter()
-    return { x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+-- Puts a part of the HUD at a place from edit mode (Fika.RegisterMovable).
+function hud.PutAt(frame, place)
+    frame:SetPoint(place.side or "CENTER", UIParent, "BOTTOMLEFT", place.x, place.y)
 end
 
 -- options: frameName, pageName (its page in the Fika window, also its name in edit mode), positionKey, sizeKey, minSize,
@@ -17,7 +16,7 @@ end
 function hud.CreateMovableRow(options)
     local frame = CreateFrame("Frame", options.frameName, UIParent)
     frame:SetSize(1, 1)
-    frame:SetFrameStrata("HIGH")
+    frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
     frame:EnableMouse(false)
     frame:Hide()
@@ -31,7 +30,7 @@ function hud.CreateMovableRow(options)
         local position = options.readSettings()[options.positionKey]
         frame:ClearAllPoints()
         if position then
-            frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", position.x, position.y)
+            hud.PutAt(frame, position)
         else
             options.anchor(frame)
         end
@@ -54,7 +53,6 @@ function hud.CreateMovableRow(options)
         readPlace = function() return options.readSettings()[options.positionKey] or nil end,
         -- false, not nil: nil is the place every character shared before.
         writePlace = function(place) options.saveSetting(options.positionKey, place or false) end,
-        placeOf = hud.CenterOf,
         startEditing = function()
             frame.isEditing = true
             frame.ApplyLook()

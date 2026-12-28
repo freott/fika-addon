@@ -97,9 +97,13 @@ end
 -- icons: hud.FightIcons, each with its place in the row. Out of combat only.
 function hud.PrepareFightBar(icons)
     local isUsed, besideCount = {}, 0
-    -- What the bar does not show now comes at its right, or at its left when the bar stands near the right edge.
+    -- What the bar does not show now comes at its right, or at its left when its right edge is the fixed one (a neighbor
+    -- stands there) or there is little room to the right edge of the screen.
     local barCenter = ForeverHUDReminderBar:GetCenter()
-    local isNearRightEdge = barCenter ~= nil and barCenter > UIParent:GetWidth() * 0.6
+    local fixedSide = (hud.ReminderSettings().reminderPosition or {}).side
+    local screenWidth = UIParent:GetWidth()
+    local isGrowingLeft = fixedSide == "RIGHT" or not fixedSide and barCenter ~= nil and barCenter > screenWidth * 0.6
+        or fixedSide == "LEFT" and hud.ReminderSettings().reminderPosition.x + #icons * (iconSize + iconGap) > screenWidth
     shownCells = {}
     for _, icon in ipairs(icons) do
         local key = hud.FightKey(icon)
@@ -119,7 +123,7 @@ function hud.PrepareFightBar(icons)
             setWeaponUp(cell, icon.slot.hand ~= nil and icon.isUp == true)
             cell:ClearAllPoints()
             local place = icon.place - 1
-            if icon.isBesideBar and isNearRightEdge then
+            if icon.isBesideBar and isGrowingLeft then
                 besideCount = besideCount + 1
                 place = -besideCount
             end

@@ -1948,7 +1948,8 @@ local function createNotice()
 	notice = CreateFrame("Button", "ForeverPlannerSellingNotice", UIParent)
 	notice:SetFrameStrata("DIALOG")
 	notice:SetHeight(44)
-	Style.MakeMovable(notice, Planner.SaveNoticeSpot)
+	notice:Hide()
+	Planner.AddNotice(notice)
 	Style.Notice(notice)
 	notice.icons = {}
 	for index = 1, 3 do notice.icons[index] = Style.Icon(notice, noticeIconSize) end
@@ -1990,7 +1991,6 @@ local function showNotice(row)
 end
 
 function presentNotice()
-	Planner.PlaceAtNoticeSpot(notice)
 	if not notice:IsShown() then notice:Show() end
 	-- Shown 10 s after the last item joined.
 	local shownAt = GetTime()

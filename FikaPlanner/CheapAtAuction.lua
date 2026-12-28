@@ -234,13 +234,10 @@ local function createNotice()
 	notice = CreateFrame("Frame", "ForeverPlannerCheapNotice", UIParent)
 	notice:SetFrameStrata("DIALOG")
 	notice:SetWidth(Style.noticeWidth)
-	-- Under another notice it moves on its own; alone it moves the notice spot.
-	Style.MakeMovable(notice, function(self)
-		if not notice.isStacked then Planner.SaveNoticeSpot(self) end
-	end)
 	notice:Hide()
 	notice:SetScript("OnShow", function() Planner.SetCheapNoticeWatchesBuy(true) end)
 	notice:SetScript("OnHide", function() Planner.SetCheapNoticeWatchesBuy(false) end)
+	Planner.AddNotice(notice)
 	Style.Notice(notice)
 	notice.card = Style.Card(notice)
 	notice.card:SetPoint("TOPLEFT", 16, -cardTop)
@@ -266,23 +263,6 @@ local function draw(rows)
 	for index = #rows + 1, #notice.rows do notice.rows[index]:Hide() end
 	notice.card:SetHeight(y)
 	notice:SetHeight(cardTop + y + 16)
-end
-
--- Under the refill or ready notice when one shows, else at the notice spot.
-local function place()
-	local above
-	for _, name in ipairs({ "ForeverPlannerRefillToast", "ForeverPlannerReadyToast" }) do
-		local frame = _G[name]
-		if not above and frame and frame:IsShown() then above = frame end
-	end
-	notice.isStacked = above ~= nil
-	notice:ClearAllPoints()
-	if above then
-		notice:SetScale(Style.NoticeScale())
-		notice:SetPoint("TOP", above, "BOTTOM", 0, -8)
-	else
-		Planner.PlaceAtNoticeSpot(notice)
-	end
 end
 
 -- While the mouse is on the notice or a Buy runs, the rows hold still: they change once both are over.
@@ -336,10 +316,7 @@ function Planner.CheckCheapAtAuction()
 		end
 	end
 	draw(rows)
-	if not notice:IsShown() then
-		place()
-		notice:Show()
-	end
+	if not notice:IsShown() then notice:Show() end
 	if isNew then PlaySound(SOUNDKIT.MAP_PING or 3175) end
 end
 
@@ -353,9 +330,4 @@ function Planner.RefreshCheapNotice()
 	local rows = {}
 	for index, shown in ipairs(notice.shownRows) do rows[index] = now[shown.itemID] or shown end
 	draw(rows)
-end
-
--- The refill notice showed after this one (a buy changed the bags): this one moves under it.
-function Planner.RestackCheapNotice()
-	if notice and notice:IsShown() then place() end
 end

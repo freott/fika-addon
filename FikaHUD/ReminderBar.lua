@@ -476,7 +476,7 @@ local function placeBar()
     local position = hud.ReminderSettings().reminderPosition
     bar:ClearAllPoints()
     if position then
-        bar:SetPoint("CENTER", UIParent, "BOTTOMLEFT", position.x, position.y)
+        hud.PutAt(bar, position)
         return
     end
     bar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, hud.ActionBarsTop() + 24)
@@ -490,7 +490,7 @@ local function refreshNow()
     shownPlace = hud.CurrentPlace()
     if nextCheckTimer then nextCheckTimer:Cancel() end
     nextCheckTimer = nil
-    -- Placed also when off: the combat reminders and the pet status fallback anchor to the bar.
+    -- Placed also when off: the row of a fight hangs on the bar.
     placeBar()
     if not settings.isReminderShown then
         if isDriverOn then UnregisterStateDriver(bar, "visibility") end
@@ -498,6 +498,7 @@ local function refreshNow()
         bar:Hide()
         applyIcons({})
         hud.PrepareFightBar({})
+        Fika.RefreshEditMode()
         return true
     end
     if not isDriverOn then RegisterStateDriver(bar, "visibility", "[combat] hide; show") end
@@ -574,7 +575,6 @@ Fika.RegisterMovable({
         hud.SetReminderSetting("reminderPosition", place or false)
         refreshNow()
     end,
-    placeOf = hud.CenterOf,
     startEditing = function()
         refreshNow()
         return bar

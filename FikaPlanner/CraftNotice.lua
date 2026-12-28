@@ -21,8 +21,8 @@ local function createNotice()
 	notice = CreateFrame("Frame", "ForeverPlannerCraftNotice", UIParent)
 	notice:SetFrameStrata("DIALOG")
 	notice:SetWidth(Style.noticeWidth)
-	Style.MakeMovable(notice, Planner.SaveNoticeSpot)
 	notice:Hide()
+	Planner.AddNotice(notice)
 	Style.Notice(notice)
 	notice.card = Style.Card(notice)
 	notice.card:SetPoint("TOPLEFT", 16, -cardTop)
@@ -186,7 +186,6 @@ local function showNotice(done)
 	-- 300 gets the level-up sound.
 	PlaySound(isMaxed and (SOUNDKIT.LEVELUP or 888) or (SOUNDKIT.READY_CHECK or 8960))
 	if Planner.IsProfessionButtonInView(done.professionName) then return end
-	Planner.PlaceAtNoticeSpot(notice)
 	notice:Show()
 end
 

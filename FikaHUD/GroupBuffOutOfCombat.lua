@@ -1,5 +1,5 @@
 -- The long buffs of the page Group buffs (Fortitude, Mark of the Wild, the Blessings), out of combat: an icon for each picked
--- one that is missing or runs low, in the place and look of the combat reminders. Others cast them, so a left click does
+-- one that is missing or runs low, in the place of the combat reminders and the look of Your buffs. Others cast them, so a left click does
 -- nothing; a right click hides one. CombatReminder.lua hands over the roster and the place, and says when a fight starts
 -- and ends: one owner, so the order in which two frames get an event never matters.
 
@@ -12,8 +12,7 @@ local roster, place, refreshTimer, nextCheckTimer, countdownTicker
 
 local row = CreateFrame("Frame", "FikaHUDGroupBuffsOutOfCombat", UIParent)
 row:SetSize(1, 1)
-row:SetFrameStrata("HIGH")
-row:SetPoint("TOP", ForeverHUDCombatReminders, "TOP")
+row:SetFrameStrata("MEDIUM")
 row:Hide()
 
 local function snoozeKey(buff) return "groupBuff:" .. buff.key end
@@ -90,7 +89,6 @@ local function buildCell(buff)
     cell.timeLeft:SetFont(hud.fontFile, 14, "OUTLINE")
     cell.timeLeft:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
     cell.timeLeft:SetPoint("BOTTOM", cell.edge, "TOP", 0, 4)
-    -- Only the icon takes the mouse, not the room for the name beside it.
     local button = CreateFrame("Button", nil, cell)
     button.cell, cell.button = cell, button
     button:SetAllPoints(cell.edge)
@@ -132,17 +130,23 @@ function refresh()
         icons, nextCheck = hud.OutOfCombatGroupBuffIcons(settings, roster, place, auras, time())
     end
     local isShown, isAnyRunningLow = {}, false
+    local size = settings.combatReminderSize or hud.combatReminderDefaultSize
+    row:SetSize(hud.GroupBuffRowWidth(#icons, size), size)
+    -- On the edge that stands still, else centered on the row of a fight.
+    local point = "TOP" .. ((settings.combatReminderPosition or {}).side or "")
+    row:ClearAllPoints()
+    row:SetPoint(point, ForeverHUDCombatReminders, point)
     for index, icon in ipairs(icons) do
         local cell = cells[icon.buff.key] or buildCell(icon.buff)
         cells[icon.buff.key], isShown[icon.buff.key] = cell, true
-        local width, height = hud.SizeGroupBuffLook(cell, settings.combatReminderSize or hud.combatReminderDefaultSize)
+        hud.SizeGroupBuffLook(cell, size)
+        hud.SetGroupBuffAmber(cell, icon.secondsLeft ~= nil)
         cell.expiresAt = icon.secondsLeft and GetTime() + icon.secondsLeft or nil
         cell.timeLeft:SetShown(icon.secondsLeft ~= nil)
         isAnyRunningLow = isAnyRunningLow or icon.secondsLeft ~= nil
         cell:ClearAllPoints()
-        cell:SetPoint("TOPLEFT", row, "TOPLEFT", (index - 1) * width, 0)
+        cell:SetPoint("TOPLEFT", row, "TOPLEFT", hud.GroupBuffLeft(index, size), 0)
         cell:Show()
-        row:SetSize(#icons * width, height)
     end
     for key, cell in pairs(cells) do
         if not isShown[key] then cell:Hide() end
