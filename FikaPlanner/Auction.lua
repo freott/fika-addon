@@ -60,7 +60,10 @@ function Planner.ListenToAuctionatorSearches()
 	shoppingSearchListener = {}
 	function shoppingSearchListener:ReceiveEvent(eventName)
 		Planner.isAuctionatorSearching = eventName == events.SearchStart or nil
-		if not Planner.isAuctionatorSearching then Planner.SendQueuedSearches() end
+		if Planner.isAuctionatorSearching then return end
+		Planner.SendQueuedSearches()
+		-- The read of the cooldown prices starts with a redraw.
+		Planner.RequestRefresh("cooldownScan")
 	end
 	pcall(Auctionator.EventBus.Register, Auctionator.EventBus, shoppingSearchListener, { events.SearchStart, events.SearchEnd })
 end

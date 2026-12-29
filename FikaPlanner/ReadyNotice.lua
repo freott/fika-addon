@@ -449,10 +449,10 @@ local function fillCraftRow(row, craft)
 	return height
 end
 
--- Fills the button: a Buy (request), a step of the round, your craft's action, or Open Cooldowns.
-local function setButton(label, price, blocker, blockerText)
+-- Fills the button: a Buy (request), a step of the round, your craft's action, or Open Cooldowns. detailText: a price or a count.
+local function setButton(label, detailText, blocker, blockerText)
 	local button = toast.button
-	button:SetLabel(label, price and Style.GoldText(price, "plain"))
+	button:SetLabel(label, detailText)
 	button:SetEnabled(blocker == nil)
 	button.blocker, button.blockerText = blocker, blockerText
 end
@@ -473,8 +473,8 @@ local function showToast(readyCooldowns, crafts, step)
 		isAfterNext, hasRow = isNext, true
 		y = y + height
 	end
-	local isBuying, nextOwn = step ~= nil and step.kind == "buy", nil
-	Planner.SetReadyToastBuys(isBuying or step ~= nil and step.kind == "sell" or Planner.isAuctionHouseOpen == true and #crafts > 0)
+	local isBuying, isReading, nextOwn = step ~= nil and step.kind == "buy", step ~= nil and step.kind == "readPrices", nil
+	Planner.SetReadyToastPriced(Planner.isAuctionHouseOpen == true and (step ~= nil or #crafts > 0 or Planner.CooldownSupply(time()).isMissingReagents == true))
 	if isBuying then
 		local nextItemID = Planner.FillCooldownBuy(button, step.supply, step.item)
 		for index, item in ipairs(step.supply.items) do
@@ -483,9 +483,13 @@ local function showToast(readyCooldowns, crafts, step)
 			place(row, rowHeight, item.itemID == nextItemID)
 			itemIDs[index] = item.itemID
 		end
+	elseif isReading then
+		-- No rows: the new prices can pick another craft.
+		local answered, searched = Planner.CooldownScanProgress()
+		setButton("Reading prices", answered and answered .. " / " .. searched, "Reading prices")
 	elseif step and step.kind == "sell" then
 		button.step = step
-		setButton(step.label, step.price, step.blocker)
+		setButton(step.label, step.price and Style.GoldText(step.price, "plain"), step.blocker)
 		for index, craft in ipairs(step.rows) do
 			local row = toast.itemRows:Take()
 			Planner.FillCooldownItemRow(row, { item = craft, isNext = false })
@@ -510,7 +514,7 @@ local function showToast(readyCooldowns, crafts, step)
 				-- Held still under the mouse, like every Buy.
 				local state = Planner.HoldBuyTarget(button, { mode = "ah", purchase = action.purchase, isEnabled = action.blocker == nil, blocker = action.blocker })
 				button.request = state.purchase
-				setButton("Buy " .. state.purchase.count .. " " .. state.purchase.name, state.purchase.shownTotal, state.blocker)
+				setButton("Buy " .. state.purchase.count .. " " .. state.purchase.name, state.purchase.shownTotal and Style.GoldText(state.purchase.shownTotal, "plain"), state.blocker)
 			else
 				setButton(action.label)
 			end
@@ -551,15 +555,20 @@ local function showToast(readyCooldowns, crafts, step)
 	end
 	for _, pool in ipairs({ toast.craftRows, toast.characterRows, toast.itemRows }) do pool:Finish() end
 	setSecureAction(button, nextOwn and nextOwn.action)
+	-- Gold only for the next thing to do: Open Cooldowns is optional, and so is a profession window before you are at a moonwell.
+	local isOptional = not step and (not nextOwn or nextOwn.action.needsMoonwell and not nextOwn.action.isCraft)
+	local buttonKind = isOptional and "secondary" or "primary"
+	if button.kind ~= buttonKind then button:SetKind(buttonKind) end
 	-- Your own when you have any: the others have their own part.
 	local readyCount = #crafts > 0 and #crafts or #readyCooldowns
 	toast.title:SetText(step and step.title or readyCount == 1 and "Cooldown ready" or (readyCount .. " cooldowns ready"))
-	if y == rowInset then
+	if y == rowInset and not isReading then
 		toast:Hide()
 		return
 	end
+	toast.card:SetShown(not isReading)
 	toast.card:SetHeight(y + rowInset)
-	toast:SetHeight(cardTop + buttonHeight + 12 + y + rowInset + 16)
+	toast:SetHeight(cardTop + buttonHeight + (isReading and 0 or 12 + y + rowInset) + 16)
 	toast:Show()
 	if step and step.kind == "sell" then Planner.ReadCraftPrices(step.rows) end
 	-- Only for a shown planner or pop-up.
@@ -689,7 +698,9 @@ function Planner.CheckReadyCooldowns(isAsked)
 		end
 	elseif isWanted or isToastShown or Planner.isReadyReturnDue then
 		local crafts = ownCrafts(ownReadyCooldowns)
-		local step = Planner.CooldownRoundStep(guidesOf(crafts))
+		local hasOwnBuy = false
+		for _, craft in ipairs(crafts) do hasOwnBuy = hasOwnBuy or craft.action ~= nil and craft.action.purchase ~= nil end
+		local step = Planner.CooldownRoundStep(guidesOf(crafts), hasOwnBuy)
 		if isWanted then
 			isOpenForPlace = false
 		elseif not isToastShown then

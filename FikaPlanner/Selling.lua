@@ -422,6 +422,8 @@ local resumeAfterBrowsing = Planner.Measured("timer:AH view hidden", function()
 	if InCombatLockdown() or not Planner.isAuctionHouseOpen or Planner.IsAuctionBrowsing() then return end
 	Planner.SellingAuctionReady()
 	Planner.SendQueuedSearches()
+	-- The read of the cooldown prices starts with a redraw.
+	Planner.RequestRefresh("cooldownScan")
 end)
 Planner.ResumeAfterBrowsing = resumeAfterBrowsing
 local isHideHooked = {}

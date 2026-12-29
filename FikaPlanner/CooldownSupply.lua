@@ -123,7 +123,7 @@ end
 -- { buyerGUID, items = { itemID, name, need, have, buy, owners } in the order to buy, crafts = the crafts to buy for
 -- (each item id to count), letters = { guid, name, classFile, items }, wholeCrafts = the same craft by craft, soonest first, states = GUID to cooldown key to { reagents = "atCrafter",
 -- "inMail", "toSend", "toBuy", "unpicked" (a running cooldown nothing is bought for) or nil (nothing is bought at a loss) }, nextEnd = when the next
--- running cooldown is ready, ownNeeds = item id to count of what your AH character keeps for its own cooldowns }.
+-- running cooldown is ready, isMissingReagents = a ready or picked craft misses some, also one not bought for at a loss, ownNeeds = item id to count of what your AH character keeps for its own cooldowns }.
 local function workOut(clockNow)
 	local buyerGUID = Planner.AuctionCharacterGUID()
 	local characters, buyer = Planner.AccountCharacters(), nil
@@ -195,7 +195,7 @@ local function workOut(clockNow)
 				if missing[1] then
 					for _, reagent in ipairs(missing) do freeForPick[reagent.itemID] = math.max(0, (freeForPick[reagent.itemID] or 0) - reagent.count) end
 					waiting[#waiting + 1] = { guid = guid, name = crafterName, classFile = classFile, state = state, missing = missing, order = #waiting,
-						isLosing = craft.isLosing, isBought = not craft.isLosing and isBoughtFor[place], needAt = math.max(place.endTime, clockNow) }
+						isLosing = craft.isLosing, isWanted = isBoughtFor[place], isBought = not craft.isLosing and isBoughtFor[place], needAt = math.max(place.endTime, clockNow) }
 				else
 					state.reagents = isNear and "atCrafter" or "inMail"
 				end
@@ -232,6 +232,7 @@ local function workOut(clockNow)
 			for _, reagent in ipairs(craft.missing) do add(needs[buyerGUID], reagent.itemID, reagent.count) end
 		end
 		local isListed = isWhole or craft.isBought
+		supply.isMissingReagents = supply.isMissingReagents or craft.isWanted and not isWhole
 		for _, reagent in ipairs(craft.missing) do
 			local itemID, count = reagent.itemID, reagent.count
 			local have = isForBuyer and 0 or math.min(pool[itemID] or 0, count)

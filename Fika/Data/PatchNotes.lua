@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.325.0", entries = {
+		{ title = "Prices before buying", author = "Fredrik", text = "Fika Planner: the cooldown pop-up reads the latest AH prices before it says what to buy, and its button is gold only when it is the next step.", time = 1798550470, addons = { "Planner" } },
+	} },
 	{ version = "3.324.3", entries = {
 		{ title = "Clear Copy tooltip", author = "Fredrik", text = "Fika Planner: the Copy button on your picked enchants now says that it makes a text to send to an enchanter.", time = 1798544548, addons = { "Planner" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.306.1", entries = {
 		{ title = "Fika window remembers place", author = "Fredrik", text = "The Fika window opens on the page and scroll place where you closed it, and What's new tags only the addon a change is about.", time = 1798456989, addons = { "Fika" } },
-	} },
-	{ version = "3.306.0", entries = {
-		{ title = "Right-click hide time", author = "Fredrik", text = "Fika HUD: a right click hides a buff reminder in fights too, and you choose for how long.", time = 1798456220, addons = { "HUD" } },
 	} },
 }

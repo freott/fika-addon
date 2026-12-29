@@ -1236,13 +1236,32 @@ end
 
 -- The Cooldowns tab shows at AH: prices older than this are read again by itself.
 local freshPriceSeconds = 5 * 60
--- One that got no answers is not tried again before a minute.
-local retrySeconds, triedAt, triedVisit = 60, nil, nil
+-- One that got no answers (it ends after 42 s) is not tried again before this.
+local retrySeconds, triedAt, triedVisit = 45, nil, nil
 function Planner.RefreshCooldownPrices()
 	if not Planner.isAuctionHouseOpen or InCombatLockdown() or Planner.IsAuctionBusy() or Planner.CooldownScanProgress() then return end
 	if time() - (Planner.CooldownPricesAt() or 0) < freshPriceSeconds or triedVisit == Planner.auctionVisit and GetTime() - triedAt < retrySeconds then return end
 	triedAt, triedVisit = GetTime(), Planner.auctionVisit
 	Planner.StartCooldownScan(true)
+end
+
+-- Whether the prices that say which craft pays are new this AH visit: no Buy before that. Once true it stays so for the visit, so a
+-- later read never takes a Buy away under the mouse. After holdSeconds the old prices do: AH can be busy, or not answer.
+local holdSeconds, holdUntil, holdVisit, readVisit = 45, nil, nil, nil
+function Planner.AreCooldownPricesRead()
+	local visit = Planner.auctionVisit
+	if readVisit == visit then return true end
+	if time() - (Planner.CooldownPricesAt() or 0) < freshPriceSeconds or holdVisit == visit and GetTime() >= holdUntil then
+		readVisit = visit
+		return true
+	end
+	if holdVisit ~= visit then
+		holdVisit, holdUntil = visit, GetTime() + holdSeconds
+		C_Timer.After(holdSeconds, function()
+			if Planner.isAuctionHouseOpen and Planner.auctionVisit == visit and readVisit ~= visit and not InCombatLockdown() then Planner.RequestRefresh("cooldownScan") end
+		end)
+	end
+	return false
 end
 
 -- answered, total while a scan runs this AH visit, else nil.

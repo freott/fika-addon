@@ -249,17 +249,19 @@ function Planner.CreateCooldownShopping(parent)
 		emptyText:SetShown(not (hasItems or hasLetters))
 		local lettersText = #supply.letters == 1 and "1 mail" or #supply.letters .. " mails"
 		total:SetText(isLetters and lettersText or hasItems and totalCopper and Style.GoldText(totalCopper) or "")
-		buyButton:SetShown(hasItems)
-		local nextItemID = hasItems and Planner.FillCooldownBuy(buyButton, supply, nextItem, reason) or nil
+		Planner.RefreshCooldownPrices()
+		-- No Buy before the visit's prices are read: they can pick another craft.
+		local canBuy = hasItems and (not Planner.isAuctionHouseOpen or Planner.AreCooldownPricesRead())
+		buyButton:SetShown(canBuy)
+		local nextItemID = canBuy and Planner.FillCooldownBuy(buyButton, supply, nextItem, reason) or nil
 		buyButton:SetWidth(math.max(buyWidth, buyButton:GetWidth()))
 		switch:SetShown(hasItems and hasLetters)
 		if hasItems and hasLetters then switch:SetLabel(isLetters and "Shopping list" or "Send", not isLetters and lettersText or nil) end
-		Planner.RefreshCooldownPrices()
 		local answered, searched = Planner.CooldownScanProgress()
 		local pricesAt = Planner.CooldownPricesAt()
 		refreshButton:SetShown(Planner.isAuctionHouseOpen or false)
 		refreshButton:SetEnabled(answered == nil and not InCombatLockdown())
-		updatedLabel:SetText(answered and (answered .. " / " .. searched) or pricesAt and "Updated " .. Planner.PeopleAgoText(pricesAt) or "")
+		updatedLabel:SetText(answered and ("Reading prices " .. answered .. " / " .. searched) or hasItems and not canBuy and "Reading prices" or pricesAt and "Updated " .. Planner.PeopleAgoText(pricesAt) or "")
 		updatedLabel:ClearAllPoints()
 		updatedLabel:SetPoint("RIGHT", self, "TOPRIGHT", refreshButton:IsShown() and -32 or -rowPadding, -14)
 

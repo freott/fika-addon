@@ -289,20 +289,25 @@ local function sellStep()
 end
 
 -- The next step where you stand, or nil: { kind, title, label, letters (the first one is next), blocker, blockerText }. kind:
--- "sell" (sellStep), "buy" (with supply and item: what Planner.CooldownBuyStep returned), "takeReagents", "takeBank", "takeCrafts",
--- "sendReagents" or "sendCrafts". A step that is blocked waits for one that is not.
-function Planner.CooldownRoundStep(ownGuides)
+-- "sell" (sellStep), "readPrices" (before the visit's first Buy), "buy" (with supply and item: what Planner.CooldownBuyStep
+-- returned), "takeReagents", "takeBank", "takeCrafts",
+-- "sendReagents" or "sendCrafts". A step that is blocked waits for one that is not. hasOwnBuy: one of your own ready crafts has a Buy.
+function Planner.CooldownRoundStep(ownGuides, hasOwnBuy)
 	if InCombatLockdown() then return nil end
 	local isAtMail, isAtBank = Planner.isMailboxOpen, Planner.isBankOpen
 	if not (isAtMail or isAtBank or Planner.isAuctionHouseOpen) then return nil end
 	local supply = Planner.CooldownSupply(time())
 	local isBuyer = supply.buyerGUID == UnitGUID("player")
 	if Planner.isAuctionHouseOpen then
-		if not isBuyer then return nil end
 		-- Selling first: its gold pays for the reagents, and what came back is out of the bags.
-		local sell = sellStep()
+		local sell = isBuyer and sellStep() or nil
+		-- Read while you sell: the prices say which craft to buy for, and whether one pays again.
+		local needsPrices = isBuyer and supply.isMissingReagents or hasOwnBuy
+		if needsPrices then Planner.RefreshCooldownPrices() end
 		-- A post AH turned down does not hold back the Buy.
-		if sell and not sell.isFailed or not supply.items[1] then return sell end
+		if sell and not sell.isFailed then return sell end
+		if needsPrices and not Planner.AreCooldownPricesRead() then return { kind = "readPrices", title = "Buy reagents" } end
+		if not (isBuyer and supply.items[1]) then return sell end
 		local item, total = Planner.CooldownBuyStep(supply)
 		return item and { kind = "buy", title = "Buy reagents", supply = supply, item = item, total = total } or sell
 	end

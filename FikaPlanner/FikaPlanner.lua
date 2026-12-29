@@ -282,11 +282,12 @@ local snapshotReasons = { all = true, bags = true, plan = true, money = true, xp
 -- The shown ready toast follows its row's step: an AH, mailbox or bank opening or closing, the bags (a buy too) and
 -- mail, item names. Not "buy": it fires on every AH event.
 local readyToastReasons = { all = true, bags = true, plan = true, mail = true, items = true, mailbox = true, auctionHouse = true, readyPlace = true, cooldownSupply = true }
--- At AH, while it sells or buys or waits for something to buy, it follows the prices, the Buy and Selling too (Planner.SetReadyToastBuys).
-local readyToastPriceReasons = { prices = true, buy = true, selling = true, sellingAction = true }
-local isReadyToastBuying, isReadyToastDue, isReadyToastPriceOnly, isReadyToastWaiting = false, false, true, false
+-- At AH, while it sells or reagents are missing (also when nothing pays yet), it follows the prices, the Buy and Selling too.
+local readyToastPriceReasons = { prices = true, cooldownScan = true, buy = true, selling = true, sellingAction = true }
+local isReadyToastDue, isReadyToastPriceOnly, isReadyToastWaiting = false, true, false
+local isReadyToastPriced = false
 local readyToastTime = -math.huge
-function Planner.SetReadyToastBuys(isBuying) isReadyToastBuying = isBuying end
+function Planner.SetReadyToastPriced(isPriced) isReadyToastPriced = isPriced end
 -- Cheap at AH looks again when a price, the bags, the plan or the AH's state may have changed, only at AH.
 local cheapNoticeReasons = { all = true, bags = true, plan = true, prices = true, auctionHouse = true, cheapSeen = true }
 local isCheapCheckDue = false
@@ -402,7 +403,7 @@ function Planner.RequestRefresh(reason)
 	if isWindowShown() then windowReasons[reason] = true end
 	if (Planner.isReadyToastShown or Planner.isReadyReturnDue) and readyToastReasons[reason] then
 		isReadyToastDue, isReadyToastPriceOnly = true, false
-	elseif readyToastPriceReasons[reason] and (isReadyToastBuying and Planner.isReadyToastShown or Planner.isReadyReturnDue and Planner.isAuctionHouseOpen) then
+	elseif readyToastPriceReasons[reason] and Planner.isAuctionHouseOpen and (isReadyToastPriced and Planner.isReadyToastShown or Planner.isReadyReturnDue) then
 		isReadyToastDue = true
 		-- The answer to your own post.
 		if reason == "sellingAction" then isReadyToastPriceOnly = false end
