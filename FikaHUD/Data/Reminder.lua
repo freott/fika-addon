@@ -24,10 +24,11 @@ hud.reminderData = {
     classBuffCasters = { stamina = "PRIEST", spirit = "PRIEST", intellect = "MAGE" },
     classBuffSpellIDs = { stamina = { 1243, 21562 }, spirit = { 14752, 27681 }, intellect = { 1459, 23028 } },
     -- Every rank of the buffs that the reminder finds by name out of combat, by the id used in this file: in a fight the
-    -- game finds a buff by its spell id only. wowsims/forever 98b4a38efc, spells_auto_gen.go (read 2026-12-28).
+    -- game finds a buff by its spell id only. wowsims/forever 98b4a38efc, spells_auto_gen.go (read 2026-12-28). The last three
+    -- of Arcane Intellect are other spells of that name (Wowhead Forever, read 2026-12-29).
     buffRankSpellIDs = {
         [1243] = { 1243, 1244, 1245, 2791, 10937, 10938 }, [21562] = { 21562, 21564 },
-        [14752] = { 14752, 14818, 14819, 27841 }, [1459] = { 1459, 1460, 1461, 10156, 10157 },
+        [14752] = { 14752, 14818, 14819, 27841 }, [1459] = { 1459, 1460, 1461, 10156, 10157, 13326, 16876, 364161 },
         [588] = { 588, 7128, 602, 1006, 10951, 10952 }, [1126] = { 1126, 5232, 6756, 5234, 8907, 9884, 9885 },
         [21849] = { 21849, 21850 }, [467] = { 467, 782, 1075, 8914, 9756, 9910 }, [7302] = { 7302, 7320, 10219, 10220 },
         [168] = { 168, 7300, 7301 }, [6117] = { 6117, 22782, 22783 }, [706] = { 706, 1086, 11733, 11734, 11735 },

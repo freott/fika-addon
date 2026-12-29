@@ -258,7 +258,7 @@ function hud.ReadReminderState(bagCounts)
     local state = { slotSecondsLeft = {}, slotCharges = {}, isEating = false, weaponSubclasses = {}, stonePlaceTaken = {},
         classFile = select(2, UnitClass("player")), knownImbues = {}, classBuffSlots = {}, knownClassBuffSlots = {},
         classBuffSecondsLeft = {}, knownSelfBuffs = {}, selfBuffOn = {}, selfBuffsFromOthers = {}, lastSelfBuffs = {}, otherBuffAmounts = {}, knownSummons = {},
-        slotDurations = {}, classBuffDurations = {}, place = hud.CurrentPlace() }
+        slotDurations = {}, classBuffDurations = {}, classBuffAuraIDs = {}, place = hud.CurrentPlace() }
     if state.classFile == "SHAMAN" then
         for spellID in pairs(data.imbues) do
             if C_SpellBook.IsSpellKnown(spellID) then state.knownImbues[spellID] = true end
@@ -268,14 +268,17 @@ function hud.ReadReminderState(bagCounts)
         local known = state.slotSecondsLeft[slotKey]
         if not known or secondsLeft > known then state.slotSecondsLeft[slotKey], state.slotDurations[slotKey] = secondsLeft, duration end
     end
-    local function recordClassBuff(slotKey, secondsLeft, duration)
+    local function recordClassBuff(slotKey, secondsLeft, aura)
         state.classBuffSlots[slotKey] = true
+        -- Found by name, so it can be a spell the data has no id of; FightIcons gives the id to the game's aura container.
+        state.classBuffAuraIDs[slotKey] = state.classBuffAuraIDs[slotKey] or {}
+        table.insert(state.classBuffAuraIDs[slotKey], aura.spellId)
         if secondsLeft > (state.classBuffSecondsLeft[slotKey] or 0) then
-            state.classBuffSecondsLeft[slotKey], state.classBuffDurations[slotKey] = secondsLeft, duration
+            state.classBuffSecondsLeft[slotKey], state.classBuffDurations[slotKey] = secondsLeft, aura.duration
         end
     end
     local function auraSecondsLeft(aura)
-        if Fika.IsSecret(aura.expirationTime) or Fika.IsSecret(aura.duration) then return nil end
+        if Fika.IsSecret(aura.expirationTime) or Fika.IsSecret(aura.duration) or Fika.IsSecret(aura.spellId) then return nil end
         return aura.expirationTime == 0 and math.huge or aura.expirationTime - now
     end
     local itemBuffSpellIDs = {}
@@ -322,7 +325,7 @@ function hud.ReadReminderState(bagCounts)
             if aura then
                 local secondsLeft = auraSecondsLeft(aura)
                 if not secondsLeft then return nil end
-                recordClassBuff(slotKey, secondsLeft, aura.duration)
+                recordClassBuff(slotKey, secondsLeft, aura)
             end
             if C_SpellBook.IsSpellKnown(spellID) or (IsPlayerSpell and IsPlayerSpell(spellID)) then
                 state.knownClassBuffSlots[slotKey] = true
@@ -365,7 +368,7 @@ function hud.ReadReminderState(bagCounts)
                 if aura then
                     local secondsLeft = auraSecondsLeft(aura)
                     if not secondsLeft then return nil end
-                    recordClassBuff(slot.key, secondsLeft, aura.duration)
+                    recordClassBuff(slot.key, secondsLeft, aura)
                     state.selfBuffOn[slot.key] = state.selfBuffOn[slot.key] or castID
                 elseif name and slot.isCastByYou and C_UnitAuras.GetAuraDataBySpellName("player", name, "HELPFUL") then
                     state.selfBuffsFromOthers[castID] = true
@@ -584,6 +587,16 @@ local function classBuffToCast(slot, state, settings)
     return spellID, isRunningOut and secondsLeft or nil
 end
 
+-- The slot's other spells for the list the icon shows on hover, only where the one cast stays the pick (remembersLast).
+-- Also one that another paladin has on you: here the player picks it.
+local function otherSelfBuffs(slot, state, shownSpellID)
+    local spellIDs = {}
+    for _, castID in ipairs(slot.remembersLast and slot.castSpellIDs or {}) do
+        if castID ~= shownSpellID and state.knownSelfBuffs[castID] then spellIDs[#spellIDs + 1] = castID end
+    end
+    return spellIDs
+end
+
 -- The demon out last, else the Imp. Without a Soul Shard the Imp, which needs none.
 local function summonToCast(slot, state)
     if state.hasPet or state.isMounted or state.isSacrificed then return nil end
@@ -692,7 +705,8 @@ function hud.ReminderIcons(state, bagCounts, settings, clockTime, level, onlyAny
                     soulShards = state.soulShards or 0 }
             end
         elseif classBuffSpellID then
-            icons[#icons + 1] = { slot = slot, spellID = classBuffSpellID, isClassBuff = true, secondsLeft = classBuffLeft }
+            icons[#icons + 1] = { slot = slot, spellID = classBuffSpellID, isClassBuff = true, secondsLeft = classBuffLeft,
+                alternativeIDs = otherSelfBuffs(slot, state, classBuffSpellID) }
         elseif (secondsLeft == nil or isRunningOut) and not isSnoozed and not (slot.key == "food" and state.isEating)
             and isForClass and isStonePlaceFree then
             local itemID, alternativeIDs, isPicked
@@ -730,8 +744,8 @@ function hud.FightKey(icon)
 end
 
 -- Every spell id that fills the icon's slot, sorted; nil for a weapon slot, which has no aura. An item whose spell the game
--- has not loaded yet gives an empty list.
-local function fightSpellIDs(icon)
+-- has not loaded yet gives an empty list. classBuffAuraIDs: the class buffs on you now, by slot key.
+local function fightSpellIDs(icon, classBuffAuraIDs)
     local slot = icon.slot
     if slot.hand then return nil end
     local isFilling = {}
@@ -745,8 +759,12 @@ local function fightSpellIDs(icon)
         addRanks(slot.alsoCountSpellIDs)
         for _, greaterID in pairs(slot.greaterSpellIDs or {}) do addRanks({ greaterID }) end
         addRanks(data.classBuffSpellIDs[slot.key])
+        addRanks(classBuffAuraIDs[slot.key])
     else
-        if icon.item.kind == "scroll" or data.classBuffBlocksElixir[slot.key] then addRanks(data.classBuffSpellIDs[slot.key]) end
+        if icon.item.kind == "scroll" or data.classBuffBlocksElixir[slot.key] then
+            addRanks(data.classBuffSpellIDs[slot.key])
+            addRanks(classBuffAuraIDs[slot.key])
+        end
         if slot.buffSpellID then
             isFilling[slot.buffSpellID] = true
         elseif not itemSpellID(icon.itemID) then
@@ -768,7 +786,7 @@ end
 function hud.FightIcons(state, bagCounts, settings, clockTime, level, shownIcons)
     local fightIcons, isPlaced = {}, {}
     local function add(icon, place)
-        icon.spellIDs = fightSpellIDs(icon)
+        icon.spellIDs = fightSpellIDs(icon, state.classBuffAuraIDs or {})
         if icon.spellIDs and #icon.spellIDs == 0 then return false end
         icon.place = place
         fightIcons[#fightIcons + 1] = icon

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.322.0", entries = {
+		{ title = "Aura and Blessing list", author = "Fredrik", text = "Fika HUD: hover the Aura or Blessing icon of Your buffs to pick another one, and a scroll icon no longer shows in a fight while the class buff is on.", time = 1798509319, addons = { "HUD" } },
+	} },
 	{ version = "3.321.0", entries = {
 		{ title = "Whisper marks", author = "Fredrik", text = "Fika Planner: players you whispered get a pink speech bubble in chat, Looking For Group and LFG Forever, and copied logs show a log icon instead of the check.", time = 1798499651, addons = { "Planner" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.304.2", entries = {
 		{ title = "Real suffix stats", author = "Fredrik", text = "The tooltip of AH gear like Feral Cloak of the Tiger shows its real stats and compares them with what you wear.", time = 1798417808, addons = { "Planner" } },
-	} },
-	{ version = "3.304.1", entries = {
-		{ title = "Enhancement BiS list", author = "Fredrik", text = "The Enhancement BiS list no longer names a cloak and belt that lose DPS.", time = 1798414259, addons = { "Planner" } },
 	} },
 }

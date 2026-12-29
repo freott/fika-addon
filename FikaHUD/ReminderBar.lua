@@ -213,7 +213,7 @@ local flyout, openFlyout, closeFlyoutSoon
 
 local function createButton(index)
     local button = createIconButton("ForeverHUDReminderButton" .. index, bar, iconSize)
-    -- The gold arrow on top: other items for this slot are in the bags, the hover list shows them.
+    -- The gold arrow on top: the hover list has other items or spells for this slot.
     button.more = Fika.Style.Glyph(button, "chevron", 16, "gold", "OVERLAY")
     button.more:SetRotation(math.pi)
     -- Its drawn part sits on the icon's top edge, inside the button, so hovering the arrow opens the list.
@@ -291,8 +291,8 @@ local function setItemAction(button, slot, itemID)
     end
 end
 
--- The hover list: the slot's other items in the bags, above the icon, best first next to it. A child of the bar, so
--- the bar's state driver hides it in combat too.
+-- The hover list: the slot's other items in the bags or other spells you know, above the icon, best first next to it.
+-- A child of the bar, so the bar's state driver hides it in combat too.
 flyout = CreateFrame("Frame", nil, bar)
 flyout:SetFrameStrata("HIGH")
 -- The padding between its buttons counts as the list: leaving it closes the list.
@@ -302,11 +302,18 @@ local flyoutFill = Fika.Style.RoundedFill(flyout, Fika.Style.radius.control)
 flyoutFill:SetColor("panel", 1)
 
 local function showFlyoutTooltip(button)
+    local icon = button.icon
     GameTooltip:SetOwner(button, "ANCHOR_LEFT")
-    GameTooltip:SetItemByID(button.itemID)
-    GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(button.slot.label .. " · " .. hud.ReminderRuleText(button.slot.key), DIM[1], DIM[2], DIM[3])
-    GameTooltip:AddLine(button.bagCount .. " in bags", DIM[1], DIM[2], DIM[3])
+    if icon.isClassBuff then
+        GameTooltip:SetSpellByID(icon.spellID)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Click: cast it on yourself", 1, 1, 1)
+    else
+        GameTooltip:SetItemByID(icon.itemID)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key), DIM[1], DIM[2], DIM[3])
+        GameTooltip:AddLine(icon.count .. " in bags", DIM[1], DIM[2], DIM[3])
+    end
     GameTooltip:Show()
 end
 
@@ -329,7 +336,8 @@ local function createFlyoutButton(index)
     -- on both, then closes the list on the up half, so the list cannot use a second one. Right click does nothing here.
     button:HookScript("OnClick", function(self, mouseButton, isDown)
         if mouseButton ~= "LeftButton" then return end
-        hud.SetReminderPick(self.slot.key, self.itemID)
+        -- A spell needs no pick: the one on last is remembered (remembersLast).
+        if self.icon.itemID then hud.SetReminderPick(self.icon.slot.key, self.icon.itemID) end
         if isDown then return end
         GameTooltip:Hide()
         hideFlyout()
@@ -337,25 +345,21 @@ local function createFlyoutButton(index)
     return button
 end
 
--- Out of combat only, like every change to the secure buttons. An icon without other items closes the list.
+-- Out of combat only, like every change to the secure buttons. An icon without others closes the list.
 function openFlyout(owner)
     if InCombatLockdown() then return end
     local alternativeIDs = owner.icon and owner.icon.alternativeIDs or {}
     if #alternativeIDs == 0 then return hideFlyout() end
-    for index, itemID in ipairs(alternativeIDs) do
+    for index, alternativeID in ipairs(alternativeIDs) do
         local button = flyoutButtons[index] or createFlyoutButton(index)
         flyoutButtons[index] = button
-        button.slot, button.itemID, button.bagCount = owner.icon.slot, itemID, C_Item.GetItemCount(itemID)
-        setItemAction(button, owner.icon.slot, itemID)
-        button.texture:SetTexture(C_Item.GetItemIconByID(itemID))
-        button.count:SetText(button.bagCount)
-        local quality = C_Item.GetItemQualityByID(itemID)
-        local qualityColor = quality and quality >= 2 and ITEM_QUALITY_COLORS[quality]
-        if qualityColor then
-            button:SetBackdropBorderColor(qualityColor.r, qualityColor.g, qualityColor.b, 1)
-        else
-            button:SetBackdropBorderColor(1, 1, 1, 0.2)
-        end
+        local slot = owner.icon.slot
+        button.icon = owner.icon.isClassBuff and { slot = slot, spellID = alternativeID, isClassBuff = true }
+            or { slot = slot, itemID = alternativeID, count = C_Item.GetItemCount(alternativeID) }
+        hud.SetReminderAction(button, button.icon)
+        button.texture:SetTexture(hud.ReminderIconTexture(button.icon))
+        button.count:SetText(button.icon.count or "")
+        paintEdge(button, button.icon)
         button:ClearAllPoints()
         button:SetPoint("BOTTOM", flyout, "BOTTOM", 0, flyoutGap + (index - 1) * (flyoutIconSize + flyoutGap))
         button:Show()
