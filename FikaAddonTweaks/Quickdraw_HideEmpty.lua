@@ -1,5 +1,5 @@
 -- Quickdraw: hide items you have none of, following Quickdraw's own "Hide Unavailable Actions" toggle.
--- Also owns the one hook the bag menus (Quickdraw_BagMenus.lua) add through.
+-- Also owns the one hook the topic menus (Quickdraw_TopicMenus.lua) add through.
 if EUI_CLIENT_BLOCKED then return end
 
 local _, tweaks = ...
@@ -14,7 +14,7 @@ local usableMemo = internals and rawget(internals, "usableMemo")
 local usableSlots = internals and rawget(internals, "UsableSlots")
 if type(usableMemo) ~= "table" or not usableSlots
    or not moduleNS.Refresh or not moduleNS.PaletteProfile then
-    print(Fika.Style.Colorize("gold", "Fika Addon Tweaks:") .. " Quickdraw changed. Hiding empty items and bag menus are off.")
+    print(Fika.Style.Colorize("gold", "Fika Addon Tweaks:") .. " Quickdraw changed. Hiding empty items and topic menus are off.")
     return
 end
 tweaks.quickdraw = moduleNS
@@ -80,7 +80,7 @@ setmetatable(usableMemo, {
     end,
     __newindex = function(memo, palette, slots)
         if type(slots) == "table" and type(palette) == "table" then
-            if tweaks.AddBagItems then slots = tweaks.AddBagItems(palette, slots) end
+            if tweaks.AddTopicSlots then slots = tweaks.AddTopicSlots(palette, slots) end
             if HideSettingOn(palette) then slots = WithoutEmptyItems(slots) end
         end
         rawset(memo, palette, slots)

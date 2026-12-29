@@ -185,7 +185,7 @@ hud.reminderData = {
         -- be cast on a mount (game files). Righteous Fury (10, 30 min) is a tank's, so it starts off. Wowhead Forever spells
         -- read 2026-12-28.
         { key = "paladinAura", label = "Aura", itemKind = "selfBuff", classFile = "PALADIN",
-            castSpellIDs = { 465, 7294, 19746, 19876, 19888, 19891 }, remembersLast = true, isCastByYou = true },
+            castSpellIDs = Fika.paladinSpellIDs.auras, remembersLast = true, isCastByYou = true },
         { key = "paladinBlessing", label = "Blessing", itemKind = "selfBuff", classFile = "PALADIN", castSpellIDs = { 19740, 20217, 19742 },
             greaterSpellIDs = { [19740] = 25782, [20217] = 25898, [19742] = 25894 }, alsoCountSpellIDs = { 1022, 1044 },
             remembersLast = true, isCastByYou = true },

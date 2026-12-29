@@ -3,11 +3,11 @@
 ## Group: Fika
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## Notes: Small changes to other addons: EllesmereUI's Quickdraw and quest labels in RestedXP.
-## Version: 1.19.0
+## Version: 1.20.0
 ## Dependencies: Fika
 ## OptionalDeps: EllesmereUI, EllesmereUIQuickdraw, RXPGuides, Storylines
 
 Quickdraw_HideEmpty.lua
-Quickdraw_BagMenus.lua
+Quickdraw_TopicMenus.lua
 RestedXP_QuestLabels.lua
 Settings.lua

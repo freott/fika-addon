@@ -1,12 +1,12 @@
--- The addon's page, only with Quickdraw: "EllesmereUI Quickdraw", a card per bag menu with its topic chips and what it
--- adds, and per menu an items view to switch bag items off. Built at its first show.
+-- The addon's page, only with Quickdraw: "EllesmereUI Quickdraw", a card per menu with its topic chips and what it adds,
+-- and per menu an items view to switch its bag items and spells off. Built at its first show.
 local _, tweaks = ...
 local Style = Fika.Style
 local MAX_ICONS = 12
 
--- EllesmereUI: Quickdraw bag menus. Only with Quickdraw.
+-- EllesmereUI: Quickdraw topic menus. Only with Quickdraw.
 local quickdraw = tweaks.quickdraw
-local hasBagMenus = quickdraw ~= nil and tweaks.BAG_TOPICS ~= nil
+local hasTopicMenus = quickdraw ~= nil and tweaks.TOPICS ~= nil
 
 local function MenuName(palette, paletteIndex)
     return palette and palette.name or quickdraw.AutoPaletteName(paletteIndex)
@@ -18,21 +18,29 @@ local function ToggleTopic(paletteIndex, topicKey)
     local topics = tweaks.TopicsOf(palette) or {}
     topics[topicKey] = not topics[topicKey] or nil
     palette.tweaksBagTopics = next(topics) and topics or nil
-    tweaks.RefreshBagMenus()
+    tweaks.RefreshTopicMenus()
 end
 
-local function SetItemSwitchedOff(paletteIndex, itemID, isOff)
+local function SetSwitchedOff(paletteIndex, slot, isOff)
     local palette = quickdraw.EnsurePalette(paletteIndex)
     if not palette then return end
-    local switchedOff = palette.tweaksSwitchedOffItems or {}
-    switchedOff[itemID] = isOff or nil
-    palette.tweaksSwitchedOffItems = next(switchedOff) and switchedOff or nil
-    tweaks.RefreshBagMenus()
+    tweaks.SetSwitchedOff(palette, slot, isOff)
+    tweaks.RefreshTopicMenus()
 end
 
-local function ShowItemTooltip(self)
+local function SlotIcon(slot)
+    if slot.kind == "spell" then return C_Spell.GetSpellTexture(slot.id) end
+    return C_Item.GetItemIconByID(slot.id)
+end
+
+local function ShowSlotTooltip(self)
+    local slot = self.slot
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetItemByID(self.itemID)
+    if slot.kind == "spell" then
+        GameTooltip:SetSpellByID(tweaks.HighestKnownRank(slot.id) or slot.id)
+    else
+        GameTooltip:SetItemByID(slot.id)
+    end
     GameTooltip:Show()
 end
 
@@ -40,7 +48,7 @@ local panel
 -- nil shows the menus, a palette index shows that menu's items.
 local viewingPaletteIndex
 
--- The Adds row of a menu card: the icons of the bag items it adds, how many are switched off, and a click opens them.
+-- The Adds row of a menu card: the icons of what it adds, how many are switched off, and a click opens them.
 local function CreateAddsRow(parent)
     local row = CreateFrame("Button", nil, parent)
     row.fill = Style.RoundedFill(row, Style.radius.control)
@@ -63,7 +71,7 @@ local function CreateAddsRow(parent)
         self.fill:SetColor("white", 0.04)
         if self.offCount:IsShown() then
             GameTooltip:SetOwner(self.offCount, "ANCHOR_TOP")
-            GameTooltip:SetText("Items you switch off stay off, even after you run out and get more.", 1, 1, 1, 1, true)
+            GameTooltip:SetText("What you switch off stays off, even after you run out and get more.", 1, 1, 1, 1, true)
             GameTooltip:Show()
         end
     end)
@@ -83,9 +91,9 @@ local function MenuSection(paletteIndex)
     local content = panel.content
     section = Style.SettingsSection(content, " ", "wide", true)
     section.chips = {}
-    for _, topic in ipairs(tweaks.BAG_TOPICS) do
+    for _, topic in ipairs(tweaks.TOPICS) do
         local chip = Style.ToggleChip(content, function() ToggleTopic(paletteIndex, topic.key) panel:Render() end)
-        chip.topicKey, chip.topicLabel = topic.key, topic.label
+        chip.topic = topic
         section.chips[#section.chips + 1] = chip
     end
     section.chipRow = section:Add(Style.ChipRow(content))
@@ -99,8 +107,8 @@ local function MenuSection(paletteIndex)
     return section
 end
 
--- The items view: a section per picked topic, two columns, a check box row per bag item.
-local topicSections, itemRows = {}, {}
+-- The items view: a section per picked topic, two columns, a check box row per bag item or spell.
+local topicSections, slotRows = {}, {}
 local function TopicSection(index)
     local section = topicSections[index]
     if section then return section end
@@ -108,24 +116,24 @@ local function TopicSection(index)
     topicSections[index] = section
     return section
 end
-local function ItemRow(index)
-    local row = itemRows[index]
+local function SlotRow(index)
+    local row = slotRows[index]
     if row then return row end
     row = Style.CheckRow(panel.content, "", function(isChecked)
-        SetItemSwitchedOff(viewingPaletteIndex, itemRows[index].itemID, not isChecked)
+        SetSwitchedOff(viewingPaletteIndex, slotRows[index].slot, not isChecked)
         panel:Render()
     end, nil, "Interface\\Icons\\INV_Misc_QuestionMark")
     row.count = Style.Text(row, Style.size.caption, "text", true)
     row.count:SetPoint("BOTTOMRIGHT", row.icon, "BOTTOMRIGHT", 2, -2)
-    row:SetScript("OnEnter", ShowItemTooltip)
+    row:SetScript("OnEnter", ShowSlotTooltip)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    itemRows[index] = row
+    slotRows[index] = row
     return row
 end
 
 local function RenderMenus(sections)
     -- One bag scan per render: the chip counts and each menu's icons come from it.
-    local byTopic = tweaks.ScanBagTopics()
+    local byTopic = tweaks.ScanBags()
     local profile = quickdraw.Profile()
     for paletteIndex = 1, quickdraw.PaletteCount() do
         local section = MenuSection(paletteIndex)
@@ -133,20 +141,21 @@ local function RenderMenus(sections)
         local palette = profile and profile.palettes and profile.palettes[paletteIndex]
         local topics = palette and tweaks.TopicsOf(palette)
         section.caption:SetText(MenuName(palette, paletteIndex):upper())
+        local isAnyTopicPicked = false
         for _, chip in ipairs(section.chips) do
-            chip:SetLabel(chip.topicLabel, #byTopic[chip.topicKey])
-            chip:SetOn(topics and topics[chip.topicKey])
+            isAnyTopicPicked = isAnyTopicPicked or (topics and topics[chip.topic.key]) or false
+            chip:SetLabel(chip.topic.label, #tweaks.TopicSlots(chip.topic, byTopic))
+            chip:SetOn(topics and topics[chip.topic.key])
         end
-        local switchedOff = palette and palette.tweaksSwitchedOffItems or {}
         local added, offCount = {}, 0
-        for _, itemID in ipairs(tweaks.MatchingBagItems(topics or {}, byTopic)) do
-            if switchedOff[itemID] then offCount = offCount + 1 else added[#added + 1] = itemID end
+        for _, slot in ipairs(tweaks.MatchingSlots(topics or {}, byTopic)) do
+            if tweaks.IsSwitchedOff(palette, slot) then offCount = offCount + 1 else added[#added + 1] = slot end
         end
-        -- No topic picked: the menu adds nothing, so no Adds row.
-        section.adds:SetShown(topics ~= nil)
+        -- No topic picked: the menu adds nothing, so no Adds row. A paladin's topics in a shared profile do not count.
+        section.adds:SetShown(isAnyTopicPicked)
         for index, icon in ipairs(section.adds.icons) do
             icon:SetShown(added[index] ~= nil)
-            if added[index] then icon:SetTexture(C_Item.GetItemIconByID(added[index])) end
+            if added[index] then icon:SetTexture(SlotIcon(added[index])) end
         end
         section.adds.offCount:SetText(offCount .. " off")
         section.adds.offCount:SetShown(offCount > 0)
@@ -159,34 +168,31 @@ local function RenderItems(sections)
     local palette = quickdraw.EnsurePalette(viewingPaletteIndex)
     panel.menuName:SetText(MenuName(palette, viewingPaletteIndex))
     local topics = palette and tweaks.TopicsOf(palette) or {}
-    local byTopic = tweaks.ScanBagTopics()
-    local switchedOff = palette and palette.tweaksSwitchedOffItems or {}
-    local isListed, rowCount, sectionCount = {}, 0, 0
-    for _, topic in ipairs(tweaks.BAG_TOPICS) do
-        local itemIDs = {}
-        for _, itemID in ipairs(topics[topic.key] and byTopic[topic.key] or {}) do
-            if not isListed[itemID] then
-                isListed[itemID] = true
-                itemIDs[#itemIDs + 1] = itemID
-            end
-        end
-        if #itemIDs > 0 then
+    local byTopic = tweaks.ScanBags()
+    local rowCount, sectionCount = 0, 0
+    for _, topic in ipairs(tweaks.TOPICS) do
+        local slots = topics[topic.key] and tweaks.TopicSlots(topic, byTopic) or {}
+        if #slots > 0 then
             sectionCount = sectionCount + 1
             local section = TopicSection(sectionCount)
             section:SetShown(true)
             section.caption:SetText(topic.label:upper())
             section.rows = {}
-            for _, itemID in ipairs(itemIDs) do
+            for _, slot in ipairs(slots) do
                 rowCount = rowCount + 1
-                local row = ItemRow(rowCount)
+                local row = SlotRow(rowCount)
                 row:Show()
-                row.itemID = itemID
-                row.icon:SetTexture(C_Item.GetItemIconByID(itemID))
-                local isOff = switchedOff[itemID]
-                row.icon:SetDesaturated(isOff and true or false)
+                row.slot = slot
+                row.icon:SetTexture(SlotIcon(slot))
+                local isOff = tweaks.IsSwitchedOff(palette, slot)
+                row.icon:SetDesaturated(isOff)
                 row.icon:SetAlpha(isOff and 0.55 or 1)
-                row.label:SetText(C_Item.GetItemNameByID(itemID) or ("Item " .. itemID))
-                row.count:SetText(PlayerHasToy(itemID) and "" or C_Item.GetItemCount(itemID))
+                if slot.kind == "spell" then
+                    row.label:SetText(C_Spell.GetSpellName(slot.id) or ("Spell " .. slot.id))
+                else
+                    row.label:SetText(C_Item.GetItemNameByID(slot.id) or ("Item " .. slot.id))
+                end
+                row.count:SetText(slot.kind == "item" and C_Item.GetItemCount(slot.id) or "")
                 row:SetChecked(not isOff)
                 section:Add(row)
             end
@@ -194,14 +200,14 @@ local function RenderItems(sections)
         end
     end
     for index = sectionCount + 1, #topicSections do topicSections[index]:SetShown(false) end
-    for index = rowCount + 1, #itemRows do itemRows[index]:Hide() end
+    for index = rowCount + 1, #slotRows do slotRows[index]:Hide() end
     panel.emptyText:SetShown(sectionCount == 0)
 end
 
 local function BuildQuickdrawPage(page)
     page.emptyText = Style.Text(page.content, Style.size.body, "textDim")
     page.emptyText:SetPoint("TOPLEFT")
-    page.emptyText:SetText("No bag items match these topics")
+    page.emptyText:SetText("Nothing matches these topics")
     -- The items view's head: back, the page name (a click goes back too), then the menu's name.
     page.crumb = CreateFrame("Frame", nil, page)
     page.crumb:SetPoint("TOPLEFT", page.titleX - 8, -4)
@@ -246,7 +252,7 @@ local function BuildQuickdrawPage(page)
     end
 end
 
-if hasBagMenus then
+if hasTopicMenus then
     panel = Style.SettingsPage("EllesmereUI Quickdraw", BuildQuickdrawPage)
     panel:HookScript("OnShow", function(self) self:RegisterEvent("BAG_UPDATE_DELAYED") end)
     panel:SetScript("OnHide", function(self)

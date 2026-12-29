@@ -3,7 +3,7 @@
 ## Group: Fika
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## Notes: Your missing buffs to click, what your group should keep up, your biome items in raids, a consumable bar and a pet status bar.
-## Version: 1.49.1
+## Version: 1.50.0
 ## Dependencies: Fika
 ## SavedVariables: FikaHUDDB
 

@@ -1,5 +1,5 @@
--- Quickdraw: bag menus. A menu linked to a topic gets the matching items from your bags after the entries you added
--- yourself. The saved menu never changes.
+-- Quickdraw: topic menus. A menu linked to a topic gets the matching items from your bags, or the topic's spells you
+-- know, after the entries you added yourself. The saved menu never changes.
 local _, tweaks = ...
 local quickdraw = tweaks.quickdraw
 if not quickdraw then return end
@@ -95,7 +95,7 @@ local CAMP_TOY_IDS = {
 }
 
 -- Chip order. subClass is the game's consumable type number.
-tweaks.BAG_TOPICS = {
+tweaks.TOPICS = {
     { key = "weaponBuffs", label = "Weapon buffs",   itemIDs = Fika.weaponBuffs },
     { key = "food",        label = "Food and drink", subClass = 5 },
     -- Thistle Tea is "Food and drink" to the game, but players use it as a potion.
@@ -106,9 +106,13 @@ tweaks.BAG_TOPICS = {
     { key = "mageScrolls", label = "Mage scrolls",   itemIDs = MAGE_SCROLL_IDS },
     { key = "camp",        label = "Camp",           itemIDs = CAMP_ITEM_IDS, toyIDs = CAMP_TOY_IDS },
 }
+if select(2, UnitClass("player")) == "PALADIN" then
+    tweaks.TOPICS[#tweaks.TOPICS + 1] = { key = "auras",     label = "Auras",     spellIDs = Fika.paladinSpellIDs.auras }
+    tweaks.TOPICS[#tweaks.TOPICS + 1] = { key = "blessings", label = "Blessings", spellIDs = Fika.paladinSpellIDs.blessings }
+end
 
 local topicBySubClass, topicByItemID = {}, {}
-for _, topic in ipairs(tweaks.BAG_TOPICS) do
+for _, topic in ipairs(tweaks.TOPICS) do
     if topic.subClass then topicBySubClass[topic.subClass] = topic end
     for itemID in pairs(topic.itemIDs or {}) do topicByItemID[itemID] = topic end
 end
@@ -131,13 +135,13 @@ local function TopicOf(itemID, itemName)
     if classID ~= CONSUMABLE then return nil end
     local topic = topicBySubClass[subClassID]
     if topic then return topic end
-    if itemName and IsWeaponBuffName(itemName) then return tweaks.BAG_TOPICS[1] end
+    if itemName and IsWeaponBuffName(itemName) then return tweaks.TOPICS[1] end
     return nil
 end
 
 local function ScanBags()
     local byTopic, seen = {}, {}
-    for _, topic in ipairs(tweaks.BAG_TOPICS) do byTopic[topic.key] = {} end
+    for _, topic in ipairs(tweaks.TOPICS) do byTopic[topic.key] = {} end
     local function ScanBag(bag)
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -154,7 +158,7 @@ local function ScanBags()
     end
     for bag = Enum.BagIndex.Backpack, NUM_BAG_SLOTS do ScanBag(bag) end
     if Enum.BagIndex.ReagentBag then ScanBag(Enum.BagIndex.ReagentBag) end
-    for _, topic in ipairs(tweaks.BAG_TOPICS) do
+    for _, topic in ipairs(tweaks.TOPICS) do
         local items = byTopic[topic.key]
         for _, toyID in ipairs(topic.toyIDs or {}) do
             if PlayerHasToy(toyID) then items[#items + 1] = toyID end
@@ -164,7 +168,43 @@ local function ScanBags()
 end
 
 -- Bag items by topic key, for the settings page's counts.
-tweaks.ScanBagTopics = ScanBags
+tweaks.ScanBags = ScanBags
+
+-- The id of the highest rank you know, or nil. By name the game gives that rank, also when you never learned rank 1.
+function tweaks.HighestKnownRank(spellID)
+    local spellInfo = C_Spell.GetSpellInfo(C_Spell.GetSpellName(spellID) or spellID)
+    for _, rankID in ipairs({ spellInfo and spellInfo.spellID or spellID, spellID }) do
+        if C_SpellBook.IsSpellKnown(rankID) or (IsPlayerSpell and IsPlayerSpell(rankID)) then return rankID end
+    end
+end
+
+-- What a topic adds, as Quickdraw slots: its bag items, or its spells you know. Spells are read fresh each time, as
+-- Quickdraw rebuilds the menus itself when you learn one. It casts the highest rank you know from the rank 1 id.
+function tweaks.TopicSlots(topic, byTopic)
+    local slots = {}
+    for _, itemID in ipairs(byTopic[topic.key]) do
+        slots[#slots + 1] = { kind = PlayerHasToy(itemID) and "toy" or "item", id = itemID }
+    end
+    for _, spellID in ipairs(topic.spellIDs or {}) do
+        if tweaks.HighestKnownRank(spellID) then slots[#slots + 1] = { kind = "spell", id = spellID } end
+    end
+    return slots
+end
+
+-- Item and spell ids can be the same number, so each has its own saved list.
+local SWITCHED_OFF_FIELDS = { item = "tweaksSwitchedOffItems", toy = "tweaksSwitchedOffItems", spell = "tweaksSwitchedOffSpells" }
+
+function tweaks.IsSwitchedOff(palette, slot)
+    local switchedOff = palette[SWITCHED_OFF_FIELDS[slot.kind]]
+    return switchedOff ~= nil and switchedOff[slot.id] == true
+end
+
+function tweaks.SetSwitchedOff(palette, slot, isOff)
+    local field = SWITCHED_OFF_FIELDS[slot.kind]
+    local switchedOff = palette[field] or {}
+    switchedOff[slot.id] = isOff or nil
+    palette[field] = next(switchedOff) and switchedOff or nil
+end
 
 -- The set of topic keys a menu is linked to, or nil. Converts a single saved topic.
 function tweaks.TopicsOf(palette)
@@ -175,25 +215,27 @@ function tweaks.TopicsOf(palette)
     return palette.tweaksBagTopics
 end
 
--- Bag itemIDs matching any of the topics, in topic order. byTopic defaults to
--- a fresh scan, for the settings panel.
-function tweaks.MatchingBagItems(topics, byTopic)
-    byTopic = byTopic or ScanBags()
-    local itemIDs = {}
-    for _, topic in ipairs(tweaks.BAG_TOPICS) do
+-- The slots of all the topics, in topic order.
+function tweaks.MatchingSlots(topics, byTopic)
+    local slots = {}
+    for _, topic in ipairs(tweaks.TOPICS) do
         if topics[topic.key] then
-            for _, itemID in ipairs(byTopic[topic.key]) do itemIDs[#itemIDs + 1] = itemID end
+            for _, slot in ipairs(tweaks.TopicSlots(topic, byTopic)) do slots[#slots + 1] = slot end
         end
     end
-    return itemIDs
+    return slots
 end
 
-local function TopicsInUse()
+-- Without the spell topics: they need no bag scan.
+local function BagTopicsInUse()
     local topicsInUse = {}
     local profile = quickdraw.Profile and quickdraw.Profile()
     for _, palette in pairs(profile and profile.palettes or {}) do
         if type(palette) == "table" then
-            for topicKey in pairs(tweaks.TopicsOf(palette) or {}) do topicsInUse[topicKey] = true end
+            local topics = tweaks.TopicsOf(palette) or {}
+            for _, topic in ipairs(tweaks.TOPICS) do
+                if topics[topic.key] and not topic.spellIDs then topicsInUse[topic.key] = true end
+            end
         end
     end
     return topicsInUse
@@ -201,7 +243,7 @@ end
 
 local function Signature(byTopic, topicsInUse)
     local parts = {}
-    for _, topic in ipairs(tweaks.BAG_TOPICS) do
+    for _, topic in ipairs(tweaks.TOPICS) do
         if topicsInUse[topic.key] then
             parts[#parts + 1] = topic.key .. ":" .. table.concat(byTopic[topic.key], ",")
         end
@@ -209,39 +251,45 @@ local function Signature(byTopic, topicsInUse)
     return table.concat(parts, ";")
 end
 
-function tweaks.AddBagItems(palette, slots)
+-- What an entry is, to not add it twice. Spells go by name: an entry you added yourself can be another rank.
+local function SlotKey(slot)
+    if slot.kind == "item" or slot.kind == "toy" then return slot.id end
+    if slot.kind == "spell" then return C_Spell.GetSpellName(slot.id) end
+end
+
+function tweaks.AddTopicSlots(palette, slots)
     local topics = tweaks.TopicsOf(palette)
     if not topics then return slots end
     if not bagItemsByTopic then
         bagItemsByTopic = ScanBags()
-        if not InCombatLockdown() then lastSignature = Signature(bagItemsByTopic, TopicsInUse()) end
+        if not InCombatLockdown() then lastSignature = Signature(bagItemsByTopic, BagTopicsInUse()) end
     end
-    local switchedOff = palette.tweaksSwitchedOffItems or {}
 
-    local withBagItems, alreadyOnMenu = {}, {}
+    local withTopicSlots, alreadyOnMenu = {}, {}
     for i, slot in ipairs(slots) do
-        withBagItems[i] = slot
-        if slot.kind == "item" or slot.kind == "toy" then alreadyOnMenu[slot.id] = true end
+        withTopicSlots[i] = slot
+        local slotKey = SlotKey(slot)
+        if slotKey then alreadyOnMenu[slotKey] = true end
     end
-    for _, itemID in ipairs(tweaks.MatchingBagItems(topics, bagItemsByTopic)) do
-        if #withBagItems >= MAX_SLOTS then break end
-        if not alreadyOnMenu[itemID] and not switchedOff[itemID] then
-            local kind = PlayerHasToy(itemID) and "toy" or "item"
-            withBagItems[#withBagItems + 1] = { kind = kind, id = itemID }
+    for _, slot in ipairs(tweaks.MatchingSlots(topics, bagItemsByTopic)) do
+        if #withTopicSlots >= MAX_SLOTS then break end
+        local slotKey = SlotKey(slot)
+        if not (slotKey and alreadyOnMenu[slotKey]) and not tweaks.IsSwitchedOff(palette, slot) then
+            withTopicSlots[#withTopicSlots + 1] = slot
         end
     end
-    return withBagItems
+    return withTopicSlots
 end
 
--- Called after a topic or an item is switched, so the menu updates right away.
-function tweaks.RefreshBagMenus()
+-- Called after a topic, an item or a spell is switched, so the menu updates right away.
+function tweaks.RefreshTopicMenus()
     -- Quickdraw refuses changes in combat: PLAYER_REGEN_ENABLED refreshes, as nothing matches a nil signature.
     if InCombatLockdown() then
         lastSignature = nil
         return
     end
     bagItemsByTopic = ScanBags()
-    lastSignature = Signature(bagItemsByTopic, TopicsInUse())
+    lastSignature = Signature(bagItemsByTopic, BagTopicsInUse())
     quickdraw.Refresh()
 end
 
@@ -249,10 +297,12 @@ end
 -- a Quickdraw rebuild rewrites about a thousand button attributes.
 local function RefreshIfBagItemsChanged()
     if InCombatLockdown() then return end
-    -- No menu linked to a topic: no bag scan. AddBagItems scans when a menu needs it.
-    local topicsInUse = TopicsInUse()
+    -- No menu linked to a bag topic: no bag scan. AddTopicSlots scans when a menu needs it.
+    local topicsInUse = BagTopicsInUse()
     local byTopic = next(topicsInUse) and ScanBags() or nil
     local signature = byTopic and Signature(byTopic, topicsInUse) or ""
+    -- Without a bag topic the kept scan gets old: AddTopicSlots scans again when a profile with one loads.
+    if not byTopic then bagItemsByTopic = nil end
     if signature == lastSignature then return end
     bagItemsByTopic, lastSignature = byTopic, signature
     quickdraw.Refresh()
