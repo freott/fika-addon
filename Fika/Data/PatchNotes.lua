@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.324.1", entries = {
+		{ title = "Updater restarts itself", author = "Fredrik", text = "The automatic updater starts again by itself when it stops.", time = 1798538180, addons = { "Planner" } },
+	} },
 	{ version = "3.324.0", entries = {
 		{ title = "Buff your group members", author = "Fredrik", text = "Fika HUD: Your buffs shows the name of a group member in range who misses your buff, and a click casts it on them, always at your top rank.", time = 1798537736, addons = { "HUD" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.305.1", entries = {
 		{ title = "Consumables right-click search", author = "Fredrik", text = "Right-click an item in the Consumables tab to search it at AH, and click a count to mark the whole number.", time = 1798454470, addons = { "Planner" } },
-	} },
-	{ version = "3.305.0", entries = {
-		{ title = "Buff reminder in fights", author = "Fredrik", text = "Fika HUD: buff reminders stay clickable in fights, their settings are per character on a new page, and hunters get a pet reminder.", time = 1798453401, addons = { "HUD" } },
 	} },
 }

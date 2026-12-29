@@ -2,13 +2,16 @@
 # restart the game when the addon got new files (a /reload does not load files the game has not seen yet).
 # CI posts each new version to the ntfy.sh topic below; this script keeps a connection open to it, so nothing polls.
 # Run it once: it adds itself to the Windows startup folder, starts in the background, and runs at every logon.
+# The listening itself runs from a scheduled task that starts it again within a minute when it stops.
 # It runs update-addon.ps1 from its own folder, and downloads it there when missing.
 # A developer whose Fika folder is a link (junction) into a git checkout gets a git pull there instead:
 # update-addon.ps1 never touches linked folders. See Update-LinkedCheckout.
 # Usage: powershell -ExecutionPolicy Bypass -File watch-addon-updates.ps1 [-AddOnsPath "D:\Games\World of Warcraft\_forever_\Interface\AddOns"]
 param(
 	[string]$AddOnsPath = "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns",
-	[switch]$Listen
+	[switch]$Listen,
+	# The scheduled task passes this. Without it, -Listen (the startup shortcut) only starts that task.
+	[switch]$FromTask
 )
 $ErrorActionPreference = "Stop"
 # Some Windows PowerShell 5.1 setups offer only TLS 1.0, which GitHub refuses.
@@ -19,6 +22,10 @@ $ErrorActionPreference = "Stop"
 $topic = "forever-planner-2ebf8f14cb52120b"
 $updateScript = Join-Path $PSScriptRoot "update-addon.ps1"
 $logFile = Join-Path $env:TEMP "ForeverPlannerWatch.log"
+$taskName = "Fika Planner updates"
+$shortcutPath = Join-Path ([Environment]::GetFolderPath("Startup")) "Fika Planner updates.lnk"
+# The name before the addons were renamed to Fika.
+$oldShortcutPath = Join-Path ([Environment]::GetFolderPath("Startup")) "Forever Planner updates.lnk"
 
 if (-not $Listen) {
 	# Run with PowerShell (right-click) closes the window at the end, so ask here instead of telling to run again.
@@ -30,7 +37,6 @@ if (-not $Listen) {
 	Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
 		Where-Object { $_.CommandLine -like "*watch-addon-updates.ps1*-Listen*" } |
 		ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-	$shortcutPath = Join-Path ([Environment]::GetFolderPath("Startup")) "Fika Planner updates.lnk"
 	$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
 	$shortcut.TargetPath = "powershell.exe"
 	$shortcut.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -AddOnsPath `"$AddOnsPath`" -Listen"
@@ -39,10 +45,36 @@ if (-not $Listen) {
 	Start-Process $shortcutPath
 	Write-Host ""
 	Write-Host "  Fika Planner updates now install as soon as they come out." -ForegroundColor Green
-	Write-Host "  It starts with Windows. To stop it, delete this shortcut:" -ForegroundColor DarkGray
+	Write-Host "  It starts with Windows. To stop it, delete this shortcut and restart Windows:" -ForegroundColor DarkGray
 	Write-Host "  $shortcutPath" -ForegroundColor DarkGray
 	Write-Host ""
 	Read-Host "  Press Enter to close"
+	exit 0
+}
+
+trap { Add-Content $logFile "$(Get-Date) Watcher stopped: $_"; break }
+
+# Fires every minute and does nothing while the watcher runs. Without these settings Windows ends a task after 3 days
+# and skips it on battery. conhost --headless: a hidden PowerShell window still flashes over a game when it starts.
+function Start-WatcherTask {
+	$action = New-ScheduledTaskAction -Execute "conhost.exe" `
+		-Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -AddOnsPath `"$AddOnsPath`" -Listen -FromTask"
+	$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
+	$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+	# -Force replaces the task of an older version of this script or of another folder.
+	Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+	Start-ScheduledTask -TaskName $taskName
+}
+
+if (-not $FromTask) {
+	if (Test-Path $oldShortcutPath) {
+		if (Test-Path $shortcutPath) { Remove-Item $oldShortcutPath } else { Move-Item $oldShortcutPath $shortcutPath }
+	}
+	# A PC that does not allow the task still gets a watcher, only without the restart.
+	try { Start-WatcherTask; exit 0 } catch { Add-Content $logFile "$(Get-Date) No restart task: $_" }
+} elseif (-not (Test-Path $shortcutPath)) {
+	# Deleting the shortcut is how the player turns the updates off.
+	Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
 	exit 0
 }
 
@@ -100,6 +132,20 @@ function Get-LinkedCheckout {
 	return $null
 }
 
+# Runs a program hidden, adds its output to the log and returns its exit code. After 10 minutes it is ended: a download
+# that hangs would otherwise keep the watcher waiting forever, and the task only restarts a watcher that stopped.
+function Invoke-WithTimeLimit($program, $arguments) {
+	# Start-Process overwrites its output files, so they go to their own files and are added to the log after.
+	$process = Start-Process $program -PassThru -WindowStyle Hidden -RedirectStandardOutput "$logFile.update" -RedirectStandardError "$logFile.update-errors" -ArgumentList $arguments
+	# Windows PowerShell only knows the exit code later when the handle was read while the process ran.
+	$null = $process.Handle
+	$hasEnded = $process.WaitForExit(600000)
+	if (-not $hasEnded) { taskkill.exe /PID $process.Id /T /F | Out-Null }
+	Get-Content "$logFile.update", "$logFile.update-errors" -ErrorAction SilentlyContinue | Add-Content $logFile
+	if (-not $hasEnded) { throw "$program did not finish in 10 minutes." }
+	return $process.ExitCode
+}
+
 # Linked folders: a fast-forward git pull of main, only on a clean main, so work in progress is never touched. An
 # addon folder in the checkout with no link in AddOns yet gets one. Anything skipped goes to the log.
 function Update-LinkedCheckout($checkout) {
@@ -110,8 +156,8 @@ function Update-LinkedCheckout($checkout) {
 		Add-Content $logFile "$(Get-Date) Not pulled: $checkout has changes that are not committed."
 		return
 	}
-	$output = git -C $checkout pull --ff-only -q 2>&1
-	if ($LASTEXITCODE -ne 0) { Add-Content $logFile "$(Get-Date) git pull failed: $output"; return }
+	$exitCode = Invoke-WithTimeLimit "git.exe" "-C `"$checkout`" pull --ff-only -q"
+	if ($exitCode -ne 0) { Add-Content $logFile "$(Get-Date) git pull failed."; return }
 	foreach ($folder in Get-FikaAddonFolders (Join-Path $checkout "addon")) {
 		$source = Join-Path $checkout "addon\$folder"
 		$link = Join-Path $AddOnsPath $folder
@@ -127,16 +173,13 @@ function Install-Update {
 	foreach ($folder in Get-FikaAddonFolders $AddOnsPath) { $before[$folder] = Get-TocInfo $folder }
 	$checkout = Get-LinkedCheckout
 	if (-not (Test-Path $updateScript)) {
-		Invoke-WebRequest -UseBasicParsing "https://github.com/freott/fika-addon/releases/latest/download/update-addon.ps1" -OutFile $updateScript
+		Invoke-WebRequest -UseBasicParsing "https://github.com/freott/fika-addon/releases/latest/download/update-addon.ps1" -OutFile $updateScript -TimeoutSec 60
 	}
 	# With linked folders update-addon.ps1 only makes the daily backup of the saved data, and git updates the addons.
 	$backupOnly = if ($checkout) { " -BackupOnly" } else { "" }
 	# A child process: update-addon.ps1 ends with exit, and its errors must not stop the watcher.
-	# Start-Process overwrites its output files, so they go to their own files and are added to the log after.
-	$update = Start-Process powershell.exe -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput "$logFile.update" -RedirectStandardError "$logFile.update-errors" `
-		-ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$updateScript`" -AddOnsPath `"$AddOnsPath`"$backupOnly"
-	Get-Content "$logFile.update", "$logFile.update-errors" -ErrorAction SilentlyContinue | Add-Content $logFile
-	if ($checkout -and $update.ExitCode -gt 0) { Add-Content $logFile "$(Get-Date) Not pulled: the backup of the saved data failed." }
+	$exitCode = Invoke-WithTimeLimit "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File `"$updateScript`" -AddOnsPath `"$AddOnsPath`"$backupOnly"
+	if ($checkout -and $exitCode -ne 0) { Add-Content $logFile "$(Get-Date) Not pulled: the backup of the saved data failed." }
 	elseif ($checkout) { Update-LinkedCheckout $checkout }
 	$after = @{}
 	foreach ($folder in Get-FikaAddonFolders $AddOnsPath) { $after[$folder] = Get-TocInfo $folder }
@@ -149,7 +192,7 @@ function Install-Update {
 	$action = if ($hasNewFiles) { "Restart the game: new files" } else { "Type /reload" }
 	# The release notes: one "- <note> (<name>)" line per change.
 	# A failed fetch (GitHub's hourly limit) only leaves the notes out: the popup must still come.
-	$release = try { Invoke-RestMethod "https://api.github.com/repos/freott/fika-addon/releases/tags/forever-planner-$newVersion" } catch { $null }
+	$release = try { Invoke-RestMethod "https://api.github.com/repos/freott/fika-addon/releases/tags/forever-planner-$newVersion" -TimeoutSec 60 } catch { $null }
 	$notes = @($release.body -split "`n" | Where-Object { $_ -match "^- " } | ForEach-Object { ($_ -replace "^- ", "").Trim() })
 	$shownNotes = @($notes | Select-Object -First 2)
 	if ($notes.Count -gt 2) { $shownNotes[1] = $shownNotes[1] + " and $($notes.Count - 2) more" }
@@ -169,8 +212,10 @@ $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 while ($true) {
 	try {
 		# since= also returns the messages posted while the connection was down, like after sleep.
-		$stream = $client.GetStreamAsync("https://ntfy.sh/$topic/json?since=$since").Result
-		$reader = New-Object System.IO.StreamReader $stream
+		$connection = $client.GetStreamAsync("https://ntfy.sh/$topic/json?since=$since")
+		# The client has no timeout of its own, so a connection that hangs after sleep would wait forever.
+		if (-not $connection.Wait(60000)) { throw "No answer from ntfy.sh for a minute." }
+		$reader = New-Object System.IO.StreamReader $connection.Result
 		while ($true) {
 			# ntfy sends a keepalive every 45 s. Silence for 2 minutes means a dead connection.
 			$readLine = $reader.ReadLineAsync()
@@ -181,9 +226,12 @@ while ($true) {
 				try { Install-Update } catch { Add-Content $logFile "$(Get-Date) $_" }
 			}
 		}
-		$reader.Dispose()
 	} catch {
 		Add-Content $logFile "$(Get-Date) $_"
+	} finally {
+		# Windows PowerShell allows 2 connections to a site: two that are left open block every new one.
+		$client.CancelPendingRequests()
+		if ($reader) { $reader.Dispose(); $reader = $null }
 	}
 	Start-Sleep -Seconds 30
 }
