@@ -41,6 +41,7 @@ end
 -- steps.Open(plan, isFirst) shows the steps (isFirst: no results yet, so they have no close). onResults(text) takes the
 -- paste: it returns what is wrong, or nil. onClear drops the saved results.
 local function buildSteps(parent, onResults, onClear)
+	local classFile
 	local steps = Planner.CreateSimSteps(parent, "Run sims")
 	-- The second click clears.
 	local clear
@@ -66,7 +67,7 @@ local function buildSteps(parent, onResults, onClear)
 		local problem = onResults(text)
 		steps.SetMessage(problem or "")
 		if not problem then steps.Close() end
-	end, function() return Planner.HasAllSimUpgrades end)
+	end, function() return Planner.NewSimPasteCheck(classFile) end)
 	steps.AddStep("Copy your character", { characterBox })
 	steps.AddStep("Paste it on wowsims", { addressBox, steps.Path({ "Import", "Addon", "Paste" }) })
 	-- World drops are many items; Vendors has the Tier 0.5 set, which no quick pick of the site covers.
@@ -79,6 +80,7 @@ local function buildSteps(parent, onResults, onClear)
 
 	-- isFocused: the Run sims click also selects the character's text, ready for Ctrl+C.
 	function steps.Open(plan, isFirst, isFocused)
+		classFile = plan.classFile
 		clear:SetShown(not isFirst)
 		if not steps:IsShown() or isFocused then
 			-- The worn gear and the talents as they are now, not as last saved.
@@ -151,10 +153,20 @@ function Planner.BuildSimsView(parent, viewSwitch)
 		return "Sim combinations", state.areGroupsOld and "Gear or talents changed since the last one." or "Finds the pieces that are an upgrade only together, like armor sets."
 	end)
 
-	local slotsCaption = Style.Caption(slotsCard, "Slots")
-	slotsCaption:SetPoint("TOPLEFT", 16, -18)
-	local slotGainHead = columnHead(slotsCard, "DPS", 16, gainWidth)
-	local slotsArea = Style.ScrollArea(slotsCard)
+	-- "Slots | Biomes": the pick is kept.
+	local listSwitch = Style.Segment(slotsCard, { "Slots", "Biomes" }, function(index)
+		Planner.WindowState().isSimBiomes = index == 2 or nil
+		state.isScrollToTop = true
+		Planner.RefreshWindow()
+	end)
+	listSwitch:SetPoint("TOPLEFT", 16, -10)
+	-- The Slots list's parts on both cards; Biomes has its own (BiomesView.lua).
+	local slotsList, piecesList = CreateFrame("Frame", nil, slotsCard), CreateFrame("Frame", nil, piecesCard)
+	slotsList:SetAllPoints(slotsCard)
+	piecesList:SetAllPoints(piecesCard)
+	local drawBiomes = Planner.BuildBiomesView(slotsCard, piecesCard, state)
+	local slotGainHead = columnHead(slotsList, "DPS", 16, gainWidth)
+	local slotsArea = Style.ScrollArea(slotsList)
 	slotsArea:SetPoint("TOPLEFT", 8, -44)
 	slotsArea:SetPoint("BOTTOMRIGHT", -12, 12)
 	-- A gain with the note under it, or alone in the middle of the row.
@@ -220,10 +232,10 @@ function Planner.BuildSimsView(parent, viewSwitch)
 		return row
 	end
 
-	local piecesCaption = Style.Caption(piecesCard, "")
+	local piecesCaption = Style.Caption(piecesList, "")
 	piecesCaption:SetPoint("TOPLEFT", 16, -18)
-	local pieceGainHead = columnHead(piecesCard, "DPS", 16, gainWidth)
-	local piecesArea = Style.ScrollArea(piecesCard)
+	local pieceGainHead = columnHead(piecesList, "DPS", 16, gainWidth)
+	local piecesArea = Style.ScrollArea(piecesList)
 	piecesArea:SetPoint("TOPLEFT", 8, -44)
 	piecesArea:SetPoint("BOTTOMRIGHT", -12, 12)
 	local pieceRows, optionCaptions, optionRows = {}, {}, {}
@@ -476,8 +488,15 @@ function Planner.BuildSimsView(parent, viewSwitch)
 		state.areGroupsOld = groups ~= nil and groups.isOld == true
 		groupButton:SetShown(groups ~= nil)
 		groupButton:SetKind(state.areGroupsOld and "warning" or "secondary")
+		local windowState = Planner.WindowState()
+		local isBiomes = windowState.isSimBiomes == true
+		listSwitch:Select(isBiomes and 2 or 1)
+		slotsList:SetShown(not isBiomes)
+		piecesList:SetShown(not isBiomes)
+		drawBiomes(isBiomes and plan or nil, ownership)
+		if isBiomes then return end
 		local slots, slotByName = Planner.SimSlots(plan, ownership, model, groups)
-		local picked = slotByName[Planner.WindowState().simSlot or ""] or slots[1]
+		local picked = slotByName[windowState.simSlot or ""] or slots[1]
 		drawSlots(slots, picked)
 		drawPieces(picked)
 	end

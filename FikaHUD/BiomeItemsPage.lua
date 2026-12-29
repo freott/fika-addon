@@ -5,7 +5,7 @@ local _, hud = ...
 local Style = Fika.Style
 
 local BOSS_ROW, FACE, ITEM_ICON, BOSS_LIST_WIDTH, GAP = 40, 28, 32, 260, 16
-local selectedRaid, selectedBoss = hud.biomeRaids[1], nil
+local selectedRaid, selectedBoss = Fika.biomeRaids[1], nil
 
 local function createBossRow(page, card)
     local row = CreateFrame("Button", nil, card)
@@ -64,9 +64,9 @@ hud.biomeItemsPage = Style.SettingsPage("Biome items", function(page)
 
     local caption = Style.Caption(content, "Missing", "faint")
     local raidNames = {}
-    for index, raid in ipairs(hud.biomeRaids) do raidNames[index] = raid.name end
+    for index, raid in ipairs(Fika.biomeRaids) do raidNames[index] = raid.name end
     local raidSegment = Style.Segment(content, raidNames, function(index)
-        selectedRaid, selectedBoss = hud.biomeRaids[index], nil
+        selectedRaid, selectedBoss = Fika.biomeRaids[index], nil
         page.area:ScrollToTop()
         page:Render()
     end)
@@ -149,7 +149,7 @@ hud.biomeItemsPage = Style.SettingsPage("Biome items", function(page)
         caption:SetPoint("TOPLEFT", 0, -y - 10)
         raidSegment:ClearAllPoints()
         raidSegment:SetPoint("TOPRIGHT", 0, -y)
-        for index, raid in ipairs(hud.biomeRaids) do
+        for index, raid in ipairs(Fika.biomeRaids) do
             if raid == selectedRaid then raidSegment:Select(index) end
         end
         y = y + 32 + 8

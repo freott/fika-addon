@@ -3,7 +3,7 @@
 ## Group: Fika
 ## Notes: Profession routes, a gear plan and a consumables plan with Auction House searches, macro find and replace, and a character export for AI chat. Type /fp to open it.
 ## Author: freott
-## Version: 3.326.0
+## Version: 3.327.0
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## Dependencies: Fika
 ## OptionalDeps: Auctionator
@@ -26,6 +26,7 @@ Data\Talents.lua
 Data\ItemSources.lua
 Data\ProfessionGear.lua
 Data\BisLists.lua
+Data\BiomeBonuses.lua
 Data\BuffMinutes.lua
 Data\ConsumableNames.lua
 Data\Vendors.lua
@@ -75,9 +76,11 @@ SimUpgrades.lua
 BisList.lua
 SimGroups.lua
 SimSlots.lua
+BiomeSims.lua
 SimItems.lua
 SimSteps.lua
 SimGroupsView.lua
+BiomesView.lua
 SimsView.lua
 GearOfferRow.lua
 UpgradesView.lua

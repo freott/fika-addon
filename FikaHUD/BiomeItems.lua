@@ -4,53 +4,6 @@
 
 local _, hud = ...
 
--- For the All bosses row, which has no portrait: the kind of zone.
-hud.biomePlaceIcons = { Forest = "Spell_Nature_NatureTouchGrow", Mountains = "INV_Pick_02", Haunted = "Spell_Shadow_Haunting",
-    Caves = "INV_Pick_02", Volcanic = "Spell_Fire_Volcano", Hyjal = "Spell_Nature_ResistNature" }
-
--- What a class hits with. A class with more than one kind of spec: by a talent only that spec has.
-local classKinds = { WARRIOR = "physical", ROGUE = "physical", HUNTER = "physical", MAGE = "spell", WARLOCK = "spell", PRIEST = "spell" }
-local talentKinds = {
-    DRUID = { talentID = 17007, known = "physical", unknown = "spell" }, -- Leader of the Pack: feral
-    SHAMAN = { talentID = 17364, known = "both", unknown = "spell" }, -- Stormstrike: enhancement
-    PALADIN = { talentID = 1311606, known = "spell", unknown = "both" }, -- Holy Shock: holy
-}
-
-local function damageKind()
-    local classFile = select(2, UnitClass("player"))
-    local byTalent = talentKinds[classFile]
-    if not byTalent then return classKinds[classFile] or "both" end
-    local isKnown = C_SpellBook.IsSpellKnown(byTalent.talentID) or (IsPlayerSpell and IsPlayerSpell(byTalent.talentID))
-    return isKnown and byTalent.known or byTalent.unknown
-end
-
--- The items this character can use, best to get first: potions and flasks, then the lowest quality, then the most bonus.
-local function amountOf(item)
-    local best = 0
-    for _, amount in pairs(item.against) do best = math.max(best, amount == true and 0 or amount) end
-    return best
-end
-
-function hud.BiomeItemsForCharacter()
-    local classFile, faction, kind = select(2, UnitClass("player")), UnitFactionGroup("player"), damageKind()
-    local items, isAdded = {}, {}
-    for _, item in ipairs(hud.biomeItems) do
-        local isKind = kind == "both" or item.kind == "both" or item.kind == kind
-        -- Gharalis' Nightmare is in the data once per kind of damage.
-        if isKind and not isAdded[item.itemID] and (not item.classes or item.classes[classFile]) and (not item.faction or item.faction == faction) then
-            isAdded[item.itemID] = true
-            items[#items + 1] = item
-        end
-    end
-    table.sort(items, function(a, b)
-        if (a.slot == nil) ~= (b.slot == nil) then return a.slot == nil end
-        if a.quality ~= b.quality then return a.quality < b.quality end
-        if amountOf(a) ~= amountOf(b) then return amountOf(a) > amountOf(b) end
-        return a.name < b.name
-    end)
-    return items
-end
-
 -- The monster type or the kind of zone that makes the item work there, nil when nothing does. Without a boss: any of the raid's.
 function hud.BiomePlaceMatch(item, raid)
     for _, place in ipairs(raid.places) do
@@ -87,7 +40,7 @@ end
 -- What the character lacks for a raid. The flasks do the same job, so one of them is enough.
 function hud.MissingBiomeItems(raid)
     local missing, hasFlask = {}, false
-    local items = hud.BiomeItemsForCharacter()
+    local items = Fika.BiomeItemsForCharacter()
     for _, item in ipairs(items) do hasFlask = hasFlask or item.isFlask and isOwned(item) end
     for _, item in ipairs(items) do
         local match = hud.BiomeMatch(item, raid)
@@ -108,7 +61,7 @@ function hud.MissingBiomeItemsFor(boss, raid, missing)
 end
 
 function hud.BiomeRaidByMap(mapID)
-    for _, raid in ipairs(hud.biomeRaids) do
+    for _, raid in ipairs(Fika.biomeRaids) do
         if raid.mapID == mapID then return raid end
     end
 end
@@ -157,7 +110,7 @@ function hud.OpenBiomeBosses(raid, dead)
 end
 
 local function activeFlaskAura()
-    for _, buffID in ipairs(hud.flaskBuffIDs) do
+    for _, buffID in ipairs(Fika.flaskBuffIDs) do
         local aura = C_UnitAuras.GetPlayerAuraBySpellID(buffID)
         if aura then return aura end
     end
@@ -166,7 +119,7 @@ end
 -- Out of combat. The items in the bags that are not worn or drunk. nextCheck: seconds until the first buff of one runs out.
 local function usableItems()
     local usable, nextCheck = {}, nil
-    for _, item in ipairs(hud.BiomeItemsForCharacter()) do
+    for _, item in ipairs(Fika.BiomeItemsForCharacter()) do
         local count = C_Item.GetItemCount(item.itemID)
         if item.buffID and count > 0 then
             -- One flask at a time: any other flask that is on counts too.
@@ -220,7 +173,7 @@ local slotPairs = { finger = { 11, 12 }, trinket = { 13, 14 }, oneHand = { 16, 1
 
 local function isWornBiomeItem(slot, raid, open)
     local wornID = GetInventoryItemID("player", slot)
-    for _, item in ipairs(wornID and hud.biomeItems or {}) do
+    for _, item in ipairs(wornID and Fika.biomeItems or {}) do
         if item.itemID == wornID then
             for _, boss in ipairs(open) do
                 if hud.BiomeMatch(item, raid, boss) then return true end

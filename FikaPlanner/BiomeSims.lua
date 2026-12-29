@@ -1,0 +1,272 @@
+-- Biome sims for Gear > Sims > Biomes: per raid, each monster type of its bosses and each kind of zone where an item gains.
+-- Combines the saved Drops result (SimUpgrades.lua) with the biome bonuses (Data/BiomeBonuses.lua) and biome item list
+-- (Fika.biomeItems, Fika.biomeRaids). No frames here, so the offline test runs all of it. The view is BiomesView.lua.
+
+local _, Planner = ...
+local sim = Planner.simParts
+
+-- Biome item slot names (Fika.biomeItems) to sim slot names (Planner.simParts.slots).
+local biomeSlotNames = {
+	head = "Head", neck = "Neck", shoulder = "Shoulders", back = "Back", chest = "Chest", wrist = "Wrist",
+	hands = "Hands", waist = "Waist", legs = "Legs", feet = "Feet", finger = "Ring", trinket = "Trinket",
+	mainHand = "Main Hand", oneHand = "Main Hand", offHand = "Off Hand", ranged = "Ranged",
+}
+-- Dual slots take two pieces in the total; every other slot takes one.
+local slotCapacity = { Ring = 2, Trinket = 2 }
+
+-- Per-character blacklist: character.biomeBlacklist[itemID] = true.
+local blacklistVersion = 0
+function Planner.SetBiomeBlacklisted(plan, itemID, isBlacklisted)
+	local character = sim.planCharacter(plan)
+	local blacklist = character.biomeBlacklist
+	if isBlacklisted then
+		if blacklist and blacklist[itemID] then return end
+		character.biomeBlacklist = blacklist or {}
+		character.biomeBlacklist[itemID] = true
+	else
+		if not (blacklist and blacklist[itemID]) then return end
+		blacklist[itemID] = nil
+		if not next(blacklist) then character.biomeBlacklist = nil end
+	end
+	blacklistVersion = blacklistVersion + 1
+end
+
+-- Item sources read once per saved Drops result.
+local sourcesCache = {}
+local function sourcesFor(sims)
+	if sourcesCache.sims == sims then return sourcesCache.sources end
+	local items = {}
+	for _, upgrade in ipairs(sims.upgrades) do items[#items + 1] = upgrade end
+	for _, item in ipairs(Fika.biomeItems) do
+		if item.slot then items[#items + 1] = item end
+	end
+	sourcesCache = { sims = sims, sources = sim.sourcesOf(items) }
+	return sourcesCache.sources
+end
+
+local function itemBonus(item, match, bonuses)
+	local amount = item.against[match]
+	if not amount then return 0 end
+	if type(amount) == "number" then
+		return amount * (item.kind == "spell" and (bonuses.dpsPerSpellPower or 0) or (bonuses.dpsPerAttackPower or 0))
+	end
+	if not item.slot then return bonuses.potions and bonuses.potions[item.itemID] or 0 end
+	return bonuses.procs and bonuses.procs[item.itemID] or 0
+end
+
+local function byGain(left, right)
+	if left.gain ~= right.gain then return left.gain > right.gain end
+	if left.isOwned ~= right.isOwned then return left.isOwned end
+	return left.itemID < right.itemID
+end
+
+-- Picks the best pieces per slot for a group: best owned pieces go in owned, better missing pieces go in missing and add
+-- their difference to totalGain, and every other candidate becomes an alternative under the last listed row of its slot.
+local function buildGroup(raid, typeName, isZone, bosses, candidates)
+	local bySlot = {}
+	for _, candidate in ipairs(candidates) do
+		local slot = candidate.slot
+		bySlot[slot] = bySlot[slot] or {}
+		table.insert(bySlot[slot], candidate)
+	end
+	local owned, missing, ownedGain, totalGain = {}, {}, 0, 0
+	for slot, list in pairs(bySlot) do
+		table.sort(list, byGain)
+		local capacity = slotCapacity[slot] or 1
+		local isPicked, lastOwned, lastMissing = {}, nil, nil
+		local pickedOwned = 0
+		for _, row in ipairs(list) do
+			if row.isOwned and pickedOwned < capacity then
+				pickedOwned = pickedOwned + 1
+				isPicked[row] = true
+				ownedGain = ownedGain + row.gain
+				owned[#owned + 1] = row
+				lastOwned = row
+			end
+		end
+		for index = 1, math.min(capacity, #list) do
+			local row = list[index]
+			totalGain = totalGain + row.gain
+			if not row.isOwned then
+				isPicked[row] = true
+				missing[#missing + 1] = row
+				lastMissing = row
+			end
+		end
+		local host = lastMissing or lastOwned
+		for _, row in ipairs(list) do
+			if not isPicked[row] then host.alternatives[#host.alternatives + 1] = row end
+		end
+	end
+	table.sort(owned, byGain)
+	table.sort(missing, byGain)
+	return {
+		key = raid.name .. "|" .. typeName, raid = raid, type = typeName, isZone = isZone, bosses = bosses,
+		owned = owned, missing = missing, ownedCount = #owned, totalCount = #owned + #missing,
+		ownedGain = ownedGain, missingGain = math.max(0, totalGain - ownedGain), totalGain = totalGain,
+	}
+end
+
+local function makeRow(entry, gain, bonus)
+	return {
+		itemID = entry.itemID, name = entry.name, slot = entry.slot, gain = gain, plainGain = entry.plainGain, bonus = bonus,
+		isOwned = entry.isOwned, place = entry.place, source = entry.source, alternatives = {},
+	}
+end
+
+-- Cached per computed result. Cleared when any of these change: the saved Drops result (character.upgradeSims),
+-- ownership (bags, bank, worn gear, mail, plan version), planned character, class, spec, faction, build bonuses
+-- (character talents) or the character's biome blacklist (Planner.SetBiomeBlacklisted).
+local resultCache = {}
+
+-- Per raid of Fika.biomeRaids its monster-type and zone groups, plus the character's blacklisted items.
+-- Returns nil without saved Drops results or biome bonuses for the character's build.
+function Planner.BiomeSims(plan, ownership)
+	local character = sim.planCharacter(plan)
+	local sims = character and character.upgradeSims
+	local build = Planner.CharacterBisBuild(plan)
+	local bonuses = build and (Planner.biomeBonuses[plan.classFile] or {})[build.name]
+	if not (sims and bonuses) then return nil end
+
+	local blacklist = character.biomeBlacklist
+	local faction = character.faction or UnitFactionGroup("player")
+	local specName = plan.character and plan.specName or (plan.classFile ~= select(2, UnitClass("player")) and plan.specName or nil)
+	if resultCache.sims == sims and resultCache.biomeGains == sims.biomeGains and resultCache.ownership == ownership and resultCache.character == character
+		and resultCache.classFile == plan.classFile and resultCache.specName == specName and resultCache.faction == faction
+		and resultCache.bonuses == bonuses and resultCache.blacklistVersion == blacklistVersion and resultCache.blacklist == blacklist then
+		return resultCache.result
+	end
+
+	local sources = sourcesFor(sims)
+	local minGain = sims.value * sim.minPercent / 100
+	local upgradeByItem, simmedSlotByItem = {}, {}
+	for _, upgrade in ipairs(sims.upgrades) do upgradeByItem[upgrade.itemID] = upgrade end
+	for slotIndex, itemID in ipairs(sims.gear) do
+		if itemID ~= 0 then simmedSlotByItem[itemID] = slotIndex end
+	end
+
+	local function sourceOf(itemID, biomeItem, isSuffix)
+		if biomeItem and not biomeItem.slot then
+			return biomeItem.where and biomeItem.where ~= "" and { who = "", place = biomeItem.where, kind = "other" } or nil
+		end
+		local itemSources = sources[itemID]
+		if not (itemSources and itemSources[1]) then return nil end
+		local best = sim.bestSource(itemSources)
+		if isSuffix then best.chance = nil end
+		return best
+	end
+
+	local biomeEntries, biomeByItem = {}, {}
+	for _, item in ipairs(Fika.BiomeItemsForCharacter(plan.classFile, faction, specName)) do
+		biomeByItem[item.itemID] = item
+		if not (blacklist and blacklist[item.itemID]) then
+			local plainGain, slot, isSuffix
+			if not item.slot then
+				plainGain, slot = 0, "Potion"
+			else
+				local upgrade = upgradeByItem[item.itemID]
+				if upgrade then
+					plainGain, slot, isSuffix = upgrade.gain, sim.slots[upgrade.slotIndex][1], upgrade.isSuffix
+				elseif sims.biomeGains and sims.biomeGains[item.itemID] then
+					local simmed = sims.biomeGains[item.itemID]
+					plainGain, slot = simmed.gain, sim.slots[simmed.slotIndex][1]
+				elseif simmedSlotByItem[item.itemID] then
+					plainGain, slot = 0, sim.slots[simmedSlotByItem[item.itemID]][1]
+				end
+			end
+			local source = plainGain ~= nil and slot and sourceOf(item.itemID, item, isSuffix) or nil
+			if source then
+				local place = not isSuffix and Planner.GearPlace({ itemID = item.itemID }, ownership) or nil
+				biomeEntries[#biomeEntries + 1] = {
+					item = item, itemID = item.itemID, name = item.name, slot = slot, plainGain = plainGain,
+					source = source, place = place, isOwned = place ~= nil,
+				}
+			end
+		end
+	end
+
+	-- An item of the other faction can be in the paste, and is no upgrade to get.
+	local isOtherFaction = {}
+	for _, item in ipairs(Fika.biomeItems) do isOtherFaction[item.itemID] = item.faction ~= nil and item.faction ~= faction end
+	local plainEntries = {}
+	for _, upgrade in ipairs(sims.upgrades) do
+		if not biomeByItem[upgrade.itemID] and not isOtherFaction[upgrade.itemID] and not (blacklist and blacklist[upgrade.itemID]) and upgrade.gain >= minGain then
+			local source = sourceOf(upgrade.itemID, nil, upgrade.isSuffix)
+			if source then
+				local place = not upgrade.isSuffix and Planner.GearPlace({ itemID = upgrade.itemID }, ownership) or nil
+				plainEntries[#plainEntries + 1] = {
+					itemID = upgrade.itemID, name = upgrade.name, slot = sim.slots[upgrade.slotIndex][1], plainGain = upgrade.gain,
+					source = source, place = place, isOwned = place ~= nil,
+				}
+			end
+		end
+	end
+
+	local raids, groupByKey = {}, {}
+	for _, raid in ipairs(Fika.biomeRaids) do
+		local bossesByType, typeOrder = {}, {}
+		for _, boss in ipairs(raid.bosses) do
+			for _, monsterType in ipairs(boss.types) do
+				if not bossesByType[monsterType] then
+					bossesByType[monsterType] = {}
+					typeOrder[#typeOrder + 1] = monsterType
+				end
+				table.insert(bossesByType[monsterType], boss)
+			end
+		end
+		local groups = {}
+		for _, monsterType in ipairs(typeOrder) do
+			local candidates = {}
+			for _, entry in ipairs(biomeEntries) do
+				local bonus = itemBonus(entry.item, monsterType, bonuses)
+				for _, place in ipairs(raid.places) do bonus = bonus + itemBonus(entry.item, place, bonuses) end
+				local gain = entry.plainGain + bonus
+				if gain >= minGain then candidates[#candidates + 1] = makeRow(entry, gain, bonus) end
+			end
+			for _, entry in ipairs(plainEntries) do
+				candidates[#candidates + 1] = makeRow(entry, entry.plainGain, 0)
+			end
+			local group = buildGroup(raid, monsterType, false, bossesByType[monsterType], candidates)
+			groups[#groups + 1], groupByKey[group.key] = group, group
+		end
+		for _, place in ipairs(raid.places) do
+			local candidates = {}
+			for _, entry in ipairs(biomeEntries) do
+				local bonus = itemBonus(entry.item, place, bonuses)
+				local gain = entry.plainGain + bonus
+				if bonus > 0 and gain >= minGain then candidates[#candidates + 1] = makeRow(entry, gain, bonus) end
+			end
+			if #candidates > 0 then
+				local group = buildGroup(raid, place, true, {}, candidates)
+				groups[#groups + 1], groupByKey[group.key] = group, group
+			end
+		end
+		table.sort(groups, function(left, right)
+			if left.isZone ~= right.isZone then return not left.isZone end
+			if left.totalGain ~= right.totalGain then return left.totalGain > right.totalGain end
+			return left.type < right.type
+		end)
+		raids[#raids + 1] = { name = raid.name, mapID = raid.mapID, places = raid.places, groups = groups }
+	end
+
+	local blacklisted = {}
+	for itemID in pairs(blacklist or {}) do
+		local biomeItem = biomeByItem[itemID]
+		local upgrade = upgradeByItem[itemID]
+		local name = biomeItem and biomeItem.name or upgrade and upgrade.name or ""
+		local slot = biomeItem and (biomeItem.slot and biomeSlotNames[biomeItem.slot] or "Potion")
+			or upgrade and sim.slots[upgrade.slotIndex][1] or ""
+		blacklisted[#blacklisted + 1] = { itemID = itemID, name = name, slot = slot }
+	end
+	table.sort(blacklisted, function(left, right)
+		if left.name ~= right.name then return left.name < right.name end
+		return left.itemID < right.itemID
+	end)
+
+	local result = { sims = sims, metric = sims.metric:upper(), buildName = build.name, raids = raids, groupByKey = groupByKey, blacklisted = blacklisted }
+	resultCache = {
+		sims = sims, biomeGains = sims.biomeGains, ownership = ownership, character = character, classFile = plan.classFile, specName = specName,
+		faction = faction, bonuses = bonuses, blacklistVersion = blacklistVersion, blacklist = blacklist, result = result,
+	}
+	return result
+end

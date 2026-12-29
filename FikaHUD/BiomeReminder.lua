@@ -35,7 +35,7 @@ function hud.CreateBiomeFace(row, size, x)
         if boss then
             SetPortraitTextureFromCreatureDisplayID(portrait, boss.portraitID)
         else
-            placeIcon:SetTexture("Interface\\Icons\\" .. hud.biomePlaceIcons[place])
+            placeIcon:SetTexture("Interface\\Icons\\" .. Fika.biomePlaceIcons[place])
         end
     end
     return face

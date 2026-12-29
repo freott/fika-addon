@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.327.0", entries = {
+		{ title = "Biomes DPS per boss", author = "Fredrik", text = "Fika Planner: Sims has a Biomes list with the DPS each item gives per boss type, what is owned and what is missing; paste the Drops result again to fill it.", time = 1798569612, addons = { "Planner" } },
+	} },
 	{ version = "3.326.0", entries = {
 		{ title = "Gear slots with groups", author = "Fredrik", text = "Fika Planner: Sims lists each gear slot in BiS order and shows which other pieces an item needs to be an upgrade; Places is gone.", time = 1798568836, addons = { "Planner" } },
 		{ title = "Blasted Lands quest items", author = "Fredrik", text = "Fika Planner: a missing Blasted Lands item like R.O.I.D.S. or Ground Scorpok Assay shows what its quest takes, with buy buttons at AH.", time = 1798569023, addons = { "Planner" } },
@@ -96,8 +99,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.307.1", entries = {
 		{ title = "Caster weapon scores", author = "Fredrik", text = "Gear upgrades now rank caster weapons from AH by their real spell power.", time = 1798457821, addons = { "Planner" } },
-	} },
-	{ version = "3.307.0", entries = {
-		{ title = "Clearer HUD pages", author = "Fredrik", text = "Fika HUD: pages are now Your buffs, Group buffs and Pet status; the Aspect icon in Your buffs replaces the Aspect missing text; right click hides for 30 min.", time = 1798457425, addons = { "HUD" } },
 	} },
 }

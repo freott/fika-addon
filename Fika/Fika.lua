@@ -26,6 +26,60 @@ function fika.IsSecret(...)
     return false
 end
 
+-- Icons of the kinds of zone for biome items, where a row has no boss portrait.
+fika.biomePlaceIcons = { Forest = "Spell_Nature_NatureTouchGrow", Mountains = "INV_Pick_02", Haunted = "Spell_Shadow_Haunting",
+    Caves = "INV_Pick_02", Volcanic = "Spell_Fire_Volcano", Hyjal = "Spell_Nature_ResistNature" }
+
+-- What a class hits with. A class with more than one kind of spec: by its spec name, or for the logged-in character by a talent only that spec has.
+local biomeClassKinds = { WARRIOR = "physical", ROGUE = "physical", HUNTER = "physical", MAGE = "spell", WARLOCK = "spell", PRIEST = "spell" }
+local biomeSpecKinds = {
+    DRUID = { talentID = 17007, specName = "Feral Combat", known = "physical", unknown = "spell" }, -- Leader of the Pack: feral
+    SHAMAN = { talentID = 17364, specName = "Enhancement", known = "both", unknown = "spell" }, -- Stormstrike: enhancement
+    PALADIN = { talentID = 1311606, specName = "Holy", known = "spell", unknown = "both" }, -- Holy Shock: holy
+}
+
+local function biomeDamageKind(classFile, specName)
+    local bySpec = biomeSpecKinds[classFile]
+    if not bySpec then return biomeClassKinds[classFile] or "both" end
+    local isKnown
+    if specName ~= nil then
+        isKnown = specName == bySpec.specName
+    else
+        isKnown = C_SpellBook.IsSpellKnown(bySpec.talentID) or (IsPlayerSpell and IsPlayerSpell(bySpec.talentID))
+    end
+    return isKnown and bySpec.known or bySpec.unknown
+end
+
+local function biomeAmountOf(item)
+    local best = 0
+    for _, amount in pairs(item.against) do best = math.max(best, amount == true and 0 or amount) end
+    return best
+end
+
+-- The biome items a character can use, best to get first: potions and flasks, then the lowest quality, then the most bonus.
+-- Without arguments: the logged-in character.
+function fika.BiomeItemsForCharacter(classFile, faction, specName)
+    classFile = classFile or select(2, UnitClass("player"))
+    faction = faction or UnitFactionGroup("player")
+    local kind = biomeDamageKind(classFile, specName)
+    local items, isAdded = {}, {}
+    for _, item in ipairs(fika.biomeItems) do
+        local isKind = kind == "both" or item.kind == "both" or item.kind == kind
+        -- Gharalis' Nightmare is in the data once per kind of damage.
+        if isKind and not isAdded[item.itemID] and (not item.classes or item.classes[classFile]) and (not item.faction or item.faction == faction) then
+            isAdded[item.itemID] = true
+            items[#items + 1] = item
+        end
+    end
+    table.sort(items, function(a, b)
+        if (a.slot == nil) ~= (b.slot == nil) then return a.slot == nil end
+        if a.quality ~= b.quality then return a.quality < b.quality end
+        if biomeAmountOf(a) ~= biomeAmountOf(b) then return biomeAmountOf(a) > biomeAmountOf(b) end
+        return a.name < b.name
+    end)
+    return items
+end
+
 -- The game saves data per folder name, and two addons were in other folders before (oldFolder), with other names for their
 -- data (oldNames). Returns the data an addon starts with: its own, else a copy of what the old folder's file holds.
 -- A copy, because the game writes the old file again at logout: it must keep what it held.

@@ -92,6 +92,16 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The CSV of the results
 ----------------------------------------------------------------------------------------------------
+-- The items better on one monster type or in one kind of zone.
+local biomeItemIDs
+local function isBiomeItem(itemID)
+	if not biomeItemIDs then
+		biomeItemIDs = {}
+		for _, item in ipairs(Fika.biomeItems) do biomeItemIDs[item.itemID] = true end
+	end
+	return biomeItemIDs[itemID] == true
+end
+
 -- Reads the fields one by one. A delimiter inside quotes is text.
 local function fieldReader(text, delimiter)
 	local position, last = 1, #text
@@ -129,6 +139,24 @@ end
 -- that row no upgrade comes.
 function Planner.HasAllSimUpgrades(text)
 	return text:find("[,\t][,\t]yes[,\t]") ~= nil
+end
+
+-- A biome item can lose this much DPS alone and still win on its bosses (BiomeSims.lua).
+local deepestBiomeLoss = 45
+-- For the paste box: returns the function that says whether a part of the paste, in order, holds the end of what counts. That is the
+-- worn gear's row, and for a class with biome bonuses the first row that loses more than deepestBiomeLoss.
+function Planner.NewSimPasteCheck(classFile)
+	if not Planner.biomeBonuses[classFile] then return Planner.HasAllSimUpgrades end
+	local isPastWorn = false
+	return function(text)
+		isPastWorn = isPastWorn or Planner.HasAllSimUpgrades(text)
+		if not isPastWorn then return false end
+		-- A losing row: its rank, no worn mark, the DPS, its margin and the loss.
+		for loss in text:gmatch("[,\t]%d+[,\t][,\t][%d%.]+[,\t][%d%.]+[,\t]%-([%d%.]+)[,\t]") do
+			if tonumber(loss) > deepestBiomeLoss then return true end
+		end
+		return false
+	end
 end
 
 -- The item a row adds to the worn gear, and its slot.
@@ -204,7 +232,7 @@ end
 
 -- The results of a Drops run: { metric, value, gear (item id per slot, 0 for none), enchants (per slot, "" for none), talents,
 -- upgrades = { { itemID, slotIndex, gain, percent, name, isSuffix (one of the item's random suffixes) }, ... } best first,
--- others = ",id,..." (simmed, no upgrade) }, or nil when the text is something else.
+-- others = ",id,..." (simmed, no upgrade), biomeGains = { [item id] = { gain, slotIndex } } (the biome items among those) }, or nil when the text is something else.
 function Planner.ParseSimResults(text)
 	local results = readResults(text)
 	-- Only a Drops result gives the worn gear no rank; the site's other modes rank it with the rest.
@@ -224,12 +252,14 @@ function Planner.ParseSimResults(text)
 		end
 	end
 	local others = {}
+	result.biomeGains = {}
 	for _, itemID in ipairs(items) do
 		local best = bestByItem[itemID]
 		if best.percent >= minPercent then
 			result.upgrades[#result.upgrades + 1] = best
 		else
 			others[#others + 1] = itemID
+			if isBiomeItem(itemID) then result.biomeGains[itemID] = { gain = best.gain, slotIndex = best.slotIndex } end
 		end
 	end
 	table.sort(result.upgrades, byGain)
@@ -254,6 +284,8 @@ end
 -- and it is of a higher item level than the piece it took the place of. So a fishing pole or a riding trinket changes
 -- nothing. The losses at the end of a long paste are not read (Planner.HasAllSimUpgrades), so "not rated" can be a loss.
 local function isNewGear(sims, itemID, slotIndex)
+	-- Put on for a boss and taken off again.
+	if isBiomeItem(itemID) then return false end
 	for _, upgrade in ipairs(sims.upgrades) do
 		if upgrade.itemID == itemID then return true end
 	end
@@ -318,6 +350,9 @@ local function addEarlier(result, sims)
 		if not isNew[tonumber(itemID)] then others[#others + 1] = itemID end
 	end
 	result.others = "," .. table.concat(others, ",") .. ","
+	for itemID, gain in pairs(sims.biomeGains or {}) do
+		if not isNew[itemID] then result.biomeGains[itemID] = gain end
+	end
 	table.sort(result.upgrades, byGain)
 	result.toldItems = sims.toldItems
 end
