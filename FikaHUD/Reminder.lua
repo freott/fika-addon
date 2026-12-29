@@ -220,6 +220,14 @@ local function firestoneSeconds(timeText)
     return amount and unitSeconds[unit] and tonumber(amount) * unitSeconds[unit] or math.huge
 end
 
+-- A higher rank can take the lower one's place in the spellbook (the paladin Auras), so any rank counts.
+local function knowsAnyRank(spellID)
+    for _, rankID in ipairs(data.buffRankSpellIDs[spellID] or { spellID }) do
+        if C_SpellBook.IsSpellKnown(rankID) or (IsPlayerSpell and IsPlayerSpell(rankID)) then return true end
+    end
+    return false
+end
+
 -- How many of each reminder item are in the bags (not the bank).
 function hud.ReminderBagCounts()
     local bagCounts = {}
@@ -327,9 +335,7 @@ function hud.ReadReminderState(bagCounts)
                 if not secondsLeft then return nil end
                 recordClassBuff(slotKey, secondsLeft, aura)
             end
-            if C_SpellBook.IsSpellKnown(spellID) or (IsPlayerSpell and IsPlayerSpell(spellID)) then
-                state.knownClassBuffSlots[slotKey] = true
-            end
+            if knowsAnyRank(spellID) then state.knownClassBuffSlots[slotKey] = true end
         end
     end
     -- Self buffs are checked by name, so every rank counts. The one on last is remembered per character for a slot
@@ -375,9 +381,7 @@ function hud.ReadReminderState(bagCounts)
                 end
             end
             for _, spellID in ipairs(slot.castSpellIDs) do
-                if C_SpellBook.IsSpellKnown(spellID) or (IsPlayerSpell and IsPlayerSpell(spellID)) then
-                    state.knownSelfBuffs[spellID] = true
-                end
+                if knowsAnyRank(spellID) then state.knownSelfBuffs[spellID] = true end
             end
             if slot.notWhileMounted then state.isMounted = IsMounted() or UnitOnTaxi("player") end
             local onID = state.selfBuffOn[slot.key]

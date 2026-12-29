@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.322.1", entries = {
+		{ title = "Paladin Aura icon fixed", author = "Fredrik", text = "Fika HUD: the Aura icon of Your buffs now shows for a paladin who has learned a higher rank of an Aura.", time = 1798535772, addons = { "HUD" } },
+	} },
 	{ version = "3.322.0", entries = {
 		{ title = "Aura and Blessing list", author = "Fredrik", text = "Fika HUD: hover the Aura or Blessing icon of Your buffs to pick another one, and a scroll icon no longer shows in a fight while the class buff is on.", time = 1798509319, addons = { "HUD" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.304.3", entries = {
 		{ title = "Priest consumables from 1", author = "Fredrik", text = "The Consumables tab now has level 1 to 9 and 10 to 19 lists for priests, instead of starting at 20.", time = 1798419807, addons = { "Planner" } },
-	} },
-	{ version = "3.304.2", entries = {
-		{ title = "Real suffix stats", author = "Fredrik", text = "The tooltip of AH gear like Feral Cloak of the Tiger shows its real stats and compares them with what you wear.", time = 1798417808, addons = { "Planner" } },
 	} },
 }
