@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.324.3", entries = {
+		{ title = "Clear Copy tooltip", author = "Fredrik", text = "Fika Planner: the Copy button on your picked enchants now says that it makes a text to send to an enchanter.", time = 1798544548, addons = { "Planner" } },
+	} },
 	{ version = "3.324.2", entries = {
 		{ title = "Gear upgrades fixed", author = "Fredrik", text = "Fika Planner: the Gear tab shows how big each upgrade really is, and no longer shows gear your class or professions cannot wear.", time = 1798543410, addons = { "Planner" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.306.0", entries = {
 		{ title = "Right-click hide time", author = "Fredrik", text = "Fika HUD: a right click hides a buff reminder in fights too, and you choose for how long.", time = 1798456220, addons = { "HUD" } },
-	} },
-	{ version = "3.305.2", entries = {
-		{ title = "Updater log keeps errors", author = "Fredrik", text = "The update watcher keeps a log with times, so we can see why it stopped.", time = 1798454701, addons = { "Planner" } },
 	} },
 }

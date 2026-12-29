@@ -500,7 +500,9 @@ function Planner.BuildEnchantsView(parent)
 		if state.isCopyOpen then state.picksArea:ScrollToTop() end
 	end, "copy", 28)
 	copyButton:SetPoint("RIGHT", clearButton, "LEFT", -8, 0)
-	Style.SetTooltip(copyButton, function() if copyButton.hasKits then return "Copy", "Without the armor kits: you put those on yourself." end end)
+	Style.SetTooltip(copyButton, function()
+		return "Copy", Planner.enchantCopyTooltip .. (copyButton.hasKits and " Armor kits are left out: you put those on yourself." or "")
+	end)
 
 	-- The picks on top, under them what to buy; each scrolls by itself, so many picks never push the Buy rows out of view.
 	local picks, toBuy = Style.ScrollArea(picksCard), Style.ScrollArea(picksCard)

@@ -300,6 +300,7 @@ local function buildWindow()
 		window.Draw()
 	end, "copy", 28)
 	copyButton:SetPoint("RIGHT", close, "LEFT", -4, 0)
+	Style.SetTooltip(copyButton, function() return "Copy", Planner.enchantCopyTooltip end)
 	local drawCopy = Planner.BuildCopyBoxes(window, windowWidth - 2 * padding, function()
 		trade.isCopyOpen = nil
 		window.Draw()

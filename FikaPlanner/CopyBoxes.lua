@@ -4,6 +4,8 @@
 local _, Planner = ...
 local Style = Planner.Style
 
+Planner.enchantCopyTooltip = "Shows your picks as text to send to an enchanter."
+
 -- Returns draw(messages, y, isFocusAsked): puts the boxes into content from y down, no message hides them, and returns the y
 -- under them. onEscape: Escape in a box.
 function Planner.BuildCopyBoxes(content, width, onEscape)
