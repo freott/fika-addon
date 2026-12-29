@@ -8,13 +8,15 @@ local gap = Style.gap
 local panelWidth = 610
 local headHeight, columnsHeight, padding = 48, 28, 14
 local slotRowHeight, groupHeight, offerRowHeight, titleHeight, jumpHeight = 38, 28, 31, 29, 33
-local buyWidth, priceWidth, gainWidth = Planner.gearBuyWidth, 64, 54
+local buyWidth, priceWidth, gainWidth = Planner.gearBuyWidth, 64, 64
+-- The bar of a slot is full from this upgrade: one empty slot would make the other bars dots.
+local slotsFullGain = 1
 -- A row of the right list: the card less its edge and the scroll bar's room, which is most of the row's right margin.
 local offerRowWidth = panelWidth - 2 - 14
 -- The columns from the right edge of a row: Buy, the cost (a bar and the price), the upgrade (a bar and the percent).
 -- The left list ends that much before the card's edge: its scroll bar stands there.
 local slotsRight = 10
-local slotColumns = { right = padding - slotsRight, costBar = 42, gainBar = 66, name = 152, priceWidth = priceWidth, gainWidth = gainWidth, hasBuy = true }
+local slotColumns = { right = padding - slotsRight, costBar = 42, gainBar = 66, name = 146, priceWidth = priceWidth, gainWidth = gainWidth, hasBuy = true }
 local offerColumns = { right = 2, costBar = 58, gainBar = 84, name = 74, priceWidth = priceWidth, gainWidth = gainWidth, hasBuy = true }
 for _, columns in ipairs({ slotColumns, offerColumns }) do
 	columns.cost = columns.right + buyWidth + 10
@@ -23,8 +25,8 @@ for _, columns in ipairs({ slotColumns, offerColumns }) do
 end
 
 -- A column title of a card, x from its left edge.
-local function columnHead(parent, text, x, colorName)
-	local head = Style.Text(parent, Style.size.caption, colorName or "textDim")
+local function columnHead(parent, text, x)
+	local head = Style.Text(parent, Style.size.caption, "textDim")
 	head:SetPoint("LEFT", parent, "TOPLEFT", x, -headHeight - columnsHeight / 2)
 	head:SetText(text)
 	return head
@@ -61,9 +63,7 @@ function Planner.BuildUpgradesView(parent)
 	columnHead(slotsCard, "Slot", padding)
 	columnHead(slotsCard, "Best buy", slotColumns.name - 38)
 	-- The bars of the rows start under their titles; the card is as wide as the room beside the right one.
-	local gainHead, costHead = columnHead(slotsCard, "Upgrade", 0, "title"), columnHead(slotsCard, "Cost", 0)
-	local gainArrow = Style.Glyph(slotsCard, "chevron", 12, "title")
-	gainArrow:SetPoint("LEFT", gainHead, "RIGHT", 5, 0)
+	local gainHead, costHead = columnHead(slotsCard, "Upgrade", 0), columnHead(slotsCard, "Cost", 0)
 	local function placeHeads(width)
 		gainHead:SetPoint("LEFT", slotsCard, "TOPLEFT", width - slotColumns.gain - gainWidth - 8 - slotColumns.gainBar, -headHeight - columnsHeight / 2)
 		costHead:SetPoint("LEFT", slotsCard, "TOPLEFT", width - slotColumns.cost - priceWidth - 8 - slotColumns.costBar, -headHeight - columnsHeight / 2)
@@ -80,14 +80,10 @@ function Planner.BuildUpgradesView(parent)
 		row = CreateFrame("Button", nil, slotsArea.content)
 		row.isUpgradeSlotRow, row.tooltipAnchor = true, "ANCHOR_RIGHT"
 		row:SetHeight(slotRowHeight)
-		row.selection = Style.Fill(row, "BACKGROUND", "white", 0.09)
-		row.selection:SetAllPoints(row)
+		row.selection = Style.Selection(row, "white", 0.15)
 		Style.AddHighlight(row, 0.05)
 		row.label = Style.Text(row, Style.size.body, "textDim")
 		row.label:SetPoint("LEFT", padding, 0)
-		row.arrow = Style.Glyph(row, "chevron", 12, "title")
-		row.arrow:SetRotation(math.pi / 2)
-		row.arrow:SetPoint("LEFT", slotColumns.name - 38 - 14, 0)
 		Planner.AddGearOfferParts(row, slotColumns, 28, Style.size.body)
 		row.soon = Style.Text(row, Style.size.caption, "amber")
 		row.soon:SetPoint("RIGHT", -slotColumns.nameEnd, 0)
@@ -145,15 +141,14 @@ function Planner.BuildUpgradesView(parent)
 				row:SetWidth(width)
 				row.label:SetText(Planner.GearSlotLabel(entry.row.key, classFile))
 				row.label:SetFontObject(Style.FontObject(Style.size.body, isPicked))
-				Style.SetTextColor(row.label, isPicked and "title" or "textDim")
+				Style.SetTextColor(row.label, isPicked and "gold" or "textDim")
 				row.selection:SetShown(isPicked)
-				row.arrow:SetShown(isPicked)
 				row.none:SetShown(entry.offer == nil)
 				local isSoon = entry.offer ~= nil and entry.offer.isNext
 				row.soon:SetShown(isSoon)
 				if isSoon then row.soon:SetText("level " .. entry.offer.start) end
 				if entry.offer then
-					row:FillOffer(entry.offer, upgrades, width - slotColumns.name - slotColumns.nameEnd - (isSoon and 64 or 0))
+					row:FillOffer(entry.offer, upgrades, width - slotColumns.name - slotColumns.nameEnd - (isSoon and 64 or 0), slotsFullGain)
 				else
 					row:HideOffer()
 				end
@@ -182,7 +177,7 @@ function Planner.BuildUpgradesView(parent)
 	local listArea = CreateFrame("Frame", nil, offersCard)
 	listArea:SetPoint("TOPLEFT", 0, -headHeight - columnsHeight)
 	listArea:SetPoint("BOTTOMRIGHT", -2, 4)
-	local shownUpgrades
+	local shownUpgrades, biggestGain
 	local function fillRow(row, data)
 		if not row.columns then
 			row.isUpgradeOfferRow, row.tooltipAnchor = true, "ANCHOR_LEFT"
@@ -220,7 +215,7 @@ function Planner.BuildUpgradesView(parent)
 			row.count:SetText(tostring(data.count))
 		else
 			row.level:SetText(tostring(data.offer.start))
-			row:FillOffer(data.offer, shownUpgrades, offerRowWidth - offerColumns.name - offerColumns.nameEnd)
+			row:FillOffer(data.offer, shownUpgrades, offerRowWidth - offerColumns.name - offerColumns.nameEnd, biggestGain)
 		end
 	end
 	local listView = CreateScrollBoxListLinearView()
@@ -275,6 +270,7 @@ function Planner.BuildUpgradesView(parent)
 			end
 		end
 		for _, name in ipairs(partNames) do Planner.SortGearOffers(parts[name], state.sort) end
+		parts.biggestGain = Planner.BiggestGearGain(parts.nowBoe, parts.nowBop, parts.nextBoe, parts.nextBop)
 		return parts
 	end
 	local function drawOffers(upgrades, classFile)
@@ -318,7 +314,7 @@ function Planner.BuildUpgradesView(parent)
 			addLevels("now", "Current level", shown.nowBoe, shown.nowBop)
 			addLevels("next", upgrades.to > upgrades.level + 1 and ("Level " .. upgrades.level + 1 .. " to " .. upgrades.to) or ("Level " .. upgrades.to), shown.nextBoe, shown.nextBop)
 		end
-		shownUpgrades = upgrades
+		shownUpgrades, biggestGain = upgrades, shown and shown.biggestGain
 		Style.ShowListData(list, table.concat(signature, ","), rows, function() return CreateDataProvider(rows) end, fillRow)
 		if state.isScrollToTop then list:ScrollToBegin(ScrollBoxConstants.NoScrollInterpolation) end
 		state.isScrollToTop = nil

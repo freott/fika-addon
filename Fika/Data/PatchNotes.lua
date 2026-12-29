@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.324.2", entries = {
+		{ title = "Gear upgrades fixed", author = "Fredrik", text = "Fika Planner: the Gear tab shows how big each upgrade really is, and no longer shows gear your class or professions cannot wear.", time = 1798543410, addons = { "Planner" } },
+	} },
 	{ version = "3.324.1", entries = {
 		{ title = "Updater restarts itself", author = "Fredrik", text = "The automatic updater starts again by itself when it stops.", time = 1798538180, addons = { "Planner" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.305.2", entries = {
 		{ title = "Updater log keeps errors", author = "Fredrik", text = "The update watcher keeps a log with times, so we can see why it stopped.", time = 1798454701, addons = { "Planner" } },
-	} },
-	{ version = "3.305.1", entries = {
-		{ title = "Consumables right-click search", author = "Fredrik", text = "Right-click an item in the Consumables tab to search it at AH, and click a count to mark the whole number.", time = 1798454470, addons = { "Planner" } },
 	} },
 }

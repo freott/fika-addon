@@ -206,11 +206,14 @@ local function gearPlanNeeds(plan, planSettings)
 		local isSeen = {}
 		for pickKey in pairs(rowTicks) do
 			local itemID = tonumber(pickKey:match("^item:(%d+)$") or pickKey:match("^listing:(%d+):"))
-			if itemID and not isSeen[itemID] then isSeen[itemID], pickedCounts[itemID] = true, (pickedCounts[itemID] or 0) + 1 end
+			-- An older version offered wands to every class.
+			local isWearable = itemID and Planner.GearFitsClassSlot(itemID, Planner.GearSlotOf(itemID), plan.classFile)
+			if isWearable and not isSeen[itemID] then isSeen[itemID], pickedCounts[itemID] = true, (pickedCounts[itemID] or 0) + 1 end
 		end
 	end
 	for itemID, count in pairs(pickedCounts) do wanted[itemID] = math.max(wanted[itemID] or 0, count) end
 	for itemID in pairs(groupItemIDs) do wanted[itemID] = math.max(wanted[itemID] or 0, 1) end
+	for itemID in pairs(ownership.otherProfessionGear) do wanted[itemID] = nil end
 	local needs = { counts = {}, suffixIDs = {} }
 	for _, piece in ipairs(ownership.pieces) do
 		if wanted[piece.itemID] and piece.link and Planner.IsSuffixLink(piece.link, piece.itemID) then needs.suffixIDs[piece.itemID] = true end

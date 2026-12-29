@@ -135,6 +135,15 @@ function Planner.CollectOwnership(plan)
 	-- A planned profession counts as trained (rank 0): its bind-on-pickup crafts are options.
 	local professionRanks = {}
 	for _, profession in ipairs(plan.professions or {}) do professionRanks[profession.name] = profession.rank end
+	-- The gear only another profession can wear, and what needs more skill in one the character has or plans.
+	local otherProfessionGear, lowSkillGear, lowSkillCount = {}, {}, 0
+	for profession, skillByItemID in pairs(Planner.professionGear) do
+		local rank = professionRanks[profession]
+		for itemID, skill in pairs(skillByItemID) do
+			if not rank then otherProfessionGear[itemID] = true
+			elseif rank < skill then lowSkillGear[itemID], lowSkillCount = true, lowSkillCount + 1 end
+		end
+	end
 	local guid = plan.characterGUID or UnitGUID("player")
 	local ownership = {
 		equipped = equipped, equippedCounts = equippedCounts, bags = bags, carriedBags = carriedBags, loggedInBags = loggedInBags,
@@ -142,7 +151,7 @@ function Planner.CollectOwnership(plan)
 		-- What this character bought at the AH counts too, like its bags: it can be mailed on.
 		inMail = Planner.ItemsInMail(),
 		knownCraftItems = record.knownCraftItems or {}, craftRecipes = record.craftRecipes or {}, pieces = pieces,
-		professionRanks = professionRanks,
+		professionRanks = professionRanks, otherProfessionGear = otherProfessionGear, lowSkillGear = lowSkillGear, lowSkillCount = lowSkillCount,
 		-- The chosen option per band and slot (Planner.GearPickKey), per planned character.
 		choices = Planner.PlanSettings(Planner.GearPlanKey(plan)).keptGear or {},
 		-- The enchant id of the worn piece per plan slot.
@@ -196,11 +205,13 @@ local slotByEquipLocation = {
 	INVTYPE_2HWEAPON = "MainHand", INVTYPE_WEAPONMAINHAND = "MainHand", INVTYPE_WEAPONOFFHAND = "OffHand", INVTYPE_HOLDABLE = "OffHand", INVTYPE_RANGEDRIGHT = "Ranged",
 	INVTYPE_RANGED = "Ranged",
 }
--- Ranged weapons by weapon subclass: bows (2), guns (3) and crossbows (18) are a hunter's and a rogue's Ranged slot, wands (19) everyone else's.
+-- Ranged weapons by weapon subclass: bows (2), guns (3) and crossbows (18) are a hunter's and a rogue's Ranged slot, wands (19) a caster's.
+-- The other classes have no Ranged slot here (basics/stats.md).
 local rangedSubclasses = { [2] = true, [3] = true, [18] = true, [19] = true }
 local bowSubclasses = { [2] = true, [3] = true, [18] = true }
 local bowClasses = { HUNTER = true, ROGUE = true }
-Planner.bowClasses = bowClasses
+local wandClasses = { MAGE = true, PRIEST = true, WARLOCK = true }
+Planner.bowClasses, Planner.wandClasses = bowClasses, wandClasses
 local statusOrder = { equipped = 1, bags = 2, bank = 3 }
 -- The plan's scores are rounded to 0.1, so a piece with the very same stats can score 0.05 less.
 local scoreRounding = 0.0501
@@ -234,7 +245,7 @@ local function isTwoHander(itemID)
 end
 
 -- Whether a class can use a piece in its slot: a hunter's and a rogue's Ranged slot takes bows, guns and crossbows,
--- any other class's only wands; the Main Hand a weapon type the class can use. Every other slot fits (the plans only name what the class
+-- a caster's wands; the Main Hand a weapon type the class can use. Every other slot fits (the plans only name what the class
 -- wears).
 local classWeaponSubclasses
 local function fitsClassSlot(itemID, slot, classFile)
@@ -250,7 +261,7 @@ local function fitsClassSlot(itemID, slot, classFile)
 	if slot ~= "Ranged" then return true end
 	local subClassID = select(7, C_Item.GetItemInfoInstant(itemID))
 	if bowClasses[classFile] then return bowSubclasses[subClassID] == true end
-	return subClassID == 19
+	return wandClasses[classFile] == true and subClassID == 19
 end
 Planner.GearFitsClassSlot, Planner.IsTwoHander = fitsClassSlot, isTwoHander
 
@@ -398,7 +409,7 @@ local function canUseListing(itemID, slot, classFile, level)
 	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
 	local subClassIDs
 	if slot == "Ranged" then
-		return classID == 2 and subClassID == 19
+		return wandClasses[classFile] == true and classID == 2 and subClassID == 19
 	elseif slot == "MainHand" then
 		if classID ~= 2 then return false end
 		subClassIDs = classWeaponSubclasses[classFile] or {}

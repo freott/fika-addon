@@ -162,26 +162,31 @@ function Planner.BisList(plan, ownership, buildOrGuide)
 	end
 	local list = { slots = {}, slotByName = {} }
 	for slotIndex, slot in ipairs(buildOrGuide.slots) do
-		local shown, itemCount = { name = slot.name, items = {} }, math.min(rankedCount, #slot.items)
+		-- An item only another profession can wear is no choice; the set stays the source's own.
+		local slotItems = {}
+		for _, item in ipairs(slot.items) do
+			if item.isBis or not ownership.otherProfessionGear[item.itemID] then slotItems[#slotItems + 1] = item end
+		end
+		local shown, itemCount = { name = slot.name, items = {} }, math.min(rankedCount, #slotItems)
 		local setName
-		for index, item in ipairs(slot.items) do
+		for index, item in ipairs(slotItems) do
 			if item.isBis then setName, itemCount = setName or Planner.ArmorSetName(item.itemID), math.max(itemCount, index) end
 		end
 		-- A guide's ranks per slot leave the set bonuses out.
-		if setName and slot.items[1].gain and bisSetCounts(buildOrGuide)[setName] then
+		if setName and slotItems[1].gain and bisSetCounts(buildOrGuide)[setName] then
 			-- After the set's last piece (also a crafted one), so nothing with the bonus stands under the line.
 			for index = 1, itemCount do
-				if Planner.ArmorSetName(slot.items[index].itemID) == setName then shown.bonusLostFrom = index + 1 end
+				if Planner.ArmorSetName(slotItems[index].itemID) == setName then shown.bonusLostFrom = index + 1 end
 			end
 			-- An item that beats a set piece without the bonus: no line can part the two.
 			for index = 1, shown.bonusLostFrom - 1 do
-				if Planner.ArmorSetName(slot.items[index].itemID) ~= setName then shown.bonusLostFrom = nil break end
+				if Planner.ArmorSetName(slotItems[index].itemID) ~= setName then shown.bonusLostFrom = nil break end
 			end
 			if shown.bonusLostFrom and shown.bonusLostFrom > itemCount then shown.bonusLostFrom = nil end
 			shown.setName = shown.bonusLostFrom and setName or nil
 		end
 		for index = 1, itemCount do
-			local item = slot.items[index]
+			local item = slotItems[index]
 			local above = shown.items[index - 1]
 			local source = sim.bestSource(sourcesCache.sources[item.itemID])
 			-- The chance and the copy you have can be of another suffix.

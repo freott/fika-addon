@@ -117,7 +117,7 @@ function Planner.CreateGearBuyButton(parent, height)
 end
 
 -- The parts of a row that shows a piece, their places from the row's right edge in columns: right, cost and gain, costBar, priceWidth,
--- gainBar (none: no upgrade) and gainWidth, hasBuy, name (from the left) and isNarrow. row:FillOffer(offer, upgrades, nameRoom)
+-- gainBar (none: no upgrade) and gainWidth, hasBuy, name (from the left) and isNarrow. row:FillOffer(offer, upgrades, nameRoom, fullGain)
 -- and row:HideOffer(). offer.isPicked: a gold row.
 function Planner.AddGearOfferParts(row, columns, iconSize, nameSize)
 	row.columns = columns
@@ -166,8 +166,8 @@ function Planner.AddGearOfferParts(row, columns, iconSize, nameSize)
 		for _, part in ipairs({ self.hammer, self.cost, self.tail, self.got, self.picked }) do part:Hide() end
 		if self.buy then self.buy:Hide() end
 	end
-	-- nameRoom: the width for the name and what stands after it.
-	function row:FillOffer(offer, upgrades, nameRoom)
+	-- nameRoom: the width for the name and what stands after it. fullGain: the upgrade whose bar is full.
+	function row:FillOffer(offer, upgrades, nameRoom, fullGain)
 		self.offer = offer
 		for _, part in ipairs(parts) do part:Show() end
 		self.icon:SetIcon(C_Item.GetItemIconByID(offer.itemID), (select(3, Planner.GearOfferName(offer))))
@@ -180,7 +180,7 @@ function Planner.AddGearOfferParts(row, columns, iconSize, nameSize)
 			-- A longer bar is always better: a worse piece has none.
 			self.gainBar:SetShown(offer.gain >= 0)
 			self.gainBar:SetFillColor(gainColor)
-			self.gainBar:SetProgress(math.max(0.04, math.min(1, offer.gain)))
+			self.gainBar:SetProgress(math.max(0.04, fullGain > 0 and offer.gain / fullGain or 0))
 			self.gain:SetText(Planner.GearGainText(offer.gain))
 			Style.SetTextColor(self.gain, gainColor)
 		end
@@ -198,6 +198,15 @@ function Planner.AddGearOfferParts(row, columns, iconSize, nameSize)
 			Style.SetTextColor(self.tail, offer.place and "green" or "textDim")
 		end
 	end
+end
+
+-- The biggest upgrade of lists of pieces.
+function Planner.BiggestGearGain(...)
+	local biggest = 0
+	for _, offers in ipairs({ ... }) do
+		for _, offer in ipairs(offers) do biggest = math.max(biggest, offer.gain) end
+	end
+	return biggest
 end
 
 -- The sorts of a list of pieces: a click on a head sorts by it, another click turns it around. A sort: { key, isUp }.

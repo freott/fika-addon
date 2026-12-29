@@ -736,7 +736,7 @@ end
 ----------------------------------------------------------------------------------------------------
 -- The Gear view: the best buys of the Gear tab's Upgrades view as a list, the biggest first, each with Buy
 ----------------------------------------------------------------------------------------------------
-local gearRowHeight, gearBuyWidth, gearGainWidth = 52, 56, 54
+local gearRowHeight, gearBuyWidth, gearGainWidth = 52, 56, 64
 local function createGearCard(parent)
 	local card = Style.Card(parent)
 	card:SetWidth(cardWidth)

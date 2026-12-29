@@ -19,7 +19,7 @@ local numberWidth = 28
 
 -- A list row: the card less its edge and the scroll bar's room.
 local offerRowWidth, shoppingRowWidth = panelWidth - 2 - 14, shoppingWidth - 2 - 14
-local offerColumns = { right = 8, cost = 8, costBar = 48, priceWidth = 60, gain = 134, gainBar = 64, gainWidth = 54, name = 78, nameEnd = 270, isNarrow = true }
+local offerColumns = { right = 8, cost = 8, costBar = 48, priceWidth = 60, gain = 134, gainBar = 54, gainWidth = 64, name = 78, nameEnd = 270, isNarrow = true }
 local shoppingColumns = { right = 30, cost = 96, costBar = 62, priceWidth = 64, name = 82, nameEnd = 344, slot = 246, slotWidth = 84, hasBuy = true }
 
 local blockLooks = { worn = { "ink", 0.3, "white", 0 }, buy = { "white", 0.05, "white", 0.3 }, picked = { "gold", 0.16, "gold", 1 }, got = { "green", 0.14, "green", 1 } }
@@ -117,18 +117,10 @@ local function buildTimeline(card, handlers)
 		row.line = Style.Hairline(row, 0.065)
 		row.line:SetPoint("TOPLEFT")
 		row.line:SetPoint("TOPRIGHT")
-		-- The open one is lit from end to end.
-		row.selection = CreateFrame("Frame", nil, row)
-		row.selection:SetAllPoints(row)
-		row.selection:SetFrameLevel(row:GetFrameLevel())
-		Style.Fill(row.selection, "BACKGROUND", "white", 0.18):SetAllPoints(row.selection)
-		Style.Border(row.selection, "white", 0.7)
+		row.selection = Style.Selection(row, "white", 0.15)
 		Style.AddHighlight(row, 0.05)
 		row.label = Style.Text(row, Style.size.body, "textDim")
 		row.label:SetPoint("LEFT", padding, 0)
-		row.arrow = Style.Glyph(row, "chevron", 12, "title")
-		row.arrow:SetRotation(math.pi / 2)
-		row.arrow:SetPoint("LEFT", labelWidth - 17, 0)
 		row.nothing = Style.Text(row, Style.size.caption, "faint")
 		row.nothing:SetPoint("LEFT", labelWidth + 7, 0)
 		row.nothing:SetText("Nothing at AH")
@@ -289,9 +281,8 @@ local function buildTimeline(card, handlers)
 			button:SetHeight(rowHeight)
 			button.label:SetText(Planner.GearSlotLabel(row.key, classFile))
 			button.label:SetFontObject(Style.FontObject(Style.size.body, isOpen))
-			Style.SetTextColor(button.label, isOpen and "text" or "textDim")
+			Style.SetTextColor(button.label, isOpen and "gold" or "textDim")
 			button.selection:SetShown(isOpen)
-			button.arrow:SetShown(isOpen)
 			button.nothing:SetShown(leveling.isReady and #leveling.stepsByRow[row.key] == 0 and next(row.piecesByLevel) == nil)
 			-- No good buy for the last levels shown: there is no room to show it.
 			local function isShown(step) return step.from <= to and not (step.state == "buy" and step.from > to - levelsAfterShop + 1 and to < last) end
@@ -338,7 +329,7 @@ local function buildOffers(card, handlers)
 	local area = CreateFrame("Frame", nil, card)
 	area:SetPoint("TOPLEFT", 0, -headHeight - columnsHeight)
 	area:SetPoint("BOTTOMRIGHT", -2, 4)
-	local shownUpgrades, isWeakerOpen
+	local shownUpgrades, isWeakerOpen, biggestGain
 	local function fillRow(row, data)
 		if not row.columns then
 			row.isLevelingOfferRow, row.tooltipAnchor = true, "ANCHOR_LEFT"
@@ -374,7 +365,7 @@ local function buildOffers(card, handlers)
 			row.count:SetText(tostring(data.count))
 		else
 			row.level:SetText(tostring(data.offer.start))
-			row:FillOffer(data.offer, shownUpgrades, offerRowWidth - offerColumns.name - offerColumns.nameEnd)
+			row:FillOffer(data.offer, shownUpgrades, offerRowWidth - offerColumns.name - offerColumns.nameEnd, biggestGain)
 		end
 	end
 	local listView = CreateScrollBoxListLinearView()
@@ -407,7 +398,7 @@ local function buildOffers(card, handlers)
 				for _, offer in ipairs(offers.weakerOffers) do add(offer) end
 			end
 		end
-		shownUpgrades, isWeakerOpen = leveling.upgrades, state.isWeakerOpen
+		shownUpgrades, isWeakerOpen, biggestGain = leveling.upgrades, state.isWeakerOpen, Planner.BiggestGearGain(offers.better)
 		Style.ShowListData(list, table.concat(signature, ","), rows, function() return CreateDataProvider(rows) end, fillRow)
 		if state.isScrollToTop then list:ScrollToBegin(ScrollBoxConstants.NoScrollInterpolation) end
 		state.isScrollToTop = nil

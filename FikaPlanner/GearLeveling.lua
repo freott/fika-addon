@@ -80,7 +80,7 @@ local function picksOf(leveling, row)
 		local pieceKey = isToGet(state) and pieceKeyOf(pickKey)
 		local piece = pieceKey and pickedPiece(upgrades, row.slot, pieceKey)
 		local place = piece and Pieces.PlaceOf(upgrades, piece)
-		if piece and place ~= "equipped" then
+		if piece and place ~= "equipped" and not upgrades.ownership.otherProfessionGear[piece.itemID] then
 			local at = math.max(upgrades.level, piece.start)
 			-- Picked at a lower level and never bought: what you wear now is better.
 			local isPast = not place and at == upgrades.level and state ~= upgrades.level and row.worn ~= nil and gainOver(leveling, row, piece, row.worn, at) < 0
@@ -316,7 +316,7 @@ end
 function gainOver(leveling, row, piece, had, level)
 	local hadScore = scoreAt(leveling.upgrades, row, had, level)
 	if row.key == "MainHand" and piece.isTwoHand and not isTwoHand(had) then hadScore = hadScore + offHandScore(leveling, level) end
-	return Pieces.GainOver(leveling.upgrades, row, piece, level, hadScore, dpsAt(row, had))
+	return Pieces.GainOver(leveling.upgrades, row, piece, hadScore, dpsAt(row, had))
 end
 
 -- A row's steps: { piece, from, to, over, gain, state }. over: what you have on before it by your own choice (worn, picked or in your

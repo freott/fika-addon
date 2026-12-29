@@ -115,27 +115,48 @@ local function wornScore(row, bandIndex, weightsByBand)
 	return score
 end
 
+-- The most the plan's weapons have in a slot in a band, or in one before: DPS in the Ranged slot, else their score. nil without any.
+local bestWeaponsByBand = setmetatable({}, { __mode = "k" })
+local function bestPlanWeapon(bands, bandIndex, slot)
+	local band = bands[bandIndex]
+	if not band then return nil end
+	local best = bestWeaponsByBand[band]
+	if not best then
+		best = {}
+		for _, list in ipairs({ band.items, band.alternatives or {} }) do
+			for _, item in ipairs(list) do best[item.slot] = math.max(best[item.slot] or 0, item.slot == "Ranged" and item.dps or item.score or 0) end
+		end
+		bestWeaponsByBand[band] = best
+	end
+	return (best[slot] or 0) > 0 and best[slot] or bestPlanWeapon(bands, bandIndex - 1, slot)
+end
+
 -- What a plain white item scores in a slot at a level, kept.
 local function whiteScore(job, slot, level)
 	local bySlot = job.whiteScores[slot] or {}
 	job.whiteScores[slot] = bySlot
 	if not bySlot[level] then
-		bySlot[level] = math.max(0.01, whiteShare * Planner.GreenGearPoints(slot, level) * bestPoint(job.weightsByBand[job.bandByLevel[level]]))
+		local bandIndex = job.bandByLevel[level]
+		local green = Planner.GreenGearPoints(slot, level) * bestPoint(job.weightsByBand[bandIndex])
+		-- A weapon is mostly its DPS, which no suffix has.
+		if slot == "MainHand" or slot == "OffHand" then green = math.max(green, bestPlanWeapon(job.bands, bandIndex, slot) or 0) end
+		bySlot[level] = math.max(0.01, whiteShare * green)
 	end
 	return bySlot[level]
 end
 
 -- How much better a piece is than what a row has on at a level: 0.44 is 44% better, below 0 is worse. had, hadDps: the score
--- and DPS of what it has on, 0 without. A ranged weapon or wand is its DPS.
-local function gainOver(job, row, piece, level, had, hadDps)
+-- and DPS of what it has on, 0 without. A ranged weapon or wand is its DPS. With nothing on, every piece is over the same white
+-- item, one of your level: so the better of two pieces always has the bigger number.
+local function gainOver(job, row, piece, had, hadDps)
 	local score = piece.score
 	if row.slot == "Ranged" and piece.dps then
-		local gain = piece.dps / math.max(hadDps, piece.dps * whiteShare) - 1
+		local gain = piece.dps / math.max(hadDps, whiteShare * (bestPlanWeapon(job.bands, job.bandByLevel[job.level], "Ranged") or piece.dps)) - 1
 		-- No upgrade within 10% DPS of one with better stats.
 		if piece.dps <= hadDps + scoreRounding or hadDps >= piece.dps * 0.9 and had > score + scoreRounding then return math.min(0, gain) end
 		return gain
 	end
-	local gain = score / math.max(had, whiteScore(job, row.slot, level)) - 1
+	local gain = score / math.max(had, whiteScore(job, row.slot, job.level)) - 1
 	return score <= had + scoreRounding and math.min(0, gain) or gain
 end
 
@@ -145,12 +166,15 @@ local function isOneHandWeapon(itemID) return select(4, C_Item.GetItemInfoInstan
 -- A piece: { key, itemID, start, score (at the level it is worn first or yours), dps, isTwoHand }, and source for one that AH
 -- did not list. Its place in the lists: row.pieces and row.gains, one entry each, so thousands stay small.
 local function compareInRow(job, row, piece)
-	local level = math.max(job.level, piece.start)
+	local ownership, level = job.ownership, math.max(job.level, piece.start)
+	if ownership.otherProfessionGear[piece.itemID] then return end
+	-- The skill grows with the levels to come.
+	if ownership.lowSkillGear[piece.itemID] and not (job.isLeveling and piece.start > job.level) then return end
 	local bandIndex = job.bandByLevel[level]
 	local had = wornScore(row, bandIndex, job.weightsByBand)
 	-- A two-hander takes the off hand's place too.
 	if row.key == "MainHand" and piece.isTwoHand and job.rowByKey.OffHand then had = had + wornScore(job.rowByKey.OffHand, bandIndex, job.weightsByBand) end
-	local gain = gainOver(job, row, piece, level, had, row.worn and dpsOf(row.worn) or 0)
+	local gain = gainOver(job, row, piece, had, row.worn and dpsOf(row.worn) or 0)
 	if job.isLeveling then
 		-- Far below your level only what beats the worn one: the rest is out of date.
 		if gain <= listedGain and piece.start < job.level - levelsBelow then return end
@@ -330,6 +354,7 @@ local function gearText(plan, ownership)
 		if Planner.GearSlotOf(piece.itemID) then parts[#parts + 1] = piece.status .. (piece.inventorySlot or "") .. (piece.link or piece.itemID) end
 	end
 	for _, profession in ipairs(plan.professions or {}) do parts[#parts + 1] = profession.name end
+	parts[#parts + 1] = ownership.lowSkillCount
 	local inMail = {}
 	for itemID, place in pairs(mailedGear(ownership)) do
 		if Planner.GearSlotOf(itemID) then
@@ -372,7 +397,9 @@ local function comparisonOf(viewKey, plan, bands, ownership)
 		end
 		for _, rowKey in ipairs(rowKeys) do
 			-- With a two-hander in the main hand there is no off hand to buy for now; a later level can have one.
-			if isLeveling or not (rowKey == "OffHand" and wornByRow.MainHand and Planner.IsTwoHander(wornByRow.MainHand.itemID)) then
+			local isBehindTwoHander = not isLeveling and rowKey == "OffHand" and wornByRow.MainHand and Planner.IsTwoHander(wornByRow.MainHand.itemID)
+			local hasSlot = rowKey ~= "Ranged" or Planner.bowClasses[plan.classFile] or Planner.wandClasses[plan.classFile]
+			if hasSlot and not isBehindTwoHander then
 				local row = { key = rowKey, slot = slotOfRow(rowKey), worn = wornByRow[rowKey], wornScores = {} }
 				if isLeveling then row.piecesByLevel = {} else row.pieces, row.gains = {}, {} end
 				job.rows[#job.rows + 1], job.rowByKey[rowKey] = row, row
@@ -800,9 +827,8 @@ function Planner.GearGainColor(percent)
 	return "upgradeHuge"
 end
 
--- "+44%", and "200%+" at most: over an empty slot or a poor piece the number says nothing more.
+-- "+44%".
 function Planner.GearGainText(gain)
-	if gain >= 2 then return "200%+" end
 	local percent = math.floor(gain * 100 + 0.5)
 	return (percent < 0 and "-" or "+") .. math.abs(percent) .. "%"
 end
