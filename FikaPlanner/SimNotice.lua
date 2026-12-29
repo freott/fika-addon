@@ -86,11 +86,18 @@ function Planner.CheckSimGroups()
 	local row = shown and not shown.isOtherSetup and shown.rows[1]
 	if not row or row.missingCount > 0 then return end
 	local group, itemIDs = row.groups[1], {}
-	for index, piece in ipairs(group.pieces) do itemIDs[index] = piece.itemID end
+	-- The slot to show lists the others under its piece, so not one that wins alone.
+	local slotName
+	local partners = Planner.SimPartners(plan)
+	for index, piece in ipairs(group.pieces) do
+		itemIDs[index] = piece.itemID
+		local options = partners.byItem[piece.itemID]
+		if options and #options[1].itemIDs > 0 then slotName = slotName or piece.slot end
+	end
 	local groupKey = table.concat(itemIDs, ",")
 	found.toldGroups = found.toldGroups or {}
 	if found.toldGroups[groupKey] then return end
 	found.toldGroups[groupKey] = true
 	showNotice("Wear your set pieces now", itemIDs[1], #itemIDs .. " pieces together: " .. Planner.GainText(group.gain) .. " " .. shown.metric:upper(), "Show them",
-		Planner.ShowGroupToWear)
+		function() Planner.ShowGroupToWear(slotName or group.pieces[1].slot) end)
 end

@@ -208,7 +208,7 @@ local function loadSavedData()
 			local window = planSettings.window
 			if window then
 				window.gearView = renamedViews[window.gearView] or window.gearView
-				window.isSimSlots, window.isUpgradeSlots = window.isUpgradeSlots, nil
+				window.isUpgradeSlots = nil
 			end
 		end
 		settings.hasSimsView = true

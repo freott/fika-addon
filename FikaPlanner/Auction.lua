@@ -147,7 +147,8 @@ local isBoundByItemID = {}
 function Planner.IsBindOnPickup(itemID)
 	local bindType = select(14, C_Item.GetItemInfo(itemID))
 	if bindType then isBoundByItemID[itemID] = bindType == 1 end
-	return isBoundByItemID[itemID] or false
+	-- A quest consumable is known to bind before the client has loaded it.
+	return isBoundByItemID[itemID] or Planner.questConsumables[itemID] ~= nil
 end
 
 -- In copper, or nil when Auctionator has none, is not there, or the item binds on pickup (Auctionator keeps a price from

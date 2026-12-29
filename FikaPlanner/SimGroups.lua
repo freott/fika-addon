@@ -1,6 +1,6 @@
 -- Upgrade groups: pieces that pay off only together. A Drops run compares one piece at a time, so a worn set (Darkmantle) beats
 -- every single piece, and a new set's bonus never shows. This picks the pieces to try from the BiS list (BisList.lua), writes them as text for
--- wowsims' Combinations > Import From Bags, and reads the CSV of its full sets. The view is SimGroupsView.lua.
+-- wowsims' Combinations > Import From Bags, and reads the CSV of its full sets. SimSlots.lua shows them, SimGroupsView.lua has the steps.
 
 local _, Planner = ...
 local sim = Planner.simParts
@@ -218,7 +218,54 @@ local function partsPercent(group, smallerGroups)
 	return best(2 ^ #group.pieces - 1)
 end
 
--- The groups of a Combinations result that beat the worn gear: { gear, talents, metric, isTopOnly (the site listed its 5 best sets only), groups =
+local function piecesKey(itemIDs) return table.concat(itemIDs, ",") end
+
+-- What each piece needs. better: the sets that beat the worn gear, the ones with the fewest pieces first. byItem: item id to the smallest
+-- groups of other pieces with which it adds to the worn gear, { slotIndex, { gain (of the whole group), itemIDs }, ... }; a piece that wins
+-- alone has one without others. gainByPieces: the gain of each set, by its item ids from head to feet.
+local function partnersOf(better)
+	local partners, percentByPieces = { byItem = {}, gainByPieces = {} }, {}
+	for _, group in ipairs(better) do
+		local itemIDs = {}
+		for index, piece in ipairs(group.pieces) do itemIDs[index] = piece.itemID end
+		percentByPieces[piecesKey(itemIDs)], partners.gainByPieces[piecesKey(itemIDs)] = group.percent, group.gain
+	end
+	for _, group in ipairs(better) do
+		local isInGroup = {}
+		for _, piece in ipairs(group.pieces) do isInGroup[piece.itemID] = true end
+		for _, piece in ipairs(group.pieces) do
+			local otherIDs = {}
+			for _, other in ipairs(group.pieces) do if other ~= piece then otherIDs[#otherIDs + 1] = other.itemID end end
+			local options = partners.byItem[piece.itemID] or { slotIndex = piece.slotIndex }
+			local hasSmaller = false
+			for _, smaller in ipairs(options) do
+				local isInside = true
+				for _, itemID in ipairs(smaller.itemIDs) do isInside = isInside and isInGroup[itemID] == true end
+				hasSmaller = hasSmaller or isInside
+			end
+			-- Others that are not in better give nothing. The difference of two percents can fall a hair short.
+			if not hasSmaller and group.percent - (percentByPieces[piecesKey(otherIDs)] or 0) >= sim.minPercent - 0.001 then
+				options[#options + 1] = { gain = group.gain, itemIDs = otherIDs }
+				partners.byItem[piece.itemID] = options
+			end
+		end
+	end
+	return partners
+end
+
+-- The partners (partnersOf) of the character's saved Combinations result, nil without one. One saved before they were kept has
+-- them of its groups.
+function Planner.SimPartners(plan)
+	local found = sim.planCharacter(plan).upgradeGroups
+	if not found then return nil end
+	found.partners = found.partners or partnersOf(found.groups)
+	return found.partners
+end
+
+-- What a set of these pieces (item ids from head to feet) gives.
+function Planner.SimSetGain(partners, itemIDs) return partners.gainByPieces[piecesKey(itemIDs)] or 0 end
+
+-- The groups of a Combinations result that beat the worn gear: { gear, talents, metric, isTopOnly (the site listed its 5 best sets only), partners (partnersOf), groups =
 -- { { gain, percent, pieces = { { slotIndex, itemID, name }, ... } }, ... } }, smallest first, or nil when the text is something
 -- else. Left out: a group no better than its parts, worn side by side (a helm that wins alone beside two set pieces).
 function Planner.ParseSimGroups(text)
@@ -240,7 +287,7 @@ function Planner.ParseSimGroups(text)
 		if #left.pieces ~= #right.pieces then return #left.pieces < #right.pieces end
 		return left.gain > right.gain
 	end)
-	local found = { metric = results.metric, gear = worn.gear, talents = worn.talents, isTopOnly = #better == 5 and #results.rows == 5, groups = {} }
+	local found = { metric = results.metric, gear = worn.gear, talents = worn.talents, isTopOnly = #better == 5 and #results.rows == 5, groups = {}, partners = partnersOf(better) }
 	for _, group in ipairs(better) do
 		if group.percent >= partsPercent(group, found.groups) + sim.minPercent then found.groups[#found.groups + 1] = group end
 	end

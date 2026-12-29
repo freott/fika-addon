@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.326.0", entries = {
+		{ title = "Gear slots with groups", author = "Fredrik", text = "Fika Planner: Sims lists each gear slot in BiS order and shows which other pieces an item needs to be an upgrade; Places is gone.", time = 1798568836, addons = { "Planner" } },
+		{ title = "Blasted Lands quest items", author = "Fredrik", text = "Fika Planner: a missing Blasted Lands item like R.O.I.D.S. or Ground Scorpok Assay shows what its quest takes, with buy buttons at AH.", time = 1798569023, addons = { "Planner" } },
+	} },
 	{ version = "3.325.0", entries = {
 		{ title = "Prices before buying", author = "Fredrik", text = "Fika Planner: the cooldown pop-up reads the latest AH prices before it says what to buy, and its button is gold only when it is the next step.", time = 1798550470, addons = { "Planner" } },
 	} },
@@ -95,8 +99,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.307.0", entries = {
 		{ title = "Clearer HUD pages", author = "Fredrik", text = "Fika HUD: pages are now Your buffs, Group buffs and Pet status; the Aspect icon in Your buffs replaces the Aspect missing text; right click hides for 30 min.", time = 1798457425, addons = { "HUD" } },
-	} },
-	{ version = "3.306.1", entries = {
-		{ title = "Fika window remembers place", author = "Fredrik", text = "The Fika window opens on the page and scroll place where you closed it, and What's new tags only the addon a change is about.", time = 1798456989, addons = { "Fika" } },
 	} },
 }

@@ -396,13 +396,10 @@ for slotIndex, slot in ipairs(simSlots) do indexByInventorySlot[slot[2]] = slotI
 Planner.simParts = { indexByInventorySlot = indexByInventorySlot, slots = simSlots, minPercent = minPercent, readResults = readResults, pieceName = pieceName, wornGear = wornGear, planCharacter = planCharacter,
 	sourcesOf = sourcesOf, bestSource = bestSource }
 
-local placeKinds = { raid = 1, dungeon = 2, world = 2, reputation = 3, other = 4 }
 local sourcesCache = {}
 
--- The upgrades and the places that have them, for the view: { sims, changes, upgrades = { { itemID, slot, gain, percent, name,
--- isOwned, isOld (simmed against a piece you no longer wear), sources }, ... }, groups = { [1 raids, 2 dungeons and world,
--- 3 reputation, 4 other] = { place, ... } } }. A place: { name, kind, entries = { { upgrade, who, chance }, ... }, chance
--- (percent that one of the upgrades still to get drops in a run), gainPerRun, reserve (the entry to soft reserve), standing }.
+-- The upgrades of the Drops run for the view: { sims, changes, upgrades = { { itemID, slot, gain, percent, name, isSuffix, isOwned, isOld (simmed
+-- against a piece you no longer wear), sources }, ... } }.
 -- slots: { { name, worn = { { itemID, link }, ... }, entries, best (the biggest one you do not have) }, ... }, every slot in the game's order.
 -- nil without results.
 function Planner.SimUpgrades(plan, ownership)
@@ -410,7 +407,7 @@ function Planner.SimUpgrades(plan, ownership)
 	if not sims then return nil end
 	if sourcesCache.sims ~= sims then sourcesCache = { sims = sims, sources = sourcesOf(sims.upgrades) } end
 	local changes = Planner.SimChanges(sims, plan)
-	local upgrades, placeByName, groups = {}, {}, { {}, {}, {}, {} }
+	local upgrades = {}
 	for _, saved in ipairs(sims.upgrades) do
 		local slot = simSlots[saved.slotIndex][1]
 		local upgrade = { itemID = saved.itemID, slot = slot, gain = saved.gain, percent = saved.percent, name = saved.name,
@@ -419,55 +416,6 @@ function Planner.SimUpgrades(plan, ownership)
 			isOwned = not saved.isSuffix and Planner.IsGearOwned({ itemID = saved.itemID }, ownership), isOld = changes ~= nil and changes.slots[slot] == true,
 			sources = sourcesCache.sources[saved.itemID] }
 		upgrades[#upgrades + 1] = upgrade
-		local sources = #upgrade.sources > 0 and upgrade.sources or { { kind = "other", place = "Other", who = "" } }
-		for _, source in ipairs(sources) do
-			local place = placeByName[source.place]
-			if not place then
-				place = { name = source.place, kind = source.kind, entries = {}, gainPerRun = 0 }
-				placeByName[source.place] = place
-				table.insert(groups[placeKinds[source.kind]], place)
-			end
-			-- The chance is the item's with any suffix, not of this one.
-			local chance = not saved.isSuffix and source.chance or nil
-			-- Two bosses of one place can drop it: one entry, with the better chance.
-			local entry = place.entries[#place.entries]
-			if entry and entry.upgrade == upgrade then
-				if (chance or 0) > (entry.chance or 0) then entry.who, entry.chance = source.who, chance end
-			else
-				place.entries[#place.entries + 1] = { upgrade = upgrade, who = source.who, chance = chance, isToken = source.isToken }
-			end
-		end
-	end
-	for _, group in ipairs(groups) do
-		for _, place in ipairs(group) do
-			local missChance, bestValue, lowestStanding = 1, 0, nil
-			-- The set pieces of one slot come from one token: the best one (the first) counts.
-			local countedTokens = {}
-			for _, entry in ipairs(place.entries) do
-				local upgrade = entry.upgrade
-				local isToGet = not upgrade.isOwned and not upgrade.isOld
-				if place.kind == "reputation" then
-					local standing = tonumber(entry.who)
-					if isToGet then lowestStanding = math.min(lowestStanding or standing, standing) end
-					entry.who = standings[standing] or ""
-				end
-				local tokenKey = entry.isToken and entry.who .. upgrade.slot
-				if entry.chance and isToGet and not countedTokens[tokenKey or ""] then
-					if tokenKey then countedTokens[tokenKey] = true end
-					local value = entry.chance / 100 * upgrade.gain
-					missChance, place.gainPerRun = missChance * (1 - entry.chance / 100), place.gainPerRun + value
-					if place.kind == "raid" and value > bestValue then place.reserve, bestValue = entry, value end
-				end
-			end
-			place.chance = missChance < 1 and 100 * (1 - missChance) or nil
-			place.standing = lowestStanding and standings[lowestStanding]
-		end
-		table.sort(group, function(left, right)
-			if left.gainPerRun ~= right.gainPerRun then return left.gainPerRun > right.gainPerRun end
-			local leftGain, rightGain = left.entries[1].upgrade.gain, right.entries[1].upgrade.gain
-			if leftGain ~= rightGain then return leftGain > rightGain end
-			return left.name < right.name
-		end)
 	end
 	local slots, slotByName = {}, {}
 	-- The piece the gains are against: the simmed one, or the new one in a changed slot. Its link has its enchant and suffix.
@@ -496,5 +444,5 @@ function Planner.SimUpgrades(plan, ownership)
 		slot.entries[#slot.entries + 1] = entry
 		if not slot.best and not upgrade.isOwned then slot.best = entry end
 	end
-	return { sims = sims, changes = changes, upgrades = upgrades, groups = groups, placeByName = placeByName, slots = slots, slotByName = slotByName }
+	return { sims = sims, changes = changes, upgrades = upgrades, slots = slots, slotByName = slotByName }
 end

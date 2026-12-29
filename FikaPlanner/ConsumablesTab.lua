@@ -35,7 +35,7 @@ local isDoneBandsShown = false
 
 local fillColors = { full = "green", short = "amber", low = "redHi" }
 -- An icon per group for the dropdown's group list: an item of that kind.
-local groupIconItemIDs = { food = 4592, elixir = 3390, flask = 13510, potion = 929, weapon = 2863, ammo = 2512, reagent = 17030, camp = 279981, bandage = 1251 }
+local groupIconItemIDs = { food = 4592, elixir = 3390, flask = 13510, potion = 929, weapon = 2863, ammo = 2512, quest = 8412, reagent = 17030, camp = 279981, bandage = 1251 }
 
 local function bandName(band)
 	if band.minLevel == band.maxLevel then return "Level " .. band.minLevel end
@@ -301,14 +301,14 @@ local function createSwapChip(tile)
 end
 
 -- The tile's price: a vendor line, or a button { text, isOutlined, blocker, action (the purchase request), vendorOffer (a
--- buy at the open vendor), extra (the badge's text), extraColor (its color, red when nil) }, or neither. isCraft: the line
--- says what to craft, without the vendor glyph.
-local function fillTilePrice(tile, vendorText, spec, isCraft)
+-- buy at the open vendor), extra (the badge's text), extraColor (its color, red when nil) }, or neither. isPlainText: the
+-- line is not a vendor price ("Craft 16", "Turn in"), so it has no vendor glyph.
+local function fillTilePrice(tile, vendorText, spec, isPlainText)
 	tile.vendorText:SetShown(vendorText ~= nil)
-	tile.vendorGlyph:SetShown(vendorText ~= nil and not isCraft)
+	tile.vendorGlyph:SetShown(vendorText ~= nil and not isPlainText)
 	if vendorText then
 		tile.vendorText:SetText(vendorText)
-		tile.vendorText:SetPoint("CENTER", tile, "TOP", isCraft and 0 or 9, -(afterCount + buttonHeight / 2))
+		tile.vendorText:SetPoint("CENTER", tile, "TOP", isPlainText and 0 or 9, -(afterCount + buttonHeight / 2))
 	end
 	tile.shownButton = spec and (spec.isOutlined and tile.outlinedButton or tile.mainButton)
 	tile.mainButton:SetShown(tile.shownButton == tile.mainButton)
@@ -544,6 +544,14 @@ local function setItemTooltip(owner, itemID)
 	GameTooltip:AddLine(" ")
 end
 
+-- "Scorpok Pincer   1 / 3", red while short.
+local function addReagentLine(part)
+	local rgb = Style.color[part.have >= part.need and "green" or "redHi"]
+	local dim = Style.color.textDim
+	GameTooltip:AddDoubleLine(itemNameOrRequest(part.reagent.itemID) or part.reagent.name, part.have .. " / " .. part.need,
+		dim[1], dim[2], dim[3], rgb[1], rgb[2], rgb[3])
+end
+
 local function showCarryTooltip(tile, blocker)
 	local data = tile.data
 	setItemTooltip(tile, tile.itemID)
@@ -553,12 +561,7 @@ local function showCarryTooltip(tile, blocker)
 		if toMake > 0 then
 			addLine("Craft " .. toMake .. " with " .. camp.profession .. " " .. camp.skill, "text")
 			for _, part in ipairs(data.reagents) do
-				if part.need > 0 then
-					local rgb = Style.color[part.have >= part.need and "green" or "redHi"]
-					local dim = Style.color.textDim
-					GameTooltip:AddDoubleLine(itemNameOrRequest(part.reagent.itemID) or part.reagent.name, part.have .. " / " .. part.need,
-						dim[1], dim[2], dim[3], rgb[1], rgb[2], rgb[3])
-				end
+				if part.need > 0 then addReagentLine(part) end
 			end
 		else
 			addLine(data.kits .. " made, nothing to craft")
@@ -570,6 +573,14 @@ local function showCarryTooltip(tile, blocker)
 	else
 		local pick = data.pick
 		local itemID = pick.itemIDs[1]
+		local quest = Planner.questConsumables[itemID]
+		if quest then
+			addLine("Quest: " .. quest.turnIn, "text")
+			for _, part in ipairs(data.reagents) do
+				if part.need > 0 then addReagentLine(part) end
+			end
+		end
+		for _, needed in ipairs(data.neededFor or {}) do addLine(needed.count .. " for " .. needed.name) end
 		-- The item's own tooltip names its effect.
 		if data.weapon then addLine("For " .. data.weapon .. " weapons") end
 		if data.addedItem and data.addedItem.itemID ~= itemID then addLine("Stronger than your " .. data.addedItem.name) end
@@ -653,7 +664,7 @@ local function fillCarryTile(tile, data)
 	tile.SetHover(tile.isHovered or false)
 	local short = data.need - data.have
 	local blocker = Planner.BuyBlocker()
-	local vendorText, button, isCraft
+	local vendorText, button, isPlainText
 	-- Cheap at AH (CheapAtAuction.lua): the green % on the AH buy. A full tile gets the buy too, for one carry count more.
 	local deal = Planner.isAuctionHouseOpen and not data.camp and not data.isBlocked and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
 	local dealExtra = deal and ("-" .. deal.percent .. "%")
@@ -667,8 +678,9 @@ local function fillCarryTile(tile, data)
 		button = { text = Style.GoldText(data.vendorOffer.total, "plain"), blocker = InCombatLockdown() and "Not in combat" or nil,
 			vendorOffer = data.vendorOffer }
 	elseif short > 0 and Planner.IsBindOnPickup(itemID) and not isVendorBuy(data.pick) then
-		-- AH never sells it: craft it when a recipe makes it, else no buy.
-		if Planner.PoisonRecipe(itemID) or data.craftRecipe then vendorText, isCraft = "Craft " .. short, true end
+		-- AH never sells it: craft it when a recipe makes it, or do its quest, else no buy.
+		if Planner.PoisonRecipe(itemID) or data.craftRecipe then vendorText, isPlainText = "Craft " .. short, true
+		elseif Planner.questConsumables[itemID] then vendorText, isPlainText = data.canTurnIn and "Turn in" or "Quest", true end
 	elseif short > 0 then
 		local pick = data.pick
 		local name = C_Item.GetItemInfo(itemID) or pick.name
@@ -697,7 +709,8 @@ local function fillCarryTile(tile, data)
 			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or data.pick.name, count = data.need, shownTotal = deal.total,
 				bagsVersion = Planner.bagsVersion } }
 	end
-	fillTilePrice(tile, vendorText, button, isCraft)
+	fillTilePrice(tile, vendorText, button, isPlainText)
+	if vendorText then Style.SetTextColor(tile.vendorText, data.canTurnIn and "green" or "textDim") end
 	if data.cheaper and not tile.swapChip then tile.swapChip = createSwapChip(tile) end
 	local chip = tile.swapChip
 	if chip then chip:SetShown(data.cheaper ~= nil) end

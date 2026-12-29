@@ -70,7 +70,7 @@ function Planner.SelectPlan(characterGUID, classFile)
 	local windowState = Planner.WindowState()
 	windowState.stepByRoute = {}
 	windowState.gearLevel, windowState.consumablesBandMinLevel = nil, nil
-	windowState.simPlace, windowState.simSlot, windowState.simGroup = nil, nil, nil
+	windowState.simSlot = nil
 	local character = characterGUID and FikaPlannerDB.characters[characterGUID]
 	-- Gear for the planned character goes in the mail to them, unless the player typed another name: only an empty
 	-- box or the name a plan put there changes. An old record has no last name.
@@ -957,12 +957,12 @@ function Planner.ShowSimSteps()
 	Planner.SelectTab(gearTabIndex)
 end
 
--- The window on Gear, Sims, with the pieces to wear now: from the same notice.
-function Planner.ShowGroupToWear()
+-- The window on Gear, Sims, on the slot of a piece to wear now: from the same notice.
+function Planner.ShowGroupToWear(slotName)
 	openPlanner()
 	Planner.PlanForThisCharacter()
 	local windowState = Planner.WindowState()
-	windowState.gearView, windowState.simGroup = "sims", 0
+	windowState.gearView, windowState.simSlot = "sims", slotName
 	Planner.SelectTab(gearTabIndex)
 end
 

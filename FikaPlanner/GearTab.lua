@@ -72,6 +72,11 @@ local gearViews = { "upgrades", "leveling", "bis", "sims", "enchants" }
 -- Upgrades and Leveling show the empty state for a class or spec without a gear plan.
 local needsGearPlan = { upgrades = true, leveling = true }
 
+local isLevelingView, isSimView = { upgrades = true, leveling = true }, { bis = true, sims = true }
+local function isViewShown(gearView, plan)
+	return plan.isClassPlan or not (plan.level < 60 and isSimView or isLevelingView)[gearView]
+end
+
 function Planner.BuildGearTab(panel)
 	local builders = { upgrades = Planner.BuildUpgradesView, leveling = Planner.BuildLevelingView, bis = Planner.BuildBisView, sims = Planner.BuildSimsView,
 		enchants = Planner.BuildEnchantsView }
@@ -103,11 +108,10 @@ function Planner.BuildGearTab(panel)
 		local windowState = Planner.WindowState()
 		-- The level to shop up to stays, unless you outleveled it since the window was open last.
 		if isOpening and windowState.gearLevel and windowState.gearLevel < plan.level then windowState.gearLevel = nil end
-		-- A level 60 character has no levels to come.
-		local hasLeveling = plan.level < 60
-		viewSwitch:SetOptionShown(2, hasLeveling)
-		local shownView = windowState.gearView or "upgrades"
-		if shownView == "leveling" and not hasLeveling then shownView = "upgrades" end
+		-- Below 60 what to buy for the levels, at 60 the sims. A class plan is no character: it has them all.
+		local shownView = windowState.gearView or gearViews[1]
+		if not isViewShown(shownView, plan) then shownView = plan.level < 60 and "upgrades" or "bis" end
+		for index, gearView in ipairs(gearViews) do viewSwitch:SetOptionShown(index, isViewShown(gearView, plan)) end
 		for index, gearView in ipairs(gearViews) do if gearView == shownView then viewSwitch:Select(index) end end
 		local isEmpty = needsGearPlan[shownView] and not Planner.GearBands(plan.classFile, plan.specName)
 		if not isEmpty and not views[shownView] then

@@ -2445,3 +2445,11 @@ Planner.consumableSpecPlans = {
 	},
 	},
 }
+-- Consumables a repeatable quest gives, from basics/items.md: item id to who takes the quest and what it takes.
+Planner.questConsumables = {
+	[8412] = { turnIn = "Bloodmage Drazial, Blasted Lands", reagents = { { itemID = 8393, name = "Scorpok Pincer", count = 3 }, { itemID = 8396, name = "Vulture Gizzard", count = 2 }, { itemID = 8392, name = "Blasted Boar Lung", count = 1 } } }, -- Ground Scorpok Assay
+	[8410] = { turnIn = "Bloodmage Drazial, Blasted Lands", reagents = { { itemID = 8391, name = "Snickerfang Jowl", count = 3 }, { itemID = 8392, name = "Blasted Boar Lung", count = 2 }, { itemID = 8393, name = "Scorpok Pincer", count = 1 } } }, -- R.O.I.D.S.
+	[8411] = { turnIn = "Bloodmage Drazial, Blasted Lands", reagents = { { itemID = 8392, name = "Blasted Boar Lung", count = 3 }, { itemID = 8393, name = "Scorpok Pincer", count = 2 }, { itemID = 8394, name = "Basilisk Brain", count = 1 } } }, -- Lung Juice Cocktail
+	[8423] = { turnIn = "Bloodmage Lynnore, Blasted Lands", reagents = { { itemID = 8394, name = "Basilisk Brain", count = 10 }, { itemID = 8396, name = "Vulture Gizzard", count = 2 } } }, -- Cerebral Cortex Compound
+	[8424] = { turnIn = "Bloodmage Lynnore, Blasted Lands", reagents = { { itemID = 8396, name = "Vulture Gizzard", count = 10 }, { itemID = 8391, name = "Snickerfang Jowl", count = 2 } } }, -- Gizzard Gum
+}

@@ -223,7 +223,13 @@ function Planner.RemoveCarryRow(classFile, row, characterGUID)
 			Planner.CarryCounts(classFile, characterGUID)["item:" .. tied.itemID] = nil
 		end
 	end
-	Planner.CarryCounts(classFile, characterGUID)[row.countKey] = nil
+	local counts = Planner.CarryCounts(classFile, characterGUID)
+	counts[row.countKey] = nil
+	-- The edits of what its quest takes go with a quest consumable, so adding it again starts whole.
+	local quest = row.pick and Planner.questConsumables[row.pick.itemIDs[1]]
+	for _, reagent in ipairs(quest and quest.reagents or {}) do
+		counts["quest:" .. reagent.itemID], carryChanges.removed["quest:" .. reagent.itemID] = nil, nil
+	end
 	Planner.planVersion = Planner.planVersion + 1
 end
 
@@ -283,7 +289,7 @@ end
 Planner.consumableGroups = {
 	{ key = "food", name = "Food and drink" }, { key = "elixir", name = "Elixirs and scrolls" }, { key = "flask", name = "Flasks" },
 	{ key = "potion", name = "Potions" }, { key = "weapon", name = "Weapon buffs" },
-	{ key = "ammo", name = "Ammo" }, { key = "reagent", name = "Reagents" }, { key = "camp", name = "Camp" }, { key = "bandage", name = "Bandages" },
+	{ key = "ammo", name = "Ammo" }, { key = "quest", name = "Blasted Lands" }, { key = "reagent", name = "Reagents" }, { key = "camp", name = "Camp" }, { key = "bandage", name = "Bandages" },
 }
 local groupBySubclass = { [1] = "potion", [2] = "elixir", [3] = "flask", [4] = "elixir", [5] = "food", [7] = "bandage" }
 -- The game files' "scroll" is shown in the elixirs' group.
@@ -319,10 +325,24 @@ local function campProfession(camp, professions)
 	return camp.profession == "Cooking" and not listsSecondary, nil
 end
 
--- The group key of an item: a camp object is "camp"; else its group in the game files, or for an item the list does
+-- The quest consumables and what their quests take, a set of item ids.
+local questItemIDs
+local function isQuestItem(itemID)
+	if not questItemIDs then
+		questItemIDs = {}
+		for consumableID, quest in pairs(Planner.questConsumables) do
+			questItemIDs[consumableID] = true
+			for _, reagent in ipairs(quest.reagents) do questItemIDs[reagent.itemID] = true end
+		end
+	end
+	return questItemIDs[itemID] == true
+end
+
+-- The group key of an item: a camp object is "camp", a quest consumable and what its quest takes "quest"; else its group in the game files, or for an item the list does
 -- not hold (Dark Rune is a trade good) its consumable subclass, arrows and bullets "ammo", anything else "reagent".
 function Planner.ItemGroup(itemID)
 	if isCampItem(itemID) then return "camp" end
+	if isQuestItem(itemID) then return "quest" end
 	local entry = consumableEntry(itemID)
 	if entry then return tabGroup(entry[4]) end
 	local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(itemID)
@@ -444,7 +464,7 @@ end
 -- How many to carry of an item added to a group: one full stack, or before the client knows the item 5 hours of an
 -- elixir, flask or scroll, else the group's count.
 local groupCarry = { food = { carry = 20 }, elixir = { carryHours = 5 }, flask = { carryHours = 5 },
-	potion = { carry = 5 }, weapon = { carry = 10 }, ammo = { carry = 200 }, reagent = { carry = 20 }, camp = { carry = 5 }, bandage = { carry = 10 } }
+	potion = { carry = 5 }, weapon = { carry = 10 }, ammo = { carry = 200 }, quest = { carry = 1 }, reagent = { carry = 20 }, camp = { carry = 5 }, bandage = { carry = 10 } }
 function Planner.GroupCarryCount(groupKey, itemID)
 	local stackSize = select(8, C_Item.GetItemInfo(itemID))
 	if stackSize and stackSize > 1 then return stackSize end
@@ -565,6 +585,10 @@ function Planner.StrongestOfFamily(itemID, level, fromLevel)
 	return best
 end
 
+local function ownedCount(itemID, ownership)
+	return ((ownership.carriedBags or ownership.bags)[itemID] or 0) + (ownership.bank[itemID] or 0) + ((ownership.inMail or {})[itemID] or 0)
+end
+
 local function carryRow(category, pick, ownership, need, defaultNeed, countKey)
 	local carriedBags = ownership.carriedBags or ownership.bags
 	local bags, bank, inMail = countOf(pick.itemIDs, carriedBags), countOf(pick.itemIDs, ownership.bank), countOf(pick.itemIDs, ownership.inMail or {})
@@ -575,6 +599,50 @@ local function carryRow(category, pick, ownership, need, defaultNeed, countKey)
 		craftRecipe = (ownership.craftRecipes or {})[pick.itemIDs[1]],
 		group = Planner.ItemGroup(pick.itemIDs[1]), isBlocked = false,
 	}
+end
+
+-- What the quests of the short quest consumables (Ground Scorpok Assay) still take: a row per item, right after the first
+-- short consumable that takes it, with the sum of all.
+local function withQuestReagents(rows, removedRows, ownership, ownCounts, removed, bandMinLevel)
+	local neededFor = {}
+	for _, row in ipairs(rows) do
+		local quest = Planner.questConsumables[row.pick.itemIDs[1]]
+		if quest then
+			local short = math.max(0, row.need - row.have)
+			row.reagents, row.canTurnIn = {}, short > 0
+			for index, reagent in ipairs(quest.reagents) do
+				local owned = ownedCount(reagent.itemID, ownership)
+				row.reagents[index] = { reagent = reagent, have = owned, need = reagent.count * short }
+				row.canTurnIn = row.canTurnIn and ((ownership.carriedBags or ownership.bags)[reagent.itemID] or 0) >= reagent.count
+				if short > 0 then
+					local needed = neededFor[reagent.itemID] or { total = 0 }
+					neededFor[reagent.itemID] = needed
+					needed.total = needed.total + reagent.count * short
+					needed[#needed + 1] = { name = row.pick.name, count = reagent.count * short }
+				end
+			end
+		end
+	end
+	if not next(neededFor) then return rows end
+	local allRows = {}
+	for _, row in ipairs(rows) do
+		allRows[#allRows + 1] = row
+		for _, part in ipairs(row.need > row.have and row.reagents or {}) do
+			local itemID = part.reagent.itemID
+			local needed = neededFor[itemID]
+			if needed then
+				neededFor[itemID] = nil
+				local countKey = "quest:" .. itemID
+				local pick = { category = countKey, level = 0, itemIDs = { itemID }, name = part.reagent.name, source = "ah" }
+				local reagentRow = carryRow({ name = countKey, carry = needed.total }, pick, ownership, (ownCounts or {})[countKey] or needed.total,
+					needed.total, countKey)
+				reagentRow.neededFor = needed
+				local shownRows = isRemovedAt(removed, countKey, bandMinLevel) and removedRows or allRows
+				shownRows[#shownRows + 1] = reagentRow
+			end
+		end
+	end
+	return allRows
 end
 
 -- One row per category with a pick at this level (two stone rows when weaponKind is nil): pick, have, mailCount,
@@ -629,7 +697,9 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 	end
 	for _, added in ipairs(carryChanges and carryChanges.added or {}) do
 		local countKey = "item:" .. added.itemID
-		local category = { name = countKey, carry = added.count }
+		-- Unique, so the bags hold one; it was added with a reagent's 20 before.
+		local defaultNeed = Planner.questConsumables[added.itemID] and 1 or added.count
+		local category = { name = countKey, carry = defaultNeed }
 		local shownID = Planner.StrongestOfFamily(added.itemID, level, added.addedLevel)
 		local vendorPrice = Planner.VendorPrice(shownID)
 		local pick = { category = countKey, level = 0, itemIDs = { shownID }, name = added.name, effect = added.effect or "",
@@ -643,7 +713,7 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 		for _, itemID in ipairs(added.alsoCounts or {}) do
 			if itemID ~= shownID then pick.itemIDs[#pick.itemIDs + 1] = itemID end
 		end
-		local row = carryRow(category, pick, ownership, (ownCounts or {})[countKey] or added.count, added.count, countKey)
+		local row = carryRow(category, pick, ownership, (ownCounts or {})[countKey] or defaultNeed, defaultNeed, countKey)
 		row.addedItem = added
 		row.isBlocked = row.group == "bandage" and Planner.KnowsProfession(professions, "First Aid") == false
 		rows[#rows + 1] = row
@@ -693,7 +763,7 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 		local key, tier = familyKey(row)
 		if row.addedItem or not addedTiers[key] or tier >= addedTiers[key] then shownRows[#shownRows + 1] = row end
 	end
-	return shownRows, removedRows
+	return withQuestReagents(shownRows, removedRows, ownership, ownCounts, removed, band.minLevel), removedRows
 end
 
 -- The carry rows and the camp rows of a band, with the player's own counts and changes: what the tab and the refill
@@ -1073,7 +1143,7 @@ function Planner.AddChoices(context, groupKey, text)
 	local entries = {}
 	for _, list in ipairs(addFieldLists()) do
 		for _, entry in ipairs(list) do
-			local entryGroup = isCampItem(entry[1]) and "camp" or tabGroup(entry[4])
+			local entryGroup = Planner.ItemGroup(entry[1])
 			if (groupKey == nil or entryGroup == groupKey) and entry[3] <= context.band.maxLevel and isForClass(entry, context.classFile) and not listedIDs[entry[1]]
 				and not (entryGroup == "bandage" and context.isBandageHidden) then
 				entries[#entries + 1] = entry
@@ -1089,9 +1159,9 @@ function Planner.AddChoices(context, groupKey, text)
 	local craftRecipes = context.craftRecipes or {}
 	for _, entry in ipairs(entries) do
 		local itemID = entry[1]
-		-- Only what the character can get: game-file items no one sells or makes stay out. Every camp object shows:
-		-- most have no AH price.
-		if not listedNames[entry[2]] and (isCampItem(itemID) or not context.isFiltered or carriedRows[itemID] or craftRecipes[itemID] or cheaperPrice(itemID)) then
+		-- Only what the character can get: game-file items no one sells or makes stay out. Every camp object and quest
+		-- consumable shows: most have no AH price.
+		if not listedNames[entry[2]] and (isCampItem(itemID) or isQuestItem(itemID) or not context.isFiltered or carriedRows[itemID] or craftRecipes[itemID] or cheaperPrice(itemID)) then
 			listedNames[entry[2]] = true
 			candidates[#candidates + 1] = choice(itemID, entry[2], entry[3])
 		end
@@ -1228,10 +1298,6 @@ end
 
 -- How many camps to carry when the player set no count of their own.
 Planner.campCount = 5
-
-local function ownedCount(itemID, ownership)
-	return ((ownership.carriedBags or ownership.bags)[itemID] or 0) + (ownership.bank[itemID] or 0) + ((ownership.inMail or {})[itemID] or 0)
-end
 
 -- One row per camp object the character can place: the Basic Campfire with Cooking, and each tier 1 object of a
 -- profession at its skill. One object per camp, so only the first preferred one the character can place shows.
@@ -1519,8 +1585,8 @@ local function planToNow(consumablePlan, level)
 	return { categories = consumablePlan.categories, bands = bands }
 end
 
--- The consumables the plan keeps in the level range of this level: picks not outleveled and not removed, added items and
--- camp objects not removed. A set of item ids.
+-- The consumables the plan keeps in the level range of this level: picks not outleveled and not removed, added items,
+-- camp objects not removed and what the quests of its quest consumables take. A set of item ids.
 function Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChanges, professions)
 	local planNow = planToNow(consumablePlan, level)
 	local removed, kept = carryChanges.removed, {}
@@ -1552,6 +1618,11 @@ function Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChang
 	end
 	for _, camp in ipairs(Fika.camps) do
 		if not removed["camp:" .. camp.name] then kept[camp.itemID] = true end
+	end
+	for itemID, quest in pairs(Planner.questConsumables) do
+		for _, reagent in ipairs(kept[itemID] and quest.reagents or {}) do
+			if not isRemovedAt(removed, "quest:" .. reagent.itemID, level) then kept[reagent.itemID] = true end
+		end
 	end
 	return kept
 end
