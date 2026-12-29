@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.324.0", entries = {
+		{ title = "Buff your group members", author = "Fredrik", text = "Fika HUD: Your buffs shows the name of a group member in range who misses your buff, and a click casts it on them, always at your top rank.", time = 1798537736, addons = { "HUD" } },
+	} },
 	{ version = "3.323.0", entries = {
 		{ title = "Quickdraw Auras and Blessings", author = "Fredrik", text = "Fika Addon Tweaks: a paladin can fill a Quickdraw menu with Auras or Blessings, picked on the EllesmereUI Quickdraw page.", time = 1798536782, addons = { "Addon Tweaks" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.305.0", entries = {
 		{ title = "Buff reminder in fights", author = "Fredrik", text = "Fika HUD: buff reminders stay clickable in fights, their settings are per character on a new page, and hunters get a pet reminder.", time = 1798453401, addons = { "HUD" } },
-	} },
-	{ version = "3.304.4", entries = {
-		{ title = "Drop chance column", author = "Fredrik", text = "In BiS and Upgrades the last column now says Drop chance, and every BiS list is simmed again.", time = 1798451916, addons = { "Planner" } },
 	} },
 }

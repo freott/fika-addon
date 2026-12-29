@@ -27,7 +27,7 @@ local function showTooltip(button)
     -- An empty weapon spot.
     if button.cell.isUp then return end
     GameTooltip:SetOwner(button.cell, "ANCHOR_TOPRIGHT")
-    if button.cell.icon.itemID then GameTooltip:SetItemByID(button.cell.icon.itemID) else GameTooltip:SetSpellByID(button.cell.icon.spellID) end
+    if button.cell.icon.itemID then GameTooltip:SetItemByID(button.cell.icon.itemID) else GameTooltip:SetSpellByID(hud.CastSpellID(button.cell.icon)) end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), GOLD[1], GOLD[2], GOLD[3])
     GameTooltip:Show()

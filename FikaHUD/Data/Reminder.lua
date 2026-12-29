@@ -39,8 +39,16 @@ hud.reminderData = {
         [19876] = { 19876, 19895, 19896 }, [19888] = { 19888, 19897, 19898 }, [19891] = { 19891, 19899, 19900 },
         [19740] = { 19740, 19834, 19835, 19836, 19837, 19838, 25291 }, [25782] = { 25782, 25916 },
         [19742] = { 19742, 19850, 19852, 19853, 19854, 25290 }, [25894] = { 25894, 25918 },
-        [1022] = { 1022, 5599, 10278 },
+        [1022] = { 1022, 5599, 10278 }, [6940] = { 6940, 20729 },
     },
+    -- Which Blessing a paladin is asked to give a group member who has none of theirs, best first, until they gave that member
+    -- one: Might gives melee attack power, Wisdom mana, Kings 10% of every stat (Wowhead Forever spells 19740, 19742, 20217).
+    blessingsByClass = {
+        WARRIOR = { 19740, 20217 }, ROGUE = { 19740, 20217 }, PALADIN = { 20217, 19740, 19742 }, SHAMAN = { 20217, 19740, 19742 },
+        DRUID = { 20217, 19740, 19742 }, HUNTER = { 20217, 19742, 19740 }, MAGE = { 19742, 20217 }, PRIEST = { 19742, 20217 },
+        WARLOCK = { 19742, 20217 },
+    },
+    classesWithoutMana = { WARRIOR = true, ROGUE = true },
     -- Stats whose elixirs do not stack with the class buff either (player, 2026-11-24: Elixir of Lesser Spirit and
     -- Divine Spirit are never both on). Other elixirs still stack as far as we know.
     classBuffBlocksElixir = { spirit = true },
@@ -57,9 +65,10 @@ hud.reminderData = {
         { key = "food", label = "Food" },
         { key = "strength", label = "Strength", group = "stats" },
         { key = "agility", label = "Agility", group = "stats" },
-        { key = "stamina", label = "Stamina", group = "stats" },
-        { key = "intellect", label = "Intellect", group = "stats" },
-        { key = "spirit", label = "Spirit", group = "stats" },
+        -- isForMembers: also cast on group members who miss it; isForMana: only on those with mana.
+        { key = "stamina", label = "Stamina", group = "stats", isForMembers = true },
+        { key = "intellect", label = "Intellect", group = "stats", isForMembers = true, isForMana = true },
+        { key = "spirit", label = "Spirit", group = "stats", isForMembers = true, isForMana = true },
         { key = "armor", label = "Armor", group = "defense" },
         { key = "maxHealth", label = "Max health", group = "defense" },
         { key = "healthRegen", label = "Health regen", group = "defense" },
@@ -115,7 +124,7 @@ hud.reminderData = {
         -- (40, a talent). Omen of Clarity is passive in Forever, so it is not here.
         { key = "innerFire", label = "Inner Fire", itemKind = "selfBuff", classFile = "PRIEST", castSpellIDs = { 588 } },
         { key = "markOfTheWild", label = "Mark of the Wild", itemKind = "selfBuff", classFile = "DRUID", castSpellIDs = { 1126 },
-            alsoCountSpellIDs = { 21849 } },
+            alsoCountSpellIDs = { 21849 }, isForMembers = true },
         { key = "thorns", label = "Thorns", itemKind = "selfBuff", classFile = "DRUID", castSpellIDs = { 467 } },
         { key = "mageArmor", label = "Mage armor", itemKind = "selfBuff", classFile = "MAGE", castSpellIDs = { 7302, 168, 6117 },
             remembersLast = true },
@@ -181,14 +190,14 @@ hud.reminderData = {
         -- (level 1, the default), Retribution (16), Concentration (22), Shadow (28), Frost (32) and Fire Resistance (36), no
         -- duration; Blessing of Might (4, the default), Kings (20), Wisdom (14), 1 hour. greaterSpellIDs: the Greater
         -- Blessing of each, which counts as it but is never cast (it takes a reagent). alsoCountSpellIDs: Blessing of
-        -- Protection and Freedom take the place of the long one for 6 to 10 seconds, and a click would end them. An Aura can
+        -- Protection, Freedom and Sacrifice take the place of the long one for 6 to 30 seconds, and a click would end them. An Aura can
         -- be cast on a mount (game files). Righteous Fury (10, 30 min) is a tank's, so it starts off. Wowhead Forever spells
         -- read 2026-12-28.
         { key = "paladinAura", label = "Aura", itemKind = "selfBuff", classFile = "PALADIN",
             castSpellIDs = Fika.paladinSpellIDs.auras, remembersLast = true, isCastByYou = true },
         { key = "paladinBlessing", label = "Blessing", itemKind = "selfBuff", classFile = "PALADIN", castSpellIDs = { 19740, 20217, 19742 },
-            greaterSpellIDs = { [19740] = 25782, [20217] = 25898, [19742] = 25894 }, alsoCountSpellIDs = { 1022, 1044 },
-            remembersLast = true, isCastByYou = true },
+            greaterSpellIDs = { [19740] = 25782, [20217] = 25898, [19742] = 25894 }, alsoCountSpellIDs = { 1022, 1044, 6940 },
+            remembersLast = true, isCastByYou = true, isForMembers = true },
         { key = "righteousFury", label = "Righteous Fury", itemKind = "selfBuff", classFile = "PALADIN", castSpellIDs = { 25780 },
             isOffByDefault = true },
         -- Hunter ammo (player, 2026-12-07): under lowCount in the ammo slot's ammo, or in a city (IsResting) while the

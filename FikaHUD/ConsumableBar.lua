@@ -23,7 +23,6 @@ hud.consumableSlots = {
     { key = "bandage", label = "Bandage", unit = "player" },
     { key = "healthstone", label = "Healthstone" },
 }
-local noManaClasses = { WARRIOR = true, ROGUE = true }
 
 -- Every Healthstone the buff reminder knows, with its rank.
 local healthstoneRanks = {}
@@ -167,7 +166,7 @@ end
 -- One pick per slot the bags can fill, in bar order: { slot, itemID, count, info }. With mana gems in the bags the mana
 -- potion's pick is { slot, itemID, gems, potionID }.
 function hud.PickConsumables(candidates, classFile)
-    local picks, hasNoMana = {}, noManaClasses[classFile]
+    local picks, hasNoMana = {}, hud.reminderData.classesWithoutMana[classFile]
     for _, slot in ipairs(hud.consumableSlots) do
         if not (slot.needsMana and hasNoMana) then
             local best

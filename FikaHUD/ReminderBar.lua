@@ -10,15 +10,22 @@ local AMBER = { 0.95, 0.76, 0.31 }
 local DIM = { 0.65, 0.65, 0.65 }
 hud.reminderIconSize, hud.reminderIconGap = 46, 8
 local iconSize, iconGap, edgeSize = hud.reminderIconSize, hud.reminderIconGap, 2
+-- A name of 12 letters, the longest the game allows, at 14 px.
+local memberCellWidth = 116
 local flyoutIconSize, flyoutGap = 36, 4
 local buttons, flyoutButtons = {}, {}
 local isDriverOn, isRefreshPending = false, false
-local nextCheckTimer, countdownTicker, shownPlace
+local nextCheckTimer, countdownTicker, shownPlace, isShownInGroup
 
 local bar = CreateFrame("Frame", "ForeverHUDReminderBar", UIParent)
 bar:SetSize(iconSize, iconSize)
 bar:SetFrameStrata("MEDIUM")
 bar:Hide()
+
+-- The spell a click casts: of a class buff the highest rank you know.
+function hud.CastSpellID(icon)
+    return icon.isClassBuff and hud.TopRankSpellID(icon.spellID) or icon.spellID
+end
 
 -- The game's own tooltip of the item the icon uses or the spell it casts; the reminder's lines go under it.
 local function setGameTooltip(button, titleWithoutGameTooltip)
@@ -28,7 +35,7 @@ local function setGameTooltip(button, titleWithoutGameTooltip)
     if icon.itemID then
         GameTooltip:SetItemByID(icon.itemID)
     elseif icon.spellID then
-        GameTooltip:SetSpellByID(icon.spellID)
+        GameTooltip:SetSpellByID(hud.CastSpellID(icon))
     else
         GameTooltip:SetText(titleWithoutGameTooltip, 1, 1, 1)
         return
@@ -50,17 +57,29 @@ local function showImbueTooltip(button)
     GameTooltip:Show()
 end
 
--- Power Word: Fortitude, Divine Spirit, Arcane Intellect: cast on yourself.
+-- A class buff: cast on yourself, or on the group member the icon names.
 local function showClassBuffTooltip(button)
     local icon = button.icon
     setGameTooltip(button)
-    GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key, nil, true), DIM[1], DIM[2], DIM[3])
-    GameTooltip:AddLine("Click: cast it on yourself", 1, 1, 1)
+    if icon.unit then
+        GameTooltip:AddLine("Click: cast it on " .. icon.memberName, 1, 1, 1)
+        for castID in pairs(icon.fromOthers) do
+            GameTooltip:AddLine("Has " .. C_Spell.GetSpellName(castID) .. " from another paladin", DIM[1], DIM[2], DIM[3])
+        end
+        local shownCount, hiddenCount = math.min(#icon.otherNames, hud.memberTooltipNames), #icon.otherNames - hud.memberTooltipNames
+        if shownCount > 0 then
+            GameTooltip:AddLine("Then: " .. table.concat(icon.otherNames, ", ", 1, shownCount) .. (hiddenCount > 0 and " and " .. hiddenCount .. " more" or ""),
+                DIM[1], DIM[2], DIM[3], true)
+        end
+    else
+        GameTooltip:AddLine(icon.slot.label .. " · " .. hud.ReminderRuleText(icon.slot.key, nil, true), DIM[1], DIM[2], DIM[3])
+        GameTooltip:AddLine("Click: cast it on yourself", 1, 1, 1)
+    end
     if icon.expiresAt then
         GameTooltip:AddLine(hud.ReminderTimeText(icon.expiresAt - GetTime()) .. " left", AMBER[1], AMBER[2], AMBER[3])
     end
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Right-click: hide " .. hud.SnoozeTimeText(), ACCENT[1], ACCENT[2], ACCENT[3])
+    GameTooltip:AddLine("Right-click: hide " .. (icon.unit and icon.memberName .. " " or "") .. hud.SnoozeTimeText(), ACCENT[1], ACCENT[2], ACCENT[3])
     GameTooltip:Show()
 end
 
@@ -223,6 +242,14 @@ local function createButton(index)
     button.timeLeft:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
     button.timeLeft:SetJustifyH("CENTER")
     button.timeLeft:SetPoint("BOTTOM", button, "TOP", 0, 4)
+    button.memberName = button:CreateFontString(nil, "OVERLAY")
+    button.memberName:SetFont(Fika.Style.fontFiles.semibold, 14, "OUTLINE")
+    button.memberName:SetPoint("TOP", button, "BOTTOM", 0, -3)
+    -- Beside the icon, not on it: a number on it is a count in the bags.
+    button.othersCount = button:CreateFontString(nil, "OVERLAY")
+    button.othersCount:SetFont(Fika.Style.fontFiles.semibold, 14, "OUTLINE")
+    button.othersCount:SetTextColor(DIM[1], DIM[2], DIM[3])
+    button.othersCount:SetPoint("LEFT", button, "RIGHT", 4, 0)
     button:SetScript("OnEnter", function(self)
         showTooltip(self)
         openFlyout(self)
@@ -239,9 +266,10 @@ local function createButton(index)
             hud.BuyAmmo(self.icon.slot)
             return
         end
+        if mouseButton == "LeftButton" and self.icon.unit then hud.NoteMemberClick(self.icon) end
         if mouseButton ~= "RightButton" then return end
         GameTooltip:Hide()
-        hud.SnoozeReminderSlot(self.icon.slot.key, time())
+        hud.SnoozeReminderSlot(self.icon.unit and hud.MemberSnoozeKey(self.icon) or self.icon.slot.key, time())
         hud.RequestReminderRefresh()
     end)
     return button
@@ -305,9 +333,9 @@ local function showFlyoutTooltip(button)
     local icon = button.icon
     GameTooltip:SetOwner(button, "ANCHOR_LEFT")
     if icon.isClassBuff then
-        GameTooltip:SetSpellByID(icon.spellID)
+        GameTooltip:SetSpellByID(hud.CastSpellID(icon))
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Click: cast it on yourself", 1, 1, 1)
+        GameTooltip:AddLine("Click: cast it on " .. (icon.memberName or "yourself"), 1, 1, 1)
     else
         GameTooltip:SetItemByID(icon.itemID)
         GameTooltip:AddLine(" ")
@@ -321,7 +349,7 @@ local function hideFlyout()
     if InCombatLockdown() then return end
     if GameTooltip:GetOwner() and GameTooltip:GetOwner():GetParent() == flyout then GameTooltip:Hide() end
     flyout:Hide()
-    flyout.owner, flyout.slotKey = nil, nil
+    flyout.owner, flyout.iconKey = nil, nil
 end
 
 local function createFlyoutButton(index)
@@ -339,11 +367,15 @@ local function createFlyoutButton(index)
         -- A spell needs no pick: the one on last is remembered (remembersLast).
         if self.icon.itemID then hud.SetReminderPick(self.icon.slot.key, self.icon.itemID) end
         if isDown then return end
+        if self.icon.unit then hud.NoteMemberClick(self.icon) end
         GameTooltip:Hide()
         hideFlyout()
     end)
     return button
 end
+
+-- Your own Blessing and a member's share a slot.
+local function iconKey(icon) return icon.slot.key .. (icon.guid or "") end
 
 -- Out of combat only, like every change to the secure buttons. An icon without others closes the list.
 function openFlyout(owner)
@@ -354,7 +386,8 @@ function openFlyout(owner)
         local button = flyoutButtons[index] or createFlyoutButton(index)
         flyoutButtons[index] = button
         local slot = owner.icon.slot
-        button.icon = owner.icon.isClassBuff and { slot = slot, spellID = alternativeID, isClassBuff = true }
+        button.icon = owner.icon.isClassBuff and { slot = slot, spellID = alternativeID, isClassBuff = true, unit = owner.icon.unit, guid = owner.icon.guid,
+                memberName = owner.icon.memberName }
             or { slot = slot, itemID = alternativeID, count = C_Item.GetItemCount(alternativeID) }
         hud.SetReminderAction(button, button.icon)
         button.texture:SetTexture(hud.ReminderIconTexture(button.icon))
@@ -370,7 +403,7 @@ function openFlyout(owner)
     flyout:ClearAllPoints()
     -- Flush on the icon's top: no gap where the mouse would leave both on its way up.
     flyout:SetPoint("BOTTOM", owner, "TOP", 0, 0)
-    flyout.owner, flyout.slotKey = owner, owner.icon.slot.key
+    flyout.owner, flyout.iconKey = owner, iconKey(owner.icon)
     flyout:Show()
 end
 
@@ -395,10 +428,10 @@ function hud.SetReminderAction(button, icon)
         button:SetAttribute("item", nil)
         button:SetAttribute("macrotext", nil)
     elseif icon.isClassBuff then
-        -- By name, so the game casts the highest rank known; on the player, whatever is targeted.
+        -- On you or the group member it names, whatever is targeted.
         button:SetAttribute("type1", "spell")
-        button:SetAttribute("spell", C_Spell.GetSpellName(icon.spellID))
-        button:SetAttribute("unit", "player")
+        button:SetAttribute("spell", hud.CastSpellID(icon))
+        button:SetAttribute("unit", icon.unit or "player")
         button:SetAttribute("item", nil)
         button:SetAttribute("macrotext", nil)
     elseif icon.isPet then
@@ -429,7 +462,17 @@ function hud.ReminderIconTexture(icon)
     return icon.texture or icon.spellID and C_Spell.GetSpellTexture(icon.spellID) or C_Item.GetItemIconByID(icon.itemID)
 end
 
+local function showMemberName(button, icon)
+    button.memberName:SetText(icon.memberName or "")
+    local classColor = RAID_CLASS_COLORS[icon.classFile]
+    if classColor then button.memberName:SetTextColor(classColor.r, classColor.g, classColor.b) end
+    button.othersCount:SetText(icon.unit and #icon.otherNames > 0 and "+" .. #icon.otherNames or "")
+    -- The same room for every name, so the icon stays under the mouse when the next name comes.
+    return icon.unit and memberCellWidth or iconSize
+end
+
 local function applyIcons(icons)
+    local left = 0
     for index, icon in ipairs(icons) do
         local button = buttons[index] or createButton(index)
         buttons[index] = button
@@ -444,8 +487,10 @@ local function applyIcons(icons)
         button.timeLeft:SetPoint("BOTTOM", button, "TOP", 0, hasAlternatives and 10 or 4)
         button.timeLeft:SetShown(icon.expiresAt ~= nil or icon.chargesLeft ~= nil)
         if icon.chargesLeft and not icon.expiresAt then button.timeLeft:SetText(icon.chargesLeft .. " charges") end
+        local width = showMemberName(button, icon)
         button:ClearAllPoints()
-        button:SetPoint("LEFT", bar, "LEFT", (index - 1) * (iconSize + iconGap), 0)
+        button:SetPoint("LEFT", bar, "LEFT", left + (width - iconSize) / 2, 0)
+        left = left + width + iconGap
         button:Show()
         -- Clicked again under the mouse (the next mana gem): the open tooltip follows the new icon.
         if GameTooltip:GetOwner() == button then showTooltip(button) end
@@ -454,9 +499,9 @@ local function applyIcons(icons)
     -- The list stays while the mouse is on its icon, or on the list and the icon still shows that slot.
     local owner = flyout.owner
     local isStillHovered = owner and owner:IsShown() and (owner:IsMouseOver()
-        or flyout:IsMouseOver() and owner.icon.slot.key == flyout.slotKey)
+        or flyout:IsMouseOver() and iconKey(owner.icon) == flyout.iconKey)
     if isStillHovered then openFlyout(owner) else hideFlyout() end
-    bar:SetSize(math.max(1, #icons) * (iconSize + iconGap) - iconGap, iconSize)
+    bar:SetSize(math.max(iconSize, left - iconGap), iconSize)
     if countdownTicker then countdownTicker:Cancel() end
     countdownTicker = nil
     if updateCountdowns() then countdownTicker = C_Timer.NewTicker(1, updateCountdowns) end
@@ -486,12 +531,42 @@ local function placeBar()
     bar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, hud.ActionBarsTop() + 24)
 end
 
+-- Your own icons, then the group members'. Only the members' part is read again when a member's buffs or range change.
+local ownIcons, shownMembers = {}, nil
+
+local function memberIconsText(icons)
+    local parts = {}
+    for _, icon in ipairs(icons) do
+        for castID in pairs(icon.fromOthers) do parts[#parts + 1] = castID end
+        parts[#parts + 1] = table.concat({ icon.slot.key, icon.unit, icon.guid, icon.memberName, hud.CastSpellID(icon), icon.expiresAt or "",
+            table.concat(icon.alternativeIDs, ","), table.concat(icon.otherNames, ",") }, ":")
+    end
+    return table.concat(parts, ";")
+end
+
+local function applyAllIcons()
+    local memberIcons, nextCheck = hud.MemberIcons(hud.ReminderSettings(), time())
+    hud.ScheduleMemberCheck(nextCheck)
+    local text = memberIconsText(memberIcons)
+    if text == shownMembers then return end
+    shownMembers = text
+    local icons = {}
+    for _, icon in ipairs(ownIcons) do icons[#icons + 1] = icon end
+    for _, icon in ipairs(memberIcons) do icons[#icons + 1] = icon end
+    applyIcons(icons)
+end
+
+function hud.RefreshMemberIcons()
+    if InCombatLockdown() then return end
+    applyAllIcons()
+end
+
 -- Returns true once the bar is up to date.
 local function refreshNow()
     -- Combat lockdown: no Show, Hide or SetAttribute on the bar or its buttons. PLAYER_REGEN_ENABLED refreshes.
     if InCombatLockdown() then return end
     local settings = hud.ReminderSettings()
-    shownPlace = hud.CurrentPlace()
+    shownPlace, isShownInGroup = hud.CurrentPlace(), IsInGroup()
     if nextCheckTimer then nextCheckTimer:Cancel() end
     nextCheckTimer = nil
     -- Placed also when off: the row of a fight hangs on the bar.
@@ -500,6 +575,8 @@ local function refreshNow()
         if isDriverOn then UnregisterStateDriver(bar, "visibility") end
         isDriverOn = false
         bar:Hide()
+        hud.WatchMembers(false)
+        ownIcons, shownMembers = {}, nil
         applyIcons({})
         hud.PrepareFightBar({})
         Fika.RefreshEditMode()
@@ -534,7 +611,9 @@ local function refreshNow()
         local nextCheck = hud.ReminderNextCheck(state, settings, clockTime)
         if nextCheck then nextCheckTimer = C_Timer.NewTimer(nextCheck + 0.5, hud.RequestReminderRefresh) end
     end
-    applyIcons(icons)
+    hud.WatchMembers(isPlace and settings.isReminderForMembers)
+    ownIcons, shownMembers = icons, nil
+    applyAllIcons()
     hud.PrepareFightBar(fightIcons)
     Fika.RefreshEditMode()
     return true
@@ -608,8 +687,8 @@ bar:SetScript("OnEvent", function(_, event, ...)
         local itemID, isLoaded = ...
         if not isLoaded or not hud.reminderData.items[itemID] then return end
     elseif event == "GROUP_ROSTER_UPDATE" then
-        -- Only solo, party or raid counts, not who is in it.
-        if hud.CurrentPlace() == shownPlace then return end
+        -- Only solo, party or raid counts, not who is in it. A battleground is one place before and after its raid forms.
+        if hud.CurrentPlace() == shownPlace and IsInGroup() == isShownInGroup then return end
     elseif event == "PLAYER_LOGIN" then
         hud.LoadReminderSettings()
         if InCombatLockdown() then bar:RegisterEvent("PLAYER_REGEN_ENABLED") else listenOutOfCombat() end
@@ -619,6 +698,7 @@ bar:SetScript("OnEvent", function(_, event, ...)
         -- A change in the last half second: the fight's row is built from it now, before the lockdown.
         if isRefreshPending then refreshNow() end
         isRefreshPending = false
+        hud.WatchMembers(false)
         hud.NotePetAtPull()
         if countdownTicker then countdownTicker:Cancel() end
         if nextCheckTimer then nextCheckTimer:Cancel() end

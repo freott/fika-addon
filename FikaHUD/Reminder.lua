@@ -53,7 +53,7 @@ local kindSettings = { food = "isReminderFoodOn", elixir = "isReminderBuffsOn", 
 local defaults = { isReminderShown = true, isReminderFoodOn = true, isReminderBuffsOn = true,
     isReminderStonesOn = true, isReminderImbuesOn = true, isReminderClassBuffsOn = true,
     isReminderPetOn = true, isReminderHealthstoneOn = true, isReminderFirestoneOn = true, isReminderManaGemsOn = true, isPetStatusOn = true,
-    isReminderAmmoOn = true, isConsumableBarShown = true, isBiomeReminderShown = true, isCombatReminderShown = false, isReminderInCombat = true }
+    isReminderAmmoOn = true, isConsumableBarShown = true, isBiomeReminderShown = true, isCombatReminderShown = false, isReminderInCombat = true, isReminderForMembers = true }
 local movedKeys = { "isReminderShown", "reminderWhere", "isReminderFoodOn", "isReminderBuffsOn", "isReminderStonesOn",
     "isReminderExpiringOn", "reminderPosition", "reminderSnoozes" }
 
@@ -106,7 +106,7 @@ end
 -- character shared before.
 local groupBuffKeys = { isCombatReminderShown = true, combatReminderPlaces = true, combatReminderWarningSeconds = true,
     combatReminderDelaySeconds = true, combatReminderPosition = true, combatReminderSize = true }
-local characterKeys = { isReminderShown = true, reminderPlaces = true, reminderWarningSeconds = true, isReminderInCombat = true, reminderPosition = true,
+local characterKeys = { isReminderShown = true, reminderPlaces = true, reminderWarningSeconds = true, isReminderInCombat = true, isReminderForMembers = true, reminderPosition = true,
     reminderSnoozeMinutes = true, reminderSnoozes = true, isBiomeReminderShown = true, biomeReminderPosition = true, biomeReminderHiddenMap = true }
 for key in pairs(groupBuffKeys) do characterKeys[key] = true end
 
@@ -220,12 +220,13 @@ local function firestoneSeconds(timeText)
     return amount and unitSeconds[unit] and tonumber(amount) * unitSeconds[unit] or math.huge
 end
 
--- A higher rank can take the lower one's place in the spellbook (the paladin Auras), so any rank counts.
-local function knowsAnyRank(spellID)
-    for _, rankID in ipairs(data.buffRankSpellIDs[spellID] or { spellID }) do
-        if C_SpellBook.IsSpellKnown(rankID) or (IsPlayerSpell and IsPlayerSpell(rankID)) then return true end
+-- The highest rank in your spellbook, the one to cast; nil when you know none. A higher rank can take the lower one's place
+-- in the spellbook (the paladin Auras), so rank 1 alone does not say whether you know a spell.
+function hud.TopRankSpellID(spellID)
+    local rankIDs = data.buffRankSpellIDs[spellID] or { spellID }
+    for index = #rankIDs, 1, -1 do
+        if C_SpellBook.IsSpellKnown(rankIDs[index]) or (IsPlayerSpell and IsPlayerSpell(rankIDs[index])) then return rankIDs[index] end
     end
-    return false
 end
 
 -- How many of each reminder item are in the bags (not the bank).
@@ -335,7 +336,7 @@ function hud.ReadReminderState(bagCounts)
                 if not secondsLeft then return nil end
                 recordClassBuff(slotKey, secondsLeft, aura)
             end
-            if knowsAnyRank(spellID) then state.knownClassBuffSlots[slotKey] = true end
+            if hud.TopRankSpellID(spellID) then state.knownClassBuffSlots[slotKey] = true end
         end
     end
     -- Self buffs are checked by name, so every rank counts. The one on last is remembered per character for a slot
@@ -381,7 +382,7 @@ function hud.ReadReminderState(bagCounts)
                 end
             end
             for _, spellID in ipairs(slot.castSpellIDs) do
-                if knowsAnyRank(spellID) then state.knownSelfBuffs[spellID] = true end
+                if hud.TopRankSpellID(spellID) then state.knownSelfBuffs[spellID] = true end
             end
             if slot.notWhileMounted then state.isMounted = IsMounted() or UnitOnTaxi("player") end
             local onID = state.selfBuffOn[slot.key]

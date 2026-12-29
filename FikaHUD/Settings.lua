@@ -167,6 +167,10 @@ local reminderPage = Style.SettingsPage("Your buffs", function(page)
     local places = main:Add(showInRows(page, content, "reminderPlaces", "reminderWarningSeconds"), true)
     checkRow("isReminderInCombat", "Show in combat",
         "The icons stay when a fight starts. One goes when its buff is on, and comes when a buff is lost. No food, pet or ammo in a fight.", true)
+    if hud.HasMemberBuff() then
+        checkRow("isReminderForMembers", "Show for group members",
+            "An icon with the name of a group member in range who misses a buff you can give. Click to cast it on them. Not in a fight.", true)
+    end
     local snooze = main:Add(Style.SliderRow(content, "Right-click hides an icon for", hud.reminderMinSnoozeMinutes, hud.reminderMaxSnoozeMinutes,
         hud.reminderSnoozeStepMinutes, function(value) return hud.SnoozeTimeText(math.floor(value + 0.5)) end,
         function(value) hud.SetReminderSetting("reminderSnoozeMinutes", math.floor(value + 0.5)) end), true)
