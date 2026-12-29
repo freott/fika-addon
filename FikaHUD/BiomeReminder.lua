@@ -12,8 +12,7 @@ local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local GOLD = Style.color.gold
 
-local raid, difficultyID, lastRaid, openBosses
-local killed = {}
+local raid, lastRaid, openBosses
 local isPutAway, isDriverOn, isRefreshPending, isListening = false, false, false, false
 local nextCheckTimer
 local window, tip
@@ -365,7 +364,7 @@ function hud.RefreshBiomeReminder()
     -- A player who dies in a boss fight is out of combat while the raid fights on.
     local isAway = UnitIsDeadOrGhost("player") or C_InstanceEncounter.IsEncounterInProgress()
     if raid and not isPutAway and not isAway and hud.ReminderSettings().isBiomeReminderShown then
-        openBosses = hud.OpenBiomeBosses(raid, hud.DeadBiomeBosses(raid, difficultyID, killed))
+        openBosses = hud.OpenBiomeBosses(raid, hud.DeadBiomeBosses(raid, hud.ReminderSettings().biomeBossKilledAt or {}))
         missing = hud.MissingBiomeItems(raid)
         rows, hasEntries, nextCheck = hud.BiomeRows(raid, openBosses, missing)
         -- A potion that runs out is asked for again.
@@ -394,7 +393,7 @@ end
 local events = CreateFrame("Frame")
 -- Heard out of combat. A potion's buff goes at a death.
 local quietEvents = { "BAG_UPDATE_DELAYED", "UPDATE_INSTANCE_INFO", "INSTANCE_LOCK_START", "INSTANCE_LOCK_WARNING", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" }
-local raidEvents = { "ENCOUNTER_START", "ENCOUNTER_END", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
+local raidEvents = { "ENCOUNTER_START", "ENCOUNTER_END", "INSTANCE_LOCK_STOP", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
 
 local function setQuietEvents(isOn)
     for _, eventName in ipairs(quietEvents) do
@@ -418,13 +417,15 @@ end
 function hud.ApplyBiomeReminder()
     isPutAway = false
     hud.SetReminderSetting("biomeReminderHiddenMap", false)
+    -- Switched off it saw no kills: the lock has them.
+    if raid then RequestRaidInfo() end
     updateListening()
     hud.RefreshBiomeReminder()
 end
 
 local function enterWorld(isReload)
-    local _, instanceType, newDifficultyID, _, _, _, _, mapID = GetInstanceInfo()
-    raid, difficultyID = instanceType == "raid" and hud.BiomeRaidByMap(mapID) or nil, newDifficultyID
+    local _, instanceType, _, _, _, _, _, mapID = GetInstanceInfo()
+    raid = instanceType == "raid" and hud.BiomeRaidByMap(mapID) or nil
     if raid then
         if raid ~= lastRaid then
             isPutAway = isReload and hud.ReminderSettings().biomeReminderHiddenMap == raid.mapID
@@ -435,8 +436,6 @@ local function enterWorld(isReload)
     elseif not UnitIsDeadOrGhost("player") then
         -- Left the raid alive. A ghost that runs back is still in the same visit: Hide holds.
         lastRaid = nil
-        -- The lock has them by now, and it knows the weekly reset.
-        wipe(killed)
     end
     -- Outside, at once: the window reads the raid. In a fight its end does it.
     if not raid then hud.RefreshBiomeReminder() end
@@ -445,14 +444,20 @@ local function enterWorld(isReload)
 end
 
 local function endEncounter(encounterID, encounterName, success)
-    if not raid or Fika.IsSecret(encounterID, encounterName, success) then return end
+    if not raid then return end
+    -- The lock has a kill whose values the game hides here.
+    RequestRaidInfo()
+    if Fika.IsSecret(encounterID, encounterName, success) then return end
     if success == 1 then
         local boss = hud.BiomeBossNamed(raid, encounterName)
         for _, raidBoss in ipairs(raid.bosses) do
             if raidBoss.encounterID == encounterID then boss = raidBoss end
         end
         if boss then
-            killed[boss.encounterID] = true
+            -- Saved: a /reload or a trip out of the raid must not bring the boss back.
+            local killedAt = CopyTable(hud.ReminderSettings().biomeBossKilledAt or {})
+            killedAt[boss.encounterID] = time()
+            hud.SetReminderSetting("biomeBossKilledAt", killedAt)
             isPutAway = false
             hud.SetReminderSetting("biomeReminderHiddenMap", false)
         end
@@ -481,6 +486,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         -- At once: the state driver shows the window now, and it must not offer what was used in the fight.
         hud.RefreshBiomeReminder()
     else
+        -- The lock of a raid others started was accepted: from now on it is the character's own.
+        if event == "INSTANCE_LOCK_STOP" then RequestRaidInfo() end
         hud.RequestBiomeReminderRefresh()
     end
 end)

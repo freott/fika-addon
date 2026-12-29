@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.327.1", entries = {
+		{ title = "Dead bosses stay gone", author = "Fredrik", text = "Fika HUD: the Biome items window no longer lists bosses that are already dead when you leave the raid and come back or reload.", time = 1798580409, addons = { "HUD" } },
+	} },
 	{ version = "3.327.0", entries = {
 		{ title = "Biomes DPS per boss", author = "Fredrik", text = "Fika Planner: Sims has a Biomes list with the DPS each item gives per boss type, what is owned and what is missing; paste the Drops result again to fill it.", time = 1798569612, addons = { "Planner" } },
 	} },
@@ -96,8 +99,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.307.2", entries = {
 		{ title = "Crusader for rogue off hand", author = "Fredrik", text = "Fika Planner: the Gear tab now puts Crusader first for a rogue's off hand; it does the same damage as 15 Agility and is cheaper.", time = 1798458734, addons = { "Planner" } },
-	} },
-	{ version = "3.307.1", entries = {
-		{ title = "Caster weapon scores", author = "Fredrik", text = "Gear upgrades now rank caster weapons from AH by their real spell power.", time = 1798457821, addons = { "Planner" } },
 	} },
 }

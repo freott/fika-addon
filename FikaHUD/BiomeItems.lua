@@ -66,19 +66,29 @@ function hud.BiomeRaidByMap(mapID)
     end
 end
 
--- Encounter ids of the dead bosses. killed: the ones seen dying, which the raid lock may not have yet. A character that
--- joins a raid others started has no lock of its own until it accepts theirs: the game's own prompt lists that one by name.
-function hud.DeadBiomeBosses(raid, difficultyID, killed)
+local SECONDS_PER_WEEK = 7 * 86400
+
+-- Encounter ids of the dead bosses. killedAt: the time() of each kill seen, by encounter id. The raid lock knows the others,
+-- by name. A character that joins a raid others started has no lock until it accepts theirs: the game's prompt lists that one.
+function hud.DeadBiomeBosses(raid, killedAt)
     local dead = {}
+    -- The call can answer nothing for a moment: then the kills of the last seven days count.
+    local weekStart = time() + (C_DateAndTime.GetSecondsUntilWeeklyReset() or 0) - SECONDS_PER_WEEK
     for _, boss in ipairs(raid.bosses) do
-        if killed[boss.encounterID] or C_RaidLocks.IsEncounterComplete(raid.mapID, boss.encounterID, difficultyID) then dead[boss.encounterID] = true end
+        if (killedAt[boss.encounterID] or 0) > weekStart then dead[boss.encounterID] = true end
     end
-    local _, _, encounterCount = GetInstanceLockTimeRemaining()
-    for index = 1, encounterCount or 0 do
-        local encounterName, _, isKilled = GetInstanceLockTimeRemainingEncounter(index)
+    local function addKilled(encounterName, _, isKilled)
         local boss = isKilled and hud.BiomeBossNamed(raid, encounterName)
         if boss then dead[boss.encounterID] = true end
     end
+    for lockIndex = 1, GetNumSavedInstances() do
+        local _, _, _, _, isLocked, isExtended, _, _, _, _, encounterCount, _, _, mapID = GetSavedInstanceInfo(lockIndex)
+        if (isLocked or isExtended) and mapID == raid.mapID then
+            for index = 1, encounterCount do addKilled(GetSavedInstanceEncounterInfo(lockIndex, index)) end
+        end
+    end
+    local _, _, promptEncounterCount = GetInstanceLockTimeRemaining()
+    for index = 1, promptEncounterCount or 0 do addKilled(GetInstanceLockTimeRemainingEncounter(index)) end
     return dead
 end
 

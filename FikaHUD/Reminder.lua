@@ -107,7 +107,7 @@ end
 local groupBuffKeys = { isCombatReminderShown = true, combatReminderPlaces = true, combatReminderWarningSeconds = true,
     combatReminderDelaySeconds = true, combatReminderPosition = true, combatReminderSize = true }
 local characterKeys = { isReminderShown = true, reminderPlaces = true, reminderWarningSeconds = true, isReminderInCombat = true, isReminderForMembers = true, reminderPosition = true,
-    reminderSnoozeMinutes = true, reminderSnoozes = true, isBiomeReminderShown = true, biomeReminderPosition = true, biomeReminderHiddenMap = true }
+    reminderSnoozeMinutes = true, reminderSnoozes = true, isBiomeReminderShown = true, biomeReminderPosition = true, biomeReminderHiddenMap = true, biomeBossKilledAt = true }
 for key in pairs(groupBuffKeys) do characterKeys[key] = true end
 
 local function ownReminderSettings()
@@ -120,7 +120,7 @@ function hud.SetReminderSetting(key, value)
     ownReminderSettings()[key] = value
     if groupBuffKeys[key] then hud.ApplyCombatReminders()
     elseif key == "isBiomeReminderShown" then hud.ApplyBiomeReminder()
-    elseif key ~= "biomeReminderPosition" and key ~= "biomeReminderHiddenMap" then hud.RequestReminderRefresh() end
+    elseif key ~= "biomeReminderPosition" and key ~= "biomeReminderHiddenMap" and key ~= "biomeBossKilledAt" then hud.RequestReminderRefresh() end
 end
 
 -- One place's value in a setting that has one per place (reminderPlaces, reminderWarningSeconds and Group buffs' own two).
