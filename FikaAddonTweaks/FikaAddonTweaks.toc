@@ -2,12 +2,13 @@
 ## Title: Fika Addon Tweaks
 ## Group: Fika
 ## IconTexture: Interface\AddOns\Fika\media\icon
-## Notes: Small changes to other addons: EllesmereUI's Quickdraw and quest labels in RestedXP.
-## Version: 1.20.0
+## Notes: Small changes to other addons: EllesmereUI's Quickdraw, quest labels in RestedXP and Host off in LayerSwap.
+## Version: 1.21.0
 ## Dependencies: Fika
-## OptionalDeps: EllesmereUI, EllesmereUIQuickdraw, RXPGuides, Storylines
+## OptionalDeps: EllesmereUI, EllesmereUIQuickdraw, RXPGuides, Storylines, LayerSwap
 
 Quickdraw_HideEmpty.lua
 Quickdraw_TopicMenus.lua
 RestedXP_QuestLabels.lua
+LayerSwap_HostOff.lua
 Settings.lua

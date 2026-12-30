@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.330.0", entries = {
+		{ title = "Sell outleveled consumables", author = "Fredrik", text = "Fika Planner: a consumable you added and outleveled, like Lesser Healing Potion, is now marked for sale in your bags.", time = 1798627399, addons = { "Planner" } },
+		{ title = "LayerSwap host off", author = "Fredrik", text = "Fika Addon Tweaks: a test that switches LayerSwap's Host off after each login and swap.", time = 1798627459, addons = { "Addon Tweaks" } },
+	} },
 	{ version = "3.329.0", entries = {
 		{ title = "Fast scan on Buy", author = "Fredrik", text = "Fika Planner: the faster Cooldowns price scan also works on Blizzard's Buy tab while its list is empty.", time = 1798624465, addons = { "Planner" } },
 		{ title = "Clear goal", author = "Fredrik", text = "Fika Planner: the x beside Goal on the Professions tab now clears the goal, so there are no steps and the shopping list is empty.", time = 1798625161, addons = { "Planner" } },
@@ -95,9 +99,5 @@ fika.patchNotes = {
 		{ title = "Fika menu in the planner", author = "Fredrik", text = "Restart the game after this update. Fika Planner: the button at the top left folds out the Fika menu, and What's new and all settings open in the planner's window.", time = 1798462694, addons = { "Planner", "Fika" } },
 		{ title = "Clearer Enchant shop slots", author = "Fredrik", text = "Fika Planner: the Enchant shop now has One-Hand, Two-Hand and Shield instead of Main Hand and Off Hand; a rogue sees only One-Hand.", time = 1798462722, addons = { "Planner" } },
 		{ title = "Compact cooldown timeline", author = "Fredrik", text = "Fika Planner: the Cooldowns timeline is more compact, with the class icon instead of the name and the clock under the time left.", time = 1798462788, addons = { "Planner" } },
-	} },
-	{ version = "3.310.0", entries = {
-		{ title = "Tomorrow on timeline", author = "Fredrik", text = "Fika Planner: the Cooldowns timeline says Tomorrow instead of the day name.", time = 1798462014, addons = { "Planner" } },
-		{ title = "Fika HUD group buffs", author = "Fredrik", text = "Fika HUD: Group buffs also reminds you of Fortitude, Blessings and other long buffs out of combat, and both buff pages have a time slider for solo, party, raid and battlegrounds.", time = 1798462172, addons = { "HUD" } },
 	} },
 }

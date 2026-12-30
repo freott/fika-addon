@@ -1613,7 +1613,8 @@ function Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChang
 		end
 	end
 	for _, added in ipairs(carryChanges.added) do
-		kept[added.itemID], kept[Planner.StrongestOfFamily(added.itemID, level, added.addedLevel)] = true, true
+		-- As in Planner.CarryRows: only the item it moved up to, the outleveled one is for sale.
+		kept[Planner.StrongestOfFamily(added.itemID, level, added.addedLevel)] = true
 		for _, itemID in ipairs(added.alsoCounts or {}) do kept[itemID] = true end
 	end
 	for _, camp in ipairs(Fika.camps) do
