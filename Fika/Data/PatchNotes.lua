@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.336.1", entries = {
+		{ title = "Selling suffix tooltip", author = "Fredrik", text = "Fika Planner: the Selling hover shows the right suffix and stats for gear you have listed at AH.", time = 1798652582, addons = { "Planner" } },
+	} },
 	{ version = "3.336.0", entries = {
 		{ title = "X on pop-ups", author = "Fredrik", text = "Fika Planner: every pop-up has a dash that makes it small and an X that hides it until there is something new.", time = 1798640527, addons = { "Planner" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.316.1", entries = {
 		{ title = "Stuck Check fixed", author = "Fredrik", text = "Fika Planner: Check on the Selling tab no longer gets stuck on items that are on AH, and a check you click goes before the AH watch.", time = 1798490446, addons = { "Planner" } },
-	} },
-	{ version = "3.316.0", entries = {
-		{ title = "Buy ready cooldowns", author = "Fredrik", text = "Fika Planner: the Cooldowns shopping list buys only for ready cooldowns; click the cart on another one to add it.", time = 1798488729, addons = { "Planner" } },
 	} },
 }

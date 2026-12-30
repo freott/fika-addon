@@ -65,8 +65,9 @@ end
 local function readListing(index)
 	-- An item that is not loaded has quality -1 and no info.
 	local _, _, _, quality, _, _, _, _, _, buyout, _, _, _, owner, _, _, itemID, hasAllInfo = C_AuctionHouse.GetReplicateItemInfo(index)
-	if not itemID or not buyout or buyout <= 0 or owner == reading.playerName or not isKeptGear(itemID) then return true end
-	if hasAllInfo and quality < 2 then return true end
+	if not itemID or not buyout or buyout <= 0 or owner == reading.playerName then return true end
+	-- Quality first: isKeptGear costs an API call, and most listings are white goods.
+	if (hasAllInfo and quality < 2) or not isKeptGear(itemID) then return true end
 	local named, suffixed = reading.named, reading.suffixed
 	if named[itemID] then
 		if buyout < named[itemID] then named[itemID] = buyout end

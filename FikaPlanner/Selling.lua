@@ -704,7 +704,7 @@ local function ownAuctions(itemID)
 		for auctionID, auction in pairs(saved().auctions) do
 			if auction[5] == guid then
 				byItem[auction[1]] = byItem[auction[1]] or {}
-				table.insert(byItem[auction[1]], { auctionID = auctionID, price = auction[2], count = auction[3], endsAt = auction[4], name = auction[6] })
+				table.insert(byItem[auction[1]], { auctionID = auctionID, price = auction[2], count = auction[3], endsAt = auction[4], name = auction[6], link = auction[7] })
 			end
 		end
 		for _, auctions in pairs(byItem) do table.sort(auctions, function(first, second) return first.price < second.price end) end
@@ -724,6 +724,12 @@ function Planner.SellingListedCount(itemID, copyName)
 	return count
 end
 
+-- The link of your listed copy (the one suffixCopy names), nil when none is listed.
+function Planner.OwnAuctionLink(itemID)
+	local auctions = ownAuctions(itemID)
+	return auctions and auctions[1] and auctions[1].link
+end
+
 -- The name of the row's own copy when it has a random suffix ("Merciless Greaves of the Bandit"), else nil: the bag
 -- copy a post takes (Planner.BagItemLink, the same first copy as Planner.ItemBagLocation), else your listed one. Its
 -- listings and prices are that suffix's alone.
@@ -736,7 +742,7 @@ function suffixCopy(itemID)
 	local auctions = ownAuctions(itemID)
 	local auction = auctions and auctions[1]
 	if not (auction and auction.name) then return nil end
-	-- A saved auction has its name only.
+	-- An auction saved by an older version has its name only.
 	local baseName = C_Item.GetItemInfo(itemID)
 	if (auction.link and Planner.IsSuffixLink(auction.link, itemID)) or (baseName and auction.name ~= baseName) then return auction.name end
 	return nil
@@ -2161,7 +2167,7 @@ local function readOwned()
 			byItem[itemID] = byItem[itemID] or {}
 			local name = Planner.LinkName(info.itemLink)
 			table.insert(byItem[itemID], { auctionID = info.auctionID, price = price, count = info.quantity, endsAt = endsAt, timeLeft = info.timeLeft, name = name, link = info.itemLink })
-			auctions[info.auctionID] = { itemID, price, info.quantity, endsAt, guid, name }
+			auctions[info.auctionID] = { itemID, price, info.quantity, endsAt, guid, name, info.itemLink }
 		end
 		if itemID and info.status ~= soldStatus then listed[#listed + 1] = info end
 	end

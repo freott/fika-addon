@@ -1898,9 +1898,9 @@ function Planner.BagCopyCounts(itemID, name)
 	return copies.count, copies.bound
 end
 
--- The item's game tooltip on GameTooltip: the copy in the bags when there is one, else the plain item.
+-- The item's game tooltip on GameTooltip: the copy in the bags, else your copy at AH, else the plain item.
 function Planner.SetItemTooltip(itemID)
-	local link = Planner.BagItemLink(itemID)
+	local link = Planner.BagItemLink(itemID) or Planner.OwnAuctionLink(itemID)
 	if link then GameTooltip:SetHyperlink(link) else GameTooltip:SetItemByID(itemID) end
 end
 
