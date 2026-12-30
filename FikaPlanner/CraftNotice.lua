@@ -92,8 +92,8 @@ local function fillNotice(done)
 	-- The crafts ran out before the step's end (unlucky skill-ups, or fewer reagents): the same step goes on.
 	local doneName = done.name or C_Spell.GetSpellName(done.spellID) or ""
 	local isShort = not isFinished and not isAtMaxSkill and step and step.spellID == done.spellID
-	-- Without the craft's name the title stays empty, and the guard in showNotice skips the notice.
-	local title = doneName == "" and "" or isShort and (doneName .. " · " .. skill .. " of " .. step.to) or (doneName .. " done" .. (skill and (" · " .. skill) or ""))
+	-- Without the craft's name or with a cleared goal the title stays empty, and the guard in showNotice skips the notice.
+	local title = (doneName == "" or next and next.isGoalCleared) and "" or isShort and (doneName .. " · " .. skill .. " of " .. step.to) or (doneName .. " done" .. (skill and (" · " .. skill) or ""))
 	local nextText
 	if not next then
 		nextText = "Open the planner for the next step."

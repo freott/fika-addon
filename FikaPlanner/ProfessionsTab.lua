@@ -1502,12 +1502,12 @@ local function fillRow(row, data, layout)
 	row.clock:Hide()
 	row.cooldown:Hide()
 	if data.kind == "goal" then
-		-- Under the last step: where the path stops, or that the goal is reached (a click shows the rest).
+		-- Under the last step: the goal and that a click shows the rest.
 		for _, region in ipairs({ row.rankTo, row.rankCost, row.rankMeta, row.chevron, row.icon, row.stepName, row.cost,
 			row.range, row.crafts, row.time, row.colorBar, row.placeGlyph }) do region:Hide() end
 		row.rankName:Show()
 		row.rankName:SetText(data.text)
-		Style.SetTextColor(row.rankName, data.isReached and "gold" or "faint")
+		Style.SetTextColor(row.rankName, "gold")
 		row.rankName:ClearAllPoints()
 		row.rankName:SetPoint("LEFT", row, "TOPLEFT", iconX, -data.height / 2)
 		return
@@ -1899,11 +1899,12 @@ local function createSellPopover(parent)
 	return popover
 end
 
--- The goal: "× Goal – 250 +". – and + move it 5 skill, the number can be typed, x goes back to the route's end. The
--- x sits left of "Goal" in space kept for it, so nothing moves when it shows. onSet(goal or nil).
+-- The goal: "× Goal – 250 +". – and + move it 5 skill, the number can be typed, x clears it: nothing to craft or
+-- buy, and the number is your skill, dim. The x sits left of "Goal" in space kept for it. onSet(goal).
 local function createGoalControl(parent, onSet, captionMeasure)
 	local control = CreateFrame("Frame", nil, parent)
 	control:SetHeight(28)
+	local clearText = "Clear goal: nothing to buy"
 	local function target(change)
 		local stepped = change > 0 and (math.floor(control.goal / 5) + 1) * 5 or (math.ceil(control.goal / 5) - 1) * 5
 		return math.max(control.minGoal, math.min(control.routeEnd, stepped))
@@ -1920,30 +1921,33 @@ local function createGoalControl(parent, onSet, captionMeasure)
 		part[1]:HookScript("OnEnter", function(self)
 			if not self.isOn then return end
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
-			GameTooltip:SetText("Goal " .. target(part[2]), 1, 1, 1)
+			local goal = target(part[2])
+			GameTooltip:SetText(goal > control.minGoal and ("Goal " .. goal) or clearText, 1, 1, 1)
 			Style.ShowTooltip()
 		end)
 	end
 	control.label = Style.Text(control, Style.size.caption, "textDim")
 	control.label:SetText("Goal")
 	control.label:SetPoint("RIGHT", control.stepper, "LEFT", -8, 0)
-	control.reset = Style.GlyphButton(control, "close", function() onSet(nil) end)
-	control.reset:SetSize(24, 24)
-	control.reset.glyph:SetSize(12, 12)
-	control.reset:SetPoint("RIGHT", control.label, "LEFT", -4, 0)
-	control.reset:HookScript("OnEnter", function()
-		GameTooltip:SetOwner(control.reset, "ANCHOR_TOP")
-		GameTooltip:SetText("No goal: plan to " .. control.routeEnd, 1, 1, 1)
+	control.clear = Style.GlyphButton(control, "close", function() onSet(control.minGoal) end)
+	control.clear:SetSize(24, 24)
+	control.clear.glyph:SetSize(12, 12)
+	control.clear:SetPoint("RIGHT", control.label, "LEFT", -4, 0)
+	control.clear:HookScript("OnEnter", function()
+		GameTooltip:SetOwner(control.clear, "ANCHOR_TOP")
+		GameTooltip:SetText(clearText, 1, 1, 1)
 		Style.ShowTooltip()
 	end)
-	control.reset:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	control.clear:HookScript("OnLeave", function() GameTooltip:Hide() end)
 	control:SetWidth(24 + 4 + textWidth(captionMeasure, "Goal") + 8 + control.stepper:GetWidth())
-	-- goal: the path's end now; minGoal: one past your skill; routeEnd: the route's end.
+	-- goal: the path's end now; minGoal: your skill; routeEnd: the route's end.
 	function control.Set(goal, minGoal, routeEnd)
+		local isCleared = goal == 0
+		-- A cleared goal, or one behind your skill, shows your skill.
+		goal = math.max(goal, minGoal)
 		control.goal, control.minGoal, control.routeEnd = goal, minGoal, routeEnd
-		local isOwn = goal < routeEnd
-		control.stepper:Set(goal, goal > minGoal, goal < routeEnd, isOwn and "goldHover" or "text")
-		control.reset:SetShown(isOwn)
+		control.stepper:Set(goal, goal > minGoal, goal < routeEnd, isCleared and "textDim" or goal < routeEnd and "goldHover" or "text")
+		control.clear:SetShown(not isCleared)
 	end
 	return control
 end
@@ -3566,7 +3570,8 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		end
 		if data.kind == "now" or data.kind == "doneLearned" then return end
 		if data.kind == "goal" then
-			if data.isReached then actions.SetGoal(nil) end
+			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+			actions.SetGoal(nil)
 			return
 		end
 		if data.kind == "rank" then
@@ -3985,7 +3990,7 @@ local function buildRouteColumn(card, actions, measures, openPanel, spotPanel)
 		local hasFoot = hasBlacklist or hasSwaps or hasCounts
 		local y = top + 4
 		-- The speed buttons (Skill up only), the total and the goal on their own line, then the better path under them: a
-		-- goal change moves none of them.
+		-- goal change moves none of them. Only a cleared goal has no speed buttons, so its line moves up.
 		column.speedButtons:SetShown(not isGold and info.speeds ~= nil)
 		if column.speedButtons:IsShown() then
 			column.speedButtons:ClearAllPoints()
@@ -5976,7 +5981,8 @@ function Planner.BuildProfessionsTab(panel)
 		if current and current.isGathering then return nil end
 		if current and current.isMaxed then return { skill = current.skill, isMaxed = true } end
 		if not (current and current.routePlan) then return nil end
-		return { step = current.currentStep, skill = current.skill, maxSkill = current.profession.max, barState = current.barState }
+		return { step = current.currentStep, skill = current.skill, maxSkill = current.profession.max, barState = current.barState,
+			isGoalCleared = current.isGoalCleared }
 	end
 	-- The craft notice reads and clicks for the crafting profession of the logged-in character, also while the tab shows
 	-- another profession or "Plan for" has another character. The tab's own state is read again after.
@@ -6181,9 +6187,13 @@ function Planner.BuildProfessionsTab(panel)
 		local routePlan = current.routePlan
 		local routeEnd = current.route.steps[#current.route.steps].to
 		local newGoal = goal and goal < routeEnd and goal or nil
+		-- 0 is a cleared goal: it stays cleared when your skill goes up.
+		if newGoal and newGoal <= current.skill then newGoal = 0 end
 		if newGoal == routePlan.goal then return end
 		routePlan.goal = newGoal
 		Planner.RefreshWindow()
+		-- The reagents your bags keep for the path change with it.
+		Planner.RequestRefresh("marks")
 	end
 
 
@@ -7450,7 +7460,7 @@ function Planner.BuildProfessionsTab(panel)
 		for _, other in ipairs(plan.professions) do
 			if other.name ~= profession.name then professions[other.name] = { rank = other.rank or 0, max = other.max or 0 } end
 		end
-		-- Your goal ends the path; nil plans to the route's end.
+		-- Your goal ends the path; nil plans to the route's end, 0 is a cleared goal and plans nothing.
 		local routeEnd = routeData.steps[#routeData.steps].to
 		local goal = routePlan.goal and routePlan.goal < routeEnd and routePlan.goal or nil
 		local pathContext = { route = routeData, recipes = recipes, skill = skill, professionMax = profession.max, professions = professions, goal = goal,
@@ -7491,7 +7501,7 @@ function Planner.BuildProfessionsTab(panel)
 		end
 		-- The path of each speed's button; yours is on the picked one.
 		local speedSteps = {}
-		if not isStateOnly and not isMaxed then
+		if not isStateOnly and not isMaxed and #bestSteps > 0 then
 			local isAllPlanned
 			speedSteps, isAllPlanned = speedPaths.Read(pathContext, routePlanKey, pathSpeed, isOpening)
 			-- A new path starts as Balanced. Once all three are planned, one that beats it takes its place; a path you had
@@ -7567,15 +7577,17 @@ function Planner.BuildProfessionsTab(panel)
 		if not routePlanKey:match("^class:") then Planner.SaveProfessionNeeds(plan.characterGUID, routeData.name, shoppingRows) end
 		local isOwnPlan = plan.character == nil
 		local spikes = Planner.PathPriceSpikes(steps, skill, shoppingRows, isStateOnly)
-		local barState = Planner.ActionBarState({ route = routeData, profession = profession, level = plan.level, steps = steps,
-			currentStep = currentStep, rows = shoppingRows, skill = skill, isOwnPlan = isOwnPlan, pathContext = pathContext })
+		local isGoalCleared = goal == 0
+		-- A cleared goal asks for nothing, not even the next rank at a trainer.
+		local barState = not isGoalCleared and Planner.ActionBarState({ route = routeData, profession = profession, level = plan.level, steps = steps,
+			currentStep = currentStep, rows = shoppingRows, skill = skill, isOwnPlan = isOwnPlan, pathContext = pathContext }) or nil
 		-- The skill the crafts stop at by themselves (Planner.CraftStep), for the line over the button.
 		if barState and barState.mode == "craft" and currentStep then
 			barState.stopSkill, barState.skillNow, barState.skillMax, barState.step = math.min(currentStep.to, profession.max), skill,
 				profession.max, barState.step or currentStep
 		end
 		current = { route = routeData, profession = profession, skill = skill, routePlan = routePlan, currentStep = currentStep,
-			isOwnPlan = isOwnPlan, bestSteps = bestSteps, goalSkill = goal or routeEnd, barState = barState,
+			isOwnPlan = isOwnPlan, bestSteps = bestSteps, goalSkill = goal or routeEnd, isGoalCleared = isGoalCleared, barState = barState,
 			ownership = ownership, steps = steps, rows = shoppingRows, pathOwner = routePlanKey .. routeData.name }
 		if isStateOnly then return end
 
@@ -7712,12 +7724,10 @@ function Planner.BuildProfessionsTab(panel)
 			end
 		end
 
-		-- Under the last step: where the goal ends the path, or that it is reached.
-		if goal then
-			local isReached = skill >= goal
-			rows[#rows + 1] = { kind = "goal", key = "goal", isReached = isReached,
-				text = isReached and ("Goal " .. goal .. " reached · Show the rest to " .. routeEnd)
-					or ("Goal " .. goal .. " · " .. (routeEnd - goal) .. " skill to " .. routeEnd .. " not planned") }
+		-- Under the last step: where the goal ends the path, that it is reached, or that there is none.
+		if goal and skill < routeEnd then
+			local goalText = isGoalCleared and "No goal" or ("Goal " .. goal .. (skill >= goal and " reached" or ""))
+			rows[#rows + 1] = { kind = "goal", key = "goal", text = goalText .. " · Show the rest to " .. routeEnd }
 		end
 
 		-- The open step's Instead rows.
@@ -7807,7 +7817,7 @@ function Planner.BuildProfessionsTab(panel)
 				isOpening = isOpening, openKey = openKey, bestGain = bestGain, followGain = followGain, bestChanges = bestChanges, stock = ownership, skill = skill,
 				view = "path", routeData = routeData,
 				blacklistedRecipes = blacklistedRecipes, changedRecipes = changedRecipes, professionName = profession.name,
-				speeds = speeds, goal = not isMaxed and (goal or routeEnd) or nil, goalMin = math.min(skill + 1, routeEnd), routeEnd = routeEnd, swaps = swaps,
+				speeds = speeds, goal = not isMaxed and (goal or routeEnd) or nil, goalMin = math.min(skill, routeEnd), routeEnd = routeEnd, swaps = swaps,
 				planTotalText = planHasCost and costText(planTotal) or nil,
 				sell = sellShown(sell),
 				doneTotalText = history and history.done.crafts > 0 and costText(history.done.spent - history.done.madeBack) or nil,

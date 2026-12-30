@@ -2,6 +2,10 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.329.0", entries = {
+		{ title = "Fast scan on Buy", author = "Fredrik", text = "Fika Planner: the faster Cooldowns price scan also works on Blizzard's Buy tab while its list is empty.", time = 1798624465, addons = { "Planner" } },
+		{ title = "Clear goal", author = "Fredrik", text = "Fika Planner: the x beside Goal on the Professions tab now clears the goal, so there are no steps and the shopping list is empty.", time = 1798625161, addons = { "Planner" } },
+	} },
 	{ version = "3.328.1", entries = {
 		{ title = "Faster cooldown scan", author = "Fredrik", text = "Fika Planner: Cooldowns reads its AH prices with 7 searches instead of 16, except while Blizzard's Buy tab is open.", time = 1798591978, addons = { "Planner" } },
 	} },
@@ -95,9 +99,5 @@ fika.patchNotes = {
 	{ version = "3.310.0", entries = {
 		{ title = "Tomorrow on timeline", author = "Fredrik", text = "Fika Planner: the Cooldowns timeline says Tomorrow instead of the day name.", time = 1798462014, addons = { "Planner" } },
 		{ title = "Fika HUD group buffs", author = "Fredrik", text = "Fika HUD: Group buffs also reminds you of Fortitude, Blessings and other long buffs out of combat, and both buff pages have a time slider for solo, party, raid and battlegrounds.", time = 1798462172, addons = { "HUD" } },
-	} },
-	{ version = "3.309.0", entries = {
-		{ title = "Wowhead BiS lists", author = "Fredrik", text = "The BiS page can switch between wowsims' and Wowhead's list, and says how old each one is.", time = 1798461581, addons = { "Planner" } },
-		{ title = "Edit mode for the HUD", author = "Fredrik", text = "Fika and Fika HUD: the new Edit mode button in the Fika window shows Your buffs, Group buffs, the Consumable bar and Notices in boxes you drag, with Save and Exit.", time = 1798461836, addons = { "HUD", "Fika" } },
 	} },
 }

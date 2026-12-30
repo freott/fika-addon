@@ -721,7 +721,7 @@ local function vendorBuyLists(state)
 end
 
 local function trainerList(state)
-	local services = Planner.TrainerServices(state.route, state.profession, state.steps)
+	local services = state.isGoalCleared and {} or Planner.TrainerServices(state.route, state.profession, state.steps)
 	local iconByName = {}
 	for _, step in ipairs(state.steps) do iconByName[step.recipe] = Planner.StepIcon(step) end
 	local rows, total = {}, 0

@@ -513,6 +513,11 @@ local function isBlizzardListShown()
 	return type(browseList) == "table" and browseList.IsVisible ~= nil and browseList:IsVisible()
 end
 
+-- Whether Blizzard's browse list holds a browse's results or waits for them: the player's search, the favorites. Not when
+-- it found none, nor once a bulk answer replaced it. The list's own searchStarted does not say so: AH's answer to an item
+-- search can set that too.
+local isBrowseListed = false
+
 -- Returns whether it went. It waits for what ends by itself; in a visit or a view that takes no bulk search its items
 -- are searched one by one.
 local function sendWaitingBulk(isQuietHeld)
@@ -524,7 +529,7 @@ local function sendWaitingBulk(isQuietHeld)
 		waitForRoom()
 		return false
 	end
-	if not C_AuctionHouse.SearchForItemKeys or unansweredBulkVisit == Planner.auctionVisit or isBlizzardListShown() then
+	if not C_AuctionHouse.SearchForItemKeys or unansweredBulkVisit == Planner.auctionVisit or isBrowseListed and isBlizzardListShown() then
 		waitingBulk = nil
 		Planner.SearchLowestListings(bulk.itemIDs, true, bulk.isQuiet)
 		return true
@@ -784,7 +789,7 @@ local function answerBulk()
 		local price = result.minPrice
 		if (itemKey.itemSuffix or 0) == 0 and price and price > 0 and price < (lowestByItem[itemKey.itemID] or math.huge) then lowestByItem[itemKey.itemID] = price end
 	end
-	pendingBulk = nil
+	pendingBulk, isBrowseListed = nil, false
 	local isFull = auctionHouse.HasFullBrowseResults == nil or auctionHouse.HasFullBrowseResults()
 	local isChanged, missing = false, {}
 	for _, itemID in ipairs(bulk.itemIDs) do
@@ -1086,7 +1091,7 @@ function Planner.HandleSellEvent(event, ...)
 		listingAsks, urgentItemIDs = {}, {}
 		Planner.CloseBuyListings()
 		Planner.QuickBuyAuctionChanged()
-		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk, waitingBulk = {}, nil, {}, nil, nil, nil
+		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk, waitingBulk, isBrowseListed = {}, nil, {}, nil, nil, nil, false
 		Planner.priceVersion = Planner.priceVersion + 1
 		return true
 	end
@@ -1196,7 +1201,7 @@ if hooksecurefunc and C_AuctionHouse then
 		-- A later browse replaces the bulk search's results too.
 		if C_AuctionHouse[functionName] then
 			hooksecurefunc(C_AuctionHouse, functionName, function(query)
-				isBrowseRead, browsedRows = false, 0
+				isBrowseRead, browsedRows, isBrowseListed = false, 0, true
 				isBrowseOfAll = functionName == "SendBrowseQuery" and isQueryOfAll(query)
 				if pendingBulk then endBulk(false) end
 			end)
@@ -1249,6 +1254,7 @@ function Planner.HandleListingEvent(event, ...)
 		if not isBrowseRead then
 			local browseResults = C_AuctionHouse.GetBrowseResults()
 			isBrowseRead = browseResults[1] ~= nil
+			isBrowseListed = isBrowseListed and isBrowseRead
 			if noteBrowsedRows(#browseResults) then rememberListings(browseResults) end
 		end
 		if isOpeningSearchPending then
