@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.335.0", entries = {
+		{ title = "AH price on rolls", author = "Fredrik", text = "Fika Planner: an item to roll on that is worth a lot at AH gets a gold price tag beside the roll window and a sound, also in combat.", time = 1798636605, addons = { "Planner" } },
+	} },
 	{ version = "3.334.0", entries = {
 		{ title = "Consumables per 5 levels", author = "Fredrik", text = "Fika Planner: Consumables has a band for every 5 levels, an item you add moves up to the best of its stat in later bands, and scrolls, elixirs, oils and potions have new default counts.", time = 1798634329, addons = { "Planner" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.315.0", entries = {
 		{ title = "Cooldown mail round", author = "Fredrik", text = "Fika Planner: the cooldown pop-up now sends reagents to your crafters, takes them from the mail and sends the crafts back, one gold button at a time.", time = 1798467336, addons = { "Planner" } },
-	} },
-	{ version = "3.314.0", entries = {
-		{ title = "Biome items in raids", author = "Fredrik", text = "Fika HUD: when you enter a raid and after every boss kill, a window shows the biome items in your bags for the bosses you can pull next, and what you still miss.", time = 1798466869, addons = { "HUD" } },
 	} },
 }

@@ -48,11 +48,24 @@ local function suffixIDOf(name, baseName, link, itemID)
 	return best
 end
 
+-- Shields and thrown weapons are in no gear plan, but a loot roll asks their price (RollPrice.lua).
+local rollOnlyLocations = { INVTYPE_SHIELD = true, INVTYPE_THROWN = true }
+local function isKeptGear(itemID)
+	return Planner.GearSlotOf(itemID) ~= nil or rollOnlyLocations[select(4, C_Item.GetItemInfoInstant(itemID))] == true
+end
+
+-- The scan's key of a random-suffix copy: "item id:item level:suffix id", nil for a suffix the planner does not know.
+local function suffixedKey(link, name, baseName, itemLevel, itemID)
+	local suffixID = tonumber(link:match("item:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:(%-?%d+)"))
+	if not Planner.randomSuffixes[suffixID] then suffixID = suffixIDOf(name, baseName, link, itemID) end
+	return suffixID and itemID .. ":" .. itemLevel .. ":" .. suffixID
+end
+
 -- Reads one listing. False: its item is not loaded yet.
 local function readListing(index)
 	-- An item that is not loaded has quality -1 and no info.
 	local _, _, _, quality, _, _, _, _, _, buyout, _, _, _, owner, _, _, itemID, hasAllInfo = C_AuctionHouse.GetReplicateItemInfo(index)
-	if not itemID or not buyout or buyout <= 0 or owner == reading.playerName or not Planner.GearSlotOf(itemID) then return true end
+	if not itemID or not buyout or buyout <= 0 or owner == reading.playerName or not isKeptGear(itemID) then return true end
 	if hasAllInfo and quality < 2 then return true end
 	local named, suffixed = reading.named, reading.suffixed
 	if named[itemID] then
@@ -71,12 +84,8 @@ local function readListing(index)
 		named[itemID] = buyout
 		return true
 	end
-	local suffixID = tonumber(link:match("item:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:%-?%d*:(%-?%d+)"))
-	if not Planner.randomSuffixes[suffixID] then suffixID = suffixIDOf(name, baseName, link, itemID) end
-	if suffixID then
-		local key = itemID .. ":" .. itemLevel .. ":" .. suffixID
-		if buyout < (suffixed[key] or math.huge) then suffixed[key] = buyout end
-	end
+	local key = suffixedKey(link, name, baseName, itemLevel, itemID)
+	if key and buyout < (suffixed[key] or math.huge) then suffixed[key] = buyout end
 	return true
 end
 
@@ -84,7 +93,7 @@ end
 local function readBrowseRow(index)
 	local result = reading.browseResults[index + 1]
 	local itemKey, price = result.itemKey, result.minPrice
-	if not price or price <= 0 or not Planner.GearSlotOf(itemKey.itemID) then return true end
+	if not price or price <= 0 or not isKeptGear(itemKey.itemID) then return true end
 	if itemKey.itemSuffix == 0 then
 		reading.named[itemKey.itemID] = math.min(price, reading.named[itemKey.itemID] or math.huge)
 	elseif Planner.randomSuffixes[itemKey.itemSuffix] then
@@ -272,6 +281,13 @@ end
 function Planner.ScannedPrice(key)
 	local scan = Planner.GearScan()
 	return scan and (type(key) == "number" and scan.named or scan.suffixed)[key] or nil
+end
+
+-- A random-suffix copy's price in the scan, by its link. Nil also while its item is not loaded.
+function Planner.ScannedSuffixPrice(link, itemID)
+	local name, baseName, _, _, itemLevel = Planner.LinkName(link), C_Item.GetItemInfo(itemID)
+	local key = name and baseName and suffixedKey(link, name, baseName, itemLevel, itemID)
+	return key and Planner.ScannedPrice(key) or nil
 end
 
 -- One listing: its piece joins its slot, or is dropped. Item data still to load comes with the next round.

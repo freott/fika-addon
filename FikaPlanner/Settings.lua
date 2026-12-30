@@ -17,6 +17,8 @@ local openWithKeys = {
 local warcraftLogsZones = { 0, 3003, 3002, 3001 }
 local warcraftLogsZoneNames = { "Site default", "Barrow Deeps", "Hyjal Summit", "Onyxia" }
 
+local rollMinPrices = { 1000, 2500, 5000, 10000, 20000, 30000, 50000, 100000, 200000, 500000, 1000000 }
+
 local function buildGeneralPage(page)
 	local settings = FikaPlannerDB.settings
 	local content = page.content
@@ -61,14 +63,28 @@ local function buildGeneralPage(page)
 		"Item tooltips compare today's AH price with the usual price and show craft cost. Craft saving compares with buying at AH. Craft profit and disenchant value account for the 5% cut. Press Shift for each material.",
 		Planner.HookDisenchantTooltip)
 
+	local rolls = Style.SettingsSection(content, "Loot rolls", 2)
+	checkRow(rolls, "showRollPrices", "AH price on valuable rolls",
+		"A gold tag beside the roll and one sound, also in combat. Not on items that bind on pickup. Gear with a random suffix needs a full AH scan of the last 3 days.")
+	local rollMinPrice = rolls:Add(Style.SliderRow(content, "Worth at least", 1, #rollMinPrices, 1,
+		function(step) return Style.GoldText(rollMinPrices[math.floor(step + 0.5)]) end,
+		function(step) save("rollMinPrice", rollMinPrices[math.floor(step + 0.5)]) end), true)
+	local rollVendorRatio = rolls:Add(Style.SliderRow(content, "Compared with a vendor", 1, 10, 1,
+		function(ratio) return "at least " .. math.floor(ratio + 0.5) .. "x" end,
+		function(ratio) save("rollVendorRatio", math.floor(ratio + 0.5)) end), true)
+
 	local warcraftLogs = Style.SettingsSection(content, "Warcraft Logs link", "wide")
 	local zone = warcraftLogs:Add(Style.SegmentRow(content, "Opens on", warcraftLogsZoneNames,
 		function(index) save("warcraftLogsZone", warcraftLogsZones[index]) end))
 
-	local sections = { window, opens, tooltips, warcraftLogs }
+	local sections = { window, opens, tooltips, rolls, warcraftLogs }
 	page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
 	function page:Render()
 		textSize:SetValue(settings.tooltipTextSize)
+		for step, price in ipairs(rollMinPrices) do if price == settings.rollMinPrice then rollMinPrice:SetValue(step) end end
+		rollVendorRatio:SetValue(settings.rollVendorRatio)
+		rollMinPrice:SetEnabled(settings.showRollPrices)
+		rollVendorRatio:SetEnabled(settings.showRollPrices)
 		for index, zoneID in ipairs(warcraftLogsZones) do
 			if zoneID == settings.warcraftLogsZone then zone.segment:Select(index) end
 		end
