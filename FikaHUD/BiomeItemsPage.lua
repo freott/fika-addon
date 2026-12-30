@@ -59,7 +59,7 @@ hud.biomeItemsPage = Style.SettingsPage("Biome items", function(page)
     local showCard = Style.Card(content)
     local show = Style.CheckRow(showCard, "Show in raids", function(isChecked)
         hud.SetReminderSetting("isBiomeReminderShown", isChecked)
-    end, "When you enter a raid and after every boss kill: the biome items in your bags for the bosses you can pull now. Click one to use or equip it. This character only.")
+    end, "A bar with the next boss and the biome items in the bags that are better on it. A click uses or equips one. This character only.")
     show:SetPoint("TOPLEFT", 16, -8)
 
     local caption = Style.Caption(content, "Missing", "faint")
@@ -109,7 +109,7 @@ hud.biomeItemsPage = Style.SettingsPage("Biome items", function(page)
             local quality = ITEM_QUALITY_COLORS[entry.item.quality]
             row.name:SetTextColor(quality.r, quality.g, quality.b)
             row.where:SetText(entry.item.where)
-            row.bonus:SetText(hud.BiomeBonusText(entry.item, entry.match, true))
+            row.bonus:SetText(hud.BiomeBonusText(entry.item, entry.match))
             -- With a boss picked, its own type is in the title.
             local isBossType = selectedBoss and #selectedBoss.types == 1 and entry.match == selectedBoss.types[1]
             row.match:SetText(isBossType and "" or entry.match)
@@ -194,12 +194,3 @@ hud.biomeItemsPage = Style.SettingsPage("Biome items", function(page)
     end)
     if page:IsVisible() then bags:GetScript("OnShow")(bags) end
 end)
-
--- From a number in the reminder: the page on that boss, or on the whole raid.
-function hud.OpenBiomeItemsPage(raid, boss)
-    selectedRaid, selectedBoss = raid, boss
-    local page = hud.biomeItemsPage
-    -- A page already shown draws again.
-    Fika.OpenWindow("FikaHUD", page.name)
-    if page.area then page.area:ScrollToTop() end
-end

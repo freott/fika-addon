@@ -71,7 +71,7 @@ The character picker left of the tabs plans for another of your characters or a 
 
 ## Fika HUD: your buffs, group buffs, biome items and consumable bar
 
-Icons above your action bars for buffs you are missing and carry an item for, also in a fight. Click one to use it. In a fight, icons for the buffs and debuffs your group should keep up (pick them first). In a raid, a window with the items in your bags that are better on the next bosses, and what you still miss. Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: the Fika window (`/fika`). [How it works](../spec/fika-hud.md)
+Icons above your action bars for buffs you are missing and carry an item for, also in a fight. Click one to use it. In a fight, icons for the buffs and debuffs your group should keep up (pick them first). In a raid, a small bar with the next boss and the items in your bags that are better on it. It turns gold for a slaying potion. Also a bar with your best food, drink, potions and bandage, and a key for your mana gem or mana potion (Options > Keybindings > Fika). Settings: the Fika window (`/fika`). [How it works](../spec/fika-hud.md)
 
 ## Fika QoL
 

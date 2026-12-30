@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.332.0", entries = {
+		{ title = "Raid boss bar", author = "Fredrik", text = "Fika HUD: the Biome items window in raids is now a small bar with the next boss and the items to use, gold when a slaying potion is due.", time = 1798630957, addons = { "HUD" } },
+	} },
 	{ version = "3.331.0", entries = {
 		{ title = "Biomes for every build", author = "Fredrik", text = "Fika Planner and Fika HUD: the Biomes list in Sims and the raid window now show DPS for all 28 damage builds, not only Subtlety Death Mark; paste the Drops result again to fill it.", time = 1798629891, addons = { "Planner", "HUD" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.312.1", entries = {
 		{ title = "Scale on every page", author = "Fredrik", text = "Fika Planner: Scale is now in the title bar of every page, also What's new and the settings.", time = 1798464434, addons = { "Planner", "Fika" } },
-	} },
-	{ version = "3.312.0", entries = {
-		{ title = "Cooldown shopping list", author = "Fredrik", text = "Fika Planner: the Cooldowns tab lists the reagents your crafters miss, with one Buy button at AH.", time = 1798464194, addons = { "Planner" } },
 	} },
 }

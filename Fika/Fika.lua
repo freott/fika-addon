@@ -155,6 +155,10 @@ function fika.LoadSettings()
         end
     end
     if FikaDB.showWhatsNewOnUpdate == nil then FikaDB.showWhatsNewOnUpdate = true end
+    -- Fika Planner kept the place of the notices before the stack was Fika's.
+    local plannerSettings = FikaPlannerDB and FikaPlannerDB.settings
+    if FikaDB.noticePosition == nil and plannerSettings then FikaDB.noticePosition = plannerSettings.noticePosition end
+    if plannerSettings then plannerSettings.noticePosition = nil end
 end
 
 local isPopupWaiting = false

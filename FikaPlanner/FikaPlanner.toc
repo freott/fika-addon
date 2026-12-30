@@ -3,7 +3,7 @@
 ## Group: Fika
 ## Notes: Profession routes, a gear plan and a consumables plan with Auction House searches, macro find and replace, and a character export for AI chat. Type /fp to open it.
 ## Author: freott
-## Version: 3.331.0
+## Version: 3.332.0
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## Dependencies: Fika
 ## OptionalDeps: Auctionator
@@ -106,7 +106,6 @@ TrendsTab.lua
 ToolsTab.lua
 Settings.lua
 FishingKeyPage.lua
-NoticeStack.lua
 ReadyNotice.lua
 CheapAtAuction.lua
 CraftNotice.lua

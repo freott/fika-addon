@@ -32,7 +32,7 @@ function Planner.SetBiomeBlacklisted(plan, itemID, isBlacklisted)
 	Planner.NoteBiomeSimsChanged()
 end
 
--- Fika HUD's raid window shows the numbers too; the HUD can be off.
+-- Fika HUD's raid bar shows the numbers too; the HUD can be off.
 function Planner.NoteBiomeSimsChanged()
 	if Fika.OnBiomeSimsChanged then Fika.OnBiomeSimsChanged() end
 end
@@ -236,8 +236,8 @@ function Planner.BiomeSims(plan, ownership)
 		end
 	end
 
-	local function buildForGroup(typeName, group)
-		local gainByItem, missing = {}, {}
+	local function gainsFor(typeName)
+		local gainByItem = {}
 		for _, item in ipairs(biomeItems) do
 			if item.against[typeName] then
 				if blacklist and blacklist[item.itemID] then
@@ -252,11 +252,7 @@ function Planner.BiomeSims(plan, ownership)
 				end
 			end
 		end
-		for _, row in ipairs(group and group.missing or {}) do
-			local item = biomeByItem[row.itemID]
-			if item and item.against[typeName] then missing[#missing + 1] = { itemID = row.itemID, gain = row.gain } end
-		end
-		return { gainByItem = gainByItem, missing = missing }
+		return { gainByItem = gainByItem }
 	end
 
 	local raids, groupByKey, forRaid = {}, {}, {}
@@ -285,7 +281,7 @@ function Planner.BiomeSims(plan, ownership)
 			end
 			local group = buildGroup(raid, monsterType, false, bossesByType[monsterType], candidates)
 			groups[#groups + 1], groupByKey[group.key] = group, group
-			raidSims[monsterType] = buildForGroup(monsterType, group)
+			raidSims[monsterType] = gainsFor(monsterType)
 		end
 		for _, place in ipairs(raid.places) do
 			local candidates = {}
@@ -299,7 +295,7 @@ function Planner.BiomeSims(plan, ownership)
 				group = buildGroup(raid, place, true, {}, candidates)
 				groups[#groups + 1], groupByKey[group.key] = group, group
 			end
-			local zoneSims = buildForGroup(place, group)
+			local zoneSims = gainsFor(place)
 			if group or next(zoneSims.gainByItem) ~= nil then raidSims[place] = zoneSims end
 		end
 		table.sort(groups, function(left, right)
@@ -333,7 +329,7 @@ function Planner.BiomeSims(plan, ownership)
 	return result
 end
 
--- For Fika HUD's raid window, for the logged-in character: per monster type and kind of zone { gainByItem, missing }. nil without sims for
+-- For Fika HUD's raid bar, for the logged-in character: per monster type and kind of zone { gainByItem }. nil without sims for
 -- its build, or with other talents since.
 function Fika.BiomeSimsForRaid(raidName)
 	local plan = Planner.ResolvePlan(true)

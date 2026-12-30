@@ -87,7 +87,7 @@ end
 
 
 -- Drag a popup anywhere with the left mouse button. It goes back to its own spot when it hides, so it opens by its button
--- again. Notices have their own drag (NoticeStack.lua).
+-- again. Notices have their own drag (Fika's NoticeStack.lua).
 function Style.MakeMovable(frame)
 	frame:SetMovable(true)
 	frame:SetClampedToScreen(true)
@@ -118,19 +118,6 @@ function Style.Popover(frame)
 	Style.RoundedFill(frame, Style.radius.card):SetColor("panel", 1)
 	Style.RoundedBorder(frame, Style.radius.card, "white", 0.10)
 	Style.Shadow(frame, nil, Style.radius.card)
-end
-
--- A notice is a small planner window: the window fill, its border and shadow, its content in cards.
-Style.noticeWidth = 420
-function Style.Notice(frame)
-	Style.RoundedFill(frame, Style.radius.window):SetColor("window", 1)
-	Style.RoundedBorder(frame, Style.radius.window, "white", 0.09)
-	Style.Shadow(frame, nil, Style.radius.window)
-end
-
--- The scale of a notice: like the windows, so the Scale slider makes notices bigger too.
-function Style.NoticeScale()
-	return FikaPlannerDB.settings.windowScale * Style.PixelScale()
 end
 
 -- The rounded gold wash of a selected row. Returns an object with SetShown and SetColor.

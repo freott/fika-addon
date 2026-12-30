@@ -564,7 +564,7 @@ local function createScaleControl()
 		animateScale(scale, knobOffset(self, scale))
 		-- The mini can be open beside another Fika page.
 		if ForeverPlannerMini then ForeverPlannerMini:SetScale(scale * Style.PixelScale()) end
-		Planner.RestackNotices()
+		Fika.RestackNotices()
 	end)
 	slider:SetScript("OnMouseWheel", function(self, delta) self:SetValue(FikaPlannerDB.settings.windowScale + delta * 0.05) end)
 	slider:SetValue(FikaPlannerDB.settings.windowScale)
@@ -963,21 +963,6 @@ function Planner.ShowGroupToWear(slotName)
 	Planner.PlanForThisCharacter()
 	local windowState = Planner.WindowState()
 	windowState.gearView, windowState.simSlot, windowState.isSimBiomes = "sims", slotName, nil
-	Planner.SelectTab(gearTabIndex)
-end
-
--- The window on Gear, Sims, Biomes, on a raid's monster type or kind of zone, without one on the raid's first: from Fika HUD's raid window.
-function Fika.OpenBiomeSims(raidName, typeName)
-	openPlanner()
-	Planner.PlanForThisCharacter()
-	local plan = Planner.ResolvePlan(true)
-	local model = Planner.BiomeSims(plan, Planner.CollectOwnership(plan))
-	-- The sims can be cleared while the raid window is open.
-	for _, raid in ipairs(model and model.raids or {}) do
-		if raid.name == raidName then typeName = typeName or raid.groups[1].type end
-	end
-	local windowState = Planner.WindowState()
-	windowState.gearView, windowState.isSimBiomes, windowState.simBiome = "sims", true, typeName and raidName .. "|" .. typeName
 	Planner.SelectTab(gearTabIndex)
 end
 

@@ -216,6 +216,11 @@ function Style.WindowScale()
 	return settings and settings.windowScale or 1
 end
 
+-- The scale of a notice: like the windows, so the Scale slider makes notices bigger too.
+function Style.NoticeScale()
+	return Style.WindowScale() * Style.PixelScale()
+end
+
 -- One screen pixel inside a window whose scale is Style.PixelScale times the window scale.
 function Style.PixelSize()
 	return 1 / (Style.baseScale * Style.WindowScale())
@@ -481,6 +486,14 @@ function Style.Shadow(frame, spread, radius)
 		part(corner, 0, 0, radius, radius, 1, 1, 1, 1)
 	end
 	return parts
+end
+
+-- A notice is a small planner window: the window fill, its border and shadow, its content in cards.
+Style.noticeWidth = 420
+function Style.Notice(frame)
+	Style.RoundedFill(frame, Style.radius.window):SetColor("window", 1)
+	Style.RoundedBorder(frame, Style.radius.window, "white", 0.09)
+	Style.Shadow(frame, nil, Style.radius.window)
 end
 
 -- A panel: a panel2 fill with round corners and a faint 1 px border.

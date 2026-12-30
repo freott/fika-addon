@@ -1958,7 +1958,7 @@ local function createNotice()
 	notice:SetFrameStrata("DIALOG")
 	notice:SetHeight(44)
 	notice:Hide()
-	Planner.AddNotice(notice)
+	Fika.AddNotice(notice)
 	Style.Notice(notice)
 	notice.icons = {}
 	for index = 1, 3 do notice.icons[index] = Style.Icon(notice, noticeIconSize) end
