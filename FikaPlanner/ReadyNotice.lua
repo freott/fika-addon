@@ -1,6 +1,6 @@
 -- The cooldown pop-up: which crafts are ready on any character, at login and when one ends, and the round's next step where you
 -- stand (CooldownRound.lua), with one gold button. Also one chat line per end, the count on the minimap button and Cooldowns
--- tab, and "Refill 3" while resting. Nothing shows or hides in combat.
+-- tab, and "Refill" while resting. Small, both wait in Fika's bar. Nothing shows or hides in combat.
 
 local _, Planner = ...
 local Style = Planner.Style
@@ -19,9 +19,18 @@ local ownReadyCooldowns = {}
 -- there. Planner.RequestRefresh reads it.
 Planner.isReadyReturnDue = false
 -- The pop-up came by itself for a place, not for a ready craft.
-local isOpenForPlace = false
+local isForPlace = false
+-- It was small when it came for a place, and gets small again after it.
+local isSmallAfterPlace = false
 -- The cooldown end the one waiting timer is for, so a check never starts a second timer for the same end.
 local timerEndTime
+
+function Planner.IsReadyToastSmall() return toast ~= nil and toast.isSmall end
+
+-- Planner.RequestRefresh keeps it up to date: open, or small and to go when its place has nothing left to do.
+function Planner.IsReadyToastFollowed()
+	return Planner.isReadyToastShown or isForPlace and Planner.IsReadyToastSmall()
+end
 
 -- A drag on a part of the pop-up that takes the mouse moves the pop-up.
 local function passDrag(part)
@@ -309,16 +318,12 @@ local function createToast()
 		Planner.RefreshReadyButtons()
 	end)
 	Fika.AddNotice(toast)
+	Fika.AddToBar(toast, "Cooldowns", function() Planner.CheckReadyCooldowns(true) end, function() isForPlace, isSmallAfterPlace = false, false end)
 	Style.Notice(toast)
 	toast.card = Style.Card(toast)
 	toast.card:SetPoint("TOPLEFT", 16, -(cardTop + buttonHeight + 12))
 	toast.card:SetPoint("TOPRIGHT", -16, -(cardTop + buttonHeight + 12))
-	toast.appIcon = Style.AppIconButton(toast, 16)
-	toast.appIcon:SetPoint("TOPLEFT", 10, -10)
-	toast.title = Style.Text(toast, Style.size.body, "title", true)
-	toast.title:SetPoint("LEFT", toast.appIcon.icon, "RIGHT", 8, 0)
-	local closeButton = Style.GlyphButton(toast, "close", function() toast:Hide() end)
-	closeButton:SetPoint("TOPRIGHT", -8, -8)
+	toast.title = Style.NoticeHeader(toast)
 	-- The one button: the next click of the round, always in this spot.
 	toast.button = Style.Button(toast, "Open Cooldowns", "primary", function(self)
 		if InCombatLockdown() then return end
@@ -337,7 +342,7 @@ local function createToast()
 			end
 		else
 			-- Your own ready craft still needs its row.
-			if #ownReadyCooldowns == 0 then toast:Hide() end
+			if #ownReadyCooldowns == 0 then toast:MakeSmall() end
 			Planner.ShowCooldowns()
 		end
 	end, nil, buttonHeight)
@@ -458,6 +463,12 @@ local function setButton(label, detailText, blocker, blockerText)
 	button.blocker, button.blockerText = blocker, blockerText
 end
 
+-- Your own ready craft first; the first tracked one when it came for a place with none ready.
+local function setToastPicture(readyCooldowns)
+	local cooldown = ownReadyCooldowns[1] or readyCooldowns[1]
+	toast:SetBarPicture(Planner.CooldownIcon(cooldown and cooldown.tracked or Planner.trackedCooldowns[1]))
+end
+
 -- The pop-up: the round's step where you stand (step, from Planner.CooldownRoundStep), else what is ready, yours first. The next
 -- row has a gold frame. crafts: ownCrafts.
 local function showToast(readyCooldowns, crafts, step)
@@ -566,9 +577,11 @@ local function showToast(readyCooldowns, crafts, step)
 	local readyCount = #crafts > 0 and #crafts or #readyCooldowns
 	toast.title:SetText(step and step.title or readyCount == 1 and "Cooldown ready" or (readyCount .. " cooldowns ready"))
 	if y == rowInset and not isReading then
-		toast:Hide()
+		toast:Dismiss()
+		isForPlace = false
 		return
 	end
+	setToastPicture(readyCooldowns)
 	toast.card:SetShown(not isReading)
 	toast.card:SetHeight(y + rowInset)
 	toast:SetHeight(cardTop + buttonHeight + (isReading and 0 or 12 + y + rowInset) + 16)
@@ -691,31 +704,37 @@ function Planner.CheckReadyCooldowns(isAsked)
 		end
 	end
 	-- A shown toast follows the cooldowns: a used one leaves it, and Open becomes Craft once the window is open.
-	local isToastShown = toast and toast:IsShown() or false
-	local isWanted = hasNewEnd or isToastAsked and #readyCooldowns > 0
+	local isToastShown, isToastSmall = toast and toast:IsShown() or false, Planner.IsReadyToastSmall()
+	local isWanted = hasNewEnd or isToastAsked and (#readyCooldowns > 0 or isToastSmall)
 	if Planner.CooldownRunLabel() then
 		-- A step runs: the pop-up holds still until all its answers are in.
-		if isToastShown then
+		if isToastAsked and isToastSmall then toast:Show() end
+		if toast and toast:IsShown() then
 			toast.button:SetLabel(Planner.CooldownRunLabel())
 			toast.button:SetEnabled(false)
 		end
-	elseif isWanted or isToastShown or Planner.isReadyReturnDue then
+	elseif isToastSmall and not (isWanted or isForPlace or Planner.isReadyReturnDue) then
+		if readyCooldowns[1] then setToastPicture(readyCooldowns) else toast:Dismiss() end
+	elseif isWanted or isToastShown or isToastSmall or Planner.isReadyReturnDue then
 		local crafts = ownCrafts(ownReadyCooldowns)
 		local hasOwnBuy = false
 		for _, craft in ipairs(crafts) do hasOwnBuy = hasOwnBuy or craft.action ~= nil and craft.action.purchase ~= nil end
 		local step = Planner.CooldownRoundStep(guidesOf(crafts), hasOwnBuy)
 		if isWanted then
-			isOpenForPlace = false
-		elseif not isToastShown then
-			isOpenForPlace = true
+			-- A click on its button in the bar leaves it what it was.
+			isForPlace = isForPlace and isToastSmall and not hasNewEnd
 		end
 		-- One that came by itself goes when nothing is left to do there, but for your own ready craft.
-		if isToastShown and isOpenForPlace and not step and #crafts == 0 then
-			toast:Hide()
+		if (isToastShown or isToastSmall) and isForPlace and not step and #crafts == 0 then
+			isForPlace = false
+			if isSmallAfterPlace and readyCooldowns[1] then toast:MakeSmall() else toast:Dismiss() end
 			-- Not closed by you: it comes back when there is something to do here again.
 			Planner.isReadyReturnDue = Planner.isAuctionHouseOpen or Planner.isMailboxOpen or Planner.isBankOpen
-		elseif isWanted or isToastShown or step or hasActionHere(crafts) then
+		elseif isWanted or isToastShown or Planner.isReadyReturnDue and (step or hasActionHere(crafts)) then
+			if not (isWanted or isToastShown or isForPlace) then isForPlace, isSmallAfterPlace = true, isToastSmall end
 			showToast(readyCooldowns, crafts, step)
+		elseif isToastSmall and not isForPlace and not readyCooldowns[1] then
+			toast:Dismiss()
 		end
 	end
 	isToastAsked = false
@@ -743,28 +762,19 @@ end
 -- Refill N
 ----------------------------------------------------------------------------------------------------
 local refillToast
-local refillIconSize, refillIconGap = 40, 10
--- The icons' inset in their card, and how far a badge reaches past its icon's corner.
-local refillPadding, badgeOverhang = 12, 6
--- Later, the close and Open Consumables keep the toast away until the character leaves rest and comes back.
-local isRefillSnoozed = false
+local refillIconSize, refillIconGap = 40, 14
+-- A line of icons with their counts and the gap to the next one, and the icons' inset in their card.
+local refillLineGap, refillPadding = 8, 12
+local refillLineHeight = refillIconSize + 2 + 20 + refillLineGap
+-- Hidden in the bar, until the character leaves rest and comes back.
+local isRefillHidden = false
 
-local function snoozeRefill()
-	isRefillSnoozed = true
-	refillToast:Hide()
-end
-
--- An item icon with a red "have/need" badge on its corner.
+-- An item icon with a red "have/need" under it.
 local function createRefillIcon()
 	local icon = Style.Icon(refillToast.card, refillIconSize)
 	icon:EnableMouse(true)
-	icon.badge = CreateFrame("Frame", nil, icon)
-	icon.badge:SetHeight(18)
-	icon.badge:SetPoint("BOTTOMRIGHT", badgeOverhang, -badgeOverhang)
-	Style.Pill(icon.badge, 18, "ink", 1)
-	Style.Pill(icon.badge, 18, "redHi", 0.28, "BORDER")
-	icon.badge.label = Style.Text(icon.badge, Style.size.caption, "redHi")
-	icon.badge.label:SetPoint("CENTER")
+	icon.count = Style.Text(icon, Style.size.body, "redHi")
+	icon.count:SetPoint("TOP", icon, "BOTTOM", 0, -2)
 	icon:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetItemByID(self.itemID)
@@ -779,37 +789,37 @@ local function createRefillIcon()
 	return icon
 end
 
+local fillRefillToast
 local function createRefillToast()
 	refillToast = CreateFrame("Frame", "ForeverPlannerRefillToast", UIParent)
 	refillToast:SetFrameStrata("DIALOG")
 	refillToast:SetWidth(Style.noticeWidth)
 	refillToast:Hide()
 	Fika.AddNotice(refillToast)
+	Fika.AddToBar(refillToast, "Refill", function()
+		local refillRows = Planner.RefillRowsNow()
+		if #refillRows == 0 then return end
+		fillRefillToast(refillRows)
+		refillToast:Show()
+	end, function() isRefillHidden = true end)
 	Style.Notice(refillToast)
 	refillToast.card = Style.Card(refillToast)
 	refillToast.card:SetPoint("TOPLEFT", 16, -cardTop)
 	refillToast.card:SetPoint("TOPRIGHT", -16, -cardTop)
-	refillToast.title = Style.Text(refillToast, Style.size.body, "title", true)
-	refillToast.title:SetPoint("TOPLEFT", 16, -16)
-	local closeButton = Style.GlyphButton(refillToast, "close", snoozeRefill)
-	closeButton:SetPoint("TOPRIGHT", -8, -8)
+	Style.NoticeHeader(refillToast, "Refill")
 	refillToast.openButton = Style.Button(refillToast, "Open Consumables", "primary", function()
-		snoozeRefill()
+		refillToast:MakeSmall()
 		Planner.ShowConsumables()
 	end)
 	refillToast.openButton:SetPoint("BOTTOMLEFT", 16, 16)
-	refillToast.laterButton = Style.Button(refillToast, "Later", "quiet", snoozeRefill)
-	refillToast.laterButton:SetPoint("LEFT", refillToast.openButton, "RIGHT", 8, 0)
-	Style.SetTooltip(refillToast.laterButton, function() return "Hidden until your next rest" end)
+	refillToast.openButton:SetPoint("BOTTOMRIGHT", -16, 16)
 	refillToast.icons = {}
 end
 
 -- The toast lists the rows under half as icons with "have/need".
-local function showRefillToast(refillRows)
+function fillRefillToast(refillRows)
 	if not refillToast then createRefillToast() end
-	if #refillRows == 0 then return end
-	refillToast.title:SetText("Refill " .. #refillRows)
-	local iconsWidth = Style.noticeWidth - 32 - 2 * refillPadding - badgeOverhang
+	local iconsWidth = Style.noticeWidth - 32 - 2 * refillPadding
 	local perLine = math.floor((iconsWidth + refillIconGap) / (refillIconSize + refillIconGap))
 	for index, row in ipairs(refillRows) do
 		local icon = refillToast.icons[index] or createRefillIcon()
@@ -817,39 +827,40 @@ local function showRefillToast(refillRows)
 		icon.itemID = row.camp and row.camp.itemID or row.pick.itemIDs[1]
 		local _, _, quality = C_Item.GetItemInfo(icon.itemID)
 		icon:SetIcon(C_Item.GetItemIconByID(icon.itemID), quality)
-		icon.badge.label:SetText(row.have .. "/" .. row.need)
-		icon.badge:SetWidth(math.max(18, math.ceil(icon.badge.label:GetStringWidth()) + 12))
+		icon.count:SetText(row.have .. "/" .. row.need)
 		local line, place = math.floor((index - 1) / perLine), (index - 1) % perLine
 		icon:ClearAllPoints()
-		icon:SetPoint("TOPLEFT", refillPadding + place * (refillIconSize + refillIconGap), -(refillPadding + line * (refillIconSize + refillIconGap)))
+		icon:SetPoint("TOPLEFT", refillPadding + place * (refillIconSize + refillIconGap), -(refillPadding + line * refillLineHeight))
 		icon:Show()
 	end
 	for index = #refillRows + 1, #refillToast.icons do refillToast.icons[index]:Hide() end
 	local lines = math.ceil(#refillRows / perLine)
-	local cardHeight = 2 * refillPadding + lines * (refillIconSize + refillIconGap) - refillIconGap + badgeOverhang
+	local cardHeight = 2 * refillPadding + lines * refillLineHeight - refillLineGap
 	refillToast.card:SetHeight(cardHeight)
 	refillToast:SetHeight(cardTop + cardHeight + 16 + 32 + 16)
-	refillToast:Show()
+	refillToast:SetBarPicture(C_Item.GetItemIconByID(refillToast.icons[1].itemID))
 end
 
 -- The six capitals' map ids (Forever added no capitals, basics/world.md). Resting at a camp or an inn is not a city.
 local capitalMapIDs = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
 
--- In a capital and out of combat: the toast when the current band has rows under half. Leaving rest ends a snooze.
+-- In a capital and out of combat: the toast when the current band has rows under half. Leaving rest brings back a hidden one.
 function Planner.CheckRefill()
 	if not isLoggedIn or InCombatLockdown() then return end
 	if not (IsResting() and capitalMapIDs[C_Map.GetBestMapForUnit("player")]) then
-		isRefillSnoozed = false
-		if refillToast then refillToast:Hide() end
+		isRefillHidden = false
+		if refillToast then refillToast:Dismiss() end
 		return
 	end
-	if isRefillSnoozed then return end
+	if isRefillHidden then return end
 	local refillRows = Planner.RefillRowsNow()
 	if #refillRows == 0 then
-		if refillToast then refillToast:Hide() end
+		if refillToast then refillToast:Dismiss() end
 		return
 	end
-	showRefillToast(refillRows)
+	-- Small, its button keeps the icon of what is low.
+	fillRefillToast(refillRows)
+	if not refillToast.isSmall then refillToast:Show() end
 end
 
 -- Bag changes come in bursts; one check a moment later covers them.

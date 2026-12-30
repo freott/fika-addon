@@ -293,7 +293,9 @@ function Planner.BuildSimsView(parent, viewSwitch)
 	end)
 	steps.onClose = function() Planner.RefreshWindow() end
 	groupSteps = Planner.BuildSimGroupSteps(view, function(text)
-		return Planner.SaveSimGroups(state.plan, state.ownership, text)
+		local problem, done = Planner.SaveSimGroups(state.plan, state.ownership, text)
+		if not problem then Planner.CheckSimGroups() end
+		return problem, done
 	end)
 	groupSteps.onClose = function() Planner.RefreshWindow() end
 	view:HookScript("OnHide", function()

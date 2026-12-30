@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.333.0", entries = {
+		{ title = "Small pop-ups", author = "Fredrik", text = "Fika Planner: pop-ups have a minus now. Small, each waits as a button in a bar, and a click opens it again.", time = 1798633266, addons = { "Planner" } },
+	} },
 	{ version = "3.332.1", entries = {
 		{ title = "LayerSwap test removed", author = "Fredrik", text = "Fika Addon Tweaks: the LayerSwap Host test is gone, so LayerSwap turns Host on by itself again.", time = 1798631446, addons = { "Addon Tweaks" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.313.0", entries = {
 		{ title = "Snapping and stacked notices", author = "Fredrik", text = "Fika HUD and Fika Planner: parts snap to each other in edit mode, Settings keeps it open, Group buffs looks like Your buffs, and notices stack instead of covering each other.", time = 1798465698, addons = { "Planner", "HUD" } },
-	} },
-	{ version = "3.312.2", entries = {
-		{ title = "Clearer cooldown hover", author = "Fredrik", text = "Fika Planner: hovering a cooldown on the Cooldowns tab starts with the character, big and in its class color, and the class icons show the whole picture.", time = 1798464839, addons = { "Planner" } },
 	} },
 }

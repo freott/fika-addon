@@ -121,9 +121,12 @@ local function saved()
 	return data
 end
 
+-- The notice, open or small, follows the rows.
+local refreshNotice
 local function changed()
 	version = version + 1
 	Planner.RequestRefresh("selling")
+	refreshNotice()
 end
 
 -- Your auctions changed: the bags' tags weigh them too (Planner.SellingListedCount).
@@ -145,8 +148,9 @@ end
 local function changedNow()
 	version = version + 1
 	Planner.RefreshWindow()
+	refreshNotice()
 	-- The cooldown pop-up posts by the same rows.
-	if Planner.isReadyToastShown then Planner.RequestRefresh("readyPlace") end
+	if Planner.IsReadyToastFollowed() then Planner.RequestRefresh("readyPlace") end
 end
 
 -- An answer to your own post or cancel: drawn after the 0.2 s burst timer, without the 2 s price wait.
@@ -1490,7 +1494,6 @@ end
 
 -- A post or cancel AH took shows its result once your auctions and the item's line are both read again (or at the
 -- 10 s limit): the row changes once to its new status.
-local refreshNotice
 -- What waited for the post or cancel goes now: a waiting Buy, your auctions, then the searches.
 local function sellEnded()
 	Planner.SendWaitingBuySearch()
@@ -1856,15 +1859,16 @@ end
 -- The notice while you craft: an item is not first any more
 ----------------------------------------------------------------------------------------------------
 -- One slim line: the item's icon, name, chip and its row's button. Items that stop being first while it shows join it
--- (their icons stack, "+2"); the button acts on the first, then the next. The sound plays at most once a minute.
+-- (their icons stack, "+2"); the button acts on the first, then the next. After a while it gets small, until every item is
+-- first again. The sound plays at most once a minute.
 local noticeSeconds, noticeSoundGapSeconds, noticeIconSize = 10, 60, 28
 local noticeSound = "Interface\\AddOns\\FikaPlanner\\media\\sell-notice.ogg"
 local notice
 local noticeItemIDs, lastNoticeSoundAt = {}, nil
 
-local function hideNotice()
+local function leaveNotice()
 	noticeItemIDs = {}
-	if notice then notice:Hide() end
+	if notice then notice:Dismiss() end
 end
 
 -- The row of each item in the notice, from the view; items done or first again leave it.
@@ -1887,7 +1891,7 @@ end
 local isNameRetryPending, nameTries = false, 0
 
 -- Fills the notice; false when there is nothing to show yet.
-local fillNotice, presentNotice
+local fillNotice, presentNotice, showBriefly
 local function retryWhenNamed(itemID)
 	Planner.RequestItemData(itemID)
 	notice:Hide()
@@ -1895,7 +1899,7 @@ local function retryWhenNamed(itemID)
 	isNameRetryPending, nameTries = true, nameTries + 1
 	C_Timer.After(1, function()
 		isNameRetryPending = false
-		if #noticeItemIDs > 0 and not InCombatLockdown() and fillNotice() then presentNotice() end
+		if #noticeItemIDs > 0 and not InCombatLockdown() and fillNotice() and not notice.isSmall then presentNotice() end
 	end)
 end
 
@@ -1903,9 +1907,10 @@ function fillNotice()
 	local rows = noticeRows()
 	local row = rows[1]
 	if not row then
-		hideNotice()
+		leaveNotice()
 		return false
 	end
+	notice:SetBarPicture(C_Item.GetItemIconByID(row.itemID))
 	local name = row.copyName or C_Item.GetItemInfo(row.itemID) or row.name
 	if not name or name == "" then
 		retryWhenNamed(row.itemID)
@@ -1949,7 +1954,7 @@ function fillNotice()
 	notice.action:SetEnabled(not InCombatLockdown() and Planner.SellingBlocker() == nil)
 	notice.action:ClearAllPoints()
 	notice.action:SetPoint("LEFT", notice, "LEFT", x, 0)
-	notice:SetWidth(x + notice.action:GetWidth() + 8)
+	notice:SetWidth(x + notice.action:GetWidth() + 8 + notice.minus:GetWidth() + 8)
 	return Style.HasText(notice.name)
 end
 
@@ -1959,6 +1964,9 @@ local function createNotice()
 	notice:SetHeight(44)
 	notice:Hide()
 	Fika.AddNotice(notice)
+	Fika.AddToBar(notice, "Selling", function() if fillNotice() then showBriefly() end end, function() noticeItemIDs = {} end)
+	notice.minus:ClearAllPoints()
+	notice.minus:SetPoint("RIGHT", -8, 0)
 	Style.Notice(notice)
 	notice.icons = {}
 	for index = 1, 3 do notice.icons[index] = Style.Icon(notice, noticeIconSize) end
@@ -1966,15 +1974,19 @@ local function createNotice()
 	notice.more = Style.Text(notice, Style.size.body, "textDim")
 	notice.chip = Style.Chip(notice)
 	notice.action = Style.Button(notice, "", "secondary", function(self)
-		Planner.DoSellingNext(self.itemID, self.shown)
-		table.remove(noticeItemIDs, 1)
-		if not fillNotice() then notice:Hide() end
+		-- The click itself can fill the notice with the next item already.
+		local itemID = self.itemID
+		Planner.DoSellingNext(itemID, self.shown)
+		for index, waitingID in ipairs(noticeItemIDs) do
+			if waitingID == itemID then table.remove(noticeItemIDs, index) break end
+		end
+		fillNotice()
 	end, nil, 28)
 	Style.SetTooltip(notice.action, function(self)
 		local blocker = InCombatLockdown() and "Not in combat" or Planner.SellingBlocker()
 		if blocker then return Style.ButtonText(self), blocker end
 	end)
-	notice:SetScript("OnClick", hideNotice)
+	notice:SetScript("OnClick", function(self) self:MakeSmall() end)
 	notice:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		Planner.SetItemTooltip(self.action.itemID)
@@ -1984,9 +1996,9 @@ local function createNotice()
 	Planner.SearchItemOnRightClick(notice, function(self) return self.action.itemID end)
 end
 
--- A post or cancel ended: the button of the next item is on again.
+-- A post or cancel ended: the button of the next item is on again. Small, it goes with its last item.
 function refreshNotice()
-	if notice and notice:IsShown() and not InCombatLockdown() then fillNotice() end
+	if notice and (notice:IsShown() or notice.isSmall) and not InCombatLockdown() then fillNotice() end
 end
 
 local function showNotice(row)
@@ -1999,14 +2011,19 @@ local function showNotice(row)
 	if fillNotice() then presentNotice() end
 end
 
-function presentNotice()
-	if not notice:IsShown() then notice:Show() end
-	-- Shown 10 s after the last item joined.
+-- Open until 10 s after the last item joined or the click on its button in the bar.
+function showBriefly()
+	notice:Show()
 	local shownAt = GetTime()
 	notice.shownAt = shownAt
 	C_Timer.After(noticeSeconds, function()
-		if notice.shownAt == shownAt then hideNotice() end
+		if notice.shownAt == shownAt and notice:IsShown() then notice:MakeSmall() end
 	end)
+end
+
+function presentNotice()
+	showBriefly()
+	local shownAt = notice.shownAt
 	if not lastNoticeSoundAt or shownAt - lastNoticeSoundAt >= noticeSoundGapSeconds then
 		lastNoticeSoundAt = shownAt
 		PlaySoundFile(noticeSound, "SFX")
@@ -2089,6 +2106,7 @@ local function readListings(itemID, itemKey)
 	lastKinds[itemID] = isFirst and "first" or "other"
 	-- First: the notice reads the new view.
 	changedItem(itemID)
+	if tContains(noticeItemIDs, itemID) then refreshNotice() end
 	if wasFirst and not isFirst and Planner.OpenProfessionSkillLine() and not InCombatLockdown() then
 		local row = rowState(itemID, Planner.CountBagItems()[itemID] or 0, Planner.CountBoundBagItems()[itemID] or 0, sourceOf(itemID))
 		if row.kind and row.kind ~= "first" and not row.isAheadCancel then showNotice(row) end
@@ -2205,6 +2223,7 @@ function Planner.HandleSellingEvent(event, ...)
 	elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
 		if ... == Enum.PlayerInteractionType.Auctioneer then isPostOverride = false end
 	elseif event == "AUCTION_HOUSE_CLOSED" then
+		leaveNotice()
 		ownedByItem, pendingByItem, failedByItem, postedByItem, frozenOrder, isOwnedQueryDue = nil, {}, {}, {}, nil, false
 		cancelledIDs, ownPrices, ownCounts, checkingAt = {}, {}, {}, {}
 		isPostOverride, isListHeld, isHeldBehind = false, false, false

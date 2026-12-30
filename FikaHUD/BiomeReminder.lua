@@ -228,16 +228,15 @@ local function layoutBar(bosses, usable, sims)
         setItem(button, entry, macros[entry.item], isPotion)
         buttons[#buttons + 1] = button
     end
-    for index = #bosses + 1, #barButtons do barButtons[index]:Hide() end
-    for index = #entries + 1, #barItems do barItems[index]:Hide() end
-    bar:SetButtons(buttons)
+    -- The open list has the bosses and the items.
+    bar:SetRaidButtons(isListOpen and {} or buttons)
 
     -- Right before a pull also with several bosses: a face to pick has something to use.
     local hasUse = entries[1] ~= nil
     for _, boss in ipairs(isPullNear and bosses[2] and bosses or {}) do hasUse = hasUse or hud.BiomeBossRows(raid, boss, usable, sims)[1] ~= nil end
     if not hasUse then isPullNear = false end
     local isAsking = isPullNear and hasUse
-    bar:SetCalling(hasPotion or isAsking, isAsking)
+    bar:SetCalling(not isListOpen and (hasPotion or isAsking), not isListOpen and isAsking)
     local encounterID = bosses[1].encounterID
     if isAsking and isPullSoundDue or hasPotion and not potionSoundPlayed[encounterID] then PlaySound(SOUNDKIT.MAP_PING or 3175) end
     if hasPotion then potionSoundPlayed[encounterID] = true end
@@ -250,7 +249,7 @@ local function createList()
     list = CreateFrame("Frame", "FikaHUDBiomeList", UIParent)
     list:Hide()
     list:SetFrameStrata("MEDIUM")
-    Fika.AddNotice(list, true)
+    Fika.AddNotice(list, 2)
     list.ownSpot = raidSpot
     Style.Notice(list)
     list.title = Style.Text(list, Style.size.body, "title", true)
@@ -346,12 +345,13 @@ end
 
 -- The refresh ---------------------------------------------------------------------------------------------------------------------
 
-local function setShown(isBarShown, isListShown)
-    -- Hidden first: both stand at the front of the stack.
-    if bar and not isBarShown then Fika.SetShownOutOfCombat(bar, false) end
-    if list and not isListShown then Fika.SetShownOutOfCombat(list, false) end
-    if isBarShown then Fika.SetShownOutOfCombat(bar, true) end
-    if isListShown then Fika.SetShownOutOfCombat(list, true) end
+-- Nothing of the raid shows. The bar can still hold pop-ups.
+local function clearRaid()
+    if bar then
+        bar:SetRaidButtons({})
+        bar:SetCalling(false, false)
+    end
+    if list then Fika.SetShownOutOfCombat(list, false) end
 end
 
 -- "" where the game has no name for it.
@@ -381,7 +381,7 @@ function hud.RefreshBiomeReminder()
     if raid and not isAway and hud.ReminderSettings().isBiomeReminderShown then
         open = hud.OpenBiomeBosses(raid, hud.DeadBiomeBosses(raid, hud.ReminderSettings().biomeBossKilledAt or {}))
     end
-    if not open[1] then return setShown(false, false) end
+    if not open[1] then return clearRaid() end
     -- Set by Fika Planner, which can be off or have no sims for the build.
     local sims = Fika.BiomeSimsForRaid and Fika.BiomeSimsForRaid(raid.name)
     local usable, nextCheck = hud.UsableBiomeItems()
@@ -390,7 +390,7 @@ function hud.RefreshBiomeReminder()
     local bosses = nextBosses(open)
     layoutBar(bosses, usable, sims)
     if isListOpen then layoutList(bosses, open, usable, sims) end
-    setShown(not isListOpen, isListOpen)
+    if list then Fika.SetShownOutOfCombat(list, isListOpen) end
 end
 
 -- One refresh for a burst of events. In a fight nothing: its end refreshes.

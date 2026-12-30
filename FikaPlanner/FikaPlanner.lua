@@ -401,9 +401,9 @@ function Planner.RequestRefresh(reason)
 		if reason ~= "prices" then isMarksPriceOnly = false end
 	end
 	if isWindowShown() then windowReasons[reason] = true end
-	if (Planner.isReadyToastShown or Planner.isReadyReturnDue) and readyToastReasons[reason] then
+	if (Planner.IsReadyToastFollowed() or Planner.isReadyReturnDue) and readyToastReasons[reason] then
 		isReadyToastDue, isReadyToastPriceOnly = true, false
-	elseif readyToastPriceReasons[reason] and Planner.isAuctionHouseOpen and (isReadyToastPriced and Planner.isReadyToastShown or Planner.isReadyReturnDue) then
+	elseif readyToastPriceReasons[reason] and Planner.isAuctionHouseOpen and (isReadyToastPriced and Planner.IsReadyToastFollowed() or Planner.isReadyReturnDue) then
 		isReadyToastDue = true
 		-- The answer to your own post.
 		if reason == "sellingAction" then isReadyToastPriceOnly = false end

@@ -374,7 +374,7 @@ local function noteCraft(spellID)
 	local recipe = routeKey and recipeIndex(routeKey).bySpell[spellID]
 	local route = recipe and Planner.routes[routeKey]
 	-- Any recipe of the window: the craft notice waits for crafting to stop.
-	if route then Planner.NoteCraftDone(spellID, recipe.name, route.skillLine) end
+	if route then Planner.NoteCraftDone(spellID, recipe.name, route.skillLine, recipe.itemID) end
 	if not (route and recipe.itemID) then return end
 	local skill = skillBySkillLine[route.skillLine] or professionSkill(route.skillLine)
 	if not skill then return end

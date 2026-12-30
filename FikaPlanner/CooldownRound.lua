@@ -355,7 +355,7 @@ local function endRun(message)
 	Planner.RequestRefresh("bags")
 end
 
--- Calls tick now and then every tickSeconds until it says it is over, its place or the pop-up closes or a fight starts. One server answer
+-- Calls tick now and then every tickSeconds until it says it is over, its place closes, the pop-up goes or a fight starts. One server answer
 -- at a time: tick returns "wait" until the last one is in, for at most maxWaits ticks.
 local maxWaits = 33
 local function startRun(label, placeFlag, tick, isLetter)
@@ -364,7 +364,7 @@ local function startRun(label, placeFlag, tick, isLetter)
 	local waits = 0
 	local function step()
 		if run ~= thisRun then return end
-		if InCombatLockdown() or not Planner[placeFlag] or not Planner.isReadyToastShown then
+		if InCombatLockdown() or not Planner[placeFlag] or not (Planner.isReadyToastShown or Planner.IsReadyToastSmall()) then
 			endRun()
 			return
 		end

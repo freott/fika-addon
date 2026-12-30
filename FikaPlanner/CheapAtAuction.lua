@@ -10,17 +10,17 @@ local dealRatio, savedFloor = 0.8, 1000
 local cardTop, cardPadding = 48, 12
 local rowIconSize, rowMinHeight, nameLineHeight, countLineHeight = 32, 56, 19, 18
 local buyWidth, totalMinWidth, columnGap = 96, 60, 8
--- More rows would run off the screen after a full scan; the rest show as these are bought or closed.
+-- More rows would run off the screen after a full scan; the rest show as these are bought or hidden.
 local maxRows = 8
 -- At AH new prices come every few seconds: a look at most every 2 s, like the window's redraws there.
 local checkGapSeconds = 2
 
 local notice
 -- This AH visit (Planner.auctionVisit) and when it started: only prices seen since then count. The price each item was
--- closed at (it shows again only when cheaper), the order items first showed in (rows never jump while you buy), when
+-- hidden at in Fika's bar (it shows again only when cheaper), the order items first showed in (rows never jump while you buy), when
 -- it last looked, and whether a look waits (for the 2 s, the mouse or a Buy).
 local visit, visitStartedAt = nil, math.huge
-local closedAt, shownOrder, shownCount, lastCheckAt, isCheckWaiting, isCheckScheduling = {}, {}, 0, -math.huge, false, false
+local hiddenAt, shownOrder, shownCount, lastCheckAt, isCheckWaiting, isCheckScheduling = {}, {}, 0, -math.huge, false, false
 -- Auctionator's saved prices of the carry items this visit (its scans and searches, through the price log's hook in
 -- Trends.lua): its key (the item id as text) to the item, and the item to when.
 Planner.cheapSeenKeys = {}
@@ -105,12 +105,12 @@ function Planner.CheapAtAuctionRows(isSeenOnly)
 	return rows
 end
 
--- The rows the notice shows: not closed at this price or higher, in the order they first showed (the first ones by
+-- The rows the notice shows: not hidden at this price or higher, in the order they first showed (the first ones by
 -- the most gold saved).
 local function noticeRows()
 	local rows = {}
 	for _, row in ipairs(Planner.CheapAtAuctionRows(true)) do
-		if not (closedAt[row.itemID] and row.deal.unitPrice >= closedAt[row.itemID]) then rows[#rows + 1] = row end
+		if not (hiddenAt[row.itemID] and row.deal.unitPrice >= hiddenAt[row.itemID]) then rows[#rows + 1] = row end
 	end
 	table.sort(rows, function(left, right)
 		local leftOrder, rightOrder = shownOrder[left.itemID], shownOrder[right.itemID]
@@ -123,13 +123,19 @@ local function noticeRows()
 	return rows
 end
 
-local function closeNotice()
-	for _, row in ipairs(notice.shownRows or {}) do closedAt[row.itemID] = row.deal.unitPrice end
-	notice:Hide()
-	-- The shopping lists share the open row: they draw it closed too.
-	if Planner.OpenBuyItemID() and closedAt[Planner.OpenBuyItemID()] then
-		Planner.CloseBuyListings()
-		Planner.RefreshWindow()
+-- Away until one is cheaper.
+local function hideRows()
+	for _, row in ipairs(notice.shownRows) do hiddenAt[row.itemID] = row.deal.unitPrice end
+end
+
+-- The shopping lists share the open row: made small, they draw it closed too.
+local function closeListings()
+	for _, row in ipairs(notice.shownRows) do
+		if row.itemID == Planner.OpenBuyItemID() then
+			Planner.CloseBuyListings()
+			Planner.RefreshWindow()
+			return
+		end
 	end
 end
 
@@ -230,6 +236,7 @@ local function placeRow(row, shoppingRow, y, width)
 	return height
 end
 
+local draw
 local function createNotice()
 	notice = CreateFrame("Frame", "ForeverPlannerCheapNotice", UIParent)
 	notice:SetFrameStrata("DIALOG")
@@ -238,21 +245,22 @@ local function createNotice()
 	notice:SetScript("OnShow", function() Planner.SetCheapNoticeWatchesBuy(true) end)
 	notice:SetScript("OnHide", function() Planner.SetCheapNoticeWatchesBuy(false) end)
 	Fika.AddNotice(notice)
+	Fika.AddToBar(notice, "Cheap at AH", function()
+		draw(noticeRows())
+		notice:SetShown(notice.shownRows[1] ~= nil)
+	end, hideRows)
+	hooksecurefunc(notice, "MakeSmall", closeListings)
 	Style.Notice(notice)
 	notice.card = Style.Card(notice)
 	notice.card:SetPoint("TOPLEFT", 16, -cardTop)
 	notice.card:SetPoint("TOPRIGHT", -16, -cardTop)
-	notice.title = Style.Text(notice, Style.size.body, "title", true)
-	notice.title:SetPoint("TOPLEFT", 16, -16)
-	notice.title:SetText("Cheap at AH")
-	local closeButton = Style.GlyphButton(notice, "close", closeNotice)
-	closeButton:SetPoint("TOPRIGHT", -8, -8)
+	notice.title = Style.NoticeHeader(notice, "Cheap at AH")
 	notice.measure = Style.Text(notice, Style.size.caption, "text")
 	notice.measure:Hide()
 	notice.rows = {}
 end
 
-local function draw(rows)
+function draw(rows)
 	notice.shownRows = rows
 	local width = Style.noticeWidth - 32 - 2 * cardPadding
 	local y = 0
@@ -271,18 +279,18 @@ local function isHeld()
 	return notice and notice:IsShown() and (notice:IsMouseOver() or (purchase ~= nil and purchase.state ~= "failed"))
 end
 
--- After a burst of new prices, bags or plan at AH (FikaPlanner.lua). Away from AH the visit ends: the notice hides and
--- what was closed shows again next time.
+-- After a burst of new prices, bags or plan at AH (FikaPlanner.lua). Away from AH the visit ends: the notice goes and
+-- what was hidden shows again next time.
 function Planner.CheckCheapAtAuction()
 	if not Planner.isAuctionHouseOpen then
-		if notice then notice:Hide() end
+		if notice then notice:Dismiss() end
 		return
 	end
 	if InCombatLockdown() then return end
 	if visit ~= Planner.auctionVisit then
-		-- A new visit: what was closed shows again, the mail may have brought items, and older prices no longer count.
+		-- A new visit: what was hidden shows again, the mail may have brought items, and older prices no longer count.
 		visit, visitStartedAt = Planner.auctionVisit, time() - 1
-		closedAt, shownOrder, shownCount, carryCache.key = {}, {}, 0, nil
+		hiddenAt, shownOrder, shownCount, carryCache.key = {}, {}, 0, nil
 	end
 	local now = GetTime()
 	local isHolding = isHeld()
@@ -304,7 +312,7 @@ function Planner.CheckCheapAtAuction()
 	lastCheckAt = now
 	local rows = noticeRows()
 	if #rows == 0 then
-		if notice then notice:Hide() end
+		if notice then notice:Dismiss() end
 		return
 	end
 	if not notice then createNotice() end
@@ -315,8 +323,11 @@ function Planner.CheckCheapAtAuction()
 			shownOrder[row.itemID], isNew = shownCount, true
 		end
 	end
-	draw(rows)
-	if not notice:IsShown() then notice:Show() end
+	-- Small, the click that opens it draws them.
+	if notice.isSmall and not isNew then notice.shownRows = rows else draw(rows) end
+	notice:SetBarPicture(C_Item.GetItemIconByID(rows[1].itemID))
+	-- Small, only a new item opens it.
+	if isNew or not notice.isSmall then notice:Show() end
 	if isNew then PlaySound(SOUNDKIT.MAP_PING or 3175) end
 end
 

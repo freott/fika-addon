@@ -764,7 +764,8 @@ function Style.GlyphButton(parent, glyphName, onClick)
 end
 
 -- The Fika icon at the top left of a popup, iconSize wide in a 28 px button: a click opens Fika Planner, or the Fika
--- window while the planner is off, and closes the popup, which would cover it. A drag on it moves the popup.
+-- window while the planner is off, and closes the popup or makes it small: it would cover the window. A drag on it moves the
+-- popup.
 function Style.AppIconButton(popup, iconSize)
 	local button = CreateFrame("Button", nil, popup)
 	button:SetSize(28, 28)
@@ -782,13 +783,23 @@ function Style.AppIconButton(popup, iconSize)
 	button:HookScript("OnLeave", function() GameTooltip:Hide() end)
 	button:SetScript("OnClick", function()
 		if InCombatLockdown() then return end
-		popup:Hide()
+		if popup.isSmall ~= nil then popup:MakeSmall() else popup:Hide() end
 		if fika.OpenPlanner then fika.OpenPlanner() else fika.OpenWindow() end
 	end)
 	button:RegisterForDrag("LeftButton")
 	button:SetScript("OnDragStart", function() popup:GetScript("OnDragStart")(popup) end)
 	button:SetScript("OnDragStop", function() popup:GetScript("OnDragStop")(popup) end)
 	return button
+end
+
+-- The top of a notice, 48 high: the Fika icon and its title. Returns the title.
+function Style.NoticeHeader(notice, text)
+	notice.appIcon = Style.AppIconButton(notice, 28)
+	notice.appIcon:SetPoint("TOPLEFT", 16, -10)
+	local title = Style.Text(notice, Style.size.body, "title", true)
+	title:SetPoint("LEFT", notice.appIcon, "RIGHT", 8, 0)
+	title:SetText(text or "")
+	return title
 end
 
 -- A scroll area for a panel that can be taller than its card, with a thin thumb shown only when it overflows.

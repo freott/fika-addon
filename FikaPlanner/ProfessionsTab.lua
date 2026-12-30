@@ -6192,6 +6192,7 @@ function Planner.BuildProfessionsTab(panel)
 		if newGoal == routePlan.goal then return end
 		routePlan.goal = newGoal
 		Planner.RefreshWindow()
+		Planner.RefreshSmallCraftNotice()
 		-- The reagents your bags keep for the path change with it.
 		Planner.RequestRefresh("marks")
 	end

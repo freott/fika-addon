@@ -1,43 +1,52 @@
 -- When crafting in the profession window stops: a sound and a notice with the next step and its button, or a green "All
 -- done" when the goal or the route is done. No notice while that profession's button is in view in
--- the planner or the mini planner. The game lets an addon craft only from the player's own click, so the next step never
+-- the planner or the mini planner. Small, it waits in Fika's bar, also while crafting goes on. The game lets an addon craft only from the player's own click, so the next step never
 -- starts by itself. Nothing shows in combat.
 
 local _, Planner = ...
 local Style = Planner.Style
 local notice
--- The last craft while crafting goes on: { spellID, name, skillLine }, or nil.
+-- The last craft while crafting goes on: { spellID, itemID, name, skillLine }, or nil.
 local lastCraft
 -- This long after the last craft with no cast, crafting stopped (done, out of reagents, moved). The queue's next cast
 -- starts a moment after a craft, and the skill, the bags and the window move first.
 local stopWait = 1.5
 -- The text sits in a card under the header, 12 in from its edges.
 local cardTop, cardPadding = 48, 12
-local textWidth = 420 - 32 - 2 * cardPadding
--- The green badge before the title of an "All done", and the text's indent beside it.
-local badgeSize, badgeIndent = 32, 44
+local textWidth = 420 - 32 - 2 * cardPadding - 52
+-- The craft's icon before the text, or the green badge of an "All done" in its place, and the text's indent beside them.
+local iconSize, badgeSize, textIndent = 40, 32, 52
 
+local fillNotice
 local function createNotice()
 	notice = CreateFrame("Frame", "ForeverPlannerCraftNotice", UIParent)
 	notice:SetFrameStrata("DIALOG")
 	notice:SetWidth(Style.noticeWidth)
 	notice:Hide()
 	Fika.AddNotice(notice)
+	Fika.AddToBar(notice, "Craft", function()
+		fillNotice(notice.craft)
+		notice:SetShown(Style.HasText(notice.title))
+	end)
 	Style.Notice(notice)
 	notice.card = Style.Card(notice)
 	notice.card:SetPoint("TOPLEFT", 16, -cardTop)
 	notice.card:SetPoint("TOPRIGHT", -16, -cardTop)
-	notice.appIcon = Style.AppIconButton(notice, 16)
-	notice.appIcon:SetPoint("TOPLEFT", 10, -10)
-	notice.header = Style.Text(notice, Style.size.body, "title", true)
-	notice.header:SetText("Fika Planner")
-	notice.header:SetPoint("LEFT", notice.appIcon.icon, "RIGHT", 8, 0)
-	local closeButton = Style.GlyphButton(notice, "close", function() notice:Hide() end)
-	closeButton:SetPoint("TOPRIGHT", -8, -8)
+	notice.header = Style.NoticeHeader(notice, "Craft")
+	notice.icon = Style.Icon(notice.card, iconSize)
+	notice.icon:SetPoint("TOPLEFT", cardPadding, -cardPadding)
+	notice.icon:EnableMouse(true)
+	notice.icon:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if self.itemID then GameTooltip:SetItemByID(self.itemID) else GameTooltip:SetSpellByID(notice.craft.spellID) end
+		GameTooltip:Show()
+	end)
+	notice.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	Planner.SearchItemOnRightClick(notice.icon)
 	-- The badge and the text sit on the card: a child frame draws over its parent's own font strings.
 	notice.badge = CreateFrame("Frame", nil, notice.card)
 	notice.badge:SetSize(badgeSize, badgeSize)
-	notice.badge:SetPoint("TOPLEFT", notice, "TOPLEFT", 16 + cardPadding, -(cardTop + cardPadding))
+	notice.badge:SetPoint("CENTER", notice.icon)
 	Style.Pill(notice.badge, badgeSize, "green", 0.16)
 	notice.badge.glyph = Style.Glyph(notice.badge, "check", 18, "green")
 	notice.badge.glyph:SetPoint("CENTER")
@@ -49,7 +58,7 @@ local function createNotice()
 	notice.titleMeasure:Hide()
 	notice.nextMeasure:Hide()
 	notice.button = Style.Button(notice, "", "buy", function()
-		notice:Hide()
+		notice:MakeSmall()
 		if notice.action == "open" then
 			Planner.PlanForThisCharacter()
 			local windowState = Planner.WindowState()
@@ -61,7 +70,7 @@ local function createNotice()
 	end)
 	-- The quieter action beside it, like the tab's: Buy beside Craft, Craft beside Buy.
 	notice.secondButton = Style.Button(notice, "", "secondary", function()
-		notice:Hide()
+		notice:MakeSmall()
 		Planner.ForProfession(notice.professionName, function() Planner.ProfessionsActionClick(true) end)
 	end)
 	Style.SetTooltip(notice.secondButton, function() return notice.secondTooltipTitle, notice.secondTooltip end)
@@ -75,12 +84,13 @@ local function createNotice()
 	for _, scriptName in ipairs({ "OnEnter", "OnLeave", "OnMouseDown", "OnMouseUp" }) do
 		notice.useItem:SetScript(scriptName, function() notice.button:GetScript(scriptName)(notice.button) end)
 	end
-	notice.useItem:SetScript("PostClick", function() if not InCombatLockdown() then notice:Hide() end end)
+	notice.useItem:SetScript("PostClick", function() if not InCombatLockdown() then notice:MakeSmall() end end)
 end
 
 -- The next step and the Professions tab's button. A state that is no click here (away) says in amber what to do and
 -- where. At the goal or at 300: a green "All done" with no button.
-local function fillNotice(done)
+function fillNotice(done)
+	notice.craft = done
 	notice.professionName = done.professionName
 	local next = Planner.ProfessionsNextAction and Planner.ForProfession(done.professionName, function() return Planner.ProfessionsNextAction() end)
 	local skill = next and next.skill
@@ -125,6 +135,13 @@ local function fillNotice(done)
 	notice.title:SetText(title)
 	notice.next:SetText(nextText)
 	notice.badge:SetShown(isFinished and true or false)
+	notice.icon:SetShown(not isFinished)
+	-- Nothing left to come back to: an X.
+	notice:SetCloseOnly(isFinished and true or false)
+	local picture = Planner.StepIcon(done)
+	notice.icon.itemID = done.itemID
+	notice.icon:SetIcon(picture, done.itemID and select(3, C_Item.GetItemInfo(done.itemID)))
+	notice:SetBarPicture(picture)
 	Style.SetGlyph(notice.badge.glyph, isMaxed and "star" or "check", "green")
 	notice.action = isClick and "click" or "open"
 	notice.button:SetLabel(isClick and state.label or "Open Fika Planner", isClick and state.price and Style.GoldText(state.price, "plain") or nil)
@@ -137,24 +154,22 @@ local function fillNotice(done)
 	notice.useItem:SetShown(isClick and state.mode == "learn" or false)
 	Planner.SetLeaveForm(notice.button, isClick and state.mode == "craft" or false)
 	Planner.SetLeaveForm(notice.secondButton, second and second.mode == "craft" and second.isEnabled or false)
-	local indent = isFinished and badgeIndent or 0
-	local width = textWidth - indent
-	notice.title:SetWidth(width)
-	notice.next:SetWidth(width)
+	notice.title:SetWidth(textWidth)
+	notice.next:SetWidth(textWidth)
 	local buttonHeight = (isButtonShown or second) and (16 + 32) or 0
-	local titleLines = math.min(2, Style.LineCount(notice.titleMeasure, title, width))
+	local titleLines = math.min(2, Style.LineCount(notice.titleMeasure, title, textWidth))
 	local nextLines = 0
 	for part in (nextText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") .. "|n"):gmatch("(.-)|n") do
-		nextLines = nextLines + Style.LineCount(notice.nextMeasure, part, width)
+		nextLines = nextLines + Style.LineCount(notice.nextMeasure, part, textWidth)
 	end
 	nextLines = nextText == "" and 0 or math.min(4, nextLines)
-	local textHeight = math.max(titleLines * 20 + 4 + nextLines * 20, isFinished and badgeSize or 0)
+	local textHeight = math.max(titleLines * 20 + 4 + nextLines * 20, iconSize)
 	notice.title:ClearAllPoints()
 	local textTop = cardTop + cardPadding
-	notice.title:SetPoint("TOPLEFT", notice, "TOPLEFT", 16 + cardPadding + indent, -textTop)
+	notice.title:SetPoint("TOPLEFT", notice, "TOPLEFT", 16 + cardPadding + textIndent, -textTop)
 	notice.title:SetHeight(titleLines * 20)
 	notice.next:ClearAllPoints()
-	notice.next:SetPoint("TOPLEFT", notice, "TOPLEFT", 16 + cardPadding + indent, -(textTop + titleLines * 20 + 4))
+	notice.next:SetPoint("TOPLEFT", notice, "TOPLEFT", 16 + cardPadding + textIndent, -(textTop + titleLines * 20 + 4))
 	notice.next:SetHeight(nextLines * 20)
 	notice.card:SetHeight(textHeight + 2 * cardPadding)
 	local cardBottom = cardTop + textHeight + 2 * cardPadding
@@ -181,12 +196,25 @@ end
 local function showNotice(done)
 	if InCombatLockdown() then return end
 	if not notice then createNotice() end
+	local waitingCraft = notice.isSmall and notice.craft
 	local isMaxed = fillNotice(done)
-	if not (Style.HasText(notice.header) and Style.HasText(notice.title)) then return end
+	local hasText = Style.HasText(notice.title)
 	-- 300 gets the level-up sound.
-	PlaySound(isMaxed and (SOUNDKIT.LEVELUP or 888) or (SOUNDKIT.READY_CHECK or 8960))
-	if Planner.IsProfessionButtonInView(done.professionName) then return end
-	notice:Show()
+	if hasText then PlaySound(isMaxed and (SOUNDKIT.LEVELUP or 888) or (SOUNDKIT.READY_CHECK or 8960)) end
+	if hasText and not Planner.IsProfessionButtonInView(done.professionName) then
+		notice:Show()
+	elseif waitingCraft then
+		-- The small one of another profession stays what it was.
+		if waitingCraft.skillLine ~= done.skillLine then fillNotice(waitingCraft) end
+		if notice.isCloseOnly or not Style.HasText(notice.title) then notice:Dismiss() end
+	end
+end
+
+-- The goal changed: a small one with nothing left to do goes.
+function Planner.RefreshSmallCraftNotice()
+	if not (notice and notice.isSmall) or InCombatLockdown() then return end
+	fillNotice(notice.craft)
+	if notice.isCloseOnly or not Style.HasText(notice.title) then notice:Dismiss() end
 end
 
 -- Crafting stopped when no cast runs stopWait after the last craft; a cast that runs (the next craft) waits for it. Each
@@ -211,7 +239,7 @@ local function waitForStop()
 end
 
 -- A recipe of the open profession window was crafted (History.lua), by any Create button: the notice waits for the end.
-function Planner.NoteCraftDone(spellID, name, skillLine)
+function Planner.NoteCraftDone(spellID, name, skillLine, itemID)
 	-- Crafts that started at the rank's max skill gain nothing: no notice for them.
 	local startedAtMax = lastCraft and lastCraft.startedAtMax
 	if not lastCraft and GetProfessions then
@@ -220,9 +248,9 @@ function Planner.NoteCraftDone(spellID, name, skillLine)
 			if professionSkillLine == skillLine then startedAtMax = rank >= maxRank end
 		end
 	end
-	lastCraft = { spellID = spellID, name = name, skillLine = skillLine, startedAtMax = startedAtMax }
+	lastCraft = { spellID = spellID, itemID = itemID, name = name, skillLine = skillLine, startedAtMax = startedAtMax }
 	craftSerial = craftSerial + 1
-	if notice then notice:Hide() end
+	if notice and notice:IsShown() then notice:MakeSmall() end
 	waitForStop()
 end
 

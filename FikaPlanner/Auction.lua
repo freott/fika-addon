@@ -1904,6 +1904,8 @@ local function succeed()
 	Planner.ShowBuyDialog()
 	Planner.RequestRefresh("buy")
 	Planner.RequestRefresh("bags")
+	-- It is in the mail: no bag event tells the refill notice.
+	Planner.RequestRefillCheck()
 end
 
 -- Gear gets the sell search with item level and suffix cleared. Patterns search their own item key: a sell search with

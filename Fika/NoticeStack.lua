@@ -142,8 +142,10 @@ function fika.DragNoticeBy(button, notice)
 end
 
 -- Called once per notice, after its own OnShow and OnHide are set and before its texts and buttons: those are measured at
--- the scale they show at. isFront: it stands first, also when others show already.
-function fika.AddNotice(notice, isFront)
+-- the scale they show at. stackOrder: 1 for the bar and 2 for the raid's list, which stand before the others (3, in the order they
+-- showed).
+function fika.AddNotice(notice, stackOrder)
+    notice.stackOrder = stackOrder or 3
     notice:SetScale(Style.NoticeScale())
     notice:SetMovable(true)
     notice:SetClampedToScreen(true)
@@ -154,7 +156,11 @@ function fika.AddNotice(notice, isFront)
     notice:HookScript("OnShow", function(self)
         -- A new first notice has the spot: not in the middle of a drag.
         stopDrag()
-        if not tContains(shownNotices, self) then table.insert(shownNotices, isFront and 1 or #shownNotices + 1, self) end
+        if not tContains(shownNotices, self) then
+            local index = 1
+            while shownNotices[index] and shownNotices[index].stackOrder <= self.stackOrder do index = index + 1 end
+            table.insert(shownNotices, index, self)
+        end
         fika.RestackNotices()
     end)
     notice:HookScript("OnHide", function(self)
