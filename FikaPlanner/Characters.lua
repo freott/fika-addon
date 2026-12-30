@@ -227,7 +227,8 @@ function Planner.CooldownTooltip(tracked, record, profession, clockNow)
 		local sale = Planner.SaleValue(recipe.itemID)
 		if not sale then return nil end
 		for _, reagent in ipairs(recipe.reagents or {}) do
-			local price = Planner.ReagentPrice(reagent)
+			local isOneAtAuction = reagent.count == 1 and not reagent.vendor
+			local price = isOneAtAuction and Planner.IsLowestPriceNewer(reagent.itemID) and Planner.ItemAuctionPrice(reagent.itemID) or Planner.ReagentPrice(reagent)
 			if not price then return nil end
 			sale = sale - price * reagent.count
 		end

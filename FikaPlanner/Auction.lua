@@ -489,6 +489,10 @@ local answerBrowse, askNextBrowsePage
 -- The AH watch's bulk search (Planner.SearchLowestPrices): { itemIDs (in order), isAsked (itemID to true) } until its
 -- browse answer comes or 10 s pass. It shares the browse results with the gear browses, so one waits for the other.
 local pendingBulk
+-- A cooldown scan's bulk search (Planner.QueueLowestPrices) until it goes: { itemIDs, isQuiet, keysUntil }. keysUntil:
+-- the GetTime() until which it waits for key infos not loaded yet.
+local waitingBulk
+local keyWaitSeconds = 2
 -- A visit whose bulk search got no answer: the watch searches one by one until AH opens again.
 local unansweredBulkVisit
 local isRoomTimerSet = false
@@ -504,6 +508,55 @@ local function waitForRoom()
 		if GetTime() > setAt and not InCombatLockdown() then sendQueuedSearches() end
 	end)
 end
+local function isBlizzardListShown()
+	local browseList = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
+	return type(browseList) == "table" and browseList.IsVisible ~= nil and browseList:IsVisible()
+end
+
+-- Returns whether it went. It waits for what ends by itself; in a visit or a view that takes no bulk search its items
+-- are searched one by one.
+local function sendWaitingBulk(isQuietHeld)
+	local bulk = waitingBulk
+	-- A bulk search with no answer ends in a fight too: the next one goes after it.
+	if InCombatLockdown() or pendingBulk or pendingBrowse or not C_AuctionHouse.IsThrottledMessageSystemReady() then return false end
+	if bulk.isQuiet and (isQuietHeld or Planner.IsSellingCheckWaiting()) then return false end
+	if bulk.isQuiet and not Planner.HasQuietSearchRoom() then
+		waitForRoom()
+		return false
+	end
+	if not C_AuctionHouse.SearchForItemKeys or unansweredBulkVisit == Planner.auctionVisit or isBlizzardListShown() then
+		waitingBulk = nil
+		Planner.SearchLowestListings(bulk.itemIDs, true, bulk.isQuiet)
+		return true
+	end
+	local loaded, notLoaded = {}, {}
+	for _, itemID in ipairs(bulk.itemIDs) do
+		local group = Planner.IsItemKeyLoaded(itemID) and loaded or notLoaded
+		group[#group + 1] = itemID
+	end
+	-- The first look asks AH for the key infos, so their time starts there.
+	if notLoaded[1] and not bulk.keysUntil then
+		bulk.keysUntil = GetTime() + keyWaitSeconds
+		C_Timer.After(keyWaitSeconds + 0.1, function()
+			if waitingBulk == bulk and not InCombatLockdown() then sendQueuedSearches() end
+		end)
+	end
+	if notLoaded[1] and GetTime() < bulk.keysUntil then return false end
+	waitingBulk = nil
+	if loaded[1] then
+		Planner.SearchLowestPrices(loaded, function(missing)
+			-- In a fight its answer was not read: it asks again after it.
+			if InCombatLockdown() then
+				waitingBulk = { itemIDs = missing, isQuiet = bulk.isQuiet }
+			else
+				Planner.SearchLowestListings(missing, true, bulk.isQuiet)
+			end
+		end)
+	end
+	if notLoaded[1] then Planner.SearchLowestListings(notLoaded, true, bulk.isQuiet) end
+	return true
+end
+
 function sendQueuedSearches()
 	local auctionHouse = C_AuctionHouse
 	if not (auctionHouse and auctionHouse.SendSearchQuery and Planner.isAuctionHouseOpen) or isOpeningSearchPending or Planner.IsSellSending() then return end
@@ -527,6 +580,7 @@ function sendQueuedSearches()
 	local index = 1
 	local isQuietHeld = Planner.IsAuctionBrowsing() or Planner.IsAuctionatorScanning() or Planner.isAuctionatorSearching
 	local hasRoom = not isQuietHeld and Planner.HasQuietSearchRoom()
+	if waitingBulk and not next(urgentItemIDs) and sendWaitingBulk(isQuietHeld) then return end
 	while index <= #searchQueue and auctionHouse.IsThrottledMessageSystemReady() do
 		-- A quiet search waits while a buy or sell view shows: its answer would replace the list there, and AH busy turns
 		-- Create Auction off. GetItemKeyInfo asks AH too for an item not loaded, so it waits as well.
@@ -634,11 +688,10 @@ end
 -- item's lowest buyout, not its listings. Not while Blizzard's browse list shows: the answer would replace it.
 function Planner.CanSearchLowestPrices()
 	local auctionHouse = C_AuctionHouse
-	local browseList = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
 	return auctionHouse ~= nil and auctionHouse.SearchForItemKeys ~= nil and Planner.isAuctionHouseOpen and not isOpeningSearchPending
 		and not Planner.IsSellSending() and not blizzardSearch and not pendingBulk and not pendingBrowse and not browseQueue[1] and unansweredBulkVisit ~= Planner.auctionVisit
 		and auctionHouse.IsThrottledMessageSystemReady()
-		and not (type(browseList) == "table" and browseList.IsVisible ~= nil and browseList:IsVisible())
+		and not isBlizzardListShown()
 end
 
 -- The AH often ignores a search for an item whose key info is not loaded: such an item gets its own search, which
@@ -679,22 +732,24 @@ end
 local function endBulk(isTimedOut)
 	local bulk = pendingBulk
 	pendingBulk = nil
-	-- A refetch asks for a few items that may all be unlisted, so its empty answer leaves bulk searches on.
-	if bulk.isRefetch then
-		refetchOneByOne(bulk.itemIDs)
+	-- A refetch asks for a few items that may all be unlisted, so its empty answer leaves bulk searches on. In a fight
+	-- the answer came but was not read.
+	if isTimedOut and bulk.searchMissing ~= refetchOneByOne and not InCombatLockdown() then unansweredBulkVisit = Planner.auctionVisit end
+	if bulk.searchMissing then
+		bulk.searchMissing(bulk.itemIDs)
 		return
 	end
-	if isTimedOut then unansweredBulkVisit = Planner.auctionVisit end
 	Planner.NoteLowestPricesUnanswered(bulk.itemIDs)
 end
 
--- isRefetch: a tooltip's Shift asked, so the items it misses get their own search.
-function Planner.SearchLowestPrices(itemIDs, isRefetch)
+-- searchMissing: gets the items without an answer (a refetch, a cooldown scan); nil: the AH watch's pass, which searches
+-- them itself.
+function Planner.SearchLowestPrices(itemIDs, searchMissing)
 	local auctionHouse, itemKeys, isAsked = C_AuctionHouse, {}, {}
 	for _, itemID in ipairs(itemIDs) do
 		itemKeys[#itemKeys + 1], isAsked[itemID] = auctionHouse.MakeItemKey(itemID), true
 	end
-	local bulk = { itemIDs = itemIDs, isAsked = isAsked, isRefetch = isRefetch }
+	local bulk = { itemIDs = itemIDs, isAsked = isAsked, searchMissing = searchMissing }
 	pendingBulk = bulk
 	pcall(auctionHouse.SearchForItemKeys, itemKeys, { { sortOrder = Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } })
 	C_Timer.After(10, function()
@@ -702,6 +757,16 @@ function Planner.SearchLowestPrices(itemIDs, isRefetch)
 		endBulk(true)
 		sendQueuedSearches()
 	end)
+end
+
+-- One bulk search for the items as soon as AH takes it (a cooldown scan).
+function Planner.QueueLowestPrices(itemIDs, isQuiet)
+	waitingBulk = { itemIDs = itemIDs, isQuiet = isQuiet }
+	-- An item whose own quiet search still waits takes that answer: a click does not wait for quiet ones.
+	if not isQuiet then
+		for _, itemID in ipairs(itemIDs) do quietItemIDs[itemID] = nil end
+	end
+	sendQueuedSearches()
 end
 
 -- The browse answer: each item's lowest price; true when it was the bulk's. An answer with another item in it is
@@ -721,18 +786,21 @@ local function answerBulk()
 	end
 	pendingBulk = nil
 	local isFull = auctionHouse.HasFullBrowseResults == nil or auctionHouse.HasFullBrowseResults()
-	local isChanged = false
+	local isChanged, missing = false, {}
 	for _, itemID in ipairs(bulk.itemIDs) do
 		local lowest = lowestByItem[itemID]
-		local isOwnSearchWaiting = searchedItemIDs[itemID] and not answeredItemIDs[itemID]
-		if (lowest or isFull) and not isOwnSearchWaiting then
+		if isOwnSearchWaiting(itemID) then
+			-- Its own answer comes.
+		elseif not (lowest or isFull) then
+			missing[#missing + 1] = itemID
+		else
 			noteSearchAnswer(itemID)
 			if lowest ~= lowestListings[itemID] then isListingsOld[itemID], listingAsks[itemID] = true, nil end
 			isChanged = rememberChecked(itemID, lowest) or isChanged
-			if not bulk.isRefetch then Planner.NoteLowestPriceAnswer(itemID) end
+			if not bulk.searchMissing then Planner.NoteLowestPriceAnswer(itemID) end
 		end
 	end
-	if bulk.isRefetch then refetchOneByOne(bulk.itemIDs) end
+	if missing[1] and bulk.searchMissing then bulk.searchMissing(missing) end
 	sendQueuedSearches()
 	if isChanged then Planner.RequestRefresh("prices") end
 	return true
@@ -761,7 +829,7 @@ function Planner.RefetchPrices(itemIDs)
 		end
 	end
 	if bulkItemIDs[1] and Planner.CanSearchLowestPrices() then
-		Planner.SearchLowestPrices(bulkItemIDs, true)
+		Planner.SearchLowestPrices(bulkItemIDs, refetchOneByOne)
 	else
 		for _, itemID in ipairs(bulkItemIDs) do ownItemIDs[#ownItemIDs + 1] = itemID end
 	end
@@ -810,6 +878,11 @@ end
 
 function Planner.HasListingsThisVisit(itemID)
 	return listingsVisit[itemID] == Planner.auctionVisit and not isListingsOld[itemID]
+end
+
+-- True when a bulk search saw another lowest price than the listings read last: a craft that takes one counts with it.
+function Planner.IsLowestPriceNewer(itemID)
+	return isListingsOld[itemID] == true
 end
 
 -- True when the cost of an item now is known: at AH, with listings read this visit.
@@ -1013,7 +1086,7 @@ function Planner.HandleSellEvent(event, ...)
 		listingAsks, urgentItemIDs = {}, {}
 		Planner.CloseBuyListings()
 		Planner.QuickBuyAuctionChanged()
-		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk = {}, nil, {}, nil, nil
+		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk, waitingBulk = {}, nil, {}, nil, nil, nil
 		Planner.priceVersion = Planner.priceVersion + 1
 		return true
 	end

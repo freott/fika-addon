@@ -514,6 +514,8 @@ local function showToast(readyCooldowns, crafts, step)
 				-- Held still under the mouse, like every Buy.
 				local state = Planner.HoldBuyTarget(button, { mode = "ah", purchase = action.purchase, isEnabled = action.blocker == nil, blocker = action.blocker })
 				button.request = state.purchase
+				-- How many AH has of it: the scan reads only the lowest price of an essence.
+				itemIDs[1] = action.purchase.itemID
 				setButton("Buy " .. state.purchase.count .. " " .. state.purchase.name, state.purchase.shownTotal and Style.GoldText(state.purchase.shownTotal, "plain"), state.blocker)
 			else
 				setButton(action.label)

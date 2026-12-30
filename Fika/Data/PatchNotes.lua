@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.328.1", entries = {
+		{ title = "Faster cooldown scan", author = "Fredrik", text = "Fika Planner: Cooldowns reads its AH prices with 7 searches instead of 16, except while Blizzard's Buy tab is open.", time = 1798591978, addons = { "Planner" } },
+	} },
 	{ version = "3.328.0", entries = {
 		{ title = "DPS in raid window", author = "Fredrik", text = "Fika HUD: the Biome items window in raids shows the DPS of each item and leaves out what gives none; it needs sims pasted in Fika Planner.", time = 1798590301, addons = { "Planner", "HUD" } },
 	} },
@@ -96,8 +99,5 @@ fika.patchNotes = {
 	{ version = "3.309.0", entries = {
 		{ title = "Wowhead BiS lists", author = "Fredrik", text = "The BiS page can switch between wowsims' and Wowhead's list, and says how old each one is.", time = 1798461581, addons = { "Planner" } },
 		{ title = "Edit mode for the HUD", author = "Fredrik", text = "Fika and Fika HUD: the new Edit mode button in the Fika window shows Your buffs, Group buffs, the Consumable bar and Notices in boxes you drag, with Save and Exit.", time = 1798461836, addons = { "HUD", "Fika" } },
-	} },
-	{ version = "3.308.0", entries = {
-		{ title = "Cooldowns tab", author = "Fredrik", text = "Fika Planner: a new Cooldowns tab shows when every craft cooldown on your account is ready next, on one timeline, with your profit per day under it.", time = 1798461094, addons = { "Planner" } },
 	} },
 }
