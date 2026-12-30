@@ -17,7 +17,7 @@ local checkGapSeconds = 2
 
 local notice
 -- This AH visit (Planner.auctionVisit) and when it started: only prices seen since then count. The price each item was
--- hidden at in Fika's bar (it shows again only when cheaper), the order items first showed in (rows never jump while you buy), when
+-- hidden at with the X (it shows again only when cheaper), the order items first showed in (rows never jump while you buy), when
 -- it last looked, and whether a look waits (for the 2 s, the mouse or a Buy).
 local visit, visitStartedAt = nil, math.huge
 local hiddenAt, shownOrder, shownCount, lastCheckAt, isCheckWaiting, isCheckScheduling = {}, {}, 0, -math.huge, false, false
@@ -248,7 +248,11 @@ local function createNotice()
 	Fika.AddToBar(notice, "Cheap at AH", function()
 		draw(noticeRows())
 		notice:SetShown(notice.shownRows[1] ~= nil)
-	end, hideRows)
+	end, function()
+		-- First: closing the listings redraws the rows with newer prices.
+		hideRows()
+		if notice:IsShown() then closeListings() end
+	end)
 	hooksecurefunc(notice, "MakeSmall", closeListings)
 	Style.Notice(notice)
 	notice.card = Style.Card(notice)

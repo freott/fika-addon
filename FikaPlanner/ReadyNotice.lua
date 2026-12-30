@@ -766,7 +766,7 @@ local refillIconSize, refillIconGap = 40, 14
 -- A line of icons with their counts and the gap to the next one, and the icons' inset in their card.
 local refillLineGap, refillPadding = 8, 12
 local refillLineHeight = refillIconSize + 2 + 20 + refillLineGap
--- Hidden in the bar, until the character leaves rest and comes back.
+-- Hidden with the X, until the character leaves rest and comes back.
 local isRefillHidden = false
 
 -- An item icon with a red "have/need" under it.

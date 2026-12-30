@@ -136,7 +136,7 @@ function fillNotice(done)
 	notice.next:SetText(nextText)
 	notice.badge:SetShown(isFinished and true or false)
 	notice.icon:SetShown(not isFinished)
-	-- Nothing left to come back to: an X.
+	-- Nothing left to come back to: only the X.
 	notice:SetCloseOnly(isFinished and true or false)
 	local picture = Planner.StepIcon(done)
 	notice.icon.itemID = done.itemID

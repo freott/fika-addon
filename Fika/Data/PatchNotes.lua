@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.336.0", entries = {
+		{ title = "X on pop-ups", author = "Fredrik", text = "Fika Planner: every pop-up has a dash that makes it small and an X that hides it until there is something new.", time = 1798640527, addons = { "Planner" } },
+	} },
 	{ version = "3.335.0", entries = {
 		{ title = "AH price on rolls", author = "Fredrik", text = "Fika Planner: an item to roll on that is worth a lot at AH gets a gold price tag beside the roll window and a sound, also in combat.", time = 1798636605, addons = { "Planner" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.316.0", entries = {
 		{ title = "Buy ready cooldowns", author = "Fredrik", text = "Fika Planner: the Cooldowns shopping list buys only for ready cooldowns; click the cart on another one to add it.", time = 1798488729, addons = { "Planner" } },
-	} },
-	{ version = "3.315.0", entries = {
-		{ title = "Cooldown mail round", author = "Fredrik", text = "Fika Planner: the cooldown pop-up now sends reagents to your crafters, takes them from the mail and sends the crafts back, one gold button at a time.", time = 1798467336, addons = { "Planner" } },
 	} },
 }

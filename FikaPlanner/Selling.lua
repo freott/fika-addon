@@ -1954,7 +1954,7 @@ function fillNotice()
 	notice.action:SetEnabled(not InCombatLockdown() and Planner.SellingBlocker() == nil)
 	notice.action:ClearAllPoints()
 	notice.action:SetPoint("LEFT", notice, "LEFT", x, 0)
-	notice:SetWidth(x + notice.action:GetWidth() + 8 + notice.minus:GetWidth() + 8)
+	notice:SetWidth(x + notice.action:GetWidth() + 16 + notice.minus:GetWidth() + 4 + notice.close:GetWidth() + 8)
 	return Style.HasText(notice.name)
 end
 
@@ -1965,8 +1965,8 @@ local function createNotice()
 	notice:Hide()
 	Fika.AddNotice(notice)
 	Fika.AddToBar(notice, "Selling", function() if fillNotice() then showBriefly() end end, function() noticeItemIDs = {} end)
-	notice.minus:ClearAllPoints()
-	notice.minus:SetPoint("RIGHT", -8, 0)
+	notice.close:ClearAllPoints()
+	notice.close:SetPoint("RIGHT", -8, 0)
 	Style.Notice(notice)
 	notice.icons = {}
 	for index = 1, 3 do notice.icons[index] = Style.Icon(notice, noticeIconSize) end

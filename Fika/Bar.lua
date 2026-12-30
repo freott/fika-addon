@@ -140,6 +140,19 @@ function fika.CreateBarButton(onClick, isIcon)
     return button
 end
 
+local HIDE_TEXT = "Hide until there is something new"
+
+local function addTooltip(button, text)
+    button:HookScript("OnEnter", function()
+        GameTooltip:SetOwner(button, "ANCHOR_TOP")
+        GameTooltip:SetText(text, 1, 1, 1)
+        Style.ShowTooltip()
+    end)
+    local function hideTooltip() if GameTooltip:GetOwner() == button then GameTooltip:Hide() end end
+    button:HookScript("OnLeave", hideTooltip)
+    button:HookScript("OnHide", hideTooltip)
+end
+
 -- The X on the corner of a pop-up's button, only while the mouse is on them.
 local function createHideButton(button, onClick)
     local hideButton = CreateFrame("Button", nil, button)
@@ -157,16 +170,8 @@ local function createHideButton(button, onClick)
     local function hideWhenLeft()
         if not button:IsMouseOver() and not hideButton:IsMouseOver() then hideButton:Hide() end
     end
-    hideButton:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Hide until there is something new", 1, 1, 1)
-        Style.ShowTooltip()
-    end)
-    hideButton:SetScript("OnLeave", function()
-        GameTooltip:Hide()
-        hideWhenLeft()
-    end)
-    hideButton:SetScript("OnHide", function(self) if GameTooltip:GetOwner() == self then GameTooltip:Hide() end end)
+    addTooltip(hideButton, HIDE_TEXT)
+    hideButton:HookScript("OnLeave", hideWhenLeft)
     hideButton:SetScript("OnClick", onClick)
     button:HookScript("OnEnter", function() hideButton:Show() end)
     button:HookScript("OnLeave", hideWhenLeft)
@@ -174,14 +179,19 @@ local function createHideButton(button, onClick)
     return hideButton
 end
 
--- Gives a notice a minus at its top right: small, it is a button with this name in the bar, and a click on that opens it.
+-- Gives a notice a minus and an X at its top right. The minus makes it small: a button with this name in the bar, and a click
+-- on that opens it. The X, there and on that button, hides it until there is something new.
 -- Called after fika.AddNotice. onOpen(): fills and shows it; when it does not show, there is nothing left and the button goes.
--- onHide(): the X on the button was clicked. The notice gets:
+-- onHide(): an X was clicked, called before the notice goes. The notice gets:
 -- MakeSmall(), Dismiss() (it is no longer true: closed and out of the bar), SetBarPicture(texture) for its button, and
--- SetCloseOnly(isCloseOnly): an X in place of the minus, with nothing left to come back to.
+-- SetCloseOnly(isCloseOnly): no minus, with nothing left to come back to.
 function fika.AddToBar(notice, name, onOpen, onHide)
     barNotices[#barNotices + 1] = notice
     notice.isSmall = false
+    local function hideUntilNew()
+        if onHide then onHide() end
+        notice:Dismiss()
+    end
     function notice:MakeSmall()
         if self.isCloseOnly then return self:Dismiss() end
         self:Hide()
@@ -209,9 +219,8 @@ function fika.AddToBar(notice, name, onOpen, onHide)
             end, true)
             self.barButton.hideButton = createHideButton(self.barButton, function()
                 PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-                notice:Dismiss()
+                hideUntilNew()
                 placeButtons()
-                if onHide then onHide() end
             end)
             self.barButton.picture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             self.barButton.picture:SetTexture(self.barPicture)
@@ -224,15 +233,14 @@ function fika.AddToBar(notice, name, onOpen, onHide)
         self.isSmall = false
         placeButtons()
     end)
+    notice.close = Style.GlyphButton(notice, "close", hideUntilNew)
+    notice.close:SetPoint("TOPRIGHT", -10, -10)
+    addTooltip(notice.close, HIDE_TEXT)
     notice.minus = Style.GlyphButton(notice, "minus", function() notice:MakeSmall() end)
-    Style.RoundedFill(notice.minus, Style.radius.control):SetColor("white", 0.10)
-    notice.minus:SetPoint("TOPRIGHT", -10, -10)
-    notice.close = Style.GlyphButton(notice, "close", function() notice:Dismiss() end)
-    notice.close:SetPoint("CENTER", notice.minus)
-    notice.close:Hide()
+    addTooltip(notice.minus, "Make small")
+    notice.minus:SetPoint("RIGHT", notice.close, "LEFT", -4, 0)
     function notice:SetCloseOnly(isCloseOnly)
         self.isCloseOnly = isCloseOnly
         self.minus:SetShown(not isCloseOnly)
-        self.close:SetShown(isCloseOnly)
     end
 end
