@@ -50,17 +50,37 @@ local function sourcesFor(sims)
 	return sourcesCache.sources
 end
 
--- Known DPS from the item's bonus against match; nil when no bonus applies or its DPS is unknown (against = true without a procs/potions entry).
-local function knownBonus(item, match, bonuses)
-	local amount = item.against[match]
-	if not amount then return nil end
-	if type(amount) == "number" then
-		local perPoint = item.kind == "spell" and bonuses.dpsPerSpellPower or bonuses.dpsPerAttackPower
-		return perPoint and amount * perPoint or nil
+-- An item with both physical and spell bonuses appears twice in Fika.biomeItems;
+-- Fika.BiomeItemsForCharacter lists only the first, so knownBonus sums all entries by id.
+local biomeItemsByID = {}
+for _, item in ipairs(Fika.biomeItems) do
+	local list = biomeItemsByID[item.itemID]
+	if not list then
+		list = {}
+		biomeItemsByID[item.itemID] = list
 	end
-	if not item.slot then return bonuses.potions and bonuses.potions[item.itemID] or nil end
-	return bonuses.procs and bonuses.procs[item.itemID] or nil
+	list[#list + 1] = item
 end
+
+-- Known DPS from the item's bonus against match; nil when no bonus applies or its DPS is unknown.
+local function knownBonus(item, match, bonuses)
+	local total
+	for _, entry in ipairs(biomeItemsByID[item.itemID]) do
+		local amount = entry.against[match]
+		local part
+		if type(amount) == "number" then
+			local perPoint
+			if entry.kind == "spell" then perPoint = bonuses.dpsPerSpellPower else perPoint = bonuses.dpsPerAttackPower end
+			part = perPoint and amount * perPoint or nil
+		elseif amount then
+			local byItem = entry.slot and bonuses.procs or not entry.slot and bonuses.potions
+			part = byItem and byItem[entry.itemID] or nil
+		end
+		if part then total = (total or 0) + part end
+	end
+	return total
+end
+sim.knownBonus = knownBonus
 
 local function itemBonus(item, match, bonuses)
 	return knownBonus(item, match, bonuses) or 0

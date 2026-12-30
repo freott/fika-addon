@@ -141,19 +141,29 @@ function Planner.HasAllSimUpgrades(text)
 	return text:find("[,\t][,\t]yes[,\t]") ~= nil
 end
 
--- A biome item can lose this much DPS alone and still win on its bosses (BiomeSims.lua).
-local deepestBiomeLoss = 45
--- For the paste box: returns the function that says whether a part of the paste, in order, holds the end of what counts. That is the
--- worn gear's row, and for a class with biome bonuses the first row that loses more than deepestBiomeLoss.
+-- For the paste box: returns the function that says whether a part of the paste, in order, holds the end of what counts:
+-- the worn gear's row, or for a class with biome bonuses the first row that loses more than any biome piece can gain.
 function Planner.NewSimPasteCheck(classFile)
-	if not Planner.biomeBonuses[classFile] then return Planner.HasAllSimUpgrades end
+	local classBonuses = Planner.biomeBonuses[classFile]
+	if not classBonuses then return Planner.HasAllSimUpgrades end
+	local deepestLoss = 0
+	for _, item in ipairs(Fika.biomeItems) do
+		if item.slot and (not item.classes or item.classes[classFile]) then
+			for match in pairs(item.against) do
+				for _, bonuses in pairs(classBonuses) do
+					local bonus = Planner.simParts.knownBonus(item, match, bonuses)
+					if bonus and bonus > deepestLoss then deepestLoss = bonus end
+				end
+			end
+		end
+	end
 	local isPastWorn = false
 	return function(text)
 		isPastWorn = isPastWorn or Planner.HasAllSimUpgrades(text)
 		if not isPastWorn then return false end
 		-- A losing row: its rank, no worn mark, the DPS, its margin and the loss.
 		for loss in text:gmatch("[,\t]%d+[,\t][,\t][%d%.]+[,\t][%d%.]+[,\t]%-([%d%.]+)[,\t]") do
-			if tonumber(loss) > deepestBiomeLoss then return true end
+			if tonumber(loss) > deepestLoss then return true end
 		end
 		return false
 	end

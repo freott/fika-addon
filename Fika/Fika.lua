@@ -35,7 +35,7 @@ local biomeClassKinds = { WARRIOR = "physical", ROGUE = "physical", HUNTER = "ph
 local biomeSpecKinds = {
     DRUID = { talentID = 17007, specName = "Feral Combat", known = "physical", unknown = "spell" }, -- Leader of the Pack: feral
     SHAMAN = { talentID = 17364, specName = "Enhancement", known = "both", unknown = "spell" }, -- Stormstrike: enhancement
-    PALADIN = { talentID = 1311606, specName = "Holy", known = "spell", unknown = "both" }, -- Holy Shock: holy
+    PALADIN = { talentID = 1310911, specName = "Holy", known = "spell", unknown = "both" }, -- Light's Vigil: holy
 }
 
 local function biomeDamageKind(classFile, specName)

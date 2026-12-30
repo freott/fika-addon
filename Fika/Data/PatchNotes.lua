@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.331.0", entries = {
+		{ title = "Biomes for every build", author = "Fredrik", text = "Fika Planner and Fika HUD: the Biomes list in Sims and the raid window now show DPS for all 28 damage builds, not only Subtlety Death Mark; paste the Drops result again to fill it.", time = 1798629891, addons = { "Planner", "HUD" } },
+	} },
 	{ version = "3.330.1", entries = {
 		{ title = "One-search cooldown scan", author = "Fredrik", text = "Fika Planner: Cooldowns reads all its AH prices in one search, also on Blizzard's Buy tab with favorites.", time = 1798627707, addons = { "Planner" } },
 		{ title = "Useful combinations only", author = "Fredrik", text = "Fika Planner: Sims no longer pairs an upgrade with worse gear, and Sim combinations also tries the missing pieces of the set you wear.", time = 1798627756, addons = { "Planner" } },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.312.0", entries = {
 		{ title = "Cooldown shopping list", author = "Fredrik", text = "Fika Planner: the Cooldowns tab lists the reagents your crafters miss, with one Buy button at AH.", time = 1798464194, addons = { "Planner" } },
-	} },
-	{ version = "3.311.1", entries = {
-		{ title = "Sharper class icons", author = "Fredrik", text = "Fika Planner: small class icons are sharp now, and the Cooldowns timeline has more room between its rows. Restart the game to see the icons.", time = 1798463632, addons = { "Planner" } },
 	} },
 }
