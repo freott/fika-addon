@@ -104,13 +104,6 @@ local function countOf(itemIDs, counts)
 	return total
 end
 
--- How many of a pick to carry: the category's count, or its hours divided by the pick's buff length
--- (Data/BuffMinutes.lua): 5 hours are 10 scrolls of 30 minutes.
-function Planner.CarryCount(category, pick)
-	if category.carry then return category.carry end
-	return math.ceil(category.carryHours * 60 / (Planner.buffMinutes[pick.itemIDs[1]] or 30))
-end
-
 -- The best pick of a skill-based category (bandages) for this skill, over the whole plan, or nil.
 local function pickForSkill(consumablePlan, categoryName, skill, level)
 	local best
@@ -215,13 +208,13 @@ function Planner.RemoveCarryRow(classFile, row, characterGUID)
 		carryChanges.removed[row.countKey] = true
 		-- Added back, the row shows the plan's item again.
 		if row.swappedFrom and carryChanges.swaps then carryChanges.swaps[row.swappedFrom] = nil end
-		-- An added item the plan row shows too goes with it, so one x clears the tile.
-		for _, tied in ipairs(row.tiedAdded or {}) do
-			for index, added in ipairs(carryChanges.added) do
-				if added == tied then table.remove(carryChanges.added, index) end
-			end
-			Planner.CarryCounts(classFile, characterGUID)["item:" .. tied.itemID] = nil
+	end
+	-- An added item this row shows too goes with it, so one x clears the tile.
+	for _, tied in ipairs(row.tiedAdded or {}) do
+		for index, added in ipairs(carryChanges.added) do
+			if added == tied then table.remove(carryChanges.added, index) end
 		end
+		Planner.CarryCounts(classFile, characterGUID)["item:" .. tied.itemID] = nil
 	end
 	local counts = Planner.CarryCounts(classFile, characterGUID)
 	counts[row.countKey] = nil
@@ -461,19 +454,75 @@ function Planner.ConsumableEffect(itemID)
 	return Planner.GameEffect(itemID) or effectByID[itemID] or (entry and entry[5])
 end
 
--- How many to carry of an item added to a group: one full stack, or before the client knows the item 5 hours of an
--- elixir, flask or scroll, else the group's count.
-local groupCarry = { food = { carry = 20 }, elixir = { carryHours = 5 }, flask = { carryHours = 5 },
-	potion = { carry = 5 }, weapon = { carry = 10 }, ammo = { carry = 200 }, quest = { carry = 1 }, reagent = { carry = 20 }, camp = { carry = 5 }, bandage = { carry = 10 } }
+-- How many to carry by type: 5 scrolls, 10 elixirs, 10 healing or mana potions, 5 other potions, 2 wizard or mana oils. nil
+-- for any other item.
+function Planner.TypeCarryCount(itemID)
+	local entry = consumableEntry(itemID)
+	local name, fileGroup = entry and entry[2] or "", entry and entry[4] or Planner.ItemGroup(itemID)
+	if fileGroup == "scroll" then return 5 end
+	if fileGroup == "elixir" then return 10 end
+	if fileGroup == "potion" then
+		return (name:find("Healing") or name:find("Mana") or name:find("Rejuvenation")) and 10 or 5
+	end
+	return fileGroup == "weapon" and (name:find("Wizard Oil$") or name:find("Mana Oil$")) and 2 or nil
+end
+
+-- How many to carry of an item added to a group: its type's count, else one full stack, or before the client knows the
+-- item the group's count.
+local groupCarry = { food = 20, elixir = 10, flask = 2, potion = 5, weapon = 10, ammo = 200, quest = 1, reagent = 20, camp = 5, bandage = 10 }
 function Planner.GroupCarryCount(groupKey, itemID)
+	local typeCount = Planner.TypeCarryCount(itemID)
+	if typeCount then return typeCount end
 	local stackSize = select(8, C_Item.GetItemInfo(itemID))
-	if stackSize and stackSize > 1 then return stackSize end
-	return Planner.CarryCount(groupCarry[groupKey], { itemIDs = { itemID } })
+	return stackSize and stackSize > 1 and stackSize or groupCarry[groupKey]
+end
+
+-- How many of a plan's pick to carry: its category's count, else its type's, else its group's (10 stones).
+function Planner.CarryCount(category, pick)
+	local itemID = pick.itemIDs[1]
+	return category.carry or Planner.TypeCarryCount(itemID) or groupCarry[Planner.ItemGroup(itemID)]
+end
+
+-- What a short effect gives: "restore" (health or mana at once) or "stat" (a buff), with the section key, title,
+-- amount and the stats' gear weight keys. nil when no rule fits.
+local statTitles = { Str = "Strength", Agi = "Agility", Sta = "Stamina", Int = "Intellect", Spi = "Spirit", AP = "Attack power" }
+local statWeightKeys = {
+	Str = { "ITEM_MOD_STRENGTH_SHORT" }, Agi = { "ITEM_MOD_AGILITY_SHORT" }, Sta = { "ITEM_MOD_STAMINA_SHORT" },
+	Int = { "ITEM_MOD_INTELLECT_SHORT" }, Spi = { "ITEM_MOD_SPIRIT_SHORT" }, AP = { "ITEM_MOD_ATTACK_POWER_SHORT" },
+	["spell damage"] = { "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT", "ITEM_MOD_SPELL_POWER_SHORT" }, crit = { "ITEM_MOD_CRIT_RATING_SHORT" },
+	hit = { "ITEM_MOD_HIT_RATING_SHORT" }, ["mana per 5 sec"] = { "ITEM_MOD_POWER_REGEN0_SHORT" }, healing = { "ITEM_MOD_SPELL_HEALING_DONE_SHORT" },
+}
+local function effectSection(effect)
+	if not effect then return nil end
+	local amount, kind = effect:match("^(%d+) (%a+) over ")
+	if not amount then amount, kind = effect:match("^%d+%-(%d+) (%a+)$") end
+	if amount and (kind == "health" or kind == "mana") then return { kind = "restore", key = kind, amount = tonumber(amount) } end
+	-- "+28 AP, 30 sec", the plan's "+28 AP for 30 sec" or "+28 AP": the stats before the comma or the duration. A
+	-- percent buff ("+50% run speed") is not an amount to compare: Other.
+	local statAmount, stats = effect:match("^%+(%d+) (.-), ")
+	if not statAmount then statAmount, stats = effect:match("^%+(%d+) (.-) for %d") end
+	if not statAmount then statAmount, stats = effect:match("^%+(%d+) ([^%%]+)$") end
+	if not statAmount then return nil end
+	-- A plan's "+35 melee AP" is the game's "+35 AP".
+	stats = stats:gsub("^melee AP$", "AP")
+	local titles, weightKeys = {}, {}
+	for part in (stats .. " and "):gmatch("(.-) and ") do
+		titles[#titles + 1] = statTitles[part] or part
+		-- "spell fire damage" or "fire spell damage": the school's gear weight.
+		local school = part:match("^spell (%a+) damage$") or part:match("^(%a+) spell damage$")
+		weightKeys[#weightKeys + 1] = school and { "ITEM_MOD_" .. school:upper() .. "_DAMAGE_DONE_SHORT" } or statWeightKeys[part] or {}
+	end
+	local title = table.concat(titles, " and ")
+	-- "+25 Agi, +2% crit": the crit adds to the worth, not to the section. On Int or Spi (the Owl, the Whale) it is spell crit.
+	local isPhysical = stats:find("Str") or stats:find("Agi") or stats:find("AP")
+	local critPercent = isPhysical and tonumber(effect:match(", %+(%d+)%% crit") or 0) or 0
+	return { kind = "stat", key = stats:lower(), title = title:sub(1, 1):upper() .. title:sub(2), amount = tonumber(statAmount), weightKeys = weightKeys,
+		critPercent = critPercent, titles = titles }
 end
 
 -- An item name's family and tier: "Elixir of Minor Defense" is "Elixir of Defense" tier 11, "Scroll of Stamina III"
--- is "Scroll of Stamina" tier 33. Minor < Lesser < no word < Greater < Superior < Major.
-local tierByWord = { Minor = 1, Lesser = 2, Greater = 4, Superior = 5, Major = 6 }
+-- is "Scroll of Stamina" tier 33. Minor < Lesser < no word < Great(er) < Superior, Mighty < Major.
+local tierByWord = { Minor = 1, Lesser = 2, Great = 4, Greater = 4, Superior = 5, Mighty = 5, Major = 6 }
 local tierByNumeral = { II = 2, III = 3, IV = 4, V = 5, VI = 6 }
 local function nameFamily(name)
 	local base, numeral = name:match("^(.-) ([IV]+)$")
@@ -569,9 +618,88 @@ function Planner.ConsumableFamily(itemID)
 	return (familyOf(itemID))
 end
 
--- The strongest item of an item's family usable at a level, never weaker than the item, and only one that needs a
--- level above fromLevel: a Lesser Troll's Blood Elixir added at 12 is a Troll's Blood Elixir from level 26, one added at
--- 30 stays what it is. fromLevel nil (added before the level was kept): it stays.
+-- What an item gives, for items of one stat whose names share nothing (Slimy Smoothie +3 Spi, Calcified Smoothie +10
+-- Spi): the stat key and the amount. Only from static data (a food's Well Fed buff, a plan's text), so a list never
+-- changes while spell texts load. Not bandages: they go by First Aid skill.
+local function statOf(fileGroup, effect, weapon, idIndex)
+	if fileGroup == "bandage" then return nil end
+	-- "+1.5 DPS (arrow or bullet)": the pick's first item is the arrow, its second the bullet.
+	local damage, firstKind, secondKind = effect:match("^%+([%d%.]+) DPS %((%a+) or (%a+)%)")
+	if damage then return "ammo:" .. (idIndex == 2 and secondKind or firstKind), tonumber(damage) end
+	local section = effectSection((effect:gsub("^(%d+ mana per )", "+%1")))
+	if not section then return nil end
+	return fileGroup .. ":" .. section.key .. ":" .. (weapon or ""), section.amount
+end
+
+-- Item id to its stat key and amount, and stat key to the items to move up to { itemID, level, amount, isPick }: every
+-- food with a buff in the game files, and the picks of the class plans. An alt line has a stat, but nothing moves up to it.
+local statByItemID, itemsByStat
+local function readStats()
+	statByItemID, itemsByStat = {}, {}
+	local function add(itemID, fileGroup, effect, weapon, level, isPick, isTarget, idIndex)
+		local key, amount = statOf(fileGroup, effect, weapon, idIndex)
+		if not key then return end
+		statByItemID[itemID] = statByItemID[itemID] or { key = key, amount = amount }
+		if not isTarget then return end
+		itemsByStat[key] = itemsByStat[key] or {}
+		table.insert(itemsByStat[key], { itemID = itemID, level = level, amount = amount, isPick = isPick })
+	end
+	local planIDs, seen = planPickIDs(), {}
+	for _, entry in ipairs(Planner.consumableNames) do
+		if entry[4] == "food" and entry[5] then
+			seen[entry[1]] = true
+			-- Of two foods with one name only the real one is a target (a level 1 Tender Wolf Steak copy gives +15 Agi).
+			add(entry[1], "food", entry[5], nil, entry[3], planIDs[entry[1]] == true, entriesByName()[entry[2]] == entry)
+		end
+	end
+	-- Every plan's picks before any alt line, so an item that is both is a target.
+	for _, listName in ipairs({ "picks", "alts" }) do
+		for _, consumablePlan in ipairs(allConsumablePlans()) do
+			for _, band in ipairs(consumablePlan.bands) do
+				for _, planItem in ipairs(band[listName] or {}) do
+					local isPick = listName == "picks"
+					for idIndex, itemID in ipairs(planItem.itemIDs) do
+						local entry = consumableEntry(itemID)
+						local fileGroup = entry and entry[4] or Planner.ItemGroup(itemID)
+						-- Only ammo has another item of its own second; any other pick's more ids just count as having it.
+						if not seen[itemID] and (idIndex == 1 or fileGroup == "ammo") then
+							seen[itemID] = true
+							add(itemID, fileGroup, planItem.effect, planItem.weapon, entry and entry[3] or planItem.level, isPick, isPick and entry ~= nil, idIndex)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- The item of the same stat that gives the most at a level, more than the item itself and only one that needs a level
+-- above fromLevel. Of two that give the same: a class plan's pick, then the lower level (it does not change again for the
+-- same amount), then the lower id. An item with no known amount (Elixir of Greater Spirit is in no plan) goes by the
+-- item it moved up from, else by any of its name family.
+local function strongestOfStat(itemID, movedFromID, level, fromLevel)
+	if not statByItemID then readStats() end
+	local stat, best = statByItemID[itemID] or statByItemID[movedFromID], nil
+	for _, member in ipairs(not stat and itemsByFamily()[familyOf(itemID) or ""] or {}) do
+		local memberStat = statByItemID[member.itemID]
+		if memberStat then stat = { key = memberStat.key, amount = 0 } end
+	end
+	for _, item in ipairs(stat and itemsByStat[stat.key] or {}) do
+		if item.level <= level and item.level > fromLevel and item.amount > stat.amount then
+			local isBetter
+			if not best or item.amount ~= best.amount then isBetter = not best or item.amount > best.amount
+			elseif item.isPick ~= best.isPick then isBetter = item.isPick
+			elseif item.level ~= best.level then isBetter = item.level < best.level
+			else isBetter = item.itemID < best.itemID end
+			if isBetter then best = item end
+		end
+	end
+	return best and best.itemID or itemID
+end
+
+-- The strongest item of an item's family (by name, then by the stat it gives) usable at a level, never weaker than the
+-- item, and only one that needs a level above fromLevel: a Lesser Troll's Blood Elixir added at 12 is a Troll's Blood
+-- Elixir from level 26, one added at 30 stays what it is. fromLevel nil (added before the level was kept): it stays.
 function Planner.StrongestOfFamily(itemID, level, fromLevel)
 	local key, tier = familyOf(itemID)
 	local best = itemID
@@ -582,7 +710,7 @@ function Planner.StrongestOfFamily(itemID, level, fromLevel)
 			best, tier = item.itemID, item.tier
 		end
 	end
-	return best
+	return strongestOfStat(best, itemID, level, fromLevel or level)
 end
 
 local function ownedCount(itemID, ownership)
@@ -697,8 +825,9 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 	end
 	for _, added in ipairs(carryChanges and carryChanges.added or {}) do
 		local countKey = "item:" .. added.itemID
-		-- Unique, so the bags hold one; it was added with a reagent's 20 before.
-		local defaultNeed = Planner.questConsumables[added.itemID] and 1 or added.count
+		-- Unique, so the bags hold one; it was added with a reagent's 20 before. A type's count goes before the saved one: that
+		-- was only the default when it was added, a count set by hand is in ownCounts.
+		local defaultNeed = Planner.questConsumables[added.itemID] and 1 or Planner.TypeCarryCount(added.itemID) or added.count
 		local category = { name = countKey, carry = defaultNeed }
 		local shownID = Planner.StrongestOfFamily(added.itemID, level, added.addedLevel)
 		local vendorPrice = Planner.VendorPrice(shownID)
@@ -748,10 +877,14 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 	for _, row in ipairs(rows) do
 		local itemID = row.pick.itemIDs[1]
 		local shownRow = shownItemIDs[itemID]
-		if row.addedItem and shownRow and not shownRow.addedItem then
+		if row.addedItem and shownRow then
 			shownRow.tiedAdded = shownRow.tiedAdded or {}
 			table.insert(shownRow.tiedAdded, row.addedItem)
-		elseif row.addedItem and not shownRow then
+			-- A count set by hand goes on when the item moves up to one that shows already. It is that row's default, so
+			-- another count typed there is saved.
+			local ownCount = (ownCounts or {})[row.countKey]
+			if ownCount and not (ownCounts or {})[shownRow.countKey] then shownRow.need, shownRow.defaultNeed = ownCount, ownCount end
+		elseif row.addedItem then
 			shownItemIDs[itemID] = row
 			local key, tier = familyKey(row)
 			addedTiers[key] = math.max(addedTiers[key] or 0, tier)
@@ -833,43 +966,6 @@ local classBits = { WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16
 local function isForClass(entry, classFile)
 	local bit = classBits[classFile]
 	return not (entry.classes and bit) or math.floor(entry.classes / bit) % 2 == 1
-end
-
--- What a short effect gives: "restore" (health or mana at once) or "stat" (a buff), with the section key, title,
--- amount and the stats' gear weight keys. nil when no rule fits.
-local statTitles = { Str = "Strength", Agi = "Agility", Sta = "Stamina", Int = "Intellect", Spi = "Spirit", AP = "Attack power" }
-local statWeightKeys = {
-	Str = { "ITEM_MOD_STRENGTH_SHORT" }, Agi = { "ITEM_MOD_AGILITY_SHORT" }, Sta = { "ITEM_MOD_STAMINA_SHORT" },
-	Int = { "ITEM_MOD_INTELLECT_SHORT" }, Spi = { "ITEM_MOD_SPIRIT_SHORT" }, AP = { "ITEM_MOD_ATTACK_POWER_SHORT" },
-	["spell damage"] = { "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT", "ITEM_MOD_SPELL_POWER_SHORT" }, crit = { "ITEM_MOD_CRIT_RATING_SHORT" },
-	hit = { "ITEM_MOD_HIT_RATING_SHORT" }, ["mana per 5 sec"] = { "ITEM_MOD_POWER_REGEN0_SHORT" }, healing = { "ITEM_MOD_SPELL_HEALING_DONE_SHORT" },
-}
-local function effectSection(effect)
-	if not effect then return nil end
-	local amount, kind = effect:match("^(%d+) (%a+) over ")
-	if not amount then amount, kind = effect:match("^%d+%-(%d+) (%a+)$") end
-	if amount and (kind == "health" or kind == "mana") then return { kind = "restore", key = kind, amount = tonumber(amount) } end
-	-- "+28 AP, 30 sec", the plan's "+28 AP for 30 sec" or "+28 AP": the stats before the comma or the duration. A
-	-- percent buff ("+50% run speed") is not an amount to compare: Other.
-	local statAmount, stats = effect:match("^%+(%d+) (.-), ")
-	if not statAmount then statAmount, stats = effect:match("^%+(%d+) (.-) for %d") end
-	if not statAmount then statAmount, stats = effect:match("^%+(%d+) ([^%%]+)$") end
-	if not statAmount then return nil end
-	-- A plan's "+35 melee AP" is the game's "+35 AP".
-	stats = stats:gsub("^melee AP$", "AP")
-	local titles, weightKeys = {}, {}
-	for part in (stats .. " and "):gmatch("(.-) and ") do
-		titles[#titles + 1] = statTitles[part] or part
-		-- "spell fire damage" or "fire spell damage": the school's gear weight.
-		local school = part:match("^spell (%a+) damage$") or part:match("^(%a+) spell damage$")
-		weightKeys[#weightKeys + 1] = school and { "ITEM_MOD_" .. school:upper() .. "_DAMAGE_DONE_SHORT" } or statWeightKeys[part] or {}
-	end
-	local title = table.concat(titles, " and ")
-	-- "+25 Agi, +2% crit": the crit adds to the worth, not to the section. On Int or Spi (the Owl, the Whale) it is spell crit.
-	local isPhysical = stats:find("Str") or stats:find("Agi") or stats:find("AP")
-	local critPercent = isPhysical and tonumber(effect:match(", %+(%d+)%% crit") or 0) or 0
-	return { kind = "stat", key = stats:lower(), title = title:sub(1, 1):upper() .. title:sub(2), amount = tonumber(statAmount), weightKeys = weightKeys,
-		critPercent = critPercent, titles = titles }
 end
 
 -- What one point of a section's stats is worth to the class: each stat's best gear weight, summed.
@@ -1576,11 +1672,15 @@ local function isPickRemoved(pick, removed, bandMinLevel)
 		or pick.weapon ~= nil and isRemovedAt(removed, pick.category .. ":" .. pick.weapon, bandMinLevel)
 end
 
--- The plan up to the level range the level is in (30 to 39 at 34): what a later range brings does not stay in the bags.
+-- The level range of a level is its ten levels (30 to 39 at 34, two bands).
+local function lastLevelOfRange(level) return math.floor(level / 10) * 10 + 9 end
+
+-- The plan up to the level range the level is in: what a later range brings does not stay in the bags.
 local function planToNow(consumablePlan, level)
+	local lastLevel = lastLevelOfRange(level)
 	local bands = {}
 	for index, band in ipairs(consumablePlan.bands) do
-		if index == 1 or band.minLevel <= level then bands[index] = band end
+		if index == 1 or band.minLevel <= lastLevel then bands[index] = band end
 	end
 	return { categories = consumablePlan.categories, bands = bands }
 end
@@ -1613,8 +1713,11 @@ function Planner.KeptConsumableIDs(consumablePlan, level, weaponKind, carryChang
 		end
 	end
 	for _, added in ipairs(carryChanges.added) do
-		-- As in Planner.CarryRows: only the item it moved up to, the outleveled one is for sale.
-		kept[Planner.StrongestOfFamily(added.itemID, level, added.addedLevel)] = true
+		-- As in Planner.CarryRows: only the item it moved up to, the outleveled one is for sale. Also what it moves up to later
+		-- in the range, like the plan's picks: the next band offers to buy it.
+		for keptLevel = level, lastLevelOfRange(level) do
+			kept[Planner.StrongestOfFamily(added.itemID, keptLevel, added.addedLevel)] = true
+		end
 		for _, itemID in ipairs(added.alsoCounts or {}) do kept[itemID] = true end
 	end
 	for _, camp in ipairs(Fika.camps) do

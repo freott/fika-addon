@@ -1483,6 +1483,11 @@ function Planner.BuildConsumablesTab(panel)
 		doneLink:SetShown(doneCount > 0)
 		doneLink:SetLabel(isDoneBandsShown and "Hide done bands" or ("Show " .. doneCount .. (doneCount == 1 and " done band" or " done bands")))
 		local bandY, rowIndex = doneCount > 0 and 70 or 42, 0
+		-- Each band's stocked and planned count, kept on the ownership (a new table once bags, mail or the plan change)
+		-- until the level, the weapon or a profession changes.
+		local progressKey = plan.level .. ":" .. tostring(weaponKind)
+		for _, profession in ipairs(professions or {}) do progressKey = progressKey .. ":" .. tostring(profession.skillLine) .. "=" .. (profession.rank or 0) end
+		if ownership.carryProgressKey ~= progressKey then ownership.carryProgressKey, ownership.carryProgressByBand = progressKey, {} end
 		for index, band in ipairs(bands) do
 			local isDone = band.maxLevel < plan.level
 			if not isDone or isDoneBandsShown then
@@ -1501,9 +1506,15 @@ function Planner.BuildConsumablesTab(panel)
 				row.selection:SetShown(index == selectedBandIndex)
 				row.name:SetText(bandName(band))
 				local isCurrent = index == currentIndex and not isDone
-				local rowsOfBand, campRows = Planner.BandRows(plan, consumablePlan, band, ownership, professions, weaponKind)
-				for _, campRow in ipairs(campRows) do rowsOfBand[#rowsOfBand + 1] = campRow end
-				local stockedCount, plannedCount = Planner.CarryProgress(rowsOfBand)
+				local carryProgress = ownership.carryProgressByBand[band]
+				if not carryProgress then
+					local rowsOfBand, campRows = Planner.BandRows(plan, consumablePlan, band, ownership, professions, weaponKind)
+					for _, campRow in ipairs(campRows) do rowsOfBand[#rowsOfBand + 1] = campRow end
+					local stocked, planned = Planner.CarryProgress(rowsOfBand)
+					carryProgress = { stocked = stocked, planned = planned }
+					ownership.carryProgressByBand[band] = carryProgress
+				end
+				local stockedCount, plannedCount = carryProgress.stocked, carryProgress.planned
 				row.nowChip:SetShown(isCurrent)
 				row.check:SetShown(isDone)
 				row.count:ClearAllPoints()

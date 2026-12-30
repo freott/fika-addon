@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.334.0", entries = {
+		{ title = "Consumables per 5 levels", author = "Fredrik", text = "Fika Planner: Consumables has a band for every 5 levels, an item you add moves up to the best of its stat in later bands, and scrolls, elixirs, oils and potions have new default counts.", time = 1798634329, addons = { "Planner" } },
+	} },
 	{ version = "3.333.0", entries = {
 		{ title = "Small pop-ups", author = "Fredrik", text = "Fika Planner: pop-ups have a minus now. Small, each waits as a button in a bar, and a click opens it again.", time = 1798633266, addons = { "Planner" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.314.0", entries = {
 		{ title = "Biome items in raids", author = "Fredrik", text = "Fika HUD: when you enter a raid and after every boss kill, a window shows the biome items in your bags for the bosses you can pull next, and what you still miss.", time = 1798466869, addons = { "HUD" } },
-	} },
-	{ version = "3.313.0", entries = {
-		{ title = "Snapping and stacked notices", author = "Fredrik", text = "Fika HUD and Fika Planner: parts snap to each other in edit mode, Settings keeps it open, Group buffs looks like Your buffs, and notices stack instead of covering each other.", time = 1798465698, addons = { "Planner", "HUD" } },
 	} },
 }
