@@ -385,12 +385,14 @@ function Planner.SaveSimResults(plan, text)
 		done = string.format("Added: %d new, %d in all", newCount, #result.upgrades)
 	end
 	character.upgradeSims = result
+	Planner.NoteBiomeSimsChanged()
 	return nil, done
 end
 
 function Planner.ClearSimResults(plan)
 	local character = planCharacter(plan)
 	character.upgradeSims, character.upgradeGroups = nil, nil
+	Planner.NoteBiomeSimsChanged()
 	Planner.NoteSimGroupsChanged()
 end
 

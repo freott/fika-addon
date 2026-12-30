@@ -29,6 +29,12 @@ function Planner.SetBiomeBlacklisted(plan, itemID, isBlacklisted)
 		if not next(blacklist) then character.biomeBlacklist = nil end
 	end
 	blacklistVersion = blacklistVersion + 1
+	Planner.NoteBiomeSimsChanged()
+end
+
+-- Fika HUD's raid window shows the numbers too; the HUD can be off.
+function Planner.NoteBiomeSimsChanged()
+	if Fika.OnBiomeSimsChanged then Fika.OnBiomeSimsChanged() end
 end
 
 -- Item sources read once per saved Drops result.
@@ -44,14 +50,20 @@ local function sourcesFor(sims)
 	return sourcesCache.sources
 end
 
-local function itemBonus(item, match, bonuses)
+-- Known DPS from the item's bonus against match; nil when no bonus applies or its DPS is unknown (against = true without a procs/potions entry).
+local function knownBonus(item, match, bonuses)
 	local amount = item.against[match]
-	if not amount then return 0 end
+	if not amount then return nil end
 	if type(amount) == "number" then
-		return amount * (item.kind == "spell" and (bonuses.dpsPerSpellPower or 0) or (bonuses.dpsPerAttackPower or 0))
+		local perPoint = item.kind == "spell" and bonuses.dpsPerSpellPower or bonuses.dpsPerAttackPower
+		return perPoint and amount * perPoint or nil
 	end
-	if not item.slot then return bonuses.potions and bonuses.potions[item.itemID] or 0 end
-	return bonuses.procs and bonuses.procs[item.itemID] or 0
+	if not item.slot then return bonuses.potions and bonuses.potions[item.itemID] or nil end
+	return bonuses.procs and bonuses.procs[item.itemID] or nil
+end
+
+local function itemBonus(item, match, bonuses)
+	return knownBonus(item, match, bonuses) or 0
 end
 
 local function byGain(left, right)
@@ -156,8 +168,9 @@ function Planner.BiomeSims(plan, ownership)
 		return best
 	end
 
-	local biomeEntries, biomeByItem = {}, {}
-	for _, item in ipairs(Fika.BiomeItemsForCharacter(plan.classFile, faction, specName)) do
+	local biomeItems = Fika.BiomeItemsForCharacter(plan.classFile, faction, specName)
+	local biomeEntries, biomeByItem, plainGainByItem = {}, {}, {}
+	for _, item in ipairs(biomeItems) do
 		biomeByItem[item.itemID] = item
 		if not (blacklist and blacklist[item.itemID]) then
 			local plainGain, slot, isSuffix
@@ -174,6 +187,7 @@ function Planner.BiomeSims(plan, ownership)
 					plainGain, slot = 0, sim.slots[simmedSlotByItem[item.itemID]][1]
 				end
 			end
+			plainGainByItem[item.itemID] = plainGain
 			local source = plainGain ~= nil and slot and sourceOf(item.itemID, item, isSuffix) or nil
 			if source then
 				local place = not isSuffix and Planner.GearPlace({ itemID = item.itemID }, ownership) or nil
@@ -202,7 +216,30 @@ function Planner.BiomeSims(plan, ownership)
 		end
 	end
 
-	local raids, groupByKey = {}, {}
+	local function buildForGroup(typeName, group)
+		local gainByItem, missing = {}, {}
+		for _, item in ipairs(biomeItems) do
+			if item.against[typeName] then
+				if blacklist and blacklist[item.itemID] then
+					gainByItem[item.itemID] = false
+				else
+					local bonus = knownBonus(item, typeName, bonuses)
+					local plainGain = plainGainByItem[item.itemID]
+					if bonus ~= nil and plainGain ~= nil then
+						local gain = plainGain + bonus
+						gainByItem[item.itemID] = gain >= minGain and gain or false
+					end
+				end
+			end
+		end
+		for _, row in ipairs(group and group.missing or {}) do
+			local item = biomeByItem[row.itemID]
+			if item and item.against[typeName] then missing[#missing + 1] = { itemID = row.itemID, gain = row.gain } end
+		end
+		return { gainByItem = gainByItem, missing = missing }
+	end
+
+	local raids, groupByKey, forRaid = {}, {}, {}
 	for _, raid in ipairs(Fika.biomeRaids) do
 		local bossesByType, typeOrder = {}, {}
 		for _, boss in ipairs(raid.bosses) do
@@ -214,7 +251,7 @@ function Planner.BiomeSims(plan, ownership)
 				table.insert(bossesByType[monsterType], boss)
 			end
 		end
-		local groups = {}
+		local groups, raidSims = {}, {}
 		for _, monsterType in ipairs(typeOrder) do
 			local candidates = {}
 			for _, entry in ipairs(biomeEntries) do
@@ -228,6 +265,7 @@ function Planner.BiomeSims(plan, ownership)
 			end
 			local group = buildGroup(raid, monsterType, false, bossesByType[monsterType], candidates)
 			groups[#groups + 1], groupByKey[group.key] = group, group
+			raidSims[monsterType] = buildForGroup(monsterType, group)
 		end
 		for _, place in ipairs(raid.places) do
 			local candidates = {}
@@ -236,10 +274,13 @@ function Planner.BiomeSims(plan, ownership)
 				local gain = entry.plainGain + bonus
 				if bonus > 0 and gain >= minGain then candidates[#candidates + 1] = makeRow(entry, gain, bonus) end
 			end
+			local group
 			if #candidates > 0 then
-				local group = buildGroup(raid, place, true, {}, candidates)
+				group = buildGroup(raid, place, true, {}, candidates)
 				groups[#groups + 1], groupByKey[group.key] = group, group
 			end
+			local zoneSims = buildForGroup(place, group)
+			if group or next(zoneSims.gainByItem) ~= nil then raidSims[place] = zoneSims end
 		end
 		table.sort(groups, function(left, right)
 			if left.isZone ~= right.isZone then return not left.isZone end
@@ -247,6 +288,7 @@ function Planner.BiomeSims(plan, ownership)
 			return left.type < right.type
 		end)
 		raids[#raids + 1] = { name = raid.name, mapID = raid.mapID, places = raid.places, groups = groups }
+		forRaid[raid.name] = raidSims
 	end
 
 	local blacklisted = {}
@@ -263,10 +305,37 @@ function Planner.BiomeSims(plan, ownership)
 		return left.itemID < right.itemID
 	end)
 
-	local result = { sims = sims, metric = sims.metric:upper(), buildName = build.name, raids = raids, groupByKey = groupByKey, blacklisted = blacklisted }
+	local result = { sims = sims, metric = sims.metric:upper(), buildName = build.name, raids = raids, groupByKey = groupByKey, blacklisted = blacklisted, forRaid = forRaid }
 	resultCache = {
 		sims = sims, biomeGains = sims.biomeGains, ownership = ownership, character = character, classFile = plan.classFile, specName = specName,
 		faction = faction, bonuses = bonuses, blacklistVersion = blacklistVersion, blacklist = blacklist, result = result,
 	}
 	return result
+end
+
+-- For Fika HUD's raid window, for the logged-in character: per monster type and kind of zone { gainByItem, missing }. nil without sims for
+-- its build, or with other talents since.
+function Fika.BiomeSimsForRaid(raidName)
+	local plan = Planner.ResolvePlan(true)
+	local model = Planner.BiomeSims(plan, Planner.CollectOwnership(plan))
+	local talents = sim.planCharacter(plan).simTalents
+	if not model or talents and model.sims.talents ~= "" and talents ~= model.sims.talents then return nil end
+	return model.forRaid[raidName]
+end
+
+-- The inventory slot an item's gain is for: the one that holds the piece it was simmed against, which can have moved to the other
+-- hand, ring or trinket slot since. nil when that piece is not worn any more.
+function Fika.SimmedBiomeSlot(itemID)
+	local sims = Planner.CharacterRecord().upgradeSims
+	local slotIndex = sims.biomeGains and sims.biomeGains[itemID] and sims.biomeGains[itemID].slotIndex
+	for _, upgrade in ipairs(sims.upgrades) do
+		if upgrade.itemID == itemID then slotIndex = upgrade.slotIndex end
+	end
+	if not slotIndex then return nil end
+	local slotName = sim.slots[slotIndex][1]
+	local isWeapon = slotName == "Main Hand" or slotName == "Off Hand"
+	for otherIndex, slot in ipairs(sim.slots) do
+		local isSameKind = slot[1] == slotName or isWeapon and (slot[1] == "Main Hand" or slot[1] == "Off Hand")
+		if isSameKind and GetInventoryItemID("player", slot[2]) == sims.gear[slotIndex] then return sim.slots[otherIndex][2] end
+	end
 end

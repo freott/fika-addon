@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.328.0", entries = {
+		{ title = "DPS in raid window", author = "Fredrik", text = "Fika HUD: the Biome items window in raids shows the DPS of each item and leaves out what gives none; it needs sims pasted in Fika Planner.", time = 1798590301, addons = { "Planner", "HUD" } },
+	} },
 	{ version = "3.327.1", entries = {
 		{ title = "Dead bosses stay gone", author = "Fredrik", text = "Fika HUD: the Biome items window no longer lists bosses that are already dead when you leave the raid and come back or reload.", time = 1798580409, addons = { "HUD" } },
 	} },
@@ -96,8 +99,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.308.0", entries = {
 		{ title = "Cooldowns tab", author = "Fredrik", text = "Fika Planner: a new Cooldowns tab shows when every craft cooldown on your account is ready next, on one timeline, with your profit per day under it.", time = 1798461094, addons = { "Planner" } },
-	} },
-	{ version = "3.307.2", entries = {
-		{ title = "Crusader for rogue off hand", author = "Fredrik", text = "Fika Planner: the Gear tab now puts Crusader first for a rogue's off hand; it does the same damage as 15 Agility and is cheaper.", time = 1798458734, addons = { "Planner" } },
 	} },
 }

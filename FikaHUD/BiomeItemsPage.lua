@@ -145,6 +145,15 @@ hud.biomeItemsPage = Style.SettingsPage("Biome items", function(page)
         show:SetSize(width - 32, showHeight)
         showCard:SetPoint("TOPLEFT")
         showCard:SetSize(width, showHeight + 16)
+        local hasSims = Fika.BiomeSimsForRaid ~= nil and Fika.BiomeSimsForRaid(selectedRaid.name) ~= nil
+        caption:SetShown(not hasSims)
+        raidSegment:SetShown(not hasSims)
+        bossCard:SetShown(not hasSims)
+        itemCard:SetShown(not hasSims)
+        if hasSims then
+            self.area:SetContentHeight(showHeight + 16)
+            return
+        end
         local y = showHeight + 16 + 24
         caption:SetPoint("TOPLEFT", 0, -y - 10)
         raidSegment:ClearAllPoints()

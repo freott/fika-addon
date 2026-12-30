@@ -5,7 +5,7 @@
 local _, hud = ...
 local Style = Fika.Style
 
-local PAD, HEADER, FOOTER, ROW, ICON, ICON_GAP, FACE, COLUMN_GAP = 16, 44, 56, 48, 40, 8, 32, 20
+local PAD, HEADER, FOOTER, ROW, ROW_WITH_GAIN, ICON, ICON_GAP, FACE, COLUMN_GAP = 16, 44, 56, 48, 64, 40, 8, 32, 20
 local NUMBER_WIDTH, NUMBER_HEIGHT = 40, 28
 local TIP_ROW, TIP_ICON, TIP_ROWS_PER_COLUMN = 24, 20, 24
 local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
@@ -27,13 +27,16 @@ function hud.CreateBiomeFace(row, size, x)
         texture:SetPoint("LEFT", x, 0)
     end
     placeIcon:SetMask(MASK)
-    local face = {}
-    function face:Set(boss, place)
+    local face = { portrait = portrait, placeIcon = placeIcon }
+    -- y: from the row's middle.
+    function face:Set(boss, place, y)
         portrait:SetShown(boss ~= nil)
-        placeIcon:SetShown(boss == nil)
+        placeIcon:SetShown(boss == nil and place ~= nil)
+        portrait:SetPoint("LEFT", x, y or 0)
+        placeIcon:SetPoint("LEFT", x, y or 0)
         if boss then
             SetPortraitTextureFromCreatureDisplayID(portrait, boss.portraitID)
-        else
+        elseif place then
             placeIcon:SetTexture("Interface\\Icons\\" .. Fika.biomePlaceIcons[place])
         end
     end
@@ -80,6 +83,7 @@ local function showTip(titleText, missing)
     local shownCount = math.min(#missing, 2 * TIP_ROWS_PER_COLUMN)
     local columnCount = shownCount > TIP_ROWS_PER_COLUMN and 2 or 1
     local rowsPerColumn = math.ceil(shownCount / columnCount)
+    local hasGains = missing[1] ~= nil and missing[1].gain ~= nil
     local nameWidth, matchWidth, bonusWidth = 0, 0, 0
     for index = 1, shownCount do
         local row, entry = tipRow(index), missing[index]
@@ -87,20 +91,27 @@ local function showTip(titleText, missing)
         row.name:SetText(entry.item.name)
         local quality = ITEM_QUALITY_COLORS[entry.item.quality]
         row.name:SetTextColor(quality.r, quality.g, quality.b)
-        row.match:SetText(entry.match)
-        row.bonus:SetText(hud.BiomeBonusText(entry.item, entry.match))
+        row.match:SetShown(not hasGains)
+        if hasGains then
+            row.bonus:SetText(string.format("%+.1f", entry.gain))
+            Style.SetTextColor(row.bonus, "green")
+        else
+            row.match:SetText(entry.match)
+            row.bonus:SetText(hud.BiomeBonusText(entry.item, entry.match))
+            Style.SetTextColor(row.bonus, "textDim")
+            matchWidth = math.max(matchWidth, row.match:GetStringWidth())
+        end
         nameWidth = math.max(nameWidth, row.name:GetStringWidth())
-        matchWidth = math.max(matchWidth, row.match:GetStringWidth())
         bonusWidth = math.max(bonusWidth, row.bonus:GetStringWidth())
     end
     local matchX = TIP_ICON + 8 + math.ceil(nameWidth) + 16
-    local columnWidth = matchX + math.ceil(matchWidth) + 16 + math.ceil(bonusWidth)
+    local columnWidth = hasGains and (matchX + math.ceil(bonusWidth)) or (matchX + math.ceil(matchWidth) + 16 + math.ceil(bonusWidth))
     for index = 1, shownCount do
         local row, column = tip.rows[index], math.floor((index - 1) / rowsPerColumn)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 14 + column * (columnWidth + 28), -40 - ((index - 1) % rowsPerColumn) * TIP_ROW)
         row:SetWidth(columnWidth)
-        row.match:SetPoint("LEFT", matchX, 0)
+        if not hasGains then row.match:SetPoint("LEFT", matchX, 0) end
         row:Show()
     end
     for index = shownCount + 1, #tip.rows do tip.rows[index]:Hide() end
@@ -132,7 +143,8 @@ end
 
 -- The window -------------------------------------------------------------------------------------------------------------------
 
--- A number of missing items. button.boss: the boss it is for, nil for the whole raid.
+-- A number of missing items. button.boss: the boss it is for, nil for the whole raid. With sims also button.missing (its items), title
+-- and typeName.
 local function createNumberButton(parent)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(NUMBER_WIDTH, NUMBER_HEIGHT)
@@ -143,7 +155,7 @@ local function createNumberButton(parent)
     button:SetScript("OnEnter", function(self)
         fill:SetColor("gold", 1)
         Style.SetTextColor(self.label, "ink")
-        showTip(self.boss and self.boss.name or raid.name, hud.MissingBiomeItemsFor(self.boss, raid, hud.MissingBiomeItems(raid)))
+        showTip(self.title or raid.name, self.missing or hud.MissingBiomeItemsFor(self.boss, raid, hud.MissingBiomeItems(raid)))
         placeBeside(tip, tip:GetScale())
     end)
     button:SetScript("OnLeave", function(self)
@@ -153,7 +165,7 @@ local function createNumberButton(parent)
     end)
     button:SetScript("OnClick", function(self)
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-        hud.OpenBiomeItemsPage(raid, self.boss)
+        if self.missing then Fika.OpenBiomeSims(raid.name, self.typeName) else hud.OpenBiomeItemsPage(raid, self.boss) end
     end)
     return button
 end
@@ -190,6 +202,8 @@ local function createItemButton()
     button.count = button:CreateFontString(nil, "OVERLAY")
     button.count:SetFont(hud.fontFile, Style.size.caption, "OUTLINE")
     button.count:SetPoint("BOTTOMRIGHT", -3, 3)
+    button.gain = Style.Text(button, Style.size.caption, "green")
+    button.gain:SetPoint("TOP", button, "BOTTOM", 0, -2)
     button:SetAttribute("type1", "macro")
     button:SetScript("OnEnter", function(self)
         paintItemButton(self, true)
@@ -262,28 +276,33 @@ local function rowFrame(index)
     local row = rowFrames[index]
     if row then return row end
     row = CreateFrame("Frame", nil, window)
-    row:SetHeight(ROW)
-    row:SetPoint("TOPLEFT", PAD, -HEADER - 8 - (index - 1) * ROW)
-    row:SetPoint("TOPRIGHT", -PAD, -HEADER - 8 - (index - 1) * ROW)
     row.face = hud.CreateBiomeFace(row, FACE, 0)
     row.name = Style.Text(row, Style.size.body, "text")
-    row.name:SetPoint("LEFT", FACE + 10, 0)
     row.type = Style.Text(row, Style.size.body, "textDim")
     row.number = createNumberButton(row)
-    row.number:SetPoint("RIGHT", row, "RIGHT")
     rowFrames[index] = row
     return row
 end
 
-local function layout(rows, missingCount)
+-- hasSims: missing has the gains, and the icons have theirs under them.
+local function layout(rows, missing, hasSims)
+    local rowHeight, centerY = hasSims and ROW_WITH_GAIN or ROW, hasSims and 8 or 0
     local nameWidth, typeWidth, iconColumns, buttonCount = 0, 0, 1, 0
     for index, data in ipairs(rows) do
         local row = rowFrame(index)
-        row.face:Set(data.boss, data.places and data.places[1])
-        row.name:SetText(data.name)
+        row:SetHeight(rowHeight)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", PAD, -HEADER - 8 - (index - 1) * rowHeight)
+        row:SetPoint("TOPRIGHT", -PAD, -HEADER - 8 - (index - 1) * rowHeight)
+        row.face:Set(not data.isSameBoss and data.boss or nil, data.places and data.places[1], centerY)
+        row.name:ClearAllPoints()
+        row.name:SetPoint("LEFT", FACE + 10, centerY)
+        row.name:SetText(data.isSameBoss and "" or data.name)
         row.type:SetText(data.type)
+        row.number:ClearAllPoints()
+        row.number:SetPoint("RIGHT", row, "RIGHT", 0, centerY)
         row.number:SetShown(data.missingCount > 0)
-        row.number.boss = data.boss
+        row.number.boss, row.number.title, row.number.missing, row.number.typeName = data.boss, data.name, data.missing, data.typeName
         row.number.label:SetText(data.missingCount)
         nameWidth = math.max(nameWidth, row.name:GetStringWidth())
         typeWidth = math.max(typeWidth, row.type:GetStringWidth())
@@ -300,14 +319,15 @@ local function layout(rows, missingCount)
         for _, data in ipairs(rows) do
             for _, entry in ipairs(data.entries) do
                 if (entry.item.slot == "mainHand") == isMainHand and not macros[entry.item] then
-                    macros[entry.item] = hud.BiomeItemMacro(entry.item, raid, openBosses, claimedSlots)
+                    macros[entry.item] = hud.BiomeItemMacro(entry.item, raid, openBosses, claimedSlots, hasSims and Fika.SimmedBiomeSlot(entry.item.itemID))
                 end
             end
         end
     end
     for index, data in ipairs(rows) do
         local row = rowFrames[index]
-        row.type:SetPoint("LEFT", typeX, 0)
+        row.type:ClearAllPoints()
+        row.type:SetPoint("LEFT", typeX, centerY)
         for column, entry in ipairs(data.entries) do
             buttonCount = buttonCount + 1
             local button = itemButtons[buttonCount] or createItemButton()
@@ -316,19 +336,21 @@ local function layout(rows, missingCount)
             button:SetAttribute("macrotext1", macros[entry.item])
             button.texture:SetTexture(C_Item.GetItemIconByID(entry.item.itemID))
             button.count:SetText(entry.count or "")
+            button.gain:SetText(entry.gain and string.format("%+.1f", entry.gain) or "")
             button:ClearAllPoints()
-            button:SetPoint("LEFT", row, "LEFT", iconX + (column - 1) * (ICON + ICON_GAP), 0)
+            button:SetPoint("LEFT", row, "LEFT", iconX + (column - 1) * (ICON + ICON_GAP), centerY)
             button:Show()
             -- Another item came under the mouse: its tooltip.
             if GameTooltip:GetOwner() == button then showItemTooltip(button) end
         end
     end
     for index = buttonCount + 1, #itemButtons do itemButtons[index]:Hide() end
-    window.raidNumber.label:SetText(missingCount)
-    window.raidNumber:SetShown(missingCount > 0)
-    window.raidLabel:SetShown(missingCount > 0)
+    window.raidNumber.missing = hasSims and missing or nil
+    window.raidNumber.label:SetText(#missing)
+    window.raidNumber:SetShown(#missing > 0)
+    window.raidLabel:SetShown(#missing > 0)
     window:SetScale(Style.PixelScale() * Style.WindowScale())
-    window:SetSize(2 * PAD + iconX + iconColumns * (ICON + ICON_GAP) - ICON_GAP + COLUMN_GAP + NUMBER_WIDTH, HEADER + 16 + #rows * ROW + FOOTER)
+    window:SetSize(2 * PAD + iconX + iconColumns * (ICON + ICON_GAP) - ICON_GAP + COLUMN_GAP + NUMBER_WIDTH, HEADER + 16 + #rows * rowHeight + FOOTER)
 end
 
 -- Where the player left its top left corner, else in the upper middle, clear of the character and the action bars.
@@ -360,13 +382,19 @@ function hud.RefreshBiomeReminder()
     if InCombatLockdown() then return end
     if nextCheckTimer then nextCheckTimer:Cancel() end
     nextCheckTimer = nil
-    local rows, hasEntries, nextCheck, missing
+    local rows, hasEntries, nextCheck, missing, sims
     -- A player who dies in a boss fight is out of combat while the raid fights on.
     local isAway = UnitIsDeadOrGhost("player") or C_InstanceEncounter.IsEncounterInProgress()
     if raid and not isPutAway and not isAway and hud.ReminderSettings().isBiomeReminderShown then
         openBosses = hud.OpenBiomeBosses(raid, hud.DeadBiomeBosses(raid, hud.ReminderSettings().biomeBossKilledAt or {}))
-        missing = hud.MissingBiomeItems(raid)
-        rows, hasEntries, nextCheck = hud.BiomeRows(raid, openBosses, missing)
+        -- Set by Fika Planner, which can be off or have no sims for the build.
+        sims = Fika.BiomeSimsForRaid and Fika.BiomeSimsForRaid(raid.name)
+        if sims then
+            rows, hasEntries, nextCheck, missing = hud.BiomeSimRows(raid, openBosses, sims)
+        else
+            missing = hud.MissingBiomeItems(raid)
+            rows, hasEntries, nextCheck = hud.BiomeRows(raid, openBosses, missing)
+        end
         -- A potion that runs out is asked for again.
         if nextCheck then nextCheckTimer = C_Timer.NewTimer(nextCheck + 0.5, hud.RequestBiomeReminderRefresh) end
     end
@@ -375,7 +403,7 @@ function hud.RefreshBiomeReminder()
         return
     end
     if not window then createWindow() end
-    layout(rows, #missing)
+    layout(rows, missing, sims ~= nil)
     placeWindow()
     setWindowShown(true)
 end
@@ -389,6 +417,9 @@ function hud.RequestBiomeReminderRefresh()
         hud.RefreshBiomeReminder()
     end)
 end
+
+-- Fika Planner calls it after new sims and a change of the blacklist.
+Fika.OnBiomeSimsChanged = hud.RequestBiomeReminderRefresh
 
 local events = CreateFrame("Frame")
 -- Heard out of combat. A potion's buff goes at a death.

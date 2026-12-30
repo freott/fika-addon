@@ -177,6 +177,75 @@ function hud.BiomeRows(raid, open, missing)
     return rows, hasEntries, nextCheck
 end
 
+local function byGain(a, b)
+    if a.gain ~= b.gain then return (a.gain or 0) > (b.gain or 0) end
+    return a.item.itemID < b.item.itemID
+end
+
+-- The missing items of these monster types and kinds of zone, each once with its highest gain: { { item, gain }, ... }.
+local function missingInSims(sims, typeNames)
+    local itemByID, entryByID, missing = {}, {}, {}
+    for _, item in ipairs(Fika.BiomeItemsForCharacter()) do itemByID[item.itemID] = item end
+    for _, typeName in ipairs(typeNames) do
+        for _, simmed in ipairs(sims[typeName] and sims[typeName].missing or {}) do
+            local item, entry = itemByID[simmed.itemID], entryByID[simmed.itemID]
+            if entry then
+                entry.gain = math.max(entry.gain, simmed.gain)
+            elseif not isOwned(item) then
+                entry = { item = item, gain = simmed.gain }
+                entryByID[simmed.itemID], missing[#missing + 1] = entry, entry
+            end
+        end
+    end
+    table.sort(missing, byGain)
+    return missing
+end
+
+-- The rows when Fika Planner has sims for the character (sims: Fika.BiomeSimsForRaid): a boss has a row per monster type
+-- (isSameBoss: not its first), entries have their gain, and what gives none is left out. Also a row's missing (missingInSims) and
+-- typeName, for the planner. The last result: what the whole raid is missing.
+function hud.BiomeSimRows(raid, open, sims)
+    local usable, nextCheck = usableItems()
+    local rows, hasEntries = {}, false
+    local function addRow(row, typeNames, worksHere)
+        row.entries, row.missing = {}, missingInSims(sims, typeNames)
+        for _, entry in ipairs(usable) do
+            local match = worksHere(entry.item)
+            local gain = match and sims[match] and sims[match].gainByItem[entry.item.itemID]
+            -- nil: not simmed, so it shows without a number.
+            if match and gain ~= false then row.entries[#row.entries + 1] = { item = entry.item, count = entry.count, gain = gain or nil, match = match } end
+        end
+        table.sort(row.entries, byGain)
+        row.missingCount = #row.missing
+        hasEntries = hasEntries or row.entries[1] ~= nil
+        if row.entries[1] or row.missing[1] then rows[#rows + 1] = row end
+    end
+    if open[1] then
+        local allBosses = { name = "All bosses", places = {} }
+        addRow(allBosses, raid.places, function(item) return hud.BiomePlaceMatch(item, raid) end)
+        local places = {}
+        for _, place in ipairs(raid.places) do
+            local isShown = #missingInSims(sims, { place }) > 0
+            if isShown then allBosses.typeName = allBosses.typeName or place end
+            for _, entry in ipairs(allBosses.entries) do isShown = isShown or entry.match == place end
+            if isShown then places[#places + 1] = place end
+        end
+        allBosses.places, allBosses.type = places, table.concat(places, ", ")
+    end
+    for _, boss in ipairs(open) do
+        for _, monsterType in ipairs(boss.types) do
+            local lastRow = rows[#rows]
+            addRow({ boss = boss, name = boss.name, type = monsterType, typeName = monsterType, isSameBoss = lastRow ~= nil and lastRow.boss == boss }, { monsterType },
+                function(item) return not hud.BiomePlaceMatch(item, raid) and item.against[monsterType] and monsterType or nil end)
+        end
+    end
+    local typeNames = { unpack(raid.places) }
+    for _, boss in ipairs(raid.bosses) do
+        for _, monsterType in ipairs(boss.types) do typeNames[#typeNames + 1] = monsterType end
+    end
+    return rows, hasEntries, nextCheck, missingInSims(sims, typeNames)
+end
+
 -- Two rings, trinkets and one-handers go in two slots. The game always takes the first, so a second biome trinket would
 -- take the first one off again.
 local slotPairs = { finger = { 11, 12 }, trinket = { 13, 14 }, oneHand = { 16, 17 }, mainHand = { 16 } }
@@ -194,11 +263,12 @@ local function isWornBiomeItem(slot, raid, open)
 end
 
 -- The secure macro of an item's click. claimed: the slots the window's other items go in, so two clicked at once do not
--- take each other off.
-function hud.BiomeItemMacro(item, raid, open, claimed)
+-- take each other off. simmedSlot: the slot the item's gain is for (Fika.SimmedBiomeSlot), nil without sims.
+function hud.BiomeItemMacro(item, raid, open, claimed, simmedSlot)
     if not item.slot then return "/use item:" .. item.itemID end
     local pair = slotPairs[item.slot]
     if not pair then return "/equip item:" .. item.itemID end
+    if simmedSlot and simmedSlot == pair[2] then pair = { pair[2], pair[1] } end
     local function isTaken(slot) return claimed[slot] or isWornBiomeItem(slot, raid, open) end
     local slot = pair[1]
     if pair[2] and isTaken(pair[1]) and not isTaken(pair[2]) then

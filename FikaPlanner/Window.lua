@@ -966,6 +966,21 @@ function Planner.ShowGroupToWear(slotName)
 	Planner.SelectTab(gearTabIndex)
 end
 
+-- The window on Gear, Sims, Biomes, on a raid's monster type or kind of zone, without one on the raid's first: from Fika HUD's raid window.
+function Fika.OpenBiomeSims(raidName, typeName)
+	openPlanner()
+	Planner.PlanForThisCharacter()
+	local plan = Planner.ResolvePlan(true)
+	local model = Planner.BiomeSims(plan, Planner.CollectOwnership(plan))
+	-- The sims can be cleared while the raid window is open.
+	for _, raid in ipairs(model and model.raids or {}) do
+		if raid.name == raidName then typeName = typeName or raid.groups[1].type end
+	end
+	local windowState = Planner.WindowState()
+	windowState.gearView, windowState.isSimBiomes, windowState.simBiome = "sims", true, typeName and raidName .. "|" .. typeName
+	Planner.SelectTab(gearTabIndex)
+end
+
 -- The amber dot on the Gear tab: this character's upgrade sims are out of date.
 function Planner.SetGearDot(isShown)
 	if not planTabSegment then return end
