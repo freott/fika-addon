@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.332.1", entries = {
+		{ title = "LayerSwap test removed", author = "Fredrik", text = "Fika Addon Tweaks: the LayerSwap Host test is gone, so LayerSwap turns Host on by itself again.", time = 1798631446, addons = { "Addon Tweaks" } },
+	} },
 	{ version = "3.332.0", entries = {
 		{ title = "Raid boss bar", author = "Fredrik", text = "Fika HUD: the Biome items window in raids is now a small bar with the next boss and the items to use, gold when a slaying potion is due.", time = 1798630957, addons = { "HUD" } },
 	} },
@@ -95,8 +98,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.312.2", entries = {
 		{ title = "Clearer cooldown hover", author = "Fredrik", text = "Fika Planner: hovering a cooldown on the Cooldowns tab starts with the character, big and in its class color, and the class icons show the whole picture.", time = 1798464839, addons = { "Planner" } },
-	} },
-	{ version = "3.312.1", entries = {
-		{ title = "Scale on every page", author = "Fredrik", text = "Fika Planner: Scale is now in the title bar of every page, also What's new and the settings.", time = 1798464434, addons = { "Planner", "Fika" } },
 	} },
 }

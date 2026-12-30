@@ -79,7 +79,7 @@ Small changes to the game's own UI, each with its own check box: hides the Raid 
 
 ## Fika Addon Tweaks
 
-Small changes to other addons: EllesmereUI's Quickdraw gets menus that fill themselves from your bags (and, for a paladin, with your Auras and Blessings) and hides empty items. RestedXP's guide marks quests that lead nowhere, "Side quest" or "Chain end", with XP, items and an Abandon button on hover (needs the Storylines addon). LayerSwap's Host is switched off after each login and swap (a test). Settings: the Fika window (`/fika`). [How it works](../spec/fika-addon-tweaks.md)
+Small changes to other addons: EllesmereUI's Quickdraw gets menus that fill themselves from your bags (and, for a paladin, with your Auras and Blessings) and hides empty items. RestedXP's guide marks quests that lead nowhere, "Side quest" or "Chain end", with XP, items and an Abandon button on hover (needs the Storylines addon). Settings: the Fika window (`/fika`). [How it works](../spec/fika-addon-tweaks.md)
 
 ## Fika Media
 
