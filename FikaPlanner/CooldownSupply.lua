@@ -323,7 +323,7 @@ function Planner.CooldownBuyStep(supply)
 	for _, item in ipairs(supply.items) do
 		itemByID[item.itemID] = item
 		local vendorPrice = item.reagent.vendor and Planner.VendorPrice(item.itemID)
-		item.isVendor = vendorPrice ~= nil and vendorPrice ~= false and Planner.ReagentPrice(item.reagent) == vendorPrice
+		item.isVendor = vendorPrice ~= nil and vendorPrice ~= false and Planner.CooldownReagentPrice(item.reagent) == vendorPrice
 		item.listed = not item.isVendor and Planner.ListedCount(item.itemID) or nil
 		item.total = costOf(item, item.buy)
 		if item.total then total = (total or 0) + item.total end

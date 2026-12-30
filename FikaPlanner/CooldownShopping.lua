@@ -278,8 +278,9 @@ function Planner.CreateCooldownShopping(parent)
 			end
 			itemArea:Fill(rows, keys)
 		end
-		-- What AH has of each, once a visit.
-		if hasItems and supply.buyerGUID == UnitGUID("player") and Planner.isAuctionHouseOpen then
+		-- What AH has of each, once a visit, after the visit's prices: they can pick another craft, and an item with a search
+		-- of its own waiting would hold the scan open.
+		if canBuy and supply.buyerGUID == UnitGUID("player") and Planner.isAuctionHouseOpen then
 			local itemIDs = {}
 			for index, item in ipairs(supply.items) do itemIDs[index] = item.itemID end
 			Planner.CheckListings(itemIDs)

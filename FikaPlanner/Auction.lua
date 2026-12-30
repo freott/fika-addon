@@ -508,15 +508,39 @@ local function waitForRoom()
 		if GetTime() > setAt and not InCombatLockdown() then sendQueuedSearches() end
 	end)
 end
-local function isBlizzardListShown()
+-- Blizzard's browse list takes the results of any browse. It does not hear the bulk's: it keeps your favorites or search
+-- on screen until the next browse (the hook on SendBrowseQuery below) or until AH closes. AH's answer to an item search
+-- gives it the last browse's results again, so it stays so after the bulk's answer too.
+local function setBlizzardListHears(isHearing)
 	local browseList = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
-	return type(browseList) == "table" and browseList.IsVisible ~= nil and browseList:IsVisible()
+	if type(browseList) ~= "table" or not browseList.RegisterEvent then return end
+	for _, event in ipairs({ "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_FAILURE" }) do
+		if isHearing then browseList:RegisterEvent(event) else browseList:UnregisterEvent(event) end
+	end
 end
 
--- Whether Blizzard's browse list holds a browse's results or waits for them: the player's search, the favorites. Not when
--- it found none, nor once a bulk answer replaced it. The list's own searchStarted does not say so: AH's answer to an item
--- search can set that too.
-local isBrowseListed = false
+-- isBrowseListed: a browse's results (the player's search, the favorites) are the last ones, or on their way. browseSentAt:
+-- when one went that has no answer yet; some never get one. isBrowseAnswering: its answer came in this frame, and
+-- Blizzard's list may read it after the planner: a bulk search sent now would take the results away from it.
+local isBrowseListed, isBrowseAnswering, browseSentAt = false, false, nil
+local browseWaitSeconds = 5
+local function isBrowseWaiting()
+	return isBrowseAnswering or browseSentAt ~= nil and GetTime() - browseSentAt < browseWaitSeconds
+end
+local function noteBrowseAnswer()
+	if not browseSentAt then return end
+	browseSentAt, isBrowseAnswering = nil, true
+	C_Timer.After(0, function()
+		isBrowseAnswering = false
+		if waitingBulk and not InCombatLockdown() then sendQueuedSearches() end
+	end)
+end
+-- A shown list with more pages to load as you scroll: after a bulk search AH has no more of them.
+local function isPagedListShown()
+	local browseList = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
+	return isBrowseListed and type(browseList) == "table" and browseList.IsVisible ~= nil and browseList:IsVisible()
+		and C_AuctionHouse.HasFullBrowseResults ~= nil and not C_AuctionHouse.HasFullBrowseResults()
+end
 
 -- Returns whether it went. It waits for what ends by itself; in a visit or a view that takes no bulk search its items
 -- are searched one by one.
@@ -524,12 +548,21 @@ local function sendWaitingBulk(isQuietHeld)
 	local bulk = waitingBulk
 	-- A bulk search with no answer ends in a fight too: the next one goes after it.
 	if InCombatLockdown() or pendingBulk or pendingBrowse or not C_AuctionHouse.IsThrottledMessageSystemReady() then return false end
+	if isBrowseWaiting() then
+		if browseSentAt and bulk.browseSentAt ~= browseSentAt then
+			bulk.browseSentAt = browseSentAt
+			C_Timer.After(browseSentAt + browseWaitSeconds + 0.1 - GetTime(), function()
+				if waitingBulk == bulk and not InCombatLockdown() then sendQueuedSearches() end
+			end)
+		end
+		return false
+	end
 	if bulk.isQuiet and (isQuietHeld or Planner.IsSellingCheckWaiting()) then return false end
 	if bulk.isQuiet and not Planner.HasQuietSearchRoom() then
 		waitForRoom()
 		return false
 	end
-	if not C_AuctionHouse.SearchForItemKeys or unansweredBulkVisit == Planner.auctionVisit or isBrowseListed and isBlizzardListShown() then
+	if not C_AuctionHouse.SearchForItemKeys or unansweredBulkVisit == Planner.auctionVisit or isPagedListShown() then
 		waitingBulk = nil
 		Planner.SearchLowestListings(bulk.itemIDs, true, bulk.isQuiet)
 		return true
@@ -690,13 +723,13 @@ local function searchAgain(itemID)
 end
 
 -- The AH watch (Selling.lua) asks for the lowest price of its shopping items in one message: a browse answer has each
--- item's lowest buyout, not its listings. Not while Blizzard's browse list shows: the answer would replace it.
+-- item's lowest buyout, not its listings.
 function Planner.CanSearchLowestPrices()
 	local auctionHouse = C_AuctionHouse
 	return auctionHouse ~= nil and auctionHouse.SearchForItemKeys ~= nil and Planner.isAuctionHouseOpen and not isOpeningSearchPending
 		and not Planner.IsSellSending() and not blizzardSearch and not pendingBulk and not pendingBrowse and not browseQueue[1] and unansweredBulkVisit ~= Planner.auctionVisit
 		and auctionHouse.IsThrottledMessageSystemReady()
-		and not isBlizzardListShown()
+		and not isBrowseWaiting() and not isPagedListShown()
 end
 
 -- The AH often ignores a search for an item whose key info is not loaded: such an item gets its own search, which
@@ -756,6 +789,7 @@ function Planner.SearchLowestPrices(itemIDs, searchMissing)
 	end
 	local bulk = { itemIDs = itemIDs, isAsked = isAsked, searchMissing = searchMissing }
 	pendingBulk = bulk
+	setBlizzardListHears(false)
 	pcall(auctionHouse.SearchForItemKeys, itemKeys, { { sortOrder = Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } })
 	C_Timer.After(10, function()
 		if pendingBulk ~= bulk then return end
@@ -885,7 +919,7 @@ function Planner.HasListingsThisVisit(itemID)
 	return listingsVisit[itemID] == Planner.auctionVisit and not isListingsOld[itemID]
 end
 
--- True when a bulk search saw another lowest price than the listings read last: a craft that takes one counts with it.
+-- True when a bulk search saw another lowest price than the listings read last: a cooldown craft counts with it.
 function Planner.IsLowestPriceNewer(itemID)
 	return isListingsOld[itemID] == true
 end
@@ -1091,7 +1125,8 @@ function Planner.HandleSellEvent(event, ...)
 		listingAsks, urgentItemIDs = {}, {}
 		Planner.CloseBuyListings()
 		Planner.QuickBuyAuctionChanged()
-		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk, waitingBulk, isBrowseListed = {}, nil, {}, nil, nil, nil, false
+		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk, waitingBulk, isBrowseListed, browseSentAt = {}, nil, {}, nil, nil, nil, false, nil
+		setBlizzardListHears(true)
 		Planner.priceVersion = Planner.priceVersion + 1
 		return true
 	end
@@ -1201,7 +1236,8 @@ if hooksecurefunc and C_AuctionHouse then
 		-- A later browse replaces the bulk search's results too.
 		if C_AuctionHouse[functionName] then
 			hooksecurefunc(C_AuctionHouse, functionName, function(query)
-				isBrowseRead, browsedRows, isBrowseListed = false, 0, true
+				isBrowseRead, browsedRows, isBrowseListed, browseSentAt = false, 0, true, GetTime()
+				setBlizzardListHears(true)
 				isBrowseOfAll = functionName == "SendBrowseQuery" and isQueryOfAll(query)
 				if pendingBulk then endBulk(false) end
 			end)
@@ -1233,6 +1269,8 @@ local function endOpeningSearch()
 	end
 	Planner.WatchAuctionViews()
 	Planner.StartSellingChecks()
+	-- Read at each AH visit, whatever the planner shows, for an account with cooldowns.
+	if Planner.AccountCooldowns(time())[1] then Planner.RefreshCooldownPrices() end
 	sendQueuedSearches()
 end
 
@@ -1251,6 +1289,7 @@ function Planner.HandleListingEvent(event, ...)
 			end)
 		end
 	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+		noteBrowseAnswer()
 		if not isBrowseRead then
 			local browseResults = C_AuctionHouse.GetBrowseResults()
 			isBrowseRead = browseResults[1] ~= nil

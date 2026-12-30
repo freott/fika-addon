@@ -1225,20 +1225,19 @@ function Planner.StartCooldownScan(isQuiet)
 		-- Quiet searches can still wait then (Blizzard's sell view shows): without most answers the prices are not new.
 		if cooldownScan == scan then endCooldownScan(not isScanVisitOver(scan) and (not isQuiet or scan.answered * 2 >= #itemIDs)) end
 	end)
-	-- What a craft buys needs its listings (how many at which price), so each reagent gets its own search. The rest need
-	-- only their lowest price: one bulk search.
-	local isReagent, reagentIDs, otherIDs = {}, {}, {}
+	-- One bulk search for all. Only a reagent or an essence whose listings were read this visit gets its own: it was to buy
+	-- (Planner.CheckListings), so how many AH has must stay new.
+	local isBought, ownIDs, bulkIDs = {}, {}, {}
 	for _, craft in ipairs(Planner.trendCrafts) do
-		for _, reagent in ipairs(craftReagents(craft)) do isReagent[reagent.itemID] = true end
+		for _, reagent in ipairs(craftReagents(craft)) do isBought[reagent.itemID] = true end
 	end
-	-- An essence whose listings were read this visit was to buy (Planner.CheckListings): how many AH has must stay new.
-	for _, itemID in ipairs(groups.essences) do isReagent[itemID] = isReagent[itemID] or Planner.ListedCount(itemID) ~= nil end
+	for _, itemID in ipairs(groups.essences) do isBought[itemID] = true end
 	for _, itemID in ipairs(itemIDs) do
-		local list = isReagent[itemID] and reagentIDs or otherIDs
+		local list = isBought[itemID] and Planner.ListedCount(itemID) and ownIDs or bulkIDs
 		list[#list + 1] = itemID
 	end
-	Planner.QueueLowestPrices(otherIDs, isQuiet)
-	Planner.SearchLowestListings(reagentIDs, true, isQuiet)
+	if bulkIDs[1] then Planner.QueueLowestPrices(bulkIDs, isQuiet) end
+	Planner.SearchLowestListings(ownIDs, true, isQuiet)
 	return true
 end
 

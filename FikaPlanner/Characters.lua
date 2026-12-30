@@ -186,6 +186,14 @@ function Planner.CooldownCanEarn(tracked, record, profession)
 	return true
 end
 
+-- A cooldown craft takes one or two of a reagent: a lowest price newer than the listings counts, not the older price for
+-- buying many. A price too low for the rest of the listings is put right once the craft is on the shopping list.
+function Planner.CooldownReagentPrice(reagent)
+	local lowest = Planner.IsLowestPriceNewer(reagent.itemID) and Planner.IsBoughtAtAuction(reagent) and Planner.ItemAuctionPrice(reagent.itemID)
+	if not lowest then return Planner.ReagentPrice(reagent) end
+	return math.min(lowest, reagent.vendor and Planner.VendorPrice(reagent.itemID) or lowest)
+end
+
 function Planner.CooldownTooltip(tracked, record, profession, clockNow)
 	local Style = Planner.Style
 	local professionKey = tracked.profession or ""
@@ -227,8 +235,7 @@ function Planner.CooldownTooltip(tracked, record, profession, clockNow)
 		local sale = Planner.SaleValue(recipe.itemID)
 		if not sale then return nil end
 		for _, reagent in ipairs(recipe.reagents or {}) do
-			local isOneAtAuction = reagent.count == 1 and not reagent.vendor
-			local price = isOneAtAuction and Planner.IsLowestPriceNewer(reagent.itemID) and Planner.ItemAuctionPrice(reagent.itemID) or Planner.ReagentPrice(reagent)
+			local price = Planner.CooldownReagentPrice(reagent)
 			if not price then return nil end
 			sale = sale - price * reagent.count
 		end

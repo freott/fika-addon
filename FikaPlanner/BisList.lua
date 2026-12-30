@@ -125,6 +125,21 @@ function Planner.ArmorSetName(itemID)
 	return setNameByItem[itemID]
 end
 
+-- The pieces of an armor set, every spec's and the crafted ones: slot index (1 head to 10 feet) to { item id, ... }.
+function Planner.ArmorSetPieces(setName)
+	local bySlot = {}
+	for _, armorSet in ipairs(Planner.armorSets) do
+		if armorSet[1] == setName then
+			for itemID, slotIndex in armorSet[2]:gmatch("(%d+):(%d+)") do
+				slotIndex = tonumber(slotIndex)
+				bySlot[slotIndex] = bySlot[slotIndex] or {}
+				table.insert(bySlot[slotIndex], tonumber(itemID))
+			end
+		end
+	end
+	return bySlot
+end
+
 -- The armor sets a build's BiS set has 2 pieces or more of: { [name] = count }.
 local function bisSetCounts(build)
 	if build.setCounts then return build.setCounts end

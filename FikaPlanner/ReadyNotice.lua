@@ -228,8 +228,9 @@ local function reagentAction(guide)
 			local listed = Planner.ListedCount(step.itemID)
 			if listed and listed < step.buyCount then return { line = "AH has too few: " .. step.name } end
 		end
-		local step = toBuy[1]
-		return { label = "Buy " .. step.buyCount .. " " .. step.name, price = step.price, line = line, isHere = true, blocker = Planner.BuyBlocker(),
+		local step, buyItemIDs = toBuy[1], {}
+		for index, bought in ipairs(toBuy) do buyItemIDs[index] = bought.itemID end
+		return { buyItemIDs = buyItemIDs, label = "Buy " .. step.buyCount .. " " .. step.name, price = step.price, line = line, isHere = true, blocker = Planner.BuyBlocker(),
 			purchase = { itemID = step.itemID, name = step.name, count = step.buyCount, shownTotal = step.price, bagsVersion = Planner.bagsVersion } }
 	end
 	local function missing(step) return step.need - step.inBags end
@@ -514,8 +515,8 @@ local function showToast(readyCooldowns, crafts, step)
 				-- Held still under the mouse, like every Buy.
 				local state = Planner.HoldBuyTarget(button, { mode = "ah", purchase = action.purchase, isEnabled = action.blocker == nil, blocker = action.blocker })
 				button.request = state.purchase
-				-- How many AH has of it: the scan reads only the lowest price of an essence.
-				itemIDs[1] = action.purchase.itemID
+				-- How many AH has of each reagent: the scan reads only the lowest price.
+				itemIDs = action.buyItemIDs
 				setButton("Buy " .. state.purchase.count .. " " .. state.purchase.name, state.purchase.shownTotal and Style.GoldText(state.purchase.shownTotal, "plain"), state.blocker)
 			else
 				setButton(action.label)

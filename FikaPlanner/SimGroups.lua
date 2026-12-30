@@ -7,7 +7,7 @@ local sim = Planner.simParts
 -- Head to feet in Planner.simParts.slots: the slots of armor sets.
 local armorSlotCount = 10
 -- The most full sets one run may have. The site sims each with 10,000 fights: 256 sets take about as long as a Drops run.
-local maxCombinations = 400
+local maxCombinations = 600
 -- A piece you have that the BiS list does not name is tried when its item level is at most this much lower than the worn one's.
 local itemLevelRoom = 10
 -- The groups listed per count of pieces still to get.
@@ -154,13 +154,28 @@ function Planner.SimGroupPieces(plan, ownership)
 			end
 		end
 	end
+	-- The missing pieces of the worn sets: one more keeps their bonus when another slot gives its piece up. A set has pieces for more
+	-- specs under one name: yours is the one you have, else the one the list names; with neither only a slot's single piece is sure.
+	for wornSlot = 1, armorSlotCount do
+		local wornSet = setSlots[wornSlot] and Planner.ArmorSetName(gear[wornSlot])
+		for slotIndex, itemIDs in pairs(wornSet and Planner.ArmorSetPieces(wornSet) or {}) do
+			if Planner.ArmorSetName(gear[slotIndex]) ~= wornSet then
+				local listed = setVersion(listedItems(slotIndex), wornSet)
+				local setItemID = listed and listed.itemID or #itemIDs == 1 and itemIDs[1] or nil
+				for _, itemID in ipairs(itemIDs) do
+					if isOwned(itemID) and not (setItemID and isOwned(setItemID)) then setItemID = itemID end
+				end
+				if setItemID then pick(slotIndex, setItemID, listed and listed.itemID == setItemID and listed.gain or nil) end
+			end
+		end
+	end
 	local function countCombinations()
 		local combinations = 1
 		for _, items in pairs(itemsBySlot) do combinations = combinations * (#items + 1) end
 		return combinations
 	end
-	-- Too many for one run: a piece you do not have and that is of no set goes first, the worst one.
-	local function keepRank(item) return item.isSetPiece and 2 or item.isOwned and 1 or 0 end
+	-- Too many for one run: beside the BiS set's sets, the pieces the list does not name go first, then the worst you do not have.
+	local function keepRank(item) return item.isSetPiece and 2 or item.isOwned and item.gain > -math.huge and 1 or 0 end
 	while countCombinations() > maxCombinations do
 		local worstSlot, worstIndex, worst
 		for slotIndex = 1, armorSlotCount do
@@ -221,30 +236,36 @@ end
 local function piecesKey(itemIDs) return table.concat(itemIDs, ",") end
 
 -- What each piece needs. better: the sets that beat the worn gear, the ones with the fewest pieces first. byItem: item id to the smallest
--- groups of other pieces with which it adds to the worn gear, { slotIndex, { gain (of the whole group), itemIDs }, ... }; a piece that wins
--- alone has one without others. gainByPieces: the gain of each set, by its item ids from head to feet.
+-- groups of other pieces with which it adds to the worn gear, { slotIndex, { gain (of the whole group), itemIDs }, ... }, where each piece
+-- adds to the others; a piece that wins alone has one without others. gainByPieces: the gain of each set, by its item ids from head to feet.
+-- isEachNeeded: false in a result saved before that was checked (Planner.SimPartners).
 local function partnersOf(better)
-	local partners, percentByPieces = { byItem = {}, gainByPieces = {} }, {}
-	for _, group in ipairs(better) do
-		local itemIDs = {}
-		for index, piece in ipairs(group.pieces) do itemIDs[index] = piece.itemID end
-		percentByPieces[piecesKey(itemIDs)], partners.gainByPieces[piecesKey(itemIDs)] = group.percent, group.gain
+	local partners = { byItem = {}, gainByPieces = {}, isEachNeeded = true }
+	local sets = {}
+	for index, group in ipairs(better) do
+		local set = { itemIDs = {}, has = {} }
+		for pieceIndex, piece in ipairs(group.pieces) do set.itemIDs[pieceIndex], set.has[piece.itemID] = piece.itemID, true end
+		sets[index], partners.gainByPieces[piecesKey(set.itemIDs)] = set, group.gain
 	end
-	for _, group in ipairs(better) do
-		local isInGroup = {}
-		for _, piece in ipairs(group.pieces) do isInGroup[piece.itemID] = true end
-		for _, piece in ipairs(group.pieces) do
-			local otherIDs = {}
-			for _, other in ipairs(group.pieces) do if other ~= piece then otherIDs[#otherIDs + 1] = other.itemID end end
+	local function isInside(itemIDs, set)
+		for _, itemID in ipairs(itemIDs) do if not set.has[itemID] then return false end end
+		return true
+	end
+	-- A group that is as good with only some of its pieces is none. The difference of two percents can fall a hair short.
+	local function isEachNeeded(index)
+		for smaller = 1, index - 1 do
+			if better[index].percent - better[smaller].percent < sim.minPercent - 0.001 and isInside(sets[smaller].itemIDs, sets[index]) then return false end
+		end
+		return true
+	end
+	for index, group in ipairs(better) do
+		for _, piece in ipairs(isEachNeeded(index) and group.pieces or {}) do
 			local options = partners.byItem[piece.itemID] or { slotIndex = piece.slotIndex }
 			local hasSmaller = false
-			for _, smaller in ipairs(options) do
-				local isInside = true
-				for _, itemID in ipairs(smaller.itemIDs) do isInside = isInside and isInGroup[itemID] == true end
-				hasSmaller = hasSmaller or isInside
-			end
-			-- Others that are not in better give nothing. The difference of two percents can fall a hair short.
-			if not hasSmaller and group.percent - (percentByPieces[piecesKey(otherIDs)] or 0) >= sim.minPercent - 0.001 then
+			for _, smaller in ipairs(options) do hasSmaller = hasSmaller or isInside(smaller.itemIDs, sets[index]) end
+			if not hasSmaller then
+				local otherIDs = {}
+				for _, itemID in ipairs(sets[index].itemIDs) do if itemID ~= piece.itemID then otherIDs[#otherIDs + 1] = itemID end end
 				options[#options + 1] = { gain = group.gain, itemIDs = otherIDs }
 				partners.byItem[piece.itemID] = options
 			end
@@ -253,12 +274,16 @@ local function partnersOf(better)
 	return partners
 end
 
--- The partners (partnersOf) of the character's saved Combinations result, nil without one. One saved before they were kept has
--- them of its groups.
+-- The partners (partnersOf) of the character's saved Combinations result, nil without one. One saved by a version that
+-- kept none, or named pieces a group does as well without, has them of its groups.
 function Planner.SimPartners(plan)
 	local found = sim.planCharacter(plan).upgradeGroups
 	if not found then return nil end
-	found.partners = found.partners or partnersOf(found.groups)
+	local saved = found.partners
+	if not saved or not saved.isEachNeeded then
+		found.partners = partnersOf(found.groups)
+		if saved then found.partners.gainByPieces = saved.gainByPieces end
+	end
 	return found.partners
 end
 
