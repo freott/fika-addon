@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.337.1", entries = {
+		{ title = "Price chips everywhere", author = "Fredrik", text = "Fika Planner: Consumables shows how far each price is from AH usual away from AH too, and Buy asks first when AH usual is not sure yet.", time = 1798713755, addons = { "Planner" } },
+	} },
 	{ version = "3.337.0", entries = {
 		{ title = "Faster consumables restock", author = "Fredrik", text = "Fika Planner: Consumables buys with one click at AH, shows each price against AH usual, has the AH watch, and a click on an icon skips the item.", time = 1798677742, addons = { "Planner" } },
 	} },
@@ -93,10 +96,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.318.0", entries = {
 		{ title = "Enchants at a trade", author = "Fredrik", text = "Fika Planner: at a trade a small list shows your picked enchants, Give puts the reagents of one in the trade, and a pick leaves the list when the enchant or armor kit is on.", time = 1798493657, addons = { "Planner" } },
-	} },
-	{ version = "3.317.0", entries = {
-		{ title = "Enchants page", author = "Fredrik", text = "Fika Planner: the Enchants page of the Gear tab shows what your worn pieces have, a cost bar for every enchant, a text of your picks for an enchanter, and lights their reagents in your bags.", time = 1798491408, addons = { "Planner" } },
-		{ title = "Paladin Aura and Blessing", author = "Fredrik", text = "Fika HUD: Your buffs reminds a paladin of a missing Aura and Blessing, with a click to cast the one you had on last. Righteous Fury can be turned on there.", time = 1798491456, addons = { "HUD" } },
-		{ title = "Enchants page", author = "Fredrik", text = "Fika Planner: the bags draw no slower while no reagents are lit.", time = 1798491760, addons = { "Planner" } },
 	} },
 }

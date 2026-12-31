@@ -2004,10 +2004,10 @@ function Planner.UsualTotalJumped(itemID, count, total)
 end
 
 -- A one-click Buy confirms by itself: the total is what the button showed or less, your gold pays it, no vendor sells it
--- for less and it is not far over AH usual. Anything else asks in the dialog.
+-- for less, AH usual is known from 3 earlier days or more and it is not far over it. Anything else asks in the dialog.
 local function isOneClickPrice()
 	return purchase.isOneClick and not isConfirmByPress and purchase.shownTotal ~= nil and purchase.totalPrice <= purchase.shownTotal
-		and purchase.totalPrice <= GetMoney() and not Planner.IsVendorCheaper(purchase)
+		and purchase.totalPrice <= GetMoney() and not Planner.IsVendorCheaper(purchase) and Planner.ItemUsualPrice(purchase.itemID) ~= nil
 		and not Planner.UsualTotalJumped(purchase.itemID, purchase.count, purchase.totalPrice)
 end
 

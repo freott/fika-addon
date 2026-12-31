@@ -104,6 +104,8 @@ function Planner.BuyDialogTexts(purchase)
 	elseif purchase.isOneClick and Planner.UsualTotalJumped(purchase.itemID, purchase.count, total) then
 		local usualTotal = Planner.UsualTotalJumped(purchase.itemID, purchase.count, total)
 		warning = string.format("That is %d%% over AH usual, %s.", math.floor((total / usualTotal - 1) * 100 + 0.5), Style.GoldText(usualTotal))
+	elseif purchase.isOneClick and not Planner.ItemUsualPrice(purchase.itemID) then
+		warning = "Under 3 earlier days of prices, so AH usual is not sure yet."
 	elseif purchase.isPriceChanged then
 		warning = "The price changed, so nothing was bought yet. Check it, then click Buy again."
 	end

@@ -569,22 +569,29 @@ local function addReagentLine(part)
 		dim[1], dim[2], dim[3], rgb[1], rgb[2], rgb[3])
 end
 
--- What is short against AH usual (Planner.ShoppingGap), nil with nothing to buy at AH.
+-- What is short against AH usual (Planner.ShoppingGap), nil with nothing to buy at AH. Away from AH
+-- also the lowest price it compares.
 local function auctionGap(data, itemID)
 	local short = data.need - data.have
-	if not Planner.isAuctionHouseOpen or short <= 0 or data.isSkipped then return nil end
-	return Planner.ShoppingGap({ itemID = itemID, buy = short, total = Planner.AuctionCost(itemID, short) })
+	if short <= 0 or data.isSkipped then return nil end
+	if Planner.isAuctionHouseOpen then return Planner.ShoppingGap({ itemID = itemID, buy = short, total = Planner.AuctionCost(itemID, short) }) end
+	-- Away: the last scan's lowest price, since AH usual is made of lowest prices; the tile's price is what to plan with.
+	local lowest, ageDays = Planner.ItemAuctionPrice(itemID, true)
+	if not lowest or (ageDays or 0) > 1 then return nil end
+	return Planner.ShoppingGap({ itemID = itemID, buy = short, total = lowest * short }), lowest
 end
 
 -- With the AH watch its prices and chart, else AH usual, and what the missing ones cost less or more than usual.
 local function addUsualLines(data, itemID)
 	local short = data.need - data.have
-	if not Planner.isAuctionHouseOpen or short <= 0 or data.isSkipped or Planner.IsBindOnPickup(itemID) then return end
+	if short <= 0 or data.isSkipped or Planner.IsBindOnPickup(itemID) then return end
 	local lines = Planner.AuctionWatchLines(itemID)
 	local usual = Planner.WatchUsualPrice(itemID)
 	if #lines == 0 and usual then lines[1] = { "AH usual", Style.GoldText(usual) } end
-	local gap = auctionGap(data, itemID)
-	if gap then
+	local gap, lastLowest = auctionGap(data, itemID)
+	if gap and lastLowest then
+		lines[#lines + 1] = { "Lowest at last scan", Style.GoldText(lastLowest) .. " (" .. gap.percentText .. ")", gap.colorName }
+	elseif gap then
 		lines[#lines + 1] = { "Buying " .. short, gap.goldText .. " (" .. gap.percentText .. ")",
 			gap.colorName }
 	end
