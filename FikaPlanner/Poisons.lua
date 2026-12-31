@@ -136,7 +136,9 @@ function Planner.PoisonRows(plan, ownership)
 	local shortRows, stockedRows, countlessRows, shownRecipes, carriedFamilies = {}, {}, {}, {}, {}
 	local function addRow(recipe, have, need, carryRow, removedRow)
 		local made = craftRecipes[recipe.itemID] and craftRecipes[recipe.itemID].made or 1
-		local crafts = math.ceil(math.max(0, need - have) / math.max(1, made))
+		-- Skipped on the Consumables tab: nothing to craft or buy for it.
+		local short = carryRow and carryRow.isSkipped and 0 or math.max(0, need - have)
+		local crafts = math.ceil(short / math.max(1, made))
 		local row = { recipe = recipe, have = have, need = need, crafts = crafts, carryRow = carryRow, removedRow = removedRow,
 			reagents = reagentsOf(recipe), isUntrained = isUntrained(recipe) }
 		if crafts > 0 and not row.isUntrained then

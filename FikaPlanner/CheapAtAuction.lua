@@ -77,7 +77,7 @@ local function carryItems()
 	if carryCache.key == key then return carryCache.items end
 	local items, seenKeys = {}, {}
 	for _, carryRow in ipairs(Planner.CarryRowsNow()) do
-		if not carryRow.camp and not carryRow.isBlocked and carryRow.need > 0 then
+		if not carryRow.camp and not (carryRow.isBlocked or carryRow.isSkipped) and carryRow.need > 0 then
 			local itemID = carryRow.pick.itemIDs[1]
 			items[#items + 1] = { itemID = itemID, name = carryRow.pick.name, have = carryRow.have, need = carryRow.need,
 				buy = Planner.CheapBuyCount(carryRow.have, carryRow.need), fillState = Planner.FillState(carryRow) }

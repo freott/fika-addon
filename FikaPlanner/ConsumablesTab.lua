@@ -6,19 +6,20 @@ local _, Planner = ...
 local Style = Planner.Style
 local leftWidth, gap = 256, Style.gap
 -- The grid: as many columns as fit at this width, so every group's tiles line up across the lines.
-local minColumnWidth = 87
+local minColumnWidth = 76
 -- A tile: the icon (room above it for the x on its corner), the count, an optional vendor line and buttons.
 local iconSize, iconTop, countTop, textHeight, buttonHeight = 46, 10, 60, 18, 22
 local afterCount = countTop + textHeight + 2
 local badgeHeight = 18
 -- A price is as wide as its column less this on each side, so it starts under the group's title.
-local columnPadding = 10
+local columnPadding = 6
 local swapChipHeight = 22
--- The chip's parts left to right: pad, glyph, gap, icon, gap, then the label and the right pad. Tight, so "-0.12g" fits
--- one 87 px column.
-local chipPad, chipGlyph, chipGlyphGap, chipIcon, chipIconGap, chipEndPad = 4, 10, 2, 16, 3, 5
+-- The chip's parts left to right: pad, icon, gap, then the label and the right pad. Tight, so "-0.12g" fits one column.
+local chipPad, chipIcon, chipIconGap, chipEndPad = 4, 16, 3, 5
 -- Under the price: the gap to the chip or the tile's end, and the room a chip takes with the gap below it.
 local priceGap = 4
+-- A skipped tile, as dim as a skipped item in Selling's vendor window.
+local skippedAlpha = 0.4
 local chipRoom = swapChipHeight + priceGap
 local groupTitleHeight, linePadding = 22, 12
 -- Elixirs and scrolls: a stat label over the first tile of each run.
@@ -27,6 +28,9 @@ local runLabelHeight = 22
 local dropdownWidth, dropdownHeight, groupListWidth = 780, 446, 196
 local sectionHeight, choiceHeight, moreHeight, shownPerSection = 30, 48, 28, 3
 local choicePriceWidth = 110
+-- The AH watch: its room without the bar, and the row it takes under the buttons in a narrow window.
+-- progressWidth: the most "14 low 16 of 19 stocked" takes, so the row never changes with the counts.
+local watchMinWidth, watchRowHeight, progressWidth = 220, 12, 240
 
 -- The picked band (by its first level) is in Planner.WindowState().
 local selectedBandIndex, shownBands
@@ -186,7 +190,7 @@ local function createTile(parent, owner)
 	tile.extraBadge.label:SetPoint("CENTER")
 	tile.extraBadge:Hide()
 	-- "- 5 +" in place of the count while the mouse is on a carry tile.
-	tile.stepper = Style.Stepper(tile, textHeight + 2, 40, function(step) owner.ChangeCount(tile, tile.data.need + step) end, function(value)
+	tile.stepper = Style.Stepper(tile, textHeight + 2, 34, function(step) owner.ChangeCount(tile, tile.data.need + step) end, function(value)
 		if value ~= tile.data.need then owner.ChangeCount(tile, value) end
 	end)
 	tile.stepper:SetPoint("TOP", 0, -(countTop - 1))
@@ -224,6 +228,11 @@ local function createTile(parent, owner)
 	local function leave()
 		GameTooltip:Hide()
 		if not tile:IsMouseOver() then tile.SetHover(false) end
+		-- The price that came while the mouse held the button shows now.
+		if tile.isHeldBehind then
+			tile.isHeldBehind = false
+			Planner.RequestRefresh()
+		end
 	end
 	for _, part in ipairs({ tile, tile.mainButton, tile.outlinedButton, tile.stepper.less, tile.stepper.more, tile.stepper.value, tile.removeButton }) do
 		part:HookScript("OnEnter", function(self)
@@ -266,11 +275,9 @@ local function createSwapChip(tile)
 	inside:SetPoint("BOTTOMRIGHT", -1, 1)
 	Style.Pill(inside, swapChipHeight - 2, "panel2", 1)
 	chip.fill = Style.Pill(inside, swapChipHeight - 2, "green", 0.12, "BORDER")
-	chip.glyph = Style.Glyph(inside, "swap", chipGlyph, "textDim")
-	chip.glyph:SetPoint("LEFT", chip, "LEFT", chipPad, 0)
 	chip.icon = inside:CreateTexture(nil, "ARTWORK")
 	chip.icon:SetSize(chipIcon, chipIcon)
-	chip.icon:SetPoint("LEFT", chip.glyph, "RIGHT", chipGlyphGap, 0)
+	chip.icon:SetPoint("LEFT", chip, "LEFT", chipPad, 0)
 	chip.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	chip.label = Style.Text(inside, Style.size.caption, "green", true)
 	chip.label:SetPoint("LEFT", chip.icon, "RIGHT", chipIconGap, 0)
@@ -301,7 +308,8 @@ local function createSwapChip(tile)
 end
 
 -- The tile's price: a vendor line, or a button { text, isOutlined, blocker, action (the purchase request), vendorOffer (a
--- buy at the open vendor), extra (the badge's text), extraColor (its color, red when nil) }, or neither. isPlainText: the
+-- buy at the open vendor), extra (the badge's text), extraColor (its color, red when nil), isExtraSolid (dark on the full
+-- color) }, or neither. isPlainText: the
 -- line is not a vendor price ("Craft 16", "Turn in"), so it has no vendor glyph.
 local function fillTilePrice(tile, vendorText, spec, isPlainText)
 	tile.vendorText:SetShown(vendorText ~= nil)
@@ -313,18 +321,27 @@ local function fillTilePrice(tile, vendorText, spec, isPlainText)
 	tile.shownButton = spec and (spec.isOutlined and tile.outlinedButton or tile.mainButton)
 	tile.mainButton:SetShown(tile.shownButton == tile.mainButton)
 	tile.outlinedButton:SetShown(tile.shownButton == tile.outlinedButton)
+	local isBadgeShown = tile.extraBadge:IsShown()
 	tile.extraBadge:SetShown(spec and spec.extra and true or false)
 	if spec then
 		local button = tile.shownButton
-		button:SetLabel(spec.text)
+		-- The AH watch's new price never changes a buy under the mouse.
+		local held = button:IsVisible() and button:IsMouseOver() and button.action
+		local isHeld = held and spec.action and held.itemID == spec.action.itemID and held.count == spec.action.count and not Planner.IsBoughtSince(held)
 		button:SetEnabled(spec.blocker == nil)
 		button.blocker = spec.blocker
+		tile.isHeldBehind = isHeld and held.shownTotal ~= spec.action.shownTotal
+		if isHeld then
+			tile.extraBadge:SetShown(isBadgeShown)
+			return
+		end
+		button:SetLabel(spec.text)
 		button.action = spec.action
 		button.vendorOffer = spec.vendorOffer
 		if spec.extra then
 			tile.extraBadge.label:SetText(spec.extra)
-			Style.SetTextColor(tile.extraBadge.label, spec.extraColor or "redHi")
-			tile.extraBadge.tint:SetColor(spec.extraColor or "redHi", 0.2)
+			Style.SetTextColor(tile.extraBadge.label, spec.isExtraSolid and "ink" or spec.extraColor or "redHi")
+			tile.extraBadge.tint:SetColor(spec.extraColor or "redHi", spec.isExtraSolid and 1 or 0.2)
 			tile.extraBadge:SetWidth(tile.extraBadge.label:GetStringWidth() + 12)
 		end
 	end
@@ -491,7 +508,7 @@ local function createGrid(area, owner)
 					tile:SetSize(columnWidth, lineTileHeight)
 					tile:SetHeight(lineTileHeight)
 					local button = tile.shownButton
-					if button then button:SetWidth(math.max(columnWidth - 2 * columnPadding, button.label:GetStringWidth() + 10)) end
+					if button then button:SetWidth(math.min(columnWidth - 4, math.max(columnWidth - 2 * columnPadding, button.label:GetStringWidth() + 10))) end
 					-- A hairline between runs, not before the first tile of a line.
 					if tile.runLine then tile.runLine:SetShown(tile.runLabel:IsShown() and tile.gridColumn > 0) end
 					tile:Show()
@@ -550,6 +567,29 @@ local function addReagentLine(part)
 	local dim = Style.color.textDim
 	GameTooltip:AddDoubleLine(itemNameOrRequest(part.reagent.itemID) or part.reagent.name, part.have .. " / " .. part.need,
 		dim[1], dim[2], dim[3], rgb[1], rgb[2], rgb[3])
+end
+
+-- What is short against AH usual (Planner.ShoppingGap), nil with nothing to buy at AH.
+local function auctionGap(data, itemID)
+	local short = data.need - data.have
+	if not Planner.isAuctionHouseOpen or short <= 0 or data.isSkipped then return nil end
+	return Planner.ShoppingGap({ itemID = itemID, buy = short, total = Planner.AuctionCost(itemID, short) })
+end
+
+-- With the AH watch its prices and chart, else AH usual, and what the missing ones cost less or more than usual.
+local function addUsualLines(data, itemID)
+	local short = data.need - data.have
+	if not Planner.isAuctionHouseOpen or short <= 0 or data.isSkipped or Planner.IsBindOnPickup(itemID) then return end
+	local lines = Planner.AuctionWatchLines(itemID)
+	local usual = Planner.WatchUsualPrice(itemID)
+	if #lines == 0 and usual then lines[1] = { "AH usual", Style.GoldText(usual) } end
+	local gap = auctionGap(data, itemID)
+	if gap then
+		lines[#lines + 1] = { "Buying " .. short, gap.goldText .. " (" .. gap.percentText .. ")",
+			gap.colorName }
+	end
+	if #lines > 0 then Style.AddTooltipBlock(lines) end
+	Planner.AddWatchChart(itemID)
 end
 
 local function showCarryTooltip(tile, blocker)
@@ -623,17 +663,21 @@ local function showCarryTooltip(tile, blocker)
 		if craftText and buyEach and math.floor(craftEach + 0.5) >= buyEach then priceText, craftText = craftText, nil end
 		if priceText then addLine(priceText) end
 		local short = data.need - data.have
-		local deal = Planner.isAuctionHouseOpen and not data.isBlocked and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
+		local deal = Planner.isAuctionHouseOpen and not (data.isBlocked or data.isSkipped) and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
 		-- Against crafting, the craft line already names the price.
-		if deal then addLine(deal.percent .. "% under " .. deal.comparedName .. (isCraftPriceShown and deal.comparedName == "crafting" and ""
+		-- With something short the lines under it compare with AH usual.
+		if deal and (short <= 0 or deal.comparedName == "crafting") then addLine(deal.percent .. "% under " .. deal.comparedName .. (isCraftPriceShown and deal.comparedName == "crafting" and ""
 			or " " .. Style.GoldText(deal.comparedPrice)), "green") end
-		if Planner.isAuctionHouseOpen and atVendor and vendorPrice and auctionPrice and short > 0 and Planner.AuctionCost(itemID, short) > vendorPrice * short then
+		if Planner.isAuctionHouseOpen and not data.isSkipped and atVendor and vendorPrice and auctionPrice and short > 0 and Planner.AuctionCost(itemID, short) > vendorPrice * short then
 			addLine(Style.GoldText(Planner.AuctionCost(itemID, short) - vendorPrice * short) .. " more than the vendor for " .. short, "redHi")
 		end
 		if craftText then addLine(craftText, "green") end
 	end
+	addUsualLines(data, tile.itemID)
 	if blocker then addLine(blocker, "amber") end
-	GameTooltip:Show()
+	-- What a skipped quest takes follows its quest consumable.
+	if not data.isSkippedByQuest then addLine(data.isSkipped and "Click the icon: buy it again" or "Click the icon: skip when buying") end
+	Style.ShowTooltip()
 end
 
 -- The swap chip's tooltip: the cheaper item's own tooltip, both prices and what a click does.
@@ -666,11 +710,22 @@ local function fillCarryTile(tile, data)
 	local blocker = Planner.BuyBlocker()
 	local vendorText, button, isPlainText
 	-- Cheap at AH (CheapAtAuction.lua): the green % on the AH buy. A full tile gets the buy too, for one carry count more.
-	local deal = Planner.isAuctionHouseOpen and not data.camp and not data.isBlocked and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
+	local deal = Planner.isAuctionHouseOpen and not data.camp and not (data.isBlocked or data.isSkipped) and Planner.AuctionDeal(itemID, Planner.CheapBuyCount(data.have, data.need))
 	local dealExtra = deal and ("-" .. deal.percent .. "%")
-	if short > 0 and data.camp then
+	-- Against crafting the deal's own %, else the gap to AH usual.
+	local extra, extraColor, isExtraSolid
+	if deal and deal.comparedName == "crafting" then
+		extra, extraColor = dealExtra, "green"
+	else
+		local gap = auctionGap(data, itemID)
+		if gap and gap.colorName then extra, extraColor, isExtraSolid = gap.percentText, gap.colorName, gap.isAtLow end
+	end
+	if data.isSkipped then
+		vendorText = nil
+	elseif short > 0 and data.camp then
 		local kitTotal = Planner.AuctionCost(itemID, short)
 		button = { text = kitTotal and Style.GoldText(kitTotal, "plain") or ("Buy " .. short), blocker = blocker,
+			extra = extra, extraColor = extraColor, isExtraSolid = isExtraSolid,
 			action = { itemID = itemID, name = C_Item.GetItemInfo(itemID) or (data.camp.name .. " Kit"), count = short, shownTotal = kitTotal,
 				bagsVersion = Planner.bagsVersion } }
 	elseif short > 0 and data.vendorOffer then
@@ -693,15 +748,16 @@ local function fillCarryTile(tile, data)
 			-- One line, like the other tiles: at the AH the gold AH buy with what it costs more than the vendor, else the
 			-- vendor price. Both prices are in the tooltip.
 			if Planner.isAuctionHouseOpen and not Planner.IsBindOnPickup(itemID) then
-				local extra = auctionTotal and vendorPrice and auctionTotal > vendorPrice * short and auctionTotal - vendorPrice * short
+				local vendorExtra = auctionTotal and vendorPrice and auctionTotal > vendorPrice * short and auctionTotal - vendorPrice * short
 				button = { text = auctionTotal and Style.GoldText(auctionTotal, "plain") or ("Buy " .. short), blocker = blocker, action = request,
-					extra = extra and ("+" .. Style.GoldText(extra)) or dealExtra, extraColor = not extra and deal and "green" or nil }
+					extra = vendorExtra and ("+" .. Style.GoldText(vendorExtra)) or extra, extraColor = not vendorExtra and extraColor or nil,
+					isExtraSolid = not vendorExtra and isExtraSolid }
 			else
 				vendorText = vendorPrice and Style.GoldText(vendorPrice * short) or ""
 			end
 		else
 			button = { text = auctionTotal and Style.GoldText(auctionTotal, "plain") or ("Buy " .. short), blocker = blocker, action = request,
-				extra = dealExtra, extraColor = deal and "green" or nil }
+				extra = extra, extraColor = extraColor, isExtraSolid = isExtraSolid }
 		end
 	elseif short <= 0 and deal then
 		-- Gold means you are short: the stock-up buy of a full tile is the quiet one.
@@ -711,6 +767,10 @@ local function fillCarryTile(tile, data)
 	end
 	fillTilePrice(tile, vendorText, button, isPlainText)
 	if vendorText then Style.SetTextColor(tile.vendorText, data.canTurnIn and "green" or "textDim") end
+	local shownAlpha = data.isSkipped and skippedAlpha or 1
+	tile.iconBox:SetAlpha(shownAlpha)
+	tile.count:SetAlpha(shownAlpha)
+	Planner.FlashOnDip(tile, short > 0 and not data.isSkipped and itemID or nil)
 	if data.cheaper and not tile.swapChip then tile.swapChip = createSwapChip(tile) end
 	local chip = tile.swapChip
 	if chip then chip:SetShown(data.cheaper ~= nil) end
@@ -719,7 +779,7 @@ local function fillCarryTile(tile, data)
 		-- From 10g in whole gold, so the chip fits one column.
 		local saving = data.cheaper.saving
 		chip.label:SetText("-" .. (saving >= 100000 and math.floor(saving / 10000) .. "g" or Style.GoldText(saving, "plain")))
-		chip:SetWidth(chipPad + chipGlyph + chipGlyphGap + chipIcon + chipIconGap + math.ceil(chip.label:GetStringWidth()) + chipEndPad)
+		chip:SetWidth(chipPad + chipIcon + chipIconGap + math.ceil(chip.label:GetStringWidth()) + chipEndPad)
 	end
 	-- A group that showed a chip this AH visit keeps its room, so the lines do not move with each new price.
 	tile.hasChipRoom = data.cheaper ~= nil or data.isChipRoomKept == true
@@ -1054,11 +1114,18 @@ function Planner.BuildConsumablesTab(panel)
 		measures[name]:Hide()
 	end
 	local barState
+	-- Buys without the dialog at the price shown. A known vendor price goes along, so a dearer AH asks first.
+	local function buyAtOnce(request)
+		local vendorPrice = Planner.VendorPrice(request.itemID)
+		request.isOneClick = true
+		request.vendorTotal = request.vendorTotal or vendorPrice and vendorPrice * request.count or nil
+		Planner.StartPurchase(request)
+	end
 	local actions = {}
 	function actions.ActionClick(state)
 		state = state or barState
 		if not state or not state.isEnabled then return end
-		if state.mode == "ah" then Planner.StartPurchase(state.purchase)
+		if state.mode == "ah" then buyAtOnce(state.purchase)
 		elseif state.mode == "vendor" then Planner.BuyFromMerchant(state.offers) end
 		Planner.RequestRefresh()
 	end
@@ -1067,6 +1134,17 @@ function Planner.BuildConsumablesTab(panel)
 	end
 	local footer = Planner.CreateActionFooter(mainCard, actions, measures)
 	footer:Hide()
+	-- After the price in the button: its gap to AH usual, like on the tile.
+	local footerGap = CreateFrame("Frame", nil, footer.button)
+	footerGap:SetHeight(20)
+	footerGap:SetPoint("LEFT", footer.button.detail, "RIGHT", 8, 0)
+	Style.Pill(footerGap, 20, "panel2", 1)
+	footerGap.label = Style.Text(footerGap, Style.size.caption, "green", true)
+	footerGap.label:SetPoint("CENTER")
+
+	-- The AH watch, left of the buttons; under them in a narrow window.
+	local watch = Planner.CreateAuctionWatch(mainCard)
+	watch:Hide()
 
 	local gridArea = CreateFrame("Frame", nil, mainCard)
 	gridArea:SetPoint("TOPLEFT", 16, -76)
@@ -1108,7 +1186,7 @@ function Planner.BuildConsumablesTab(panel)
 		afterEdit()
 	end, "reset")
 	restoreButton:SetPoint("RIGHT", addField, "LEFT", -8, 0)
-	Style.SetTooltip(restoreButton, function() return "Restore defaults", "Every level band gets the planner's own items and counts. Your added items, removals and swaps go." end)
+	Style.SetTooltip(restoreButton, function() return "Restore defaults", "Every level band gets the planner's own items and counts. Your added items, removals, swaps and skips go." end)
 	for _, scriptName in ipairs({ "OnLeave", "OnHide" }) do
 		restoreButton:HookScript(scriptName, function() if isRestoreAsked then askRestore(false) end end)
 	end
@@ -1132,9 +1210,21 @@ function Planner.BuildConsumablesTab(panel)
 		afterEdit()
 	end
 	function carryOwner.ButtonClick(_, button)
-		if button.vendorOffer then Planner.BuyFromMerchant({ button.vendorOffer }) else Planner.StartPurchase(button.action) end
+		if button.vendorOffer then
+			Planner.BuyFromMerchant({ button.vendorOffer })
+		else
+			buyAtOnce(button.action)
+			Planner.RequestRefresh()
+		end
 	end
-	function carryOwner.TileClick() end
+	-- Only the icon: a second click on a price or chip that just went must not skip the item.
+	function carryOwner.TileClick(tile)
+		if not tile.iconBox:IsMouseOver() or tile.data.isSkippedByQuest then return end
+		PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+		Planner.ToggleCarrySkip(tile.data.classFile, tile.data, tile.data.characterGUID)
+		afterEdit()
+		showCarryTooltip(tile)
+	end
 	function carryOwner.TitleClick(groupKey)
 		if not dropdown then return end
 		dropdown.groupKey, dropdown.expanded = groupKey, {}
@@ -1273,7 +1363,7 @@ function Planner.BuildConsumablesTab(panel)
 	local emptyButtons = {}
 
 	local function showEmptyState(plan)
-		for _, region in ipairs({ caption, progress, addField, restoreButton, gridArea, switchBlock, doneLink, footer }) do region:Hide() end
+		for _, region in ipairs({ caption, progress, addField, restoreButton, watch, gridArea, switchBlock, doneLink, footer }) do region:Hide() end
 		for _, row in ipairs(bandRows) do row:Hide() end
 		local classFiles = {}
 		for classFile in pairs(Planner.consumablePlans) do classFiles[#classFiles + 1] = classFile end
@@ -1323,6 +1413,20 @@ function Planner.BuildConsumablesTab(panel)
 
 	-- The groups that showed a swap chip this AH visit (group key to true): they keep its room until the AH closes.
 	local chipRoomGroups = {}
+	-- The head's right side: the watch beside the buttons, or under them when it does not fit beside "2 low 16 of 19 stocked".
+	local function placeWatch()
+		watch:SetShown(Planner.isAuctionHouseOpen)
+		if not Planner.isAuctionHouseOpen then return false end
+		local leftButton = restoreButton:IsShown() and restoreButton or addField
+		-- As if Restore defaults always shows: a click that brings it must not move the grid.
+		local taken = 16 + addField:GetWidth() + 8 + restoreButton:GetWidth() + 24
+		local free = mainCard:GetWidth() - taken - (16 + progressWidth + 24)
+		local isBelow = free < watchMinWidth
+		watch:ClearAllPoints()
+		if isBelow then watch:SetPoint("TOPRIGHT", -16, -54) else watch:SetPoint("RIGHT", leftButton, "LEFT", -24, 0) end
+		watch:Fill(isBelow and mainCard:GetWidth() - 32 or free)
+		return isBelow
+	end
 	local function refreshCarry(plan, consumablePlan, band, ownership, professions, weaponKind)
 		local rows, campRows, removedRows, removedCampRows = Planner.BandRows(plan, consumablePlan, band, ownership, professions, weaponKind)
 		local allRows = {}
@@ -1339,7 +1443,7 @@ function Planner.BuildConsumablesTab(panel)
 		for _, row in ipairs(rows) do
 			local short = row.need - row.have
 			local cheaper, ownEach
-			if short > 0 and not row.isBlocked then cheaper, ownEach = Planner.CheaperSameEffect(row, swapLevel, plan.classFile, shownIDs) end
+			if short > 0 and not (row.isBlocked or row.isSkipped) then cheaper, ownEach = Planner.CheaperSameEffect(row, swapLevel, plan.classFile, shownIDs) end
 			local saving = cheaper and (ownEach - cheaper.each) * short
 			row.cheaper = saving and saving >= 100 and { item = cheaper, ownEach = ownEach, saving = saving } or nil
 			-- An added item swapped keeps the band level, like one added in the add field.
@@ -1355,7 +1459,7 @@ function Planner.BuildConsumablesTab(panel)
 		if Planner.isMerchantOpen then
 			local wanted = {}
 			for _, row in ipairs(rows) do
-				if not row.isBlocked then
+				if not (row.isBlocked or row.isSkipped) then
 					wanted[#wanted + 1] = { section = "vendor", buy = row.need - row.have, itemID = row.pick.itemIDs[1], name = row.pick.name }
 				end
 			end
@@ -1370,22 +1474,42 @@ function Planner.BuildConsumablesTab(panel)
 			local short = math.max(0, row.need - row.have)
 			-- At a vendor that sells it, like its tile. A bind on pickup item only a vendor sells: else it is crafted.
 			local isVendor = not row.camp and (row.vendorOffer ~= nil or isVendorBuy(row.pick))
-			if not row.isBlocked and (short > 0 or (row.inMail or 0) > 0) and (isVendor or not Planner.IsBindOnPickup(itemID)) then
+			if not (row.isBlocked or row.isSkipped) and (short > 0 or (row.inMail or 0) > 0) and (isVendor or not Planner.IsBindOnPickup(itemID)) then
 				local unitPrice = isVendor and Planner.VendorPrice(itemID) or not isVendor and Planner.ItemAuctionPrice(itemID) or nil
+				local auctionTotal = Planner.AuctionCost(itemID, short)
+				-- Far over AH usual: the main button turns amber, and its Buy asks first.
+				local isSpike = not isVendor and short > 0 and auctionTotal and Planner.UsualTotalJumped(itemID, short, auctionTotal) ~= nil
+				if isSpike then unitPrice = math.ceil(auctionTotal / short) end
 				buyRows[#buyRows + 1] = { itemID = itemID, name = row.camp and (row.camp.name .. " Kit") or row.pick.name, need = row.need,
 					have = row.have, buy = short, inMail = row.inMail or 0, section = isVendor and "vendor" or "ah", unitPrice = unitPrice,
-					total = isVendor and unitPrice and unitPrice * short or not isVendor and Planner.AuctionCost(itemID, short) or nil,
-					auctionTotal = isVendor and Planner.AuctionCost(itemID, short) or nil }
+					total = isVendor and unitPrice and unitPrice * short or not isVendor and auctionTotal or nil,
+					auctionTotal = isVendor and auctionTotal or nil, spikeUsual = isSpike and Planner.WatchUsualPrice(itemID) or nil }
 				rowByItemID[itemID] = row
 			end
 			row.isActionTarget = false
 		end
-		barState = Planner.BuyActionBarState(buyRows)
+		-- The AH watch keeps the prices of what is still to buy at AH new.
+		local watchedItemIDs = {}
+		for _, buyRow in ipairs(buyRows) do
+			if buyRow.section == "ah" and buyRow.buy > 0 then watchedItemIDs[#watchedItemIDs + 1] = buyRow.itemID end
+		end
+		Planner.SetWatchedShoppingItems(gridArea, watchedItemIDs)
+		barState = Planner.HoldBuyTarget(mainCard, Planner.BuyActionBarState(buyRows))
 		local targets = barState and (barState.mode == "ah" and barState.purchase and { barState.purchase } or barState.mode == "vendor" and barState.offers) or {}
 		for _, target in ipairs(targets) do
 			if rowByItemID[target.itemID] then rowByItemID[target.itemID].isActionTarget = true end
 		end
 		footer.Refresh(barState, gridWidth())
+		local target = barState and barState.mode == "ah" and barState.purchase
+		-- A vendor item: the line above has the vendor's price to compare.
+		local targetGap = target and target.shownTotal and not barState.vendorTotal and Planner.ShoppingGap({ itemID = target.itemID, buy = target.count, total = target.shownTotal })
+		footerGap:SetShown(targetGap and targetGap.colorName ~= nil or false)
+		footerGap:SetAlpha(barState and barState.isEnabled and 1 or 0.4)
+		if footerGap:IsShown() then
+			footerGap.label:SetText(targetGap.percentText)
+			Style.SetTextColor(footerGap.label, targetGap.colorName)
+			footerGap:SetWidth(math.ceil(footerGap.label:GetStringWidth()) + 16)
+		end
 		gridArea:SetPoint("BOTTOMRIGHT", mainCard, "BOTTOMRIGHT", -16, footer:IsShown() and (16 + footer:GetHeight() + 8) or 16)
 		local stockedCount, plannedCount = Planner.CarryProgress(allRows)
 		caption:SetText(bandName(band):upper())
@@ -1407,6 +1531,7 @@ function Planner.BuildConsumablesTab(panel)
 		}
 		dropdown.context = mainCard.addContext
 		restoreButton:SetShown(Planner.HasCarryEdits(plan.classFile, plan.characterGUID))
+		gridArea:SetPoint("TOPLEFT", 16, placeWatch() and -(76 + watchRowHeight) or -76)
 		if dropdown:IsShown() then dropdown.Redraw() end
 		local groups = {}
 		for _, group in ipairs(Planner.consumableGroups) do

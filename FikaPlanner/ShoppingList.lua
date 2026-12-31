@@ -668,7 +668,8 @@ local function fillShoppingTile(tile, shoppingRow, isHighlighted)
 end
 
 -- A row's total against AH usual for the same count (Planner.ItemUsualNow, as the item tooltip and Trends):
--- { percentText "-22%", goldText "-21.0g", isDeal (5% or more under), isAtLow (and at the AH watch's low) }, nil
+-- { percentText "-22%", goldText "-21.0g", isDeal (5% or more under), colorName (green or red
+-- from 5% off, nil closer), isAtLow (a deal at the AH watch's low) }, nil
 -- without a total or AH usual, or under 1% off.
 function Planner.ShoppingGap(shoppingRow)
 	-- A gear listing with a suffix: AH usual is the item's over every suffix, so no gap.
@@ -683,7 +684,7 @@ function Planner.ShoppingGap(shoppingRow)
 	local sign = difference < 0 and "-" or "+"
 	local isDeal = difference < 0 and percent >= gapDealPercent
 	local watch = Planner.AuctionWatchItem(shoppingRow.itemID)
-	return { percentText = sign .. percent .. "%", goldText = sign .. Style.GoldText(math.abs(difference), "plain"), isDeal = isDeal,
+	return { colorName = isDeal and "green" or percent >= gapDealPercent and "redHi" or nil, percentText = sign .. percent .. "%", goldText = sign .. Style.GoldText(math.abs(difference), "plain"), isDeal = isDeal,
 		isAtLow = isDeal and watch ~= nil and watch.isAtLow }
 end
 
@@ -869,6 +870,19 @@ local function placeShoppingTile(tile, grid, measures)
 	tile.iconBox:SetPoint("TOPLEFT", 0, -(topHeight - rowIconSize) / 2)
 	tile:SetSize(grid.width, height)
 	return height
+end
+
+-- The AH watch's chart in an item's hover: its lowest price over the last 12 min, or since the watch went on.
+function Planner.AddWatchChart(itemID)
+	local watch = Planner.AuctionWatchItem(itemID)
+	if not watch then return end
+	local minutes = math.min(12, math.max(1, math.ceil((GetTime() - watch.times[1]) / 60)))
+	Style.AddTooltipChart("LAST " .. minutes .. " MIN", tooltipChartHeight, function(frame, chartWidth, chartHeight)
+		frame.line = frame.line or Planner.CreateWatchLine(frame)
+		frame.line:ClearAllPoints()
+		frame.line:SetPoint("TOPLEFT")
+		frame.line:Fill(itemID, chartWidth, chartHeight)
+	end, minutes .. " min ago", "now")
 end
 
 -- The action footer under a list: the line above (where to go, "Item 1 of 3"), the gold button and the quieter one
@@ -1139,15 +1153,7 @@ function Planner.BuildShoppingColumn(card, actions, measures)
 		end
 		if shoppingRow.isPattern and shoppingRow.patternRecipe.where then lines[#lines + 1] = { shoppingRow.patternRecipe.where, nil, "textDim" } end
 		Style.AddTooltipBlock(lines)
-		if watch then
-			local itemID, minutes = shoppingRow.itemID, math.min(12, math.max(1, math.ceil((GetTime() - watch.times[1]) / 60)))
-			Style.AddTooltipChart("LAST " .. minutes .. " MIN", tooltipChartHeight, function(frame, chartWidth, chartHeight)
-				frame.line = frame.line or Planner.CreateWatchLine(frame)
-				frame.line:ClearAllPoints()
-				frame.line:SetPoint("TOPLEFT")
-				frame.line:Fill(itemID, chartWidth, chartHeight)
-			end, minutes .. " min ago", "now")
-		end
+		if watch then Planner.AddWatchChart(shoppingRow.itemID) end
 		-- A reagent you make: what the crafts still to make take.
 		local toMake = shoppingRow.toMake or 0
 		if toMake > 0 then

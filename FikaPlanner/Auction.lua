@@ -1601,9 +1601,13 @@ end
 -- run only in a click, never in combat. ItemsInMail counts bought items until taken, so a row does not offer it again.
 ----------------------------------------------------------------------------------------------------
 local purchase, isStartingOwnPurchase
--- The API docs mark only the start of a commodity purchase as needing a click, so Quick Buy confirms when the price
--- comes. True once such a confirm got no answer: from then on (until a reload) Quick Buy's next press confirms.
-local isQuickConfirmByPress = false
+-- The API docs mark only the start of a commodity purchase as needing a click, so Quick Buy and a one-click Buy confirm
+-- when the price comes. True once such a confirm got no answer: from then on (until a reload) Quick Buy's next press or
+-- the dialog's Buy confirms.
+local isConfirmByPress = false
+-- A one-click Buy this soon after the last one was meant for the item before it: the button just moved on.
+local oneClickGapSeconds = 0.5
+local lastBoughtAt = -math.huge
 -- A real total this much above what the row showed gets a warning in the dialog.
 local priceWarningRatio = 1.2
 local answerSeconds = 10
@@ -1661,7 +1665,7 @@ local function failUnlessAnswered(state, message)
 	local requestNumber = waiting.requestNumber
 	C_Timer.After(answerSeconds, function()
 		if purchase == waiting and waiting.state == state and waiting.requestNumber == requestNumber then
-			if state == "buying" and waiting.isQuick then isQuickConfirmByPress = true end
+			if state == "buying" and (waiting.isQuick or waiting.isOneClick and not waiting.isAsked) then isConfirmByPress = true end
 			-- AH may still sell it after this: a late answer counts it as bought (HandleBuyEvent).
 			waiting.isAnswerLate = state == "buying"
 			fail(waiting.errorMessage or message)
@@ -1899,7 +1903,7 @@ local function succeed()
 		purchase.count > 1 and (purchase.count .. " " .. purchase.name) or purchase.name, Planner.Style.GoldText(purchase.totalPrice)))
 	PlaySound(SOUNDKIT.LOOT_WINDOW_COIN_SOUND)
 	local bought = purchase
-	purchase = nil
+	purchase, lastBoughtAt = nil, GetTime()
 	if bought.isQuick then Planner.QuickBuyBought(bought) end
 	Planner.ShowBuyDialog()
 	Planner.RequestRefresh("buy")
@@ -1931,13 +1935,14 @@ function Planner.SendWaitingBuySearch()
 end
 
 -- shownTotal: the total the row showed, or nil. bagsVersion: see Planner.IsBoughtSince. itemKey: buy that listing's item and suffix only. isQuick: Quick Buy,
--- no dialog, bought at once when the server's total is at most maxTotal.
+-- no dialog, bought at once when the server's total is at most maxTotal. isOneClick: no dialog unless isOneClickPrice says to ask.
 function Planner.StartPurchase(request)
 	if Planner.BuyBlocker() or Planner.IsBoughtSince(request) then return false end
 	-- A dialog still showing a failed purchase closes first: closing it later would cancel this one.
-	if request.isQuick then Planner.CancelPurchase() end
+	if request.isOneClick and GetTime() - lastBoughtAt < oneClickGapSeconds then return false end
+	if request.isQuick or request.isOneClick then Planner.CancelPurchase() end
 	purchase = { itemID = request.itemID, itemKey = request.itemKey, name = request.name, count = request.count, shownTotal = request.shownTotal,
-		vendorTotal = request.vendorTotal, isQuick = request.isQuick, maxTotal = request.maxTotal, isCommodity = not request.itemKey and isCommodity(request.itemID) }
+		vendorTotal = request.vendorTotal, isQuick = request.isQuick, isOneClick = request.isOneClick, maxTotal = request.maxTotal, isCommodity = not request.itemKey and isCommodity(request.itemID) }
 	if purchase.isCommodity then
 		purchase.state = "quoting"
 		isStartingOwnPurchase = true
@@ -1992,6 +1997,20 @@ function Planner.CancelPurchase()
 	Planner.RequestRefresh("buy")
 end
 
+-- What the total is over AH usual for the count: AH usual's total when it is a price jump over it, else nil.
+function Planner.UsualTotalJumped(itemID, count, total)
+	local usual = Planner.WatchUsualPrice(itemID)
+	return usual and Planner.IsPriceJump(usual * count, total) and usual * count or nil
+end
+
+-- A one-click Buy confirms by itself: the total is what the button showed or less, your gold pays it, no vendor sells it
+-- for less and it is not far over AH usual. Anything else asks in the dialog.
+local function isOneClickPrice()
+	return purchase.isOneClick and not isConfirmByPress and purchase.shownTotal ~= nil and purchase.totalPrice <= purchase.shownTotal
+		and purchase.totalPrice <= GetMoney() and not Planner.IsVendorCheaper(purchase)
+		and not Planner.UsualTotalJumped(purchase.itemID, purchase.count, purchase.totalPrice)
+end
+
 local function cheapestListing(itemKey)
 	local cheapest
 	for index = 1, C_AuctionHouse.GetNumItemSearchResults(itemKey) do
@@ -2038,7 +2057,7 @@ function Planner.HandleBuyEvent(event, ...)
 				end
 			end)
 		end
-		if purchase.isQuick and not isQuickConfirmByPress then
+		if purchase.isQuick and not isConfirmByPress or state == "quoting" and isOneClickPrice() then
 			Planner.ConfirmPurchase()
 			return
 		end

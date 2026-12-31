@@ -321,7 +321,7 @@ function Planner.CreateAuctionWatch(parent)
 	local function tooltip()
 		local status = Planner.sellingStatus
 		if status == "paused" then return "AH watch paused", "Waits while AH shows listings, Auctionator searches or a Buy runs." end
-		return "AH watch", "Checks the shopping list and your Selling items at AH every 10 s."
+		return "AH watch", "Checks what you still need to buy and your Selling items at AH every 10 s."
 	end
 	Style.SetTooltip(control.switch, tooltip)
 	Style.SetTooltip(control.labelHit, tooltip)

@@ -101,6 +101,9 @@ function Planner.BuyDialogTexts(purchase)
 	elseif Planner.IsPriceJump(purchase.shownTotal, total) then
 		warning = string.format("That is %d%% more than the %s the planner showed.", math.floor((total / purchase.shownTotal - 1) * 100 + 0.5),
 			Style.GoldText(purchase.shownTotal))
+	elseif purchase.isOneClick and Planner.UsualTotalJumped(purchase.itemID, purchase.count, total) then
+		local usualTotal = Planner.UsualTotalJumped(purchase.itemID, purchase.count, total)
+		warning = string.format("That is %d%% over AH usual, %s.", math.floor((total / usualTotal - 1) * 100 + 0.5), Style.GoldText(usualTotal))
 	elseif purchase.isPriceChanged then
 		warning = "The price changed, so nothing was bought yet. Check it, then click Buy again."
 	end
@@ -114,6 +117,11 @@ function Planner.ShowBuyDialog()
 	if not purchase then
 		if dialog then dialog:Hide() end
 		return
+	end
+	-- A one-click Buy shows the dialog only once it has something to ask or to say.
+	if purchase.isOneClick and not purchase.isAsked then
+		if purchase.state == "quoting" or purchase.state == "buying" then return end
+		purchase.isAsked = true
 	end
 	if not dialog then dialog = build("ForeverPlannerBuyDialog", "Buy", function() Planner.ConfirmPurchase() end, function() Planner.CancelPurchase() end) end
 	local question, detail, warning = Planner.BuyDialogTexts(purchase)

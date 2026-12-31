@@ -158,7 +158,7 @@ end
 -- On the planned character (see carrySettings): removed, a set of count keys (category name, "Weapon stone:sharp" or
 -- "camp:" and the camp's name), added, a list of { itemID, name, effect, group, count, addedLevel, alsoCounts }, and swaps
 -- (once a plan row was swapped), a plan pick's item id to { itemID, alsoCounts }: the item shown instead and what earlier
--- swaps showed (Planner.SwapCarryRow).
+-- swaps showed (Planner.SwapCarryRow), and skipped (once a tile was clicked), a set of count keys nothing buys.
 function Planner.CarryChanges(classFile, characterGUID)
 	local carryChanges = carrySettings("carryChanges", classFile, characterGUID, function() return { removed = {}, added = {} } end)
 	-- The rogue and druid plans had only their level 60 band at first: what was removed then was the level 60 list, so it
@@ -174,11 +174,11 @@ function Planner.CarryChanges(classFile, characterGUID)
 	return carryChanges
 end
 
--- Whether the player changed the list of a class: a count, an added or removed item, or a swap.
+-- Whether the player changed the list of a class: a count, an added, removed or skipped item, or a swap.
 function Planner.HasCarryEdits(classFile, characterGUID)
 	local carryChanges = Planner.CarryChanges(classFile, characterGUID)
 	return next(Planner.CarryCounts(classFile, characterGUID)) ~= nil or next(carryChanges.removed) ~= nil or next(carryChanges.added) ~= nil
-		or next(carryChanges.swaps or {}) ~= nil
+		or next(carryChanges.swaps or {}) ~= nil or next(carryChanges.skipped or {}) ~= nil
 end
 
 -- The planner's own list again, in every band.
@@ -197,6 +197,14 @@ local function isRemovedAt(removed, countKey, bandMinLevel)
 	return from == true or type(from) == "number" and bandMinLevel >= from
 end
 
+-- A click on a tile: nothing buys the item until the next click. It stays on the list and out of what is for sale.
+function Planner.ToggleCarrySkip(classFile, row, characterGUID)
+	local carryChanges = Planner.CarryChanges(classFile, characterGUID)
+	carryChanges.skipped = carryChanges.skipped or {}
+	carryChanges.skipped[row.countKey] = not carryChanges.skipped[row.countKey] or nil
+	Planner.planVersion = Planner.planVersion + 1
+end
+
 -- Removes a carry or camp row: an added item leaves the list, a plan row is kept out until it is added back.
 function Planner.RemoveCarryRow(classFile, row, characterGUID)
 	local carryChanges = Planner.CarryChanges(classFile, characterGUID)
@@ -209,12 +217,15 @@ function Planner.RemoveCarryRow(classFile, row, characterGUID)
 		-- Added back, the row shows the plan's item again.
 		if row.swappedFrom and carryChanges.swaps then carryChanges.swaps[row.swappedFrom] = nil end
 	end
+	local skipped = carryChanges.skipped or {}
+	skipped[row.countKey] = nil
 	-- An added item this row shows too goes with it, so one x clears the tile.
 	for _, tied in ipairs(row.tiedAdded or {}) do
 		for index, added in ipairs(carryChanges.added) do
 			if added == tied then table.remove(carryChanges.added, index) end
 		end
 		Planner.CarryCounts(classFile, characterGUID)["item:" .. tied.itemID] = nil
+		skipped["item:" .. tied.itemID] = nil
 	end
 	local counts = Planner.CarryCounts(classFile, characterGUID)
 	counts[row.countKey] = nil
@@ -222,6 +233,7 @@ function Planner.RemoveCarryRow(classFile, row, characterGUID)
 	local quest = row.pick and Planner.questConsumables[row.pick.itemIDs[1]]
 	for _, reagent in ipairs(quest and quest.reagents or {}) do
 		counts["quest:" .. reagent.itemID], carryChanges.removed["quest:" .. reagent.itemID] = nil, nil
+		skipped["quest:" .. reagent.itemID] = nil
 	end
 	Planner.planVersion = Planner.planVersion + 1
 end
@@ -746,7 +758,7 @@ local function withQuestReagents(rows, removedRows, ownership, ownCounts, remove
 					local needed = neededFor[reagent.itemID] or { total = 0 }
 					neededFor[reagent.itemID] = needed
 					needed.total = needed.total + reagent.count * short
-					needed[#needed + 1] = { name = row.pick.name, count = reagent.count * short }
+					needed[#needed + 1] = { name = row.pick.name, count = reagent.count * short, countKey = row.countKey }
 				end
 			end
 		end
@@ -899,6 +911,17 @@ function Planner.CarryRows(consumablePlan, band, level, ownership, professions, 
 	return withQuestReagents(shownRows, removedRows, ownership, ownCounts, removed, band.minLevel), removedRows
 end
 
+-- What only skipped quest consumables take is skipped with them; one a bought one takes too counts only that share.
+local function leaveOutSkippedQuests(row, skipped)
+	local wanted = 0
+	for _, needed in ipairs(row.neededFor) do
+		if not skipped[needed.countKey] then wanted = wanted + needed.count end
+	end
+	row.isSkippedByQuest = wanted == 0
+	row.isSkipped = row.isSkipped or row.isSkippedByQuest
+	if wanted > 0 and row.need == row.defaultNeed then row.need, row.defaultNeed = wanted, wanted end
+end
+
 -- The carry rows and the camp rows of a band, with the player's own counts and changes: what the tab and the refill
 -- notice show. Then the removed carry and camp rows, for the add field.
 function Planner.BandRows(plan, consumablePlan, band, ownership, professions, weaponKind)
@@ -912,6 +935,13 @@ function Planner.BandRows(plan, consumablePlan, band, ownership, professions, we
 	for _, row in ipairs(rows) do
 		local campRow = row.addedItem and campRowByItemID[row.pick.itemIDs[1]]
 		if campRow then campRow.tiedAdded = { row.addedItem } else shownRows[#shownRows + 1] = row end
+	end
+	local skipped = carryChanges.skipped or {}
+	for _, bandRows in ipairs({ shownRows, campRows }) do
+		for _, row in ipairs(bandRows) do
+			row.isSkipped = skipped[row.countKey] == true
+			if row.neededFor then leaveOutSkippedQuests(row, skipped) end
+		end
 	end
 	return shownRows, campRows, removedRows, removedCampRows
 end
@@ -1478,11 +1508,11 @@ function Planner.FillState(row)
 	return row.have * 2 < row.need and "low" or "short"
 end
 
--- The rows to refill: under half of their need, not blocked.
+-- The rows to refill: under half of their need, not blocked or skipped.
 function Planner.RefillRows(rows)
 	local refillRows = {}
 	for _, row in ipairs(rows) do
-		if not row.isBlocked and Planner.FillState(row) == "low" then refillRows[#refillRows + 1] = row end
+		if not (row.isBlocked or row.isSkipped) and Planner.FillState(row) == "low" then refillRows[#refillRows + 1] = row end
 	end
 	return refillRows
 end
@@ -1522,7 +1552,7 @@ function Planner.RestockOffers()
 			for _, ammoID in ipairs(row.pick.itemIDs) do isSlotted = isSlotted or ammoID == slottedAmmoID end
 			itemID = isSlotted and slottedAmmoID or nil
 		end
-		if itemID and not row.isBlocked and row.need > row.have then
+		if itemID and not (row.isBlocked or row.isSkipped) and row.need > row.have then
 			wanted[#wanted + 1] = { section = "vendor", buy = row.need - row.have, itemID = itemID, name = Planner.ConsumableName(itemID, row.pick) }
 			countsByItemID[itemID] = { have = row.have, need = row.need }
 		end
@@ -1556,11 +1586,11 @@ end
 -- The one global Fika HUD reads; nil when Fika Planner is off.
 Fika.PlannedConsumableIDs = Planner.PlannedConsumableIDs
 
--- Full rows and planned rows; a blocked row is not planned.
+-- Full rows and planned rows; a blocked or skipped row is not planned.
 function Planner.CarryProgress(rows)
 	local stockedCount, plannedCount = 0, 0
 	for _, row in ipairs(rows) do
-		if not row.isBlocked then
+		if not (row.isBlocked or row.isSkipped) then
 			plannedCount = plannedCount + 1
 			if row.have >= row.need then stockedCount = stockedCount + 1 end
 		end
