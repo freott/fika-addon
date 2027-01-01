@@ -7,8 +7,9 @@ local RENEW_SECONDS = 600
 local SKIP_SECONDS = 7200
 -- Orgrimmar, Thunder Bluff and Undercity: a head turned in gives its buff in every capital city.
 local capitalMapIDs = { [1454] = true, [1456] = true, [1458] = true }
--- The bat handler, in the middle of the city.
+-- The flight masters, inside each city. Kalimdor is continent 1.
 local undercity = { name = "Undercity", mapID = 1458, x = 63.5, y = 48.5, radius = 15 }
+local orgrimmar = { name = "Orgrimmar", mapID = 1454, x = 45.4, y = 63.9, radius = 15 }
 
 local expiresAt = {}
 
@@ -44,8 +45,14 @@ end
 
 function grinder.SkipBuff() grinder.character.buffSkippedUntil = time() + SKIP_SECONDS end
 
+-- The capital city on the player's continent.
+function grinder.BuffCity()
+    local _, _, _, continentID = UnitPosition("player")
+    return not Fika.IsSecret(continentID) and continentID == 1 and orgrimmar or undercity
+end
+
 -- nil in a capital city: the player is there.
-function grinder.BuffPlace() return not grinder.IsInCapital() and undercity or nil end
+function grinder.BuffPlace() return not grinder.IsInCapital() and grinder.BuffCity() or nil end
 
 -- "Onyxia 1 h 12 min · Warchief 14 min".
 function grinder.BuffText()

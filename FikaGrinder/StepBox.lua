@@ -98,6 +98,12 @@ local function createCurrentParts(row)
     row.quests = Style.Wrap(Style.Text(row, Style.size.caption, "text"))
     row.quests:SetWidth(TEXT_WIDTH)
     row.button = Style.Button(row, "Skip tip", "quiet", function() row.onClick() end)
+    row.optionRows = {}
+    row.fullButton = Style.Button(row, "This camp is full", "quiet", function()
+        grinder.LeaveFullCamp(grinder.CurrentStep().campIndex)
+        box.openStep = nil
+        grinder.Refresh()
+    end)
     createMeasureLine(row)
 end
 
@@ -147,7 +153,7 @@ end
 local function linesOf(step, isCurrent)
     if step.kind == "buff" then
         return grinder.IsInCapital() and "You get it when someone turns in Onyxia's head. Stay in the city. Warchief's Blessing is a bonus."
-            or "Undercity, or any other capital city. Use your hearthstone if it is set there."
+            or grinder.BuffCity().name .. ", or any other capital city. Use your hearthstone if it is set there."
     end
     local place = grinder.PlaceOf(step)
     if step.kind ~= "grind" then return place.name .. ", " .. place.where end
@@ -165,8 +171,9 @@ end
 
 -- The title, its chip (beside it, or under it when the line is too short), the lines and the warning. Returns the height.
 local function fillRow(row, step, isCurrent)
-    local isBackup = step.kind == "grind" and select(2, grinder.CampOf(step))
-    local chipText = step.kind == "buff" and "Buff" or step.kind ~= "grind" and "Quest tip" or isBackup and "Backup camp"
+    local camp, isPick
+    if step.kind == "grind" then camp, isPick = grinder.CampOf(step) end
+    local chipText = step.kind == "buff" and "Buff" or step.kind ~= "grind" and "Quest tip" or isPick and "Your pick" or camp ~= step.camp and "In Kalimdor"
     row.title:SetWidth(0)
     row.title:SetText(titleOf(step))
     local titleWidth = math.ceil(row.title:GetStringWidth()) + 2
@@ -174,7 +181,7 @@ local function fillRow(row, step, isCurrent)
     local y = 12 + row.title:GetStringHeight()
     row.chip:SetShown(chipText and true or false)
     if chipText then
-        row.chip:Set(isBackup and "amber" or "green", chipText)
+        row.chip:Set("green", chipText)
         if titleWidth + 8 + row.chip:GetWidth() <= TEXT_WIDTH then
             row.chip:ClearAllPoints()
             row.chip:SetPoint("LEFT", row.title, "RIGHT", 8, 0)
@@ -226,9 +233,26 @@ local function setButton(label, onClick)
     end
 end
 
+-- The camps to choose from, under the button while it is open.
+local function fillOptions(step, y)
+    local campIndex = step.campIndex
+    y = y + 8 + grinder.FillOptionRows(current.optionRows, current, campIndex, TEXT_WIDTH, function(camp)
+        grinder.PickCamp(grinder.CurrentStep().campIndex, camp)
+        box.openStep = nil
+        grinder.Refresh()
+    end, function(row, top) row:SetPoint("TOPLEFT", TEXT_X, -(y + 8 + top)) end)
+    return stack(current.fullButton, current, y, 6, 28)
+end
+
+local function hideOptions()
+    for _, row in ipairs(current.optionRows) do row:Hide() end
+    current.fullButton:Hide()
+end
+
 -- The level bar, the quests this camp gives progress in, and the one button.
 local function fillCurrent(step, y)
     local row, isGrind = current, step.kind == "grind"
+    hideOptions()
     for _, part in ipairs({ row.bar, row.level, row.xpLeft, row.quests, row.measure, row.buffs }) do part:Hide() end
     if step.kind == "buff" then
         row.buffs:SetText(grinder.BuffText())
@@ -273,22 +297,20 @@ local function fillCurrent(step, y)
             -- A done step the player went back to gives way too.
             grinder.character.isChosenDone = false
         end)
-    elseif select(2, grinder.CampOf(step)) then
-        setButton("Back to " .. camp.name, function() grinder.SetCampFull(camp, false) end)
-    elseif camp.backup then
-        setButton("Camp is full", function()
-            grinder.MarkCampFull(camp)
-            grinder.SetCampFull(camp, true)
-        end)
+    elseif camp.options then
+        local isOpen = box.openStep == step.key
+        setButton(isOpen and "Hide other camps" or "Other camps (" .. #camp.options .. ")", function() box.openStep = not isOpen and step.key or nil end)
     else
         setButton(nil)
     end
     if current.button:IsShown() then y = stack(current.button, row, y, 10, 28) end
+    if isGrind and camp.options and box.openStep == step.key then y = fillOptions(step, y) end
     return y
 end
 
 local function fillEnd()
     local row = current
+    hideOptions()
     for _, part in ipairs({ row.chip, row.warning, row.bar, row.level, row.xpLeft, row.quests, row.measure, row.buffs, row.button }) do part:Hide() end
     row.title:SetWidth(TEXT_WIDTH)
     row.title:SetText("Route done")

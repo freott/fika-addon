@@ -75,10 +75,10 @@ local function closeVisit()
 end
 grinder.CloseVisit = closeVisit
 
-local function startVisit(camp, isBackup, now)
+local function startVisit(camp, isOption, now)
     local _, classFile = UnitClass("player")
     grinder.character.liveVisit = {
-        camp = camp.name, zone = camp.zone, mapID = camp.mapID, x = camp.x, y = camp.y, isBackup = isBackup or nil, class = classFile,
+        camp = camp.name, zone = camp.zone, mapID = camp.mapID, x = camp.x, y = camp.y, isOption = isOption or nil, class = classFile,
         addonVersion = C_AddOns.GetAddOnMetadata("FikaGrinder", "Version"), startedAt = now, lastAt = now, startLevel = UnitLevel("player"),
         seconds = 0, breakSeconds = 0, fightSeconds = 0, kills = 0, xp = 0, restedXP = 0, otherXP = 0, coins = 0, deaths = 0, groupSize = 0,
         levels = {}, spots = {}, buffs = {},
@@ -89,14 +89,14 @@ end
 local function onFightStart(now)
     local step = grinder.CurrentStep()
     if not step or step.kind ~= "grind" then return end
-    local camp, isBackup = grinder.CampOf(step)
+    local camp = grinder.CampOf(step)
     if not isNear(camp) then return end
     local visit = grinder.character.liveVisit
     if visit and (visit.camp ~= camp.name or now - visit.lastAt > NEW_VISIT_SECONDS) then
         closeVisit()
         visit = nil
     end
-    visit = visit or startVisit(camp, isBackup, now)
+    visit = visit or startVisit(camp, camp ~= step.camp, now)
     addTime(visit, now)
     visit.groupSize = math.max(visit.groupSize, GetNumGroupMembers())
     fightStartedAt = now
@@ -221,14 +221,13 @@ function grinder.MeasuredCamps()
     for _, visit in ipairs(grinder.settings.visits) do add(visit) end
     if grinder.character.liveVisit then add(grinder.character.liveVisit) end
     local function take(camp)
-        if camp and byName[camp.name] then
+        if byName[camp.name] then
             camps[#camps + 1] = byName[camp.name]
             byName[camp.name] = nil
         end
     end
-    for _, camp in ipairs(grinder.route.camps) do
-        take(camp)
-        take(camp.backup)
+    for campIndex in ipairs(grinder.route.camps) do
+        for _, camp in ipairs(grinder.CampsAt(campIndex)) do take(camp) end
     end
     -- Camps that are no longer in the route.
     local others = {}

@@ -3,7 +3,7 @@
 local _, grinder = ...
 
 -- Saved for every character: the switches, the places and visits (Measure.lua). characters[guid]: isOn, skippedQuests, the step the
--- player went to, liveVisit, class, levels (Levels.lua) and buffSkippedUntil.
+-- player went to, liveVisit, class, levels (Levels.lua), buffSkippedUntil and picks (Options.lua).
 function grinder.LoadSettings()
     FikaGrinderDB = FikaGrinderDB or {}
     local settings = FikaGrinderDB
@@ -15,6 +15,7 @@ function grinder.LoadSettings()
     settings.characters[guid] = settings.characters[guid] or {}
     grinder.settings, grinder.character = settings, settings.characters[guid]
     grinder.character.skippedQuests = grinder.character.skippedQuests or {}
+    grinder.character.picks = grinder.character.picks or {}
     grinder.character.levels = grinder.character.levels or {}
     grinder.character.class = select(2, UnitClass("player"))
 end
@@ -46,8 +47,8 @@ function grinder.IsStepDone(step)
     if grinder.character.skippedQuests[questID] or C_QuestLog.IsQuestFlaggedCompleted(questID) then return true end
     local isInLog = C_QuestLog.IsOnQuest(questID)
     if step.kind == "turnIn" then return not isInLog end
-    -- Past the camp the quest is a detour.
-    return isInLog or UnitLevel("player") >= step.quest.lastLevel
+    -- Past the camp, or at another camp than the quest's, it is a detour.
+    return isInLog or grinder.CampAt(step.campIndex) ~= step.camp or UnitLevel("player") >= step.quest.lastLevel
 end
 
 -- The current step, nil at the end of the route: the first one not done, from the step the player went to. A done step the
@@ -94,15 +95,8 @@ end
 
 function grinder.SkipQuest(questID) grinder.character.skippedQuests[questID] = true end
 
--- The camps the player called full. Not saved: a full camp is empty again at the next login.
-local fullCamps = {}
-function grinder.SetCampFull(camp, isFull) fullCamps[camp.name] = isFull or nil end
-
--- The camp to stand in: the step's own, or its backup while that one is full. The second value is true for the backup.
-function grinder.CampOf(step)
-    if step.camp.backup and fullCamps[step.camp.name] then return step.camp.backup, true end
-    return step.camp, false
-end
+-- The camp to stand in, and whether the player picked it.
+function grinder.CampOf(step) return grinder.CampAt(step.campIndex) end
 
 -- Where a step sends the player: { name, mapID, x, y, radius }. nil for the Onyxia buff in a capital city.
 function grinder.PlaceOf(step)

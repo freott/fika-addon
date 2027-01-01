@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.343.0", entries = {
+		{ title = "Choose your grinding camp", author = "Viktor", text = "Fika Grinder: every step now has other camps to choose from, with your own XP per hour or the number of spawns, in the box and on the Route page.", time = 1798834087, addons = { "Grinder" } },
+	} },
 	{ version = "3.342.0", entries = {
 		{ title = "Onyxia buff while grinding", author = "Viktor", text = "Fika Grinder: the guide sends you to Undercity when your Onyxia buff runs out, shows how long each level took, and goes through Hillsbrad instead of Wetlands from 20 to 30.", time = 1798828551, addons = { "Grinder" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.324.2", entries = {
 		{ title = "Gear upgrades fixed", author = "Fredrik", text = "Fika Planner: the Gear tab shows how big each upgrade really is, and no longer shows gear your class or professions cannot wear.", time = 1798543410, addons = { "Planner" } },
-	} },
-	{ version = "3.324.1", entries = {
-		{ title = "Updater restarts itself", author = "Fredrik", text = "The automatic updater starts again by itself when it stops.", time = 1798538180, addons = { "Planner" } },
 	} },
 }
