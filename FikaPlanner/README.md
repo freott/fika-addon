@@ -2,7 +2,7 @@ Last checked: 2026-12-24
 
 # Fika Planner
 
-An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the reminders for your buffs and your group's, biome items in raids and the consumable bar; Fika QoL holds small changes to the game's own UI; Fika Addon Tweaks holds small changes to other addons; Fika Media holds sounds; Fika holds What's new and what they share, and turns each of them on or off.
+An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the reminders for your buffs and your group's, biome items in raids and the consumable bar; Fika QoL holds small changes to the game's own UI; Fika Addon Tweaks holds small changes to other addons; Fika Media holds sounds; Fika Grinder shows a grinding route; Fika holds What's new and what they share, and turns each of them on or off.
 
 Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Cooking and First Aid (1 to 300), and Fishing. Gear plans: Enhancement Shaman, Affliction Warlock, Arcane Mage, Beast Mastery Hunter, Fury Warrior, Subtlety Rogue, Shadow Priest, Feral Druid, Retribution Paladin. Consumables: Shaman, Rogue, Druid, Priest, Warlock, Mage, Hunter, Warrior, Paladin. Talents: every class but Rogue. Other professions show "No path yet", other classes an empty plan.
 
@@ -15,8 +15,8 @@ Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Cooking and 
 
 1. Download [Fika.zip](https://github.com/freott/fika-addon/releases/latest/download/Fika.zip). The link always gives the newest version.
 2. Close the game.
-3. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`. Take every folder of the zip. `Fika`, `FikaPlanner`, `FikaHUD`, `FikaQoL`, `FikaAddonTweaks` and `FikaMedia` are the addons. `ForeverPlanner`, `ForeverHUD` and `AddonTweaks` are their old names: they bring over your settings from an older version.
-4. Start the game. At character select, check that Fika Planner, Fika HUD, Fika QoL, Fika Addon Tweaks, Fika Media and Fika are on in the AddOns list. The others need Fika.
+3. Unzip it into `World of Warcraft\_forever_\Interface\AddOns`. Take every folder of the zip. `Fika`, `FikaPlanner`, `FikaHUD`, `FikaQoL`, `FikaAddonTweaks`, `FikaMedia` and `FikaGrinder` are the addons. `ForeverPlanner`, `ForeverHUD` and `AddonTweaks` are their old names: they bring over your settings from an older version.
+4. Start the game. At character select, check that Fika Planner, Fika HUD, Fika QoL, Fika Addon Tweaks, Fika Media, Fika Grinder and Fika are on in the AddOns list. The others need Fika.
 
 ## Update
 
@@ -85,6 +85,10 @@ Small changes to other addons: EllesmereUI's Quickdraw gets menus that fill them
 ## Fika Media
 
 Sounds for every addon with a sound menu that reads LibSharedMedia, like EllesmereUI: "Jedi" and other short sounds, and spoken callouts ("Kick", "Move", "Soak"). Off in the Fika window (`/fika`) if you do not want them. [How it works](../spec/fika-media.md)
+
+## Fika Grinder
+
+A grinding route for Undead of any class, levels 1 to 35, one step at a time: where to go, which mobs, how much XP is left, and an arrow to the camp. Full camp? One click sends you to a backup. It is off until you turn it on for a character: the Fika window (`/fika`), Fika Grinder, Route. [The route](../../guides/grinding-undead.md), [how it works](../spec/fika-grinder.md)
 
 ## Fika
 

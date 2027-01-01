@@ -245,11 +245,7 @@ end
 
 -- Puts a map pin on a place from the gear data ({ zone, x, y }) and tracks it. False when there is no pin.
 function Planner.ShowPlaceOnMap(place)
-	local mapID = place.zone and Planner.MapIDForZone(place.zone)
-	if not (mapID and C_Map.CanSetUserWaypointOnMap and C_Map.CanSetUserWaypointOnMap(mapID)) then return false end
-	C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, place.x / 100, place.y / 100))
-	if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
-	return true
+	return Fika.ShowMapPin(place.zone and Planner.MapIDForZone(place.zone), place.x, place.y)
 end
 
 -- One row per reagent of steps firstIndex to lastIndex. Bags and bank go to the earlier steps first, and what the

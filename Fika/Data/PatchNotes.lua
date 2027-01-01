@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.340.0", entries = {
+		{ title = "Undead grinding route", author = "Viktor", text = "Fika Grinder: a new addon with a grinding route for Undead, levels 1 to 35, and an arrow to each camp; turn it on per character under Route in /fika.", time = 1798818499, addons = { "Grinder" } },
+	} },
 	{ version = "3.339.1", entries = {
 		{ title = "Roll price fix", author = "Fredrik", text = "Fika Planner: fixes a case where the gold AH price on loot rolls never showed, and /fp rolls lists your last rolls and why each got a price or not.", time = 1798813702, addons = { "Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.323.0", entries = {
 		{ title = "Quickdraw Auras and Blessings", author = "Fredrik", text = "Fika Addon Tweaks: a paladin can fill a Quickdraw menu with Auras or Blessings, picked on the EllesmereUI Quickdraw page.", time = 1798536782, addons = { "Addon Tweaks" } },
-	} },
-	{ version = "3.322.1", entries = {
-		{ title = "Paladin Aura icon fixed", author = "Fredrik", text = "Fika HUD: the Aura icon of Your buffs now shows for a paladin who has learned a higher rank of an Aura.", time = 1798535772, addons = { "HUD" } },
 	} },
 }

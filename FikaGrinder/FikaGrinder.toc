@@ -1,0 +1,15 @@
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
+## Title: Fika Grinder
+## Group: Fika
+## IconTexture: Interface\AddOns\Fika\media\icon
+## Notes: A grinding route in steps: where to go at your level, an arrow to the camp, a backup when it is full, and quests on the way.
+## Version: 0.2.0
+## Dependencies: Fika
+## SavedVariables: FikaGrinderDB
+
+Data\Route.lua
+Steps.lua
+Arrow.lua
+StepBox.lua
+RoutePage.lua
+FikaGrinder.lua

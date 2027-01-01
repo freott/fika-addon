@@ -12,6 +12,7 @@ fika.addons = {
     { folder = "FikaQoL", name = "QoL", chip = "disenchant" },
     { folder = "FikaAddonTweaks", name = "Addon Tweaks", chip = "gold" },
     { folder = "FikaMedia", name = "Media", chip = "amber" },
+    { folder = "FikaGrinder", name = "Grinder", chip = "red" },
 }
 -- The chip of each addon a change is in.
 fika.chipKinds = { Fika = "green" }
@@ -111,6 +112,14 @@ function fika.TakeOverOldData(data, oldFolder, oldNames)
         end
     end
     return data or {}
+end
+
+-- Puts the game's map pin on a place (x and y from 0 to 100) and tracks it. False when that map takes no pin.
+function fika.ShowMapPin(mapID, x, y)
+    if not (mapID and C_Map.CanSetUserWaypointOnMap and C_Map.CanSetUserWaypointOnMap(mapID)) then return false end
+    C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x / 100, y / 100))
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
+    return true
 end
 
 -- "just now", "3 min ago", "2 h ago", "3 days ago".
