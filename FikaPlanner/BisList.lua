@@ -1,4 +1,4 @@
--- The BiS lists (Data/BisLists.lua, new every night), the same whatever you wear: the set wowsims has for each build with what other
+-- The BiS lists (Data/BisLists.lua, new every week), the same whatever you wear: the set wowsims has for each build with what other
 -- items sim in it, and the set and ranks of Wowhead's gear guide. The view is BisView.lua; SimGroups.lua tries the pieces of
 -- wowsims' set against a worn set bonus.
 

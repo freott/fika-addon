@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.337.2", entries = {
+		{ title = "Smoother Gear tab", author = "Fredrik", text = "Fika Planner: Gear makes its Upgrades lists a little per frame, so the first open no longer stops the game for a moment.", time = 1798801488, addons = { "Planner" } },
+	} },
 	{ version = "3.337.1", entries = {
 		{ title = "Price chips everywhere", author = "Fredrik", text = "Fika Planner: Consumables shows how far each price is from AH usual away from AH too, and Buy asks first when AH usual is not sure yet.", time = 1798713755, addons = { "Planner" } },
 	} },
@@ -93,8 +96,5 @@ fika.patchNotes = {
 	{ version = "3.319.0", entries = {
 		{ title = "Sell crafts step", author = "Fredrik", text = "Fika Planner: the cooldown pop-up posts your crafts at AH, and the Cooldowns tab refreshes AH prices by itself; Stock per crafter is gone.", time = 1798494034, addons = { "Planner" } },
 		{ title = "Gear upgrades view", author = "Fredrik", text = "Fika Planner: the Gear tab opens on Upgrades, what to buy now for each slot with a Buy on every row.", time = 1798494212, addons = { "Planner" } },
-	} },
-	{ version = "3.318.0", entries = {
-		{ title = "Enchants at a trade", author = "Fredrik", text = "Fika Planner: at a trade a small list shows your picked enchants, Give puts the reagents of one in the trade, and a pick leaves the list when the enchant or armor kit is on.", time = 1798493657, addons = { "Planner" } },
 	} },
 }

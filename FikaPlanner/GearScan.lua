@@ -198,7 +198,7 @@ end
 -- The item data of the listed gear: a scan leaves thousands, and the game forgets items when too many load. So a few at a
 -- time, each read as soon as it is there (Planner.ReadGearItem keeps it), and one redraw at the end.
 ----------------------------------------------------------------------------------------------------
-local itemsPerLoad, loadSeconds, loadTries = 100, 0.3, 3
+local itemsPerLoad, loadSeconds, loadTries, readMs = 100, 0.3, 3, 4
 local wantedIDs, triesByID, isLoading = {}, {}, false
 
 local function loadNext()
@@ -209,19 +209,27 @@ local function loadNext()
 	local asked = {}
 	while wantedIDs[1] and #asked < itemsPerLoad do asked[#asked + 1] = table.remove(wantedIDs) end
 	for _, itemID in ipairs(asked) do C_Item.RequestLoadItemDataByID(itemID) end
+	local readCount = 0
 	local function readAsked()
 		if InCombatLockdown() then
 			C_Timer.After(1, readAsked)
 			return
 		end
-		local scan = Planner.GearScan()
-		for _, itemID in ipairs(asked) do
+		local scan, stopAt = Planner.GearScan(), debugprofilestop() + readMs
+		while readCount < #asked do
+			readCount = readCount + 1
+			local itemID = asked[readCount]
 			local requiredLevel = Planner.ReadGearItem(itemID)
 			if requiredLevel then
 				if scan and scan.levels then scan.levels[itemID] = requiredLevel end
 			elseif triesByID[itemID] < loadTries then
 				triesByID[itemID] = triesByID[itemID] + 1
 				table.insert(wantedIDs, 1, itemID)
+			end
+			-- A blue reads its tooltip: 100 of them in one frame are a hitch.
+			if readCount < #asked and debugprofilestop() >= stopAt then
+				C_Timer.After(0, readAsked)
+				return
 			end
 		end
 		if wantedIDs[1] then
@@ -321,7 +329,7 @@ local function stepScores()
 	while job.at <= #job.keys do
 		scoreListing(job.keys[job.at])
 		job.at = job.at + 1
-		if job.at % 10 == 0 and debugprofilestop() >= stopAt then
+		if debugprofilestop() >= stopAt then
 			C_Timer.After(0, stepScores)
 			return
 		end

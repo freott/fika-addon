@@ -11,6 +11,8 @@ local slotRowHeight, groupHeight, offerRowHeight, titleHeight, jumpHeight = 38, 
 local buyWidth, priceWidth, gainWidth = Planner.gearBuyWidth, 64, 64
 -- The bar of a slot is full from this upgrade: one empty slot would make the other bars dots.
 local slotsFullGain = 1
+-- The most slots a class has, and one frame's share of making the rows.
+local slotRowCount, buildMs = 17, 4
 -- A row of the right list: the card less its edge and the scroll bar's room, which is most of the row's right margin.
 local offerRowWidth = panelWidth - 2 - 14
 -- The columns from the right edge of a row: Buy, the cost (a bar and the price), the upgrade (a bar and the percent).
@@ -192,11 +194,16 @@ function Planner.BuildUpgradesView(parent)
 			row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 			row:SetScript("OnClick", function(self, button)
 				if self.offer then Planner.HandleGearOfferClick(self.offer, button) return end
-				if button ~= "LeftButton" then return end
+				if button ~= "LeftButton" or not self.foldKey then return end
 				PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
 				state.folded[self.foldKey] = not state.folded[self.foldKey] or nil
 				Planner.RefreshWindow()
 			end)
+		end
+		-- Unseen, but a click would still reach its Buy.
+		if data.isBlank then
+			row:HideOffer()
+			return
 		end
 		row.foldKey = data.foldKey
 		local isTitle = data.offer == nil
@@ -321,6 +328,35 @@ function Planner.BuildUpgradesView(parent)
 		placeJump()
 	end
 
+	-- The rows of both lists, made a few ms per frame at the first show: all at once (3000 textures and texts) froze the game.
+	-- The right list makes its own, so it gets blank ones, unseen, and uses them again for the pieces.
+	local isBuilding, areRowsBuilt, blankRows = false, false, {}
+	local function buildRows()
+		-- Hidden: the next draw goes on.
+		isBuilding = view:IsVisible()
+		if not isBuilding then return end
+		if InCombatLockdown() then
+			C_Timer.After(1, buildRows)
+			return
+		end
+		local stopAt, offerRowCount = debugprofilestop() + buildMs, math.ceil(listArea:GetHeight() / offerRowHeight) + 1
+		while #slotRows < slotRowCount or #blankRows < offerRowCount do
+			if #slotRows < slotRowCount then
+				slotRowAt(#slotRows + 1):Hide()
+			else
+				blankRows[#blankRows + 1] = { isBlank = true, height = offerRowHeight }
+				list:SetDataProvider(CreateDataProvider(blankRows))
+			end
+			if debugprofilestop() >= stopAt then
+				C_Timer.After(0, buildRows)
+				return
+			end
+		end
+		isBuilding, areRowsBuilt = false, true
+		Planner.RefreshWindow()
+	end
+	buildRows = Planner.Measured("timer:gear rows", buildRows)
+
 	view:HookScript("OnHide", function()
 		resetVisit()
 		maxPerItem:Reset()
@@ -329,6 +365,19 @@ function Planner.BuildUpgradesView(parent)
 	return view, function(plan)
 		local planKey = tostring(Planner.GearPlanKey(plan)) .. ":" .. tostring(plan.classFile) .. ":" .. tostring(plan.specName)
 		if state.isDrawn and state.planKey == planKey and Planner.SkipsGearRedraw() then return end
+		if not areRowsBuilt then
+			-- Only the titles; the pieces are compared after it, so the two never share a frame.
+			placeHeads(slotsCard:GetWidth() - slotsRight)
+			sortHeads.Show(state.sort)
+			money:SetText(Style.GoldText(GetMoney()))
+			check:SetEnabled(false)
+			if not isBuilding then
+				isBuilding = true
+				listArea:SetAlpha(0)
+				C_Timer.After(0, buildRows)
+			end
+			return
+		end
 		local upgrades = Planner.GearUpgrades(plan)
 		if state.planKey ~= planKey or not state.isDrawn then
 			if state.isDrawn then maxPerItem:Reset() end
@@ -347,6 +396,7 @@ function Planner.BuildUpgradesView(parent)
 		end
 		drawSlots(upgrades, groups, plan.classFile)
 		drawOffers(upgrades, plan.classFile)
+		listArea:SetAlpha(1)
 		check.checkState = Planner.GearCheckState("upgrades", upgrades.isReady and function() return Planner.GearUpgradeRequests(upgrades) end or nil)
 		check:SetLabel(check.checkState.label)
 		check:SetEnabled(check.checkState.isEnabled)

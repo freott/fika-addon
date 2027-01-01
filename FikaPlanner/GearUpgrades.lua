@@ -319,7 +319,7 @@ local function stepComparison(view)
 		C_Timer.After(1, view.step)
 		return
 	end
-	local stopAt, steps = debugprofilestop() + compareMs, 0
+	local stopAt = debugprofilestop() + compareMs
 	while job.lists[job.listAt] do
 		local list = job.lists[job.listAt]
 		local element = list[1][job.at]
@@ -329,8 +329,7 @@ local function stepComparison(view)
 		else
 			job.listAt, job.at = job.listAt + 1, 1
 		end
-		steps = steps + 1
-		if steps % 10 == 0 and debugprofilestop() >= stopAt then
+		if debugprofilestop() >= stopAt then
 			C_Timer.After(0, view.step)
 			return
 		end

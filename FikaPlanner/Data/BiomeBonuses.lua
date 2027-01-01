@@ -6,17 +6,17 @@ Planner.biomeBonuses = {
 		["Balance"] = { dpsPerSpellPower = 0.8647, procs = { [22268] = 9.8, [278229] = 9.3, [278460] = 7.6, [278990] = 19.7 }, potions = { [250954] = 90.8 } },
 	},
 	HUNTER = {
-		["Beast Mastery"] = { dpsPerAttackPower = 0.2268, procs = { [270226] = 3.4, [280071] = 3.5, [280573] = 31.8 }, potions = { [9224] = 40.8, [250955] = 40.8 } },
-		["Marksmanship"] = { dpsPerAttackPower = 0.244, procs = { [270226] = 3.8, [280071] = 3.4, [280573] = 35.2 }, potions = { [9224] = 43.9, [250955] = 43.9 } },
-		["Survival"] = { dpsPerAttackPower = 0.2273, procs = { [270226] = 3.8, [280071] = 3.7, [280573] = 38.4 }, potions = { [9224] = 40.9, [250955] = 40.9 } },
-		["Survival weave"] = { dpsPerAttackPower = 0.3072, procs = { [270226] = 5.8, [280071] = 4.6, [280573] = 51 }, potions = { [9224] = 55.3, [250955] = 55.3 } },
-		["Survival melee"] = { dpsPerAttackPower = 0.2809, procs = { [11920] = 5.3, [13382] = 3.4, [270226] = 4.8, [278461] = 10.3, [280071] = 2.7, [280573] = 58.4 }, potions = { [9224] = 50.6, [250955] = 50.6 } },
+		["Beast Mastery"] = { dpsPerAttackPower = 0.2266, procs = { [270226] = 4.1, [280071] = 3.6, [280573] = 32.1 }, potions = { [9224] = 40.8, [250955] = 40.8 } },
+		["Marksmanship"] = { dpsPerAttackPower = 0.2436, procs = { [270226] = 3.7, [280071] = 3.5, [280573] = 36.6 }, potions = { [9224] = 43.9, [250955] = 43.9 } },
+		["Survival"] = { dpsPerAttackPower = 0.2272, procs = { [270226] = 3.9, [280071] = 3.6, [280573] = 38.4 }, potions = { [9224] = 40.9, [250955] = 40.9 } },
+		["Survival weave"] = { dpsPerAttackPower = 0.3064, procs = { [270226] = 5.6, [280071] = 4.6, [280573] = 50.9 }, potions = { [9224] = 55.2, [250955] = 55.2 } },
+		["Survival melee"] = { dpsPerAttackPower = 0.2807, procs = { [11920] = 5.3, [13382] = 3.4, [270226] = 4.5, [278461] = 10.3, [280071] = 2.7, [280573] = 59.2 }, potions = { [9224] = 50.5, [250955] = 50.5 } },
 	},
 	MAGE = {
 		["Arcane"] = { dpsPerSpellPower = 0.5644, procs = { [22268] = 9.3, [270226] = 2.9, [278229] = 11.8, [278990] = 26 }, potions = { [250954] = 59.3 } },
-		["Arcane Fire"] = { dpsPerSpellPower = 0.6476, procs = { [22268] = 10.7, [278229] = 11.6, [278990] = 26.1 }, potions = { [250954] = 68 } },
-		["Fire"] = { dpsPerSpellPower = 0.7141, procs = { [22268] = 9.4, [270226] = 4.2, [278229] = 9.5, [278990] = 26.4 }, potions = { [250954] = 75 } },
-		["Frostfire Bolt"] = { dpsPerSpellPower = 0.7534, procs = { [22268] = 7.9, [270226] = 2.3, [278229] = 7.5, [278990] = 19.6 }, potions = { [250954] = 79.1 } },
+		["Arcane Fire"] = { dpsPerSpellPower = 0.6454, procs = { [22268] = 10.6, [278229] = 11.6, [278990] = 26.1 }, potions = { [250954] = 67.8 } },
+		["Fire"] = { dpsPerSpellPower = 0.7077, procs = { [22268] = 9.3, [270226] = 4.1, [278229] = 9.5, [278990] = 26.4 }, potions = { [250954] = 74.3 } },
+		["Frostfire Bolt"] = { dpsPerSpellPower = 0.7439, procs = { [22268] = 7.8, [270226] = 2.3, [278229] = 7.5, [278990] = 19.6 }, potions = { [250954] = 78.1 } },
 		["Frost"] = { dpsPerSpellPower = 0.7497, procs = { [13382] = 4.1, [22268] = 6.7, [278229] = 8.1, [278990] = 17.6 }, potions = { [250954] = 78.7 } },
 	},
 	PALADIN = {
@@ -40,9 +40,9 @@ Planner.biomeBonuses = {
 	},
 	WARLOCK = {
 		["Affliction"] = { dpsPerSpellPower = 0.8706, procs = { [22268] = 6.5, [278229] = 4.1, [278990] = 7.7 }, potions = { [250954] = 91.4 } },
-		["Demonology fire"] = { dpsPerSpellPower = 0.8203, procs = { [22268] = 9.5, [278229] = 7.4, [278990] = 20.9 }, potions = { [250954] = 86.1 } },
-		["Demonology shadow"] = { dpsPerSpellPower = 0.8272, procs = { [22268] = 7.5, [278229] = 9.4, [278990] = 15.9 }, potions = { [250954] = 86.9 } },
-		["Destruction"] = { dpsPerSpellPower = 0.8163, procs = { [22268] = 9.3, [278229] = 8.5, [278990] = 19.1 }, potions = { [250954] = 85.7 } },
+		["Demonology fire"] = { dpsPerSpellPower = 0.8011, procs = { [22268] = 9.4, [278229] = 7.4, [278990] = 20.8 }, potions = { [250954] = 84.1 } },
+		["Demonology shadow"] = { dpsPerSpellPower = 0.8268, procs = { [22268] = 7.5, [278229] = 9.4, [278990] = 17.5 }, potions = { [250954] = 86.8 } },
+		["Destruction"] = { dpsPerSpellPower = 0.8159, procs = { [22268] = 9.3, [278229] = 8.4, [278990] = 18.6 }, potions = { [250954] = 85.7 } },
 	},
 	WARRIOR = {
 		["Fury"] = { dpsPerAttackPower = 0.3598, procs = { [11920] = 9, [13382] = 3.7, [18348] = 6.2, [270226] = 6.3, [276419] = 19.2, [278461] = 9.4, [278915] = 5, [280071] = 2.8, [280573] = 55.8 }, potions = { [9224] = 64.8, [250955] = 64.8 } },
