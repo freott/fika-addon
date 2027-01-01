@@ -2,14 +2,15 @@
 -- for each quest tip to accept and one after it to turn in. A step is done by what the character has: its level and quests.
 local _, grinder = ...
 
--- Saved for every character: the switches and places. characters[guid]: isOn, skippedQuests and the step the player went to.
+-- Saved for every character: the switches, the places and visits (Measure.lua). characters[guid]: isOn, skippedQuests, the step the
+-- player went to and liveVisit.
 function grinder.LoadSettings()
     FikaGrinderDB = FikaGrinderDB or {}
     local settings = FikaGrinderDB
-    for _, key in ipairs({ "isArrowOn", "areTipsOn" }) do
+    for _, key in ipairs({ "isArrowOn", "areTipsOn", "isMeasuring" }) do
         if settings[key] == nil then settings[key] = true end
     end
-    settings.characters = settings.characters or {}
+    settings.characters, settings.visits = settings.characters or {}, settings.visits or {}
     local guid = UnitGUID("player")
     settings.characters[guid] = settings.characters[guid] or {}
     grinder.settings, grinder.character = settings, settings.characters[guid]
@@ -104,6 +105,18 @@ end
 function grinder.PlaceOf(step)
     if step.kind == "grind" then return (grinder.CampOf(step)) end
     return step.quest.giver
+end
+
+-- north and west in yards, and the continent, of a place on a map. The same place is asked again and again: kept.
+local worldPlaces = {}
+function grinder.WorldPlace(place)
+    local key = place.mapID .. ":" .. place.x .. ":" .. place.y
+    if not worldPlaces[key] then
+        local continentID, position = C_Map.GetWorldPosFromMapPos(place.mapID, CreateVector2D(place.x / 100, place.y / 100))
+        if not position then return nil end
+        worldPlaces[key] = { north = position.x, west = position.y, continentID = continentID }
+    end
+    return worldPlaces[key]
 end
 
 -- "5/8  2/5": each objective of a quest in the log, nil without one.

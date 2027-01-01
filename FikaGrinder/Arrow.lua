@@ -23,13 +23,6 @@ arrow.name:SetPoint("TOP", arrow.glyph, "BOTTOM", 0, -4)
 arrow.distance = Style.Text(arrow, Style.size.caption, "textDim")
 arrow.distance:SetPoint("TOP", arrow.name, "BOTTOM", 0, -2)
 
--- north and west in yards, and the continent, of a place on a map.
-local function worldPlace(place)
-    local continentID, position = C_Map.GetWorldPosFromMapPos(place.mapID, CreateVector2D(place.x / 100, place.y / 100))
-    if not position then return nil end
-    return { north = position.x, west = position.y, continentID = continentID }
-end
-
 local target, targetPlace
 local isArrived = false
 
@@ -81,7 +74,7 @@ function grinder.HideArrow() setShown(false) end
 function grinder.PointArrowAt(place)
     if arrow.isEditing then return end
     if place ~= targetPlace then
-        targetPlace, target, isArrived = place, place and worldPlace(place), false
+        targetPlace, target, isArrived = place, place and grinder.WorldPlace(place), false
         shownYards, shownTurn = nil, nil
         arrow.name:SetText(place and place.name or "")
     end

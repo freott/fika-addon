@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.341.0", entries = {
+		{ title = "XP per hour", author = "Viktor", text = "Fika Grinder: shows your XP per hour at each camp, with pause and reset, and keeps every visit on the new page Measured.", time = 1798819091, addons = { "Grinder" } },
+	} },
 	{ version = "3.340.0", entries = {
 		{ title = "Undead grinding route", author = "Viktor", text = "Fika Grinder: a new addon with a grinding route for Undead, levels 1 to 35, and an arrow to each camp; turn it on per character under Route in /fika.", time = 1798818499, addons = { "Grinder" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.324.0", entries = {
 		{ title = "Buff your group members", author = "Fredrik", text = "Fika HUD: Your buffs shows the name of a group member in range who misses your buff, and a click casts it on them, always at your top rank.", time = 1798537736, addons = { "HUD" } },
-	} },
-	{ version = "3.323.0", entries = {
-		{ title = "Quickdraw Auras and Blessings", author = "Fredrik", text = "Fika Addon Tweaks: a paladin can fill a Quickdraw menu with Auras or Blessings, picked on the EllesmereUI Quickdraw page.", time = 1798536782, addons = { "Addon Tweaks" } },
 	} },
 }

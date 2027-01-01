@@ -546,8 +546,9 @@ local function collectSkillUpInputs()
 		auctionSalesByRecipe = FikaPlannerDB.auctionSalesByRecipe }
 end
 
--- partKey: a key of Planner.exportParts, else the whole export.
+-- partKey: a key of Planner.exportParts, "grind" (Fika Grinder's log alone), else the whole export.
 function Planner.ShowExport(partKey)
+	if partKey == "grind" and Fika.GrindingLog then return Planner.ShowCopyText({ grinding = Fika.GrindingLog() }) end
 	Planner.CollectState()
 	local exportData, part = {}, nil
 	for _, candidate in ipairs(Planner.exportParts) do
@@ -567,12 +568,15 @@ function Planner.ShowExport(partKey)
 		for _, key in ipairs(part.recordKeys or {}) do exportData[key] = record[key] end
 		if part.gearOnly then exportData.bagGear, exportData.bankGear = gearOnly(FikaPlannerDB.bags), gearOnly(FikaPlannerDB.bank) end
 	end
+	if not part and Fika.GrindingLog then exportData.grinding = Fika.GrindingLog() end
 	if not part or part.key == "prof" then
 		exportData.skillUpInputs = collectSkillUpInputs()
 		exportData.gameReagentChanges = Planner.GameReagentChanges()
 	end
 	Planner.ShowCopyText(exportData)
 end
+
+Fika.ShowExport = Planner.ShowExport
 
 -- This character's saved record (level, gear, bank, known recipes), created on first use.
 function Planner.CharacterRecord()

@@ -45,6 +45,11 @@ local function createCampRow(parent, camp, campIndex)
         for _, quest in ipairs(camp.quests or {}) do
             if quest.isAcceptedHere then GameTooltip:AddLine("Quest tip: " .. quest.name .. ", from " .. quest.giver.name, 0.29, 0.87, 0.5, true) end
         end
+        for _, total in ipairs(grinder.MeasuredCamps()) do
+            if total.camp == camp.name then
+                GameTooltip:AddLine("You measured " .. grinder.Grouped(grinder.PerHour(total.xp, total.seconds)) .. " XP/h in " .. grinder.TimeText(total.seconds), 1, 1, 1, true)
+            end
+        end
         GameTooltip:AddLine("Click to go here now", 0.71, 0.72, 0.75)
         GameTooltip:Show()
     end)
@@ -65,6 +70,7 @@ grinder.page = Style.SettingsPage("Route", function(page)
         local row = switches:Add(Style.CheckRow(content, label, function(isChecked)
             grinder.settings[key] = isChecked
             grinder.BuildSteps()
+            grinder.Listen()
             grinder.Refresh()
         end, tooltip), true)
         row.key = key
@@ -73,6 +79,7 @@ grinder.page = Style.SettingsPage("Route", function(page)
     local children = {
         setting("isArrowOn", "Arrow", "Points to the camp or the quest giver. Hidden in a fight and when you are there."),
         setting("areTipsOn", "Quest tips", "Quests for the same mobs, close to the way, that need no other quest first."),
+        setting("isMeasuring", "Measure XP per hour", "Saves XP, kills, time, coins and deaths for each camp, on this computer only. See Measured."),
         setting("isHiddenAtEnd", "Hide when the route is done"),
     }
     local route = Style.SettingsSection(content, grinder.route.title, "wide", true)

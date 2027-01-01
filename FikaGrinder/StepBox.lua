@@ -49,6 +49,45 @@ end
 
 local before, current, after
 
+local function glyphTooltip(button, textOf)
+    button:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(textOf(), 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    button:HookScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+-- XP per hour and the time measured at this camp, with Pause and Reset.
+local function createMeasureLine(row)
+    local line = CreateFrame("Frame", nil, row)
+    row.measure = line
+    line:SetSize(TEXT_WIDTH, 28)
+    line:EnableMouse(true)
+    line.text = Style.Text(line, Style.size.caption, "text")
+    line.text:SetPoint("LEFT")
+    line.resetButton = Style.GlyphButton(line, "reset", function()
+        grinder.ResetVisit()
+        box.RenderMeasure()
+    end)
+    line.resetButton:SetPoint("RIGHT")
+    glyphTooltip(line.resetButton, function() return "Reset: throws this measure away and starts again at your next fight." end)
+    line.pauseButton = Style.GlyphButton(line, "pause", function()
+        grinder.SetPaused(not grinder.IsPaused())
+        box.RenderMeasure()
+    end)
+    line.pauseButton:SetPoint("RIGHT", line.resetButton, "LEFT", -2, 0)
+    glyphTooltip(line.pauseButton, function() return grinder.IsPaused() and "Measure again" or "Pause the measure" end)
+    line:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Measured at this camp", 1, 1, 1)
+        if self.visit then grinder.AddRateLines(self.visit) end
+        GameTooltip:AddLine("More than 3 min without a fight is taken out.", 0.71, 0.72, 0.75, true)
+        GameTooltip:Show()
+    end)
+    line:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
 local function createCurrentParts(row)
     row.bar = Style.Bar(row, 6)
     row.bar:SetWidth(TEXT_WIDTH)
@@ -57,6 +96,7 @@ local function createCurrentParts(row)
     row.quests = Style.Wrap(Style.Text(row, Style.size.caption, "text"))
     row.quests:SetWidth(TEXT_WIDTH)
     row.button = Style.Button(row, "Skip tip", "quiet", function() row.onClick() end)
+    createMeasureLine(row)
 end
 
 local function build()
@@ -149,6 +189,25 @@ end
 local function grouped(number)
     return BreakUpLargeNumbers and BreakUpLargeNumbers(number) or tostring(number)
 end
+grinder.Grouped = grouped
+
+-- The measure line alone, also after a click in a fight: its size never changes. Under 2 minutes a rate jumps too much to show.
+function box.RenderMeasure()
+    local line, visit, step = current.measure, grinder.LiveVisit(), grinder.CurrentStep()
+    local camp = step and grinder.CampOf(step)
+    if visit and (not camp or visit.camp ~= camp.name) then visit = nil end
+    line.visit = visit
+    local isPaused, text = grinder.IsPaused(), "XP/h: from your first fight"
+    if visit then
+        text = visit.seconds < 120 and "XP/h: measuring" or grouped(grinder.PerHour(visit.xp, visit.seconds)) .. " XP/h"
+        text = text .. " · " .. grinder.TimeText(visit.seconds)
+    end
+    line.text:SetText(isPaused and "Paused" .. (visit and " · " .. grinder.TimeText(visit.seconds) or "") or text)
+    Style.SetTextColor(line.text, isPaused and "amber" or visit and "text" or "textDim")
+    line.pauseButton.isSelected = isPaused
+    Style.SetGlyph(line.pauseButton.glyph, "pause", isPaused and "gold" or "textDim")
+    line.resetButton:SetEnabled(visit ~= nil)
+end
 
 local function setButton(label, onClick)
     current.button:SetShown(label ~= nil)
@@ -163,7 +222,7 @@ end
 -- The level bar, the quests this camp gives progress in, and the one button.
 local function fillCurrent(step, y)
     local row, isGrind = current, step.kind == "grind"
-    for _, part in ipairs({ row.bar, row.level, row.xpLeft, row.quests }) do part:Hide() end
+    for _, part in ipairs({ row.bar, row.level, row.xpLeft, row.quests, row.measure }) do part:Hide() end
     local progress = {}
     if isGrind then
         local level, xp, xpMax = UnitLevel("player"), UnitXP("player"), UnitXPMax("player")
@@ -175,6 +234,10 @@ local function fillCurrent(step, y)
         row.xpLeft:ClearAllPoints()
         row.xpLeft:SetPoint("TOPRIGHT", row.bar, "BOTTOMRIGHT", 0, -4)
         row.xpLeft:Show()
+        if grinder.IsMeasuring() then
+            box.RenderMeasure()
+            y = stack(row.measure, row, y, 2, 28)
+        end
         for _, quest in ipairs(grinder.settings.areTipsOn and step.camp.quests or {}) do
             local counts = grinder.QuestProgress(quest.questID)
             if counts then progress[#progress + 1] = quest.name .. "  " .. counts end
@@ -196,7 +259,10 @@ local function fillCurrent(step, y)
     elseif select(2, grinder.CampOf(step)) then
         setButton("Back to " .. camp.name, function() grinder.SetCampFull(camp, false) end)
     elseif camp.backup then
-        setButton("Camp is full", function() grinder.SetCampFull(camp, true) end)
+        setButton("Camp is full", function()
+            grinder.MarkCampFull(camp)
+            grinder.SetCampFull(camp, true)
+        end)
     else
         setButton(nil)
     end
@@ -206,7 +272,7 @@ end
 
 local function fillEnd()
     local row = current
-    for _, part in ipairs({ row.chip, row.warning, row.bar, row.level, row.xpLeft, row.quests, row.button }) do part:Hide() end
+    for _, part in ipairs({ row.chip, row.warning, row.bar, row.level, row.xpLeft, row.quests, row.measure, row.button }) do part:Hide() end
     row.title:SetWidth(TEXT_WIDTH)
     row.title:SetText("Route done")
     row.lines:SetText("You are past level " .. grinder.route.lastLevel .. ", where this route ends.")

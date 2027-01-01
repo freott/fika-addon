@@ -6,6 +6,8 @@ grinder.events = events
 -- Level, XP and quests change the step; the zones bring back an arrow that hid at a camp or in a dungeon.
 local stepEvents = { "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "ZONE_CHANGED",
     "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
+-- Only for the measure: they change nothing else on screen.
+local measureEvents = { PLAYER_MONEY = true, PLAYER_DEAD = true }
 
 function grinder.IsOn() return grinder.character ~= nil and grinder.character.isOn == true end
 
@@ -23,7 +25,9 @@ function grinder.Refresh()
     grinder.stepBox:SetShown(isShown)
     if isShown and not grinder.arrow.isEditing then grinder.arrow.PutInPlace() end
     grinder.PointArrowAt(step and grinder.PlaceOf(step) or nil)
-    if grinder.page:IsShown() then grinder.page:Render() end
+    for _, page in ipairs({ grinder.page, grinder.measuredPage }) do
+        if page:IsShown() then page:Render() end
+    end
     Fika.RefreshEditMode()
 end
 
@@ -37,9 +41,12 @@ local function refreshSoon()
     end)
 end
 
-local function listen()
+function grinder.Listen()
     for _, event in ipairs(stepEvents) do
         if grinder.IsOn() then events:RegisterEvent(event) else events:UnregisterEvent(event) end
+    end
+    for event in pairs(measureEvents) do
+        if grinder.IsMeasuring() then events:RegisterEvent(event) else events:UnregisterEvent(event) end
     end
     if grinder.IsOn() then
         events:RegisterUnitEvent("UNIT_QUEST_LOG_CHANGED", "player")
@@ -50,7 +57,8 @@ end
 
 function grinder.SetOn(isOn)
     grinder.character.isOn = isOn
-    listen()
+    if isOn then grinder.Measure("PLAYER_ENTERING_WORLD") else grinder.CloseVisit() end
+    grinder.Listen()
     grinder.Refresh()
 end
 
@@ -59,9 +67,16 @@ events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         grinder.LoadSettings()
         grinder.BuildSteps()
-        listen()
-        if grinder.IsOn() then refreshSoon() end
-    elseif event == "PLAYER_REGEN_DISABLED" then
+        grinder.Listen()
+        if grinder.IsOn() then
+            grinder.Measure("PLAYER_ENTERING_WORLD")
+            refreshSoon()
+        end
+        return
+    end
+    grinder.Measure(event)
+    if measureEvents[event] then return end
+    if event == "PLAYER_REGEN_DISABLED" then
         grinder.HideArrow()
     elseif not InCombatLockdown() then
         refreshSoon()

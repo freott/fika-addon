@@ -88,7 +88,7 @@ Sounds for every addon with a sound menu that reads LibSharedMedia, like Ellesme
 
 ## Fika Grinder
 
-A grinding route for Undead of any class, levels 1 to 35, one step at a time: where to go, which mobs, how much XP is left, and an arrow to the camp. Full camp? One click sends you to a backup. It is off until you turn it on for a character: the Fika window (`/fika`), Fika Grinder, Route. [The route](../../guides/grinding-undead.md), [how it works](../spec/fika-grinder.md)
+A grinding route for Undead of any class, levels 1 to 35, one step at a time: where to go, which mobs, how much XP is left, and an arrow to the camp. Full camp? One click sends you to a backup. It measures your XP per hour at each camp, with Pause and Reset, and keeps it on the page Measured. It is off until you turn it on for a character: the Fika window (`/fika`), Fika Grinder, Route. [The route](../../guides/grinding-undead.md), [how it works](../spec/fika-grinder.md)
 
 ## Fika
 
