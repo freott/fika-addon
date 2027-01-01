@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.343.1", entries = {
+		{ title = "One logs link", author = "Fredrik", text = "Fika Planner: LFG Forever's right-click menu has one Warcraft Logs line, and it opens the raid you picked and marks the player.", time = 1798840651, addons = { "Planner" } },
+	} },
 	{ version = "3.343.0", entries = {
 		{ title = "Choose your grinding camp", author = "Viktor", text = "Fika Grinder: every step now has other camps to choose from, with your own XP per hour or the number of spawns, in the box and on the Route page.", time = 1798834087, addons = { "Grinder" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.324.3", entries = {
 		{ title = "Clear Copy tooltip", author = "Fredrik", text = "Fika Planner: the Copy button on your picked enchants now says that it makes a text to send to an enchanter.", time = 1798544548, addons = { "Planner" } },
-	} },
-	{ version = "3.324.2", entries = {
-		{ title = "Gear upgrades fixed", author = "Fredrik", text = "Fika Planner: the Gear tab shows how big each upgrade really is, and no longer shows gear your class or professions cannot wear.", time = 1798543410, addons = { "Planner" } },
 	} },
 }

@@ -193,26 +193,41 @@ local function noteWhisper(name)
 	if not InCombatLockdown() then C_Timer.After(0, drawWhisperMarks) end
 end
 
--- The right-click menu of a row in either list has no tag for Menu.ModifyMenu. It is known by the row under the mouse and
--- by its title, the row's player. The mouse can be on the guild icon inside the row.
+-- The player a group window's right-click menu is for, nil for any other menu. The menu of LFG Forever's Whispers and
+-- Player ratings is the game's friend menu with its own fields. The menu of a row in either list has no tag for
+-- Menu.ModifyMenu: it is known by the row under the mouse and by its title, the row's player. The mouse can be on the
+-- guild icon inside the row.
+local function rowMenuPlayer(rootDescription)
+	local contextData = rootDescription.contextData
+	if contextData and contextData.lfgfPlayerMenu then return contextData.lfgfPlayerMenuFullName end
+	local focus = GetMouseFoci()[1]
+	if not focus or focus:IsForbidden() then return nil end
+	local parent = focus:GetParent()
+	local resultID = focus.resultID or parent and not parent:IsForbidden() and parent.resultID
+	if not resultID then return nil end
+	local result = C_LFGList.GetSearchResultInfo(resultID)
+	local name = result and result.leaderName
+	if type(name) ~= "string" or Fika.IsSecret(name) then return nil end
+	for _, title in rootDescription:EnumerateElementDescriptions() do
+		return MenuUtil.GetElementText(title) == name and name or nil
+	end
+end
+
+-- LFG Forever has its own "View Warcraft Logs". It then does what our button does (the picked raid, the log icon), so the
+-- menu has one line for it.
 local addRowMenuButton = Planner.Measured("hook:group finder menu", function(_, _, rootDescription)
 	if LFGForeverFrame and not groupWindows[LFGForeverFrame] or LFGBrowseFrame and not groupWindows[LFGBrowseFrame] then
 		C_Timer.After(0, followLists)
 	end
-	local focus = GetMouseFoci()[1]
-	if not focus or focus:IsForbidden() then return end
-	local parent = focus:GetParent()
-	local resultID = focus.resultID or parent and not parent:IsForbidden() and parent.resultID
-	if not resultID then return end
-	local result = C_LFGList.GetSearchResultInfo(resultID)
-	local name = result and result.leaderName
-	if type(name) ~= "string" or Fika.IsSecret(name) then return end
-	local isRowMenu = false
-	for _, title in rootDescription:EnumerateElementDescriptions() do
-		isRowMenu = MenuUtil.GetElementText(title) == name
-		break
+	local name = rowMenuPlayer(rootDescription)
+	if not name then return end
+	for _, entry in rootDescription:EnumerateElementDescriptions() do
+		local text = MenuUtil.GetElementText(entry)
+		if type(text) == "string" and text:find("Warcraft Logs", 1, true) then
+			entry:SetResponder(function() Planner.CopyWarcraftLogsLink(name) end)
+			return
+		end
 	end
-	if not isRowMenu then return end
 	rootDescription:CreateDivider()
 	Planner.AddCopyLinkButton(rootDescription, name)
 end)

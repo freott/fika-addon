@@ -511,17 +511,21 @@ function Planner.WarcraftLogsLink(name)
 	local isPvP = C_GameRules.IsGameRuleActive(Enum.GameRule.PvPRuleset)
 	local isRoleplay = C_GameRules.IsGameRuleActive(Enum.GameRule.RPRuleset)
 	local ruleset = isRoleplay and (isPvP and "roleplay-pvp" or "roleplay") or isPvP and "pvp" or "normal"
-	local encodedName = name:lower():gsub("[^%w%-]", function(character) return ("%%%02X"):format(character:byte()) end)
+	-- "Kara-Dunn", as chat links a name, is "Kara Dunn". lower() leaves accented capitals (UTF-8 \195\128 to \195\158).
+	local siteName = name:gsub("%-", " "):lower():gsub("\195([\128-\158])", function(letter) return "\195" .. string.char(letter:byte() + 32) end)
+	local encodedName = siteName:gsub("%W", function(character) return ("%%%02X"):format(character:byte()) end)
 	local zoneID = FikaPlannerDB.settings.warcraftLogsZone
 	return ("https://forever.warcraftlogs.com/character/%s/%s/%s%s"):format(GetCurrentRegionName():lower(), ruleset, encodedName,
 		zoneID > 0 and "?zone=" .. zoneID or "")
 end
 
+function Planner.CopyWarcraftLogsLink(name)
+	Planner.ShowCopyText(Planner.WarcraftLogsLink(name), "Warcraft Logs link")
+	Planner.MarkCopiedLink(name)
+end
+
 function Planner.AddCopyLinkButton(rootDescription, name)
-	rootDescription:CreateButton("Copy Warcraft Logs link", function()
-		Planner.ShowCopyText(Planner.WarcraftLogsLink(name), "Warcraft Logs link")
-		Planner.MarkCopiedLink(name)
-	end)
+	rootDescription:CreateButton("Copy Warcraft Logs link", function() Planner.CopyWarcraftLogsLink(name) end)
 end
 
 -- Unit menus (chat names, target, party, raid, guild): "Save to People", or "Edit in People" for a saved player, and
@@ -541,7 +545,8 @@ local function addMenuEntry(_, rootDescription, contextData)
 			Planner.ShowPeopleEditor(saved and saved.id, person)
 		end)
 	end
-	Planner.AddCopyLinkButton(rootDescription, person.name)
+	-- LFG Forever's menu can have a link of its own: addRowMenuButton (NameMarks.lua) looks once every entry is in.
+	if not contextData.lfgfPlayerMenu then Planner.AddCopyLinkButton(rootDescription, person.name) end
 end
 
 -- A post call cannot be removed: turned off, it returns at once, and after a /reload it is not added at all.
