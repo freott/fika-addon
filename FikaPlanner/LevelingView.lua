@@ -522,6 +522,9 @@ function Planner.BuildLevelingView(parent)
 		Planner.RefreshWindow()
 	end
 	local timeline = buildTimeline(timelineCard, timelineHandlers)
+	local loadingText = Style.Text(timelineCard, Style.size.body, "textDim")
+	loadingText:SetPoint("TOPLEFT", padding, -headHeight - axisHeight - padding)
+	loadingText:SetText("Loading items...")
 
 	local function togglePick(offer)
 		Planner.ToggleGearPick(shown, offer)
@@ -584,6 +587,7 @@ function Planner.BuildLevelingView(parent)
 		if not timeline.isDragged then state.to = math.min(last, math.max(state.to or level + shownLevels, shopTo + levelsAfterShop)) end
 		local leveling = Planner.GearLeveling(plan, maxPerItem.maxCopper, state.to)
 		shown = leveling
+		loadingText:SetShown(not leveling.isReady)
 		local row = leveling.isReady and state.rowKey and leveling.upgrades.rowByKey[state.rowKey]
 		offersCard:SetShown(row ~= nil and row ~= false)
 		if row then

@@ -733,6 +733,7 @@ local function onEvent(_, event, ...)
 		if ... == addonName then
 			Planner.ResetMeasures()
 			loadSavedData()
+			Planner.LoadGearItems()
 			Planner.ApplyGameReagents()
 			if next(FikaPlannerDB.tooltipRecipes) then Planner.IndexCraftRecipes() end
 			Planner.RegisterSettings()

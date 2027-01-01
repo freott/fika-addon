@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.338.1", entries = {
+		{ title = "Gear loads items slowly", author = "Fredrik", text = "Fika Planner: Gear loads the items of the last AH scan a few at a time and remembers them, so opening it no longer floods the game with item loads.", time = 1798808228, addons = { "Planner" } },
+	} },
 	{ version = "3.338.0", entries = {
 		{ title = "Buy table for consumables", author = "Fredrik", text = "Fika Planner: Buy on Consumables scans AH first and shows a table with each total and its AH usual; dear items are bought only when you tick them.", time = 1798805470, addons = { "Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.321.0", entries = {
 		{ title = "Whisper marks", author = "Fredrik", text = "Fika Planner: players you whispered get a pink speech bubble in chat, Looking For Group and LFG Forever, and copied logs show a log icon instead of the check.", time = 1798499651, addons = { "Planner" } },
-	} },
-	{ version = "3.320.0", entries = {
-		{ title = "Leveling gear plan", author = "Fredrik", text = "Fika Planner: the Leveling view of the Gear tab is new. It shows good gear to buy for every level to 60, picks it all with one click and buys it from a shopping list.", time = 1798498279, addons = { "Planner" } },
 	} },
 }

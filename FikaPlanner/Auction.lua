@@ -162,7 +162,7 @@ function Planner.AuctionPrice(itemID)
 		local isRead, readPrice = pcall(api.GetAuctionPriceByItemID, Planner.addonName, itemID)
 		price = isRead and readPrice or false
 		if price then
-			local bindType = select(14, C_Item.GetItemInfo(itemID))
+			local bindType = Planner.ItemBindType(itemID)
 			if bindType == 1 then price = false end
 			-- Not loaded yet: read again after new item data.
 			if bindType == nil then cache.bindUnknownVersion[itemID] = Planner.itemDataVersion end
@@ -171,7 +171,7 @@ function Planner.AuctionPrice(itemID)
 	elseif price then
 		local unknownSince = cache.bindUnknownVersion[itemID]
 		if unknownSince and unknownSince ~= Planner.itemDataVersion then
-			local bindType = select(14, C_Item.GetItemInfo(itemID))
+			local bindType = Planner.ItemBindType(itemID)
 			if bindType == 1 then price, cache.byItemID[itemID] = false, false end
 			cache.bindUnknownVersion[itemID] = bindType == nil and Planner.itemDataVersion or nil
 		end

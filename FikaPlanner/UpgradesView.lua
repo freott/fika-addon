@@ -75,6 +75,10 @@ function Planner.BuildUpgradesView(parent)
 	slotsArea:SetPoint("BOTTOMRIGHT", -slotsRight, 4)
 	-- The first draw can come before the cards have their size.
 	slotsCard:SetScript("OnSizeChanged", function() Planner.RequestRefresh("layout") end)
+	-- While the rows are made and the pieces compared; the items of a full AH take seconds the first time after a patch.
+	local loadingText = Style.Text(slotsCard, Style.size.body, "textDim")
+	loadingText:SetPoint("TOPLEFT", slotsArea, "TOPLEFT", padding, -padding)
+	loadingText:SetText("Loading items...")
 	local slotRows, groupTexts = {}, {}
 	local function slotRowAt(index)
 		local row = slotRows[index]
@@ -394,6 +398,7 @@ function Planner.BuildUpgradesView(parent)
 				if not state.rowKey and groups[title[1]][1] then state.rowKey = groups[title[1]][1].row.key end
 			end
 		end
+		loadingText:SetShown(not upgrades.isReady)
 		drawSlots(upgrades, groups, plan.classFile)
 		drawOffers(upgrades, plan.classFile)
 		listArea:SetAlpha(1)

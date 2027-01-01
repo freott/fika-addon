@@ -748,7 +748,6 @@ local function createGearCard(parent)
 	card.empty = Style.Wrap(Style.Text(card, Style.size.body, "textDim"))
 	card.empty:SetPoint("TOPLEFT", cardPadding, -cardPadding - 40)
 	card.empty:SetWidth(cardWidth - 2 * cardPadding)
-	card.empty:SetText("Nothing better at AH, or no prices yet.")
 	card.rows = {}
 	local nameWidth = cardWidth - 2 * cardPadding - 32 - 10 - gearGainWidth - 8 - gearBuyWidth - 8
 	local function rowAt(index)
@@ -782,7 +781,8 @@ local function createGearCard(parent)
 		self.checkState = Planner.GearCheckState("upgrades", upgrades.isReady and function() return Planner.GearUpgradeRequests(upgrades) end or nil)
 		self.check:SetLabel(self.checkState.shortLabel)
 		self.check:SetEnabled(self.checkState.isEnabled)
-		self.empty:SetShown(upgrades.isReady and #entries == 0)
+		self.empty:SetShown(#entries == 0)
+		self.empty:SetText(upgrades.isReady and "Nothing better at AH, or no prices yet." or "Loading items...")
 		local y = cardPadding + 36
 		for index, entry in ipairs(entries) do
 			local row, offer = rowAt(index), entry.offer

@@ -452,11 +452,32 @@ local function suffixLink(itemID, suffixID)
 	return "item:" .. itemID .. "::::::::::::1:" .. (variantBonusID(itemID, suffixID) or Planner.randomSuffixes[suffixID].bonusID)
 end
 
--- The game's stats of an item whose suffixes have their own bonus ids, by link. Kept: the game can forget an item.
-local variantStatsByLink = {}
+-- What the gear lists read of each listed item: saved, since thousands loading again every session made the game stutter.
+-- Read again after a patch, in another language, and after two weeks, for hotfixed stats.
+local gearItemSeconds = 14 * 86400
+local namedPieceByItemID, gearBaseByItemID, variantStatsByLink = {}, {}, {}
+function Planner.LoadGearItems()
+	local build = select(2, GetBuildInfo()) .. ":" .. GetLocale()
+	local kept = FikaPlannerDB.gearItems
+	if not kept or kept.build ~= build or time() - kept.since > gearItemSeconds then
+		kept = { build = build, since = time(), named = {}, bases = {}, suffixStats = {} }
+		FikaPlannerDB.gearItems = kept
+	end
+	namedPieceByItemID, gearBaseByItemID, variantStatsByLink = kept.named, kept.bases, kept.suffixStats
+end
+
+-- Whether an item's data is there. One that is not waits its turn: GetItemInfo itself would ask for it at once, and hundreds
+-- asked in one frame freeze the game.
+local function isGearLoaded(itemID)
+	if C_Item.IsItemDataCachedByID(itemID) then return true end
+	Planner.WantGearItem(itemID)
+	return false
+end
+
+-- The game's stats of an item whose suffixes have their own bonus ids, by link.
 local function variantStats(itemID, suffixID)
 	local link = suffixLink(itemID, suffixID)
-	if not variantStatsByLink[link] then
+	if not variantStatsByLink[link] and isGearLoaded(itemID) then
 		variantStatsByLink[link] = C_Item.GetItemStats(link)
 		if not variantStatsByLink[link] then Planner.WantGearItem(itemID) end
 	end
@@ -527,9 +548,7 @@ Planner.NamedGearPrice = namedPrice
 -- Whether AH can sell a plan piece: an AH piece, or a crafted one that binds on equip.
 local function isSoldAtAuction(itemID, source)
 	if source.kind ~= "crafted" then return source.kind == "ah" end
-	local name, _, _, _, _, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(itemID)
-	if not name then Planner.RequestItemData(itemID) end
-	return bindType == 2
+	return Planner.ItemBindType(itemID) == 2
 end
 Planner.IsSoldAtAuction = isSoldAtAuction
 
@@ -547,31 +566,21 @@ local function namedOption(entry, kind, ownership)
 	return option
 end
 
--- A listing as an option for its slot: nil when the class cannot use it by the band's first level or its stats are not
--- known. A weapon gets its DPS from its base item: the suffix does not change a weapon's damage. A wand ranks by it
--- (dps), a melee weapon scores it with the suffix stats.
--- A base weapon's DPS never changes: read once per item (the client reads it from the tooltip). Not kept while unread.
-local baseDpsByItemID = {}
-local function baseDpsOf(itemID, baseLink)
-	if not baseDpsByItemID[itemID] then
-		local stats = C_Item.GetItemStats(baseLink)
-		baseDpsByItemID[itemID] = stats and stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
-	end
-	return baseDpsByItemID[itemID]
-end
-
 -- A named piece AH can sell (no random suffix), green or better: { stats, requiredLevel, name, quality, classes }. Kept
 -- from its first read: the game can forget an item it loaded before. classes: "Classes: Mage", when only some can wear it.
-local namedPieceByItemID = {}
 local function namedPieceOf(itemID)
 	local piece = namedPieceByItemID[itemID]
 	if piece == nil then
+		if not isGearLoaded(itemID) then return nil end
 		local name, link, quality, _, requiredLevel, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(itemID)
 		if not name then
 			Planner.WantGearItem(itemID)
 			return nil
 		end
-		local stats = quality >= 2 and bindType ~= 1 and C_Item.GetItemStats(link)
+		local isForSale = quality >= 2 and bindType ~= 1
+		local stats = isForSale and C_Item.GetItemStats(link)
+		-- Loaded without its stats yet: not kept.
+		if isForSale and not stats then return nil end
 		piece = stats and { stats = stats, requiredLevel = requiredLevel or 1, name = name, quality = quality } or false
 		-- No green names classes: a tooltip read for each one of a full scan would cost too much.
 		if piece and quality >= 3 then
@@ -591,17 +600,25 @@ function Planner.GreenGearPoints(slot, level)
 	return (Planner.greenStatPoints[level + 5] or Planner.greenStatPoints[6])[group]
 end
 
--- The base item of a listing with a random suffix: { link, requiredLevel }, kept from its first read too.
-local gearBaseByItemID = {}
+-- The base item of a listing with a random suffix: { link, requiredLevel, quality, bindType, dps (a weapon's: the suffix
+-- does not change it) }, kept from its first read too.
 local function gearBaseOf(itemID)
 	local base = gearBaseByItemID[itemID]
 	if not base then
-		local _, link, _, _, requiredLevel = C_Item.GetItemInfo(itemID)
+		if not isGearLoaded(itemID) then return nil end
+		local _, link, quality, _, requiredLevel, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(itemID)
 		if not requiredLevel then
 			Planner.WantGearItem(itemID)
 			return nil
 		end
-		base = { link = link, requiredLevel = requiredLevel }
+		base = { link = link, requiredLevel = requiredLevel, quality = quality, bindType = bindType }
+		local slot = slotOf(itemID)
+		if slot == "MainHand" or slot == "Ranged" then
+			-- The game reads stats from the tooltip: without them yet, the base is not kept.
+			local stats = C_Item.GetItemStats(link)
+			if not stats then return base end
+			base.dps = stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
+		end
 		gearBaseByItemID[itemID] = base
 	end
 	return base
@@ -611,15 +628,29 @@ end
 function Planner.KeptGearName(itemID)
 	local named, base = namedPieceByItemID[itemID], gearBaseByItemID[itemID]
 	if named then return named.name, named.quality end
-	if base and base.link then return base.link:match("%[(.-)%]"), 2 end
+	if base and base.link then return base.link:match("%[(.-)%]"), base.quality end
 end
 
--- Keeps what the gear lists need of a loaded item: the level it needs, or nil when it is not loaded.
+-- When an item binds (1: on pickup, 2: on equip), nil while it is not loaded.
+function Planner.ItemBindType(itemID)
+	if not slotOf(itemID) then return (select(14, C_Item.GetItemInfo(itemID))) end
+	local base = gearBaseOf(itemID)
+	return base and base.bindType
+end
+
+-- The level a piece of gear needs, nil while it is not loaded.
+function Planner.GearRequiredLevel(itemID)
+	local base = gearBaseOf(itemID)
+	return base and base.requiredLevel
+end
+
+-- Keeps what the gear lists need of a loaded item: the level it needs, or nil when it or its stats are not loaded.
 function Planner.ReadGearItem(itemID)
-	if not C_Item.GetItemInfo(itemID) then return nil end
+	if not C_Item.IsItemDataCachedByID(itemID) then return nil end
 	namedPieceOf(itemID)
+	if namedPieceByItemID[itemID] == nil then return nil end
 	for suffixID in variantBonusIDs(itemID):gmatch(",(%d+):") do variantStats(itemID, suffixID) end
-	return gearBaseOf(itemID).requiredLevel
+	return Planner.GearRequiredLevel(itemID)
 end
 
 function Planner.SuffixStats(suffixID, itemID)
@@ -634,22 +665,23 @@ function Planner.SetPieceTooltip(piece)
 	if link then GameTooltip:SetHyperlink(link) else GameTooltip:SetItemByID(piece.itemID) end
 end
 
+-- A listing as an option for its slot: nil when the class cannot use it by the band's first level or its stats are not
+-- known. A weapon gets its DPS from its base item. A wand ranks by it (dps), a melee weapon scores it with the suffix stats.
 local function listingOption(itemKey, price, slot, band, weights, classFile)
 	local suffix = Planner.randomSuffixes[itemKey.itemSuffix]
 	if not suffix or slotOf(itemKey.itemID) ~= slot then return nil end
 	local base = gearBaseOf(itemKey.itemID)
 	if not base then return nil end
-	local baseLink, requiredLevel = base.link, base.requiredLevel
+	local requiredLevel = base.requiredLevel
 	-- A bow, gun or crossbow with a suffix is no wand: its suffix stats and DPS are not scored here.
 	if requiredLevel > band.maxLevel or not canUseListing(itemKey.itemID, slot, classFile, band.minLevel) then return nil end
 	local stats = suffixStats(itemKey.itemSuffix, requiredLevel, slot, itemKey.itemID)
 	if not stats then return nil end
 	local isWand = slot == "Ranged"
-	local baseDps = (isWand or slot == "MainHand") and baseDpsOf(itemKey.itemID, baseLink) or nil
-	if slot == "MainHand" then stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or baseDps end
+	if slot == "MainHand" then stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or base.dps end
 	return { key = "listing:" .. itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix, kind = "listing", itemID = itemKey.itemID,
 		itemKey = itemKey, suffix = suffix, requiredLevel = requiredLevel, stats = stats, score = weights and Planner.GearScore(stats, weights) or 0,
-		dps = isWand and baseDps or nil, isSold = true, price = price, isChecked = price ~= nil }
+		dps = isWand and base.dps or nil, isSold = true, price = price, isChecked = price ~= nil }
 end
 
 local kindOrder = { pick = 1, any = 1, alt = 2, craft = 3, listing = 4, own = 5 }
@@ -1048,7 +1080,7 @@ function Planner.GearListingScore(itemID, suffixID, band, extras)
 	end
 	local suffix, base = Planner.randomSuffixes[suffixID], gearBaseOf(itemID)
 	if not suffix or not base or not canUseListing(itemID, slot, classFile, band.minLevel) then return nil end
-	local dps = (slot == "Ranged" or slot == "MainHand") and baseDpsOf(itemID, base.link) or nil
+	local dps = base.dps
 	local score = slot == "MainHand" and (dps or 0) * (weights.ITEM_MOD_DAMAGE_PER_SECOND_SHORT or 0) or 0
 	if variantBonusID(itemID, suffixID) then
 		local stats = variantStats(itemID, suffixID)

@@ -195,53 +195,56 @@ function Planner.GearScan()
 end
 
 ----------------------------------------------------------------------------------------------------
--- The item data of the listed gear: a scan leaves thousands, and the game forgets items when too many load. So a few at a
--- time, each read as soon as it is there (Planner.ReadGearItem keeps it), and one redraw at the end.
+-- The item data of the listed gear: a scan leaves thousands, and hundreds asked in one frame freeze the game. So a few per
+-- frame, each read soon after (Planner.ReadGearItem keeps it: the game forgets items when too many load), and one redraw at the end.
 ----------------------------------------------------------------------------------------------------
-local itemsPerLoad, loadSeconds, loadTries, readMs = 100, 0.3, 3, 4
-local wantedIDs, triesByID, isLoading = {}, {}, false
+local itemsPerFrame, loadSeconds, loadTries = 5, 0.3, 5
+local wantedIDs, triesByID, isAsking, unreadGroups = {}, {}, false, 0
 
-local function loadNext()
-	if InCombatLockdown() then
-		C_Timer.After(1, loadNext)
-		return
+local function isLoadingGear() return isAsking or unreadGroups > 0 end
+
+local askNext
+-- The items asked in one frame.
+local function readGroup(group)
+	unreadGroups = unreadGroups - 1
+	local scan, isInCombat = Planner.GearScan(), InCombatLockdown()
+	for _, itemID in ipairs(group) do
+		local requiredLevel = not isInCombat and Planner.ReadGearItem(itemID)
+		if requiredLevel then
+			if scan and scan.levels then scan.levels[itemID] = requiredLevel end
+		elseif isInCombat or triesByID[itemID] < loadTries then
+			if not isInCombat then triesByID[itemID] = triesByID[itemID] + 1 end
+			table.insert(wantedIDs, 1, itemID)
+		else
+			-- A late answer still redraws.
+			Planner.RequestItemData(itemID)
+		end
 	end
-	local asked = {}
-	while wantedIDs[1] and #asked < itemsPerLoad do asked[#asked + 1] = table.remove(wantedIDs) end
-	for _, itemID in ipairs(asked) do C_Item.RequestLoadItemDataByID(itemID) end
-	local readCount = 0
-	local function readAsked()
-		if InCombatLockdown() then
-			C_Timer.After(1, readAsked)
-			return
-		end
-		local scan, stopAt = Planner.GearScan(), debugprofilestop() + readMs
-		while readCount < #asked do
-			readCount = readCount + 1
-			local itemID = asked[readCount]
-			local requiredLevel = Planner.ReadGearItem(itemID)
-			if requiredLevel then
-				if scan and scan.levels then scan.levels[itemID] = requiredLevel end
-			elseif triesByID[itemID] < loadTries then
-				triesByID[itemID] = triesByID[itemID] + 1
-				table.insert(wantedIDs, 1, itemID)
-			end
-			-- A blue reads its tooltip: 100 of them in one frame are a hitch.
-			if readCount < #asked and debugprofilestop() >= stopAt then
-				C_Timer.After(0, readAsked)
-				return
-			end
-		end
-		if wantedIDs[1] then
-			loadNext()
-			return
-		end
-		isLoading = false
+	if wantedIDs[1] and not isAsking then
+		isAsking = true
+		C_Timer.After(0, askNext)
+	elseif not isLoadingGear() then
 		Planner.ScanPricesChanged()
 		Planner.itemDataVersion = Planner.itemDataVersion + 1
 		Planner.RequestRefresh("items")
 	end
-	C_Timer.After(loadSeconds, readAsked)
+end
+readGroup = Planner.Measured("timer:gear items", readGroup)
+
+function askNext()
+	if InCombatLockdown() then
+		C_Timer.After(1, askNext)
+		return
+	end
+	local group = {}
+	while wantedIDs[1] and #group < itemsPerFrame do
+		local itemID = table.remove(wantedIDs)
+		group[#group + 1] = itemID
+		C_Item.RequestLoadItemDataByID(itemID)
+	end
+	isAsking, unreadGroups = wantedIDs[1] ~= nil, unreadGroups + 1
+	C_Timer.After(loadSeconds, function() readGroup(group) end)
+	if isAsking then C_Timer.After(0, askNext) end
 end
 
 -- Loads an item of a gear listing. One the game does not answer is not asked again this session.
@@ -249,9 +252,9 @@ function Planner.WantGearItem(itemID)
 	if triesByID[itemID] then return end
 	triesByID[itemID] = 1
 	wantedIDs[#wantedIDs + 1] = itemID
-	if not isLoading then
-		isLoading = true
-		C_Timer.After(0, loadNext)
+	if not isAsking then
+		isAsking = true
+		C_Timer.After(0, askNext)
 	end
 end
 
@@ -335,7 +338,9 @@ local function stepScores()
 		end
 	end
 	-- The first one shows at once: a redraw for listings alone waits up to 2 s at AH.
-	local reason = finishedByPlan[job.bands] and "listings" or "layout"
+	local last = finishedByPlan[job.bands]
+	local reason = last and not last.isIncomplete and "listings" or "layout"
+	job.isIncomplete = isLoadingGear()
 	finishedByPlan[job.bands], job.keys, job = job, nil, nil
 	-- The mini planner's count takes it at once (Planner.BigGearUpgradeCount).
 	Planner.scannedGearVersion = Planner.scannedGearVersion + 1
@@ -350,7 +355,7 @@ end
 
 -- Every piece of the scan the class can wear up to a level, by slot: { key (its key in the scan), itemID, start, score (at the
 -- level it is worn first, or yours), dps, isTwoHand }, maybe also pieces above that level. The last ones while new ones are
--- worked out; the second value is true before the first. A shown list asks, so nothing is worked out for a hidden window.
+-- worked out; the second value is true before the first, and while items of them still load. A shown list asks, so nothing is worked out for a hidden window.
 -- extras: { classFile, weights, level }.
 function Planner.ScannedGear(bands, extras, to)
 	local scan = Planner.GearScan()
@@ -364,5 +369,5 @@ function Planner.ScannedGear(bands, extras, to)
 		if not isRunning then C_Timer.After(0, stepScores) end
 	end
 	if not isFor(finished, scan, bands, extras, to) then return noPieces, true end
-	return finished.piecesBySlot
+	return finished.piecesBySlot, finished.isIncomplete
 end

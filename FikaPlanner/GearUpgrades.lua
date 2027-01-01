@@ -85,11 +85,8 @@ end
 -- in the bands where it is among the best, so its first band counts only when the class wears its armor type from there.
 local function planPieceStart(piece, bands, classFile)
 	local band = bands[piece.firstBandIndex]
-	local requiredLevel = select(5, C_Item.GetItemInfo(piece.itemID))
-	if not requiredLevel then
-		Planner.RequestItemData(piece.itemID)
-		return band.minLevel
-	end
+	local requiredLevel = Planner.GearRequiredLevel(piece.itemID)
+	if not requiredLevel then return band.minLevel end
 	local level = math.max(requiredLevel, piece.source.minLevel or 1)
 	if level <= 1 then return band.minLevel end
 	if level < band.minLevel and piece.slot ~= "Ranged" and not Planner.CanUseGear(piece.itemID, piece.slot, classFile, level) then return band.minLevel end
@@ -835,10 +832,11 @@ end
 -- An upgrade's name in two parts, its item quality: the suffix of a listing ("of Agility") tells the stats, so a name that
 -- does not fit loses the end of its first part.
 function Planner.GearOfferName(offer)
-	local name, _, quality = C_Item.GetItemInfo(offer.link or offer.itemID)
+	local name, quality, _
+	if not offer.link then name, quality = Planner.KeptGearName(offer.itemID) end
 	if not name then
-		Planner.RequestItemData(offer.itemID)
-		name, quality = Planner.KeptGearName(offer.itemID)
+		name, _, quality = C_Item.GetItemInfo(offer.link or offer.itemID)
+		if not name then Planner.RequestItemData(offer.itemID) end
 	end
 	if offer.link then name = offer.link:match("%[(.-)%]") or name end
 	return name or offer.planItem and offer.planItem.name or ("item " .. offer.itemID), offer.listingSuffix and " " .. offer.listingSuffix.phrase or "", quality or offer.itemKey and 2
