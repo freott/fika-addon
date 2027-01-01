@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.338.0", entries = {
+		{ title = "Buy table for consumables", author = "Fredrik", text = "Fika Planner: Buy on Consumables scans AH first and shows a table with each total and its AH usual; dear items are bought only when you tick them.", time = 1798805470, addons = { "Planner" } },
+	} },
 	{ version = "3.337.2", entries = {
 		{ title = "Smoother Gear tab", author = "Fredrik", text = "Fika Planner: Gear makes its Upgrades lists a little per frame, so the first open no longer stops the game for a moment.", time = 1798801488, addons = { "Planner" } },
 	} },
@@ -92,9 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.320.0", entries = {
 		{ title = "Leveling gear plan", author = "Fredrik", text = "Fika Planner: the Leveling view of the Gear tab is new. It shows good gear to buy for every level to 60, picks it all with one click and buys it from a shopping list.", time = 1798498279, addons = { "Planner" } },
-	} },
-	{ version = "3.319.0", entries = {
-		{ title = "Sell crafts step", author = "Fredrik", text = "Fika Planner: the cooldown pop-up posts your crafts at AH, and the Cooldowns tab refreshes AH prices by itself; Stock per crafter is gone.", time = 1798494034, addons = { "Planner" } },
-		{ title = "Gear upgrades view", author = "Fredrik", text = "Fika Planner: the Gear tab opens on Upgrades, what to buy now for each slot with a Buy on every row.", time = 1798494212, addons = { "Planner" } },
 	} },
 }

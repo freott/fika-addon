@@ -855,10 +855,11 @@ function Style.ScrollArea(parent, trackTopInset)
 		end
 		layout()
 	end
-	function area:ScrollToTop()
-		self:SetVerticalScroll(0)
+	function area:ScrollTo(offset)
+		self:SetVerticalScroll(math.max(0, math.min(scrollRange(), offset)))
 		layout()
 	end
+	function area:ScrollToTop() self:ScrollTo(0) end
 	return area
 end
 

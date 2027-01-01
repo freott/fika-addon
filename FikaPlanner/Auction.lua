@@ -589,7 +589,7 @@ local function sendWaitingBulk(isQuietHeld)
 			else
 				Planner.SearchLowestListings(missing, true, bulk.isQuiet)
 			end
-		end)
+		end, not bulk.isQuiet)
 	end
 	if notLoaded[1] then Planner.SearchLowestListings(notLoaded, true, bulk.isQuiet) end
 	return true
@@ -781,13 +781,13 @@ local function endBulk(isTimedOut)
 end
 
 -- searchMissing: gets the items without an answer (a refetch, a cooldown scan); nil: the AH watch's pass, which searches
--- them itself.
-function Planner.SearchLowestPrices(itemIDs, searchMissing)
+-- them itself. isForClick: an item whose own search is queued but not sent takes this answer too.
+function Planner.SearchLowestPrices(itemIDs, searchMissing, isForClick)
 	local auctionHouse, itemKeys, isAsked = C_AuctionHouse, {}, {}
 	for _, itemID in ipairs(itemIDs) do
 		itemKeys[#itemKeys + 1], isAsked[itemID] = auctionHouse.MakeItemKey(itemID), true
 	end
-	local bulk = { itemIDs = itemIDs, isAsked = isAsked, searchMissing = searchMissing }
+	local bulk = { itemIDs = itemIDs, isAsked = isAsked, searchMissing = searchMissing, isForClick = isForClick }
 	pendingBulk = bulk
 	setBlizzardListHears(false)
 	pcall(auctionHouse.SearchForItemKeys, itemKeys, { { sortOrder = Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } })
@@ -798,9 +798,16 @@ function Planner.SearchLowestPrices(itemIDs, searchMissing)
 	end)
 end
 
--- One bulk search for the items as soon as AH takes it (a cooldown scan).
+-- One bulk search for the items as soon as AH takes it (a cooldown scan, the buy table).
 function Planner.QueueLowestPrices(itemIDs, isQuiet)
-	waitingBulk = { itemIDs = itemIDs, isQuiet = isQuiet }
+	-- One of another view that still waits (a cooldown scan, the buy table) goes along in the same search.
+	local allIDs, isAdded = {}, {}
+	for _, asked in ipairs({ itemIDs, waitingBulk and waitingBulk.itemIDs or {} }) do
+		for _, itemID in ipairs(asked) do
+			if not isAdded[itemID] then allIDs[#allIDs + 1], isAdded[itemID] = itemID, true end
+		end
+	end
+	waitingBulk = { itemIDs = allIDs, isQuiet = isQuiet and (not waitingBulk or waitingBulk.isQuiet) }
 	-- An item whose own quiet search still waits takes that answer: a click does not wait for quiet ones.
 	if not isQuiet then
 		for _, itemID in ipairs(itemIDs) do quietItemIDs[itemID] = nil end
@@ -828,13 +835,17 @@ local function answerBulk()
 	local isChanged, missing = false, {}
 	for _, itemID in ipairs(bulk.itemIDs) do
 		local lowest = lowestByItem[itemID]
-		if isOwnSearchWaiting(itemID) then
+		if isOwnSearchWaiting(itemID) and not (bulk.isForClick and searchedItemIDs[itemID] == true) then
 			-- Its own answer comes.
 		elseif not (lowest or isFull) then
 			missing[#missing + 1] = itemID
 		else
 			noteSearchAnswer(itemID)
 			if lowest ~= lowestListings[itemID] then isListingsOld[itemID], listingAsks[itemID] = true, nil end
+			-- Bought out before, and listed again.
+			if lowest and costListings[itemID] and costListings[itemID].isBoughtOut then
+				costListings[itemID].isBoughtOut, isListingsOld[itemID], listingAsks[itemID] = nil, true, nil
+			end
 			isChanged = rememberChecked(itemID, lowest) or isChanged
 			if not bulk.searchMissing then Planner.NoteLowestPriceAnswer(itemID) end
 		end
@@ -873,6 +884,12 @@ function Planner.RefetchPrices(itemIDs)
 		for _, itemID in ipairs(bulkItemIDs) do ownItemIDs[#ownItemIDs + 1] = itemID end
 	end
 	if ownItemIDs[1] then Planner.SearchLowestListings(ownItemIDs, true) end
+end
+
+-- Whether AH answered a search for the item, or left one without an answer for 10 s, after a GetTime(). An answer never
+-- comes in the frame that asked, so the same time is an older one.
+function Planner.IsAnsweredSince(itemID, since)
+	return (answeredAt[itemID] or -math.huge) > since
 end
 
 function Planner.ListingSearchProgress(itemIDs)
@@ -1124,6 +1141,7 @@ function Planner.HandleSellEvent(event, ...)
 		lowestListings, searchedItemIDs, searchQueue, answeredItemIDs, quietItemIDs, buyListings, refetchedAt, answeredAt = {}, {}, {}, {}, {}, {}, {}, {}
 		listingAsks, urgentItemIDs = {}, {}
 		Planner.CloseBuyListings()
+		Planner.EndBuyTable()
 		Planner.QuickBuyAuctionChanged()
 		browseQueue, pendingBrowse, answeredBrowses, gearCheck, pendingBulk, waitingBulk, isBrowseListed, browseSentAt = {}, nil, {}, nil, nil, nil, false, nil
 		setBlizzardListHears(true)
@@ -1654,6 +1672,18 @@ local function fail(message)
 		Planner.RequestRefresh("buy")
 		return
 	end
+	-- The buy table says it on the row. A confirm without an answer still waits in the dialog: AH may sell it late.
+	if purchase.isTicked then
+		local ended = purchase
+		-- What does not stack goes through the dialog, which then says why.
+		if ended.isCommodity and not ended.isAnswerLate then purchase = nil end
+		Planner.BuyTableFailed(ended, message)
+		if not purchase then
+			Planner.ShowBuyDialog()
+			Planner.RequestRefresh("buy")
+			return
+		end
+	end
 	purchase.state, purchase.message = "failed", message
 	Planner.ShowBuyDialog()
 	Planner.RequestRefresh("buy")
@@ -1905,6 +1935,7 @@ local function succeed()
 	local bought = purchase
 	purchase, lastBoughtAt = nil, GetTime()
 	if bought.isQuick then Planner.QuickBuyBought(bought) end
+	if bought.isTicked then Planner.BuyTableBought(bought) end
 	Planner.ShowBuyDialog()
 	Planner.RequestRefresh("buy")
 	Planner.RequestRefresh("bags")
@@ -1936,13 +1967,14 @@ end
 
 -- shownTotal: the total the row showed, or nil. bagsVersion: see Planner.IsBoughtSince. itemKey: buy that listing's item and suffix only. isQuick: Quick Buy,
 -- no dialog, bought at once when the server's total is at most maxTotal. isOneClick: no dialog unless isOneClickPrice says to ask.
+-- isTicked: a row of the buy table, which shows AH usual and the vendor's price and never asks.
 function Planner.StartPurchase(request)
 	if Planner.BuyBlocker() or Planner.IsBoughtSince(request) then return false end
 	-- A dialog still showing a failed purchase closes first: closing it later would cancel this one.
 	if request.isOneClick and GetTime() - lastBoughtAt < oneClickGapSeconds then return false end
 	if request.isQuick or request.isOneClick then Planner.CancelPurchase() end
 	purchase = { itemID = request.itemID, itemKey = request.itemKey, name = request.name, count = request.count, shownTotal = request.shownTotal,
-		vendorTotal = request.vendorTotal, isQuick = request.isQuick, isOneClick = request.isOneClick, maxTotal = request.maxTotal, isCommodity = not request.itemKey and isCommodity(request.itemID) }
+		vendorTotal = request.vendorTotal, isQuick = request.isQuick, isOneClick = request.isOneClick, isTicked = request.isTicked, maxTotal = request.maxTotal, isCommodity = not request.itemKey and isCommodity(request.itemID) }
 	if purchase.isCommodity then
 		purchase.state = "quoting"
 		isStartingOwnPurchase = true
@@ -2006,8 +2038,9 @@ end
 -- A one-click Buy confirms by itself: the total is what the button showed or less, your gold pays it, no vendor sells it
 -- for less, AH usual is known from 3 earlier days or more and it is not far over it. Anything else asks in the dialog.
 local function isOneClickPrice()
-	return purchase.isOneClick and not isConfirmByPress and purchase.shownTotal ~= nil and purchase.totalPrice <= purchase.shownTotal
-		and purchase.totalPrice <= GetMoney() and not Planner.IsVendorCheaper(purchase) and Planner.ItemUsualPrice(purchase.itemID) ~= nil
+	if not (purchase.isOneClick and not isConfirmByPress and purchase.shownTotal ~= nil and purchase.totalPrice <= purchase.shownTotal
+		and purchase.totalPrice <= GetMoney()) then return false end
+	return purchase.isTicked or not Planner.IsVendorCheaper(purchase) and Planner.ItemUsualPrice(purchase.itemID) ~= nil
 		and not Planner.UsualTotalJumped(purchase.itemID, purchase.count, purchase.totalPrice)
 end
 
@@ -2041,6 +2074,12 @@ function Planner.HandleBuyEvent(event, ...)
 		if purchase.isQuick and (state == "buying" or purchase.totalPrice > purchase.maxTotal) then
 			C_AuctionHouse.CancelCommoditiesPurchase()
 			fail("Someone was faster. Nothing was bought.")
+			return
+		end
+		if purchase.isTicked and not isConfirmByPress and (state ~= "quoting" or not isOneClickPrice()) then
+			C_AuctionHouse.CancelCommoditiesPurchase()
+			purchase.isPriceChanged = purchase.totalPrice <= GetMoney()
+			fail(purchase.isPriceChanged and "The price went up." or "Not enough gold.")
 			return
 		end
 		-- After Buy the server answers a changed price this way and buys nothing, so the user confirms again.

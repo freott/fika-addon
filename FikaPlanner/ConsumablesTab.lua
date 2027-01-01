@@ -1133,7 +1133,12 @@ function Planner.BuildConsumablesTab(panel)
 		state = state or barState
 		if not state or not state.isEnabled then return end
 		if state.mode == "ah" then buyAtOnce(state.purchase)
-		elseif state.mode == "vendor" then Planner.BuyFromMerchant(state.offers) end
+		elseif state.mode == "vendor" then Planner.BuyFromMerchant(state.offers)
+		elseif state.mode == "table" then
+			if state.buyRows then Planner.StartBuyTable(state.buyRows) else Planner.ClickBuyTable() end
+			Planner.RefreshWindow()
+			return
+		end
 		Planner.RequestRefresh()
 	end
 	function actions.SecondClick()
@@ -1152,6 +1157,16 @@ function Planner.BuildConsumablesTab(panel)
 	-- The AH watch, left of the buttons; under them in a narrow window.
 	local watch = Planner.CreateAuctionWatch(mainCard)
 	watch:Hide()
+
+	-- At AH a click on "Buy 15 items" puts the buy table in the icons' place, until Back, Done or AH closing.
+	local buyTable = Planner.CreateBuyTable(mainCard, function() Planner.RefreshWindow() end)
+	mainCard:HookScript("OnHide", function() Planner.EndBuyTable() end)
+	footer.button:EnableMouseWheel(true)
+	footer.button:SetScript("OnMouseWheel", function()
+		if not Planner.IsBuyTableShown() then return end
+		Planner.ClickBuyTable(true)
+		Planner.RequestRefresh("buy")
+	end)
 
 	local gridArea = CreateFrame("Frame", nil, mainCard)
 	gridArea:SetPoint("TOPLEFT", 16, -76)
@@ -1434,6 +1449,18 @@ function Planner.BuildConsumablesTab(panel)
 		watch:Fill(isBelow and mainCard:GetWidth() - 32 or free)
 		return isBelow
 	end
+	local function refreshBuyTable()
+		for _, region in ipairs({ caption, progress, addField, restoreButton, watch, gridArea, footerGap }) do region:Hide() end
+		dropdown:Hide()
+		local width = gridWidth()
+		barState = Planner.BuyTableFooterState()
+		footer.Refresh(barState, width)
+		buyTable:ClearAllPoints()
+		buyTable:SetPoint("TOP", 0, -12)
+		buyTable:SetPoint("BOTTOM", mainCard, "BOTTOM", 0, 16 + footer:GetHeight() + 8)
+		buyTable:Fill(width - 16)
+		buyTable:Show()
+	end
 	local function refreshCarry(plan, consumablePlan, band, ownership, professions, weaponKind)
 		local rows, campRows, removedRows, removedCampRows = Planner.BandRows(plan, consumablePlan, band, ownership, professions, weaponKind)
 		local allRows = {}
@@ -1501,7 +1528,23 @@ function Planner.BuildConsumablesTab(panel)
 			if buyRow.section == "ah" and buyRow.buy > 0 then watchedItemIDs[#watchedItemIDs + 1] = buyRow.itemID end
 		end
 		Planner.SetWatchedShoppingItems(gridArea, watchedItemIDs)
-		barState = Planner.HoldBuyTarget(mainCard, Planner.BuyActionBarState(buyRows))
+		local newState = Planner.BuyActionBarState(buyRows)
+		-- At AH with more than one to buy: the scan and the buy table first.
+		if newState and newState.mode == "ah" then
+			local shortRows, total = {}, 0
+			for _, buyRow in ipairs(buyRows) do
+				local rowTotal = buyRow.section == "vendor" and buyRow.auctionTotal or buyRow.total
+				if buyRow.buy > 0 and not Planner.IsBindOnPickup(buyRow.itemID) then
+					shortRows[#shortRows + 1] = buyRow
+					total = total and rowTotal and total + rowTotal
+				end
+			end
+			if #shortRows > 1 then
+				newState = { mode = "table", buyRows = shortRows, label = "Buy " .. #shortRows .. " items", price = total or nil, shortLabel = "Buy " .. #shortRows .. " items",
+					isEnabled = Planner.BuyBlocker() == nil, blocker = Planner.BuyBlocker() }
+			end
+		end
+		barState = Planner.HoldBuyTarget(mainCard, newState)
 		local targets = barState and (barState.mode == "ah" and barState.purchase and { barState.purchase } or barState.mode == "vendor" and barState.offers) or {}
 		for _, target in ipairs(targets) do
 			if rowByItemID[target.itemID] then rowByItemID[target.itemID].isActionTarget = true end
@@ -1582,6 +1625,8 @@ function Planner.BuildConsumablesTab(panel)
 		local windowState = Planner.WindowState()
 		local consumablePlan = Planner.ConsumablePlan(plan.classFile, plan.specName)
 		if not consumablePlan then
+			Planner.EndBuyTable()
+			buyTable:Hide()
 			showEmptyState(plan)
 			return
 		end
@@ -1695,6 +1740,15 @@ function Planner.BuildConsumablesTab(panel)
 			end
 		end
 
+		-- The table is for one list: another character, plan or band ends it (AH closing: Auction.lua).
+		local listKey = table.concat({ plan.classFile, tostring(plan.characterGUID), tostring(plan.specName), tostring(plan.isClassPlan), band.minLevel }, ":")
+		if buyTable.listKey ~= listKey then Planner.EndBuyTable() end
+		buyTable.listKey = listKey
+		if Planner.IsBuyTableShown() then
+			refreshBuyTable()
+			return
+		end
+		buyTable:Hide()
 		refreshCarry(plan, consumablePlan, band, ownership, professions, weaponKind)
 	end
 end

@@ -940,8 +940,8 @@ function Planner.CreateActionFooter(card, actions, measures)
 		local lineState = state.second and state.second.mode == "away" and state.second or state
 		-- A Skill up craft says where it stops: the crafts end there by themselves.
 		local stopSkill = not lineState.title and not state.itemCount and state.stopSkill or nil
-		footer.left:SetShown(state.itemCount ~= nil or stopSkill ~= nil or (lineState.title ~= nil and not lineState.place))
-		footer.right:SetShown(state.itemCount ~= nil or stopSkill ~= nil)
+		footer.left:SetShown(state.leftText ~= nil or state.itemCount ~= nil or stopSkill ~= nil or (lineState.title ~= nil and not lineState.place))
+		footer.right:SetShown(state.leftText ~= nil or state.itemCount ~= nil or stopSkill ~= nil)
 		footer.link:SetShown(lineState.place ~= nil)
 		footer.linkVerb:SetShown(false)
 		if not lineState.place then Planner.HideMorePlaceLinks(footer) end
@@ -949,7 +949,11 @@ function Planner.CreateActionFooter(card, actions, measures)
 		footer.stepCard:SetShown(hasStepCard)
 		footer:SetHeight(88 + (hasStepCard and (14 + footer.stepCard:Fill({ currentStep = state.step, skill = state.skillNow,
 			ownership = stock }, width)) or 0))
-		if stopSkill then
+		if state.leftText then
+			footer.left:SetText(state.leftText)
+			Style.SetTextColor(footer.left, "textDim")
+			footer.right:SetText(state.rightText)
+		elseif stopSkill then
 			footer.left:SetText("Skill " .. Style.Colorize("text", state.skillNow) .. " / " .. state.skillMax)
 			Style.SetTextColor(footer.left, "textDim")
 			footer.right:SetText("Stops at " .. Style.Colorize("text", stopSkill))
