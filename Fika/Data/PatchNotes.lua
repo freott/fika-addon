@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.342.0", entries = {
+		{ title = "Onyxia buff while grinding", author = "Viktor", text = "Fika Grinder: the guide sends you to Undercity when your Onyxia buff runs out, shows how long each level took, and goes through Hillsbrad instead of Wetlands from 20 to 30.", time = 1798828551, addons = { "Grinder" } },
+	} },
 	{ version = "3.341.0", entries = {
 		{ title = "XP per hour", author = "Viktor", text = "Fika Grinder: shows your XP per hour at each camp, with pause and reset, and keeps every visit on the new page Measured.", time = 1798819091, addons = { "Grinder" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.324.1", entries = {
 		{ title = "Updater restarts itself", author = "Fredrik", text = "The automatic updater starts again by itself when it stops.", time = 1798538180, addons = { "Planner" } },
-	} },
-	{ version = "3.324.0", entries = {
-		{ title = "Buff your group members", author = "Fredrik", text = "Fika HUD: Your buffs shows the name of a group member in range who misses your buff, and a click casts it on them, always at your top rank.", time = 1798537736, addons = { "HUD" } },
 	} },
 }

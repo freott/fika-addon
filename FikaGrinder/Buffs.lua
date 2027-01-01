@@ -1,0 +1,91 @@
+-- The Onyxia buff (Rallying Cry of the Dragonslayer, 2 hours): a step to a capital city when it is missing or almost gone, and
+-- the time left. Warchief's Blessing (1 hour) only shows. Buffs are read out of combat; in a fight the last look counts.
+local _, grinder = ...
+local ONYXIA, WARCHIEF = 22888, 16609
+-- With less than this left the way to the city starts.
+local RENEW_SECONDS = 600
+local SKIP_SECONDS = 7200
+-- Orgrimmar, Thunder Bluff and Undercity: a head turned in gives its buff in every capital city.
+local capitalMapIDs = { [1454] = true, [1456] = true, [1458] = true }
+-- The bat handler, in the middle of the city.
+local undercity = { name = "Undercity", mapID = 1458, x = 63.5, y = 48.5, radius = 15 }
+
+local expiresAt = {}
+
+function grinder.ReadBuffs()
+    if InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
+    for _, spellID in ipairs({ ONYXIA, WARCHIEF }) do
+        local aura = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
+        local expires = aura and aura.expirationTime
+        if not Fika.IsSecret(expires) then expiresAt[spellID] = expires end
+    end
+end
+
+local function secondsLeft(spellID) return math.max(0, (expiresAt[spellID] or 0) - GetTime()) end
+
+-- Names the buffs of this moment in a visit.
+function grinder.BuffKey()
+    local hasOnyxia, hasWarchief = secondsLeft(ONYXIA) > 0, secondsLeft(WARCHIEF) > 0
+    return hasOnyxia and (hasWarchief and "both" or "onyxia") or hasWarchief and "warchief" or "none"
+end
+
+function grinder.IsInCapital()
+    local mapID = C_Map.GetBestMapForUnit("player")
+    return not Fika.IsSecret(mapID) and capitalMapIDs[mapID] == true
+end
+
+-- The step the player sees: the one of the route, or before it the way to the Onyxia buff. Past the end of the route there is none.
+function grinder.ShownStep()
+    local step, character = grinder.CurrentStep(), grinder.character
+    if not step or not grinder.settings.isBuffOn or secondsLeft(ONYXIA) >= RENEW_SECONDS then return step end
+    if (character.buffSkippedUntil or 0) > time() then return step end
+    return { kind = "buff", key = "buff", index = step.index, routeStep = step }
+end
+
+function grinder.SkipBuff() grinder.character.buffSkippedUntil = time() + SKIP_SECONDS end
+
+-- nil in a capital city: the player is there.
+function grinder.BuffPlace() return not grinder.IsInCapital() and undercity or nil end
+
+-- "Onyxia 1 h 12 min · Warchief 14 min".
+function grinder.BuffText()
+    local onyxia, warchief = secondsLeft(ONYXIA), secondsLeft(WARCHIEF)
+    local text = onyxia > 0 and "Onyxia " .. grinder.TimeText(onyxia) or "No Onyxia buff"
+    if warchief > 0 then return text .. " · Warchief " .. grinder.TimeText(warchief) end
+    return grinder.IsInCapital() and text .. " · no Warchief yet" or text
+end
+
+-- Buffs are heard only in a capital city, where they are given.
+function grinder.ListenForBuffs()
+    if grinder.IsOn() and grinder.settings.isBuffOn and grinder.IsInCapital() then
+        grinder.events:RegisterUnitEvent("UNIT_AURA", "player")
+    else
+        grinder.events:UnregisterEvent("UNIT_AURA")
+    end
+end
+
+-- What the Onyxia buff gives: XP per hour with it against without it, at the same camps, so a better camp or a higher level
+-- does not count as the buff. Only camps with minSeconds of both, alone. nil without one, else the percent and the camps.
+function grinder.OnyxiaGain(minSeconds)
+    local camps = {}
+    local function add(visit)
+        if visit.groupSize > 1 then return end
+        local camp = camps[visit.camp] or { with = { seconds = 0, xp = 0 }, without = { seconds = 0, xp = 0 } }
+        camps[visit.camp] = camp
+        for key, part in pairs(visit.buffs or {}) do
+            local total = (key == "onyxia" or key == "both") and camp.with or camp.without
+            total.seconds, total.xp = total.seconds + part.seconds, total.xp + part.xp
+        end
+    end
+    for _, visit in ipairs(grinder.settings.visits) do add(visit) end
+    if grinder.LiveVisit() then add(grinder.LiveVisit()) end
+    local xp, expected, count = 0, 0, 0
+    for _, camp in pairs(camps) do
+        if camp.with.seconds >= minSeconds and camp.without.seconds >= minSeconds and camp.without.xp > 0 then
+            count, xp = count + 1, xp + camp.with.xp
+            expected = expected + camp.without.xp / camp.without.seconds * camp.with.seconds
+        end
+    end
+    if count == 0 then return nil end
+    return math.floor((xp / expected - 1) * 100 + 0.5), count
+end

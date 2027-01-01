@@ -82,6 +82,45 @@ local function createRow(content, hasDelete)
     return row
 end
 
+-- A title with its detail under it, and one value at the right.
+local function createValueRow(content)
+    local row = CreateFrame("Frame", nil, content)
+    row.title = Style.Wrap(Style.Text(row, Style.size.body, "text", true))
+    row.title:SetPoint("TOPLEFT", 0, -7)
+    row.detail = Style.Wrap(Style.Text(row, Style.size.caption, "textDim"))
+    row.detail:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -2)
+    row.value = Style.Text(row, Style.size.body, "gold", true)
+    row.value:SetPoint("RIGHT")
+    function row:Fill(title, detail, value)
+        self.title:SetText(title)
+        self.detail:SetText(detail)
+        self.value:SetText(value)
+    end
+    function row:Measure(width)
+        self.title:SetWidth(width - 110)
+        self.detail:SetWidth(width - 110)
+        return math.max(52, math.ceil(self.title:GetStringHeight() + self.detail:GetStringHeight()) + 18)
+    end
+    return row
+end
+
+-- The levels with a total first: { title, detail, value }.
+local function levelRows()
+    local function detail(times)
+        return "Camp " .. grinder.TimeText(times.camp) .. " · Travel and quests " .. grinder.TimeText(times.other) .. " · City "
+            .. grinder.TimeText(times.city) .. (times.away >= 60 and " · AFK " .. grinder.TimeText(times.away) .. ", not counted" or "")
+    end
+    local total, rows = { seconds = 0, camp = 0, other = 0, city = 0, away = 0 }, {}
+    for _, times in ipairs(grinder.LevelTimes()) do
+        for key in pairs(total) do total[key] = total[key] + times[key] end
+        -- A level joined in the middle says so: its time is not the whole level's.
+        local title = "Level " .. times.level .. (times.startShare >= 10 and ", from " .. times.startShare .. "%" or "")
+        rows[#rows + 1] = { title, detail(times), grinder.TimeText(times.seconds) }
+    end
+    if rows[2] then table.insert(rows, 1, { "All levels here", detail(total), grinder.TimeText(total.seconds) }) end
+    return rows
+end
+
 local function visitDetail(visit)
     local levels = {}
     for level in pairs(visit.levels) do levels[#levels + 1] = tonumber(level) end
@@ -95,11 +134,13 @@ grinder.measuredPage = Style.SettingsPage("Measured", function(page)
     local content = page.content
     local top = Style.SettingsSection(content, nil, "wide")
     local copyRow = top:Add(Style.ButtonRow(content, "Help make the route better", "Copy the log", function() Fika.ShowExport("grind") end,
-        "Copies every visit: XP, kills, time, coins, deaths and where the kills were. No character name."))
+        "Copies every visit (XP, kills, time, coins, deaths, buffs and where the kills were) and the time per level. No character name."))
     local empty = top:Add(Style.ButtonRow(content, "Nothing measured yet. It starts at your first fight at a camp.", "", function() end))
     empty.button:Hide()
     local camps, visits = Style.SettingsSection(content, "By camp, alone", "wide", true), Style.SettingsSection(content, "Visits", "wide", true)
-    page.campRows, page.visitRows = camps.rows, visits.rows
+    local levels = Style.SettingsSection(content, "Time per level, this character", "wide", true)
+    local onyxia = levels:Add(createValueRow(content))
+    page.campRows, page.visitRows, page.levelRows, page.onyxiaRow = camps.rows, visits.rows, {}, onyxia
     local function fill(section, records, detailOf, hasDelete)
         for index = #section.rows + 1, #records do section:Add(createRow(content, hasDelete)) end
         for index, row in ipairs(section.rows) do
@@ -109,6 +150,17 @@ grinder.measuredPage = Style.SettingsPage("Measured", function(page)
         section:SetShown(records[1] ~= nil)
     end
     function page:Render()
+        grinder.TickLevel()
+        local times = levelRows()
+        for index = #self.levelRows + 1, #times do self.levelRows[index] = levels:Add(createValueRow(content)) end
+        for index, row in ipairs(self.levelRows) do
+            row:SetShown(times[index] ~= nil)
+            if times[index] then row:Fill(unpack(times[index])) end
+        end
+        local gain, campCount = grinder.OnyxiaGain(MIN_SECONDS)
+        onyxia:Fill("Onyxia buff", gain and "XP per hour at the same camp, from " .. campCount .. (campCount == 1 and " camp" or " camps")
+            or "Needs 10 min with it and 10 min without it at the same camp.", gain and (gain >= 0 and "+" or "") .. gain .. "%" or "")
+        levels:SetShown(times[1] ~= nil)
         local saved, shown = grinder.settings.visits, {}
         if grinder.LiveVisit() then shown[1] = grinder.LiveVisit() end
         for index = #saved, math.max(1, #saved - SHOWN_VISITS + 1), -1 do shown[#shown + 1] = saved[index] end
@@ -126,10 +178,10 @@ grinder.measuredPage = Style.SettingsPage("Measured", function(page)
             end
         end
         -- Fika Planner has the window to copy from.
-        copyRow:SetShown(Fika.ShowExport ~= nil and shown[1] ~= nil)
+        copyRow:SetShown(Fika.ShowExport ~= nil and (shown[1] ~= nil or times[1] ~= nil))
         empty:SetShown(shown[1] == nil)
         top:SetShown(copyRow:IsShown() or empty:IsShown())
-        Style.LayoutSettings(self, { top, camps, visits })
+        Style.LayoutSettings(self, { top, levels, camps, visits })
     end
 end)
 Fika.RegisterPage("FikaGrinder", "Measured", grinder.measuredPage)

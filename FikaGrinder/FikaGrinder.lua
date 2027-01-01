@@ -7,7 +7,7 @@ grinder.events = events
 local stepEvents = { "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "ZONE_CHANGED",
     "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
 -- Only for the measure: they change nothing else on screen.
-local measureEvents = { PLAYER_MONEY = true, PLAYER_DEAD = true }
+local measureEvents = { PLAYER_MONEY = true, PLAYER_DEAD = true, PLAYER_FLAGS_CHANGED = true, PLAYER_UPDATE_RESTING = true, PLAYER_LOGOUT = true }
 
 function grinder.IsOn() return grinder.character ~= nil and grinder.character.isOn == true end
 
@@ -19,7 +19,9 @@ function grinder.Refresh()
         return
     end
     if not grinder.IsOn() then events:UnregisterEvent("PLAYER_REGEN_ENABLED") end
-    local step = grinder.IsOn() and grinder.CurrentStep() or nil
+    grinder.ReadBuffs()
+    grinder.ListenForBuffs()
+    local step = grinder.IsOn() and grinder.ShownStep() or nil
     local isShown = grinder.IsOn() and (step ~= nil or not grinder.settings.isHiddenAtEnd or grinder.stepBox.isEditing)
     if isShown then grinder.stepBox.Render(step) end
     grinder.stepBox:SetShown(isShown)
@@ -46,7 +48,13 @@ function grinder.Listen()
         if grinder.IsOn() then events:RegisterEvent(event) else events:UnregisterEvent(event) end
     end
     for event in pairs(measureEvents) do
-        if grinder.IsMeasuring() then events:RegisterEvent(event) else events:UnregisterEvent(event) end
+        if not grinder.IsMeasuring() then
+            events:UnregisterEvent(event)
+        elseif event == "PLAYER_FLAGS_CHANGED" then
+            events:RegisterUnitEvent(event, "player")
+        else
+            events:RegisterEvent(event)
+        end
     end
     if grinder.IsOn() then
         events:RegisterUnitEvent("UNIT_QUEST_LOG_CHANGED", "player")
@@ -56,25 +64,33 @@ function grinder.Listen()
 end
 
 function grinder.SetOn(isOn)
+    if not isOn then
+        grinder.TickLevel()
+        grinder.CloseVisit()
+    end
     grinder.character.isOn = isOn
-    if isOn then grinder.Measure("PLAYER_ENTERING_WORLD") else grinder.CloseVisit() end
+    if isOn then grinder.Measure("PLAYER_ENTERING_WORLD") end
+    grinder.TickLevel()
     grinder.Listen()
     grinder.Refresh()
 end
 
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function(_, event)
+events:SetScript("OnEvent", function(_, event, newLevel)
     if event == "PLAYER_LOGIN" then
         grinder.LoadSettings()
         grinder.BuildSteps()
         grinder.Listen()
         if grinder.IsOn() then
             grinder.Measure("PLAYER_ENTERING_WORLD")
+            grinder.TickLevel()
             refreshSoon()
         end
         return
     end
     grinder.Measure(event)
+    -- Not for XP, which comes with every kill.
+    if event ~= "PLAYER_XP_UPDATE" and event ~= "UNIT_AURA" then grinder.TickLevel(event == "PLAYER_LEVEL_UP" and newLevel or nil) end
     if measureEvents[event] then return end
     if event == "PLAYER_REGEN_DISABLED" then
         grinder.HideArrow()

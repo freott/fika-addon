@@ -40,17 +40,29 @@ local function levelRecord(visit)
     return visit.levels[key]
 end
 
--- Adds the time since the last thing that happened, or counts it as a break.
+-- The part of the visit with the buffs of this moment.
+local function buffRecord(visit)
+    visit.buffs = visit.buffs or {}
+    local key = grinder.BuffKey()
+    visit.buffs[key] = visit.buffs[key] or { seconds = 0, xp = 0, kills = 0 }
+    return visit.buffs[key]
+end
+
+-- Adds the time since the last thing that happened, or counts it as a break. Returns the parts of the visit that go on now: the
+-- level's and the buffs'.
 local function addTime(visit, now)
-    local gap = math.max(0, now - visit.lastAt)
+    local gap, level, buffs = math.max(0, now - visit.lastAt), levelRecord(visit), buffRecord(visit)
     visit.lastAt = now
+    if gap == 0 then return level, buffs end
     if gap > BREAK_SECONDS and not fightStartedAt then
         visit.breakSeconds = visit.breakSeconds + gap
-        return
+        return level, buffs
     end
     visit.seconds = visit.seconds + gap
-    local level = levelRecord(visit)
     level.seconds = level.seconds + gap
+    buffs.seconds = buffs.seconds + gap
+    grinder.AddCampTime(gap)
+    return level, buffs
 end
 
 local function closeVisit()
@@ -69,7 +81,7 @@ local function startVisit(camp, isBackup, now)
         camp = camp.name, zone = camp.zone, mapID = camp.mapID, x = camp.x, y = camp.y, isBackup = isBackup or nil, class = classFile,
         addonVersion = C_AddOns.GetAddOnMetadata("FikaGrinder", "Version"), startedAt = now, lastAt = now, startLevel = UnitLevel("player"),
         seconds = 0, breakSeconds = 0, fightSeconds = 0, kills = 0, xp = 0, restedXP = 0, otherXP = 0, coins = 0, deaths = 0, groupSize = 0,
-        levels = {}, spots = {},
+        levels = {}, spots = {}, buffs = {},
     }
     return grinder.character.liveVisit
 end
@@ -107,12 +119,12 @@ local function onXP(now, gain, isRested)
         if isNear(visit) then visit.otherXP = visit.otherXP + gain end
         return
     end
-    addTime(visit, now)
+    local level, buffs = addTime(visit, now)
     -- Rested doubles a kill's XP: half of it is the bonus.
     local bonus = isRested and math.floor(gain / 2) or 0
     visit.kills, visit.xp, visit.restedXP = visit.kills + 1, visit.xp + gain - bonus, visit.restedXP + bonus
-    local level = levelRecord(visit)
     level.kills, level.xp = level.kills + 1, level.xp + gain - bonus
+    buffs.kills, buffs.xp = buffs.kills + 1, buffs.xp + gain - bonus
     local north, west = offsetFrom(visit)
     if north and north ~= math.huge then
         local spot = math.floor(north / SPOT_YARDS + 0.5) * SPOT_YARDS .. ":" .. math.floor(west / SPOT_YARDS + 0.5) * SPOT_YARDS
@@ -175,12 +187,14 @@ function grinder.SetPaused(isOn)
         if InCombatLockdown() then fightStartedAt = now end
     end
     isPaused = isOn
+    grinder.TickLevel()
 end
 
 -- Throws the measure of this stay away. The next fight starts a new one.
 function grinder.ResetVisit()
     grinder.character.liveVisit, fightStartedAt, fightEndedAt = nil, nil, nil
     isPaused = false
+    grinder.TickLevel()
 end
 
 function grinder.MarkCampFull(camp)
@@ -224,7 +238,12 @@ function grinder.MeasuredCamps()
     return camps
 end
 
--- For Fika Planner's export: every visit, no character name.
+-- For Fika Planner's export: every visit, and the time per level of each character by its class. No character name.
 function Fika.GrindingLog()
-    return { route = grinder.route.title, visits = grinder.settings.visits, liveVisit = grinder.character.liveVisit }
+    grinder.TickLevel()
+    local levelTimes = {}
+    for _, character in pairs(grinder.settings.characters) do
+        if character.levels and next(character.levels) then levelTimes[#levelTimes + 1] = { class = character.class, levels = character.levels } end
+    end
+    return { route = grinder.route.title, visits = grinder.settings.visits, liveVisit = grinder.character.liveVisit, levelTimes = levelTimes }
 end

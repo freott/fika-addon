@@ -3,11 +3,11 @@
 local _, grinder = ...
 
 -- Saved for every character: the switches, the places and visits (Measure.lua). characters[guid]: isOn, skippedQuests, the step the
--- player went to and liveVisit.
+-- player went to, liveVisit, class, levels (Levels.lua) and buffSkippedUntil.
 function grinder.LoadSettings()
     FikaGrinderDB = FikaGrinderDB or {}
     local settings = FikaGrinderDB
-    for _, key in ipairs({ "isArrowOn", "areTipsOn", "isMeasuring" }) do
+    for _, key in ipairs({ "isArrowOn", "areTipsOn", "isMeasuring", "isBuffOn" }) do
         if settings[key] == nil then settings[key] = true end
     end
     settings.characters, settings.visits = settings.characters or {}, settings.visits or {}
@@ -15,6 +15,8 @@ function grinder.LoadSettings()
     settings.characters[guid] = settings.characters[guid] or {}
     grinder.settings, grinder.character = settings, settings.characters[guid]
     grinder.character.skippedQuests = grinder.character.skippedQuests or {}
+    grinder.character.levels = grinder.character.levels or {}
+    grinder.character.class = select(2, UnitClass("player"))
 end
 
 -- Every step in order. key names it in the saved data.
@@ -38,6 +40,7 @@ function grinder.BuildSteps()
 end
 
 function grinder.IsStepDone(step)
+    if step.kind == "buff" then return false end
     if step.kind == "grind" then return UnitLevel("player") >= step.camp.maxLevel end
     local questID = step.quest.questID
     if grinder.character.skippedQuests[questID] or C_QuestLog.IsQuestFlaggedCompleted(questID) then return true end
@@ -101,8 +104,9 @@ function grinder.CampOf(step)
     return step.camp, false
 end
 
--- Where a step sends the player: { name, mapID, x, y, radius }.
+-- Where a step sends the player: { name, mapID, x, y, radius }. nil for the Onyxia buff in a capital city.
 function grinder.PlaceOf(step)
+    if step.kind == "buff" then return grinder.BuffPlace() end
     if step.kind == "grind" then return (grinder.CampOf(step)) end
     return step.quest.giver
 end

@@ -79,7 +79,8 @@ grinder.page = Style.SettingsPage("Route", function(page)
     local children = {
         setting("isArrowOn", "Arrow", "Points to the camp or the quest giver. Hidden in a fight and when you are there."),
         setting("areTipsOn", "Quest tips", "Quests for the same mobs, close to the way, that need no other quest first."),
-        setting("isMeasuring", "Measure XP per hour", "Saves XP, kills, time, coins and deaths for each camp, on this computer only. See Measured."),
+        setting("isBuffOn", "Onyxia buff", "Sends you to Undercity when Rallying Cry of the Dragonslayer is missing or has under 10 min left. You can get it in any capital city."),
+        setting("isMeasuring", "Measure XP per hour", "Saves XP, kills, time, coins and deaths for each camp, and the time each level took, on this computer only. See Measured."),
         setting("isHiddenAtEnd", "Hide when the route is done"),
     }
     local route = Style.SettingsSection(content, grinder.route.title, "wide", true)
