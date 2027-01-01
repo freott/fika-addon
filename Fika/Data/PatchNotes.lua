@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.339.0", entries = {
+		{ title = "Faster buy table", author = "Fredrik", text = "Fika Planner: Buy at AH on Consumables opens much sooner and shows how many you already have of each item.", time = 1798809837, addons = { "Planner" } },
+	} },
 	{ version = "3.338.1", entries = {
 		{ title = "Gear loads items slowly", author = "Fredrik", text = "Fika Planner: Gear loads the items of the last AH scan a few at a time and remembers them, so opening it no longer floods the game with item loads.", time = 1798808228, addons = { "Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.322.0", entries = {
 		{ title = "Aura and Blessing list", author = "Fredrik", text = "Fika HUD: hover the Aura or Blessing icon of Your buffs to pick another one, and a scroll icon no longer shows in a fight while the class buff is on.", time = 1798509319, addons = { "HUD" } },
-	} },
-	{ version = "3.321.0", entries = {
-		{ title = "Whisper marks", author = "Fredrik", text = "Fika Planner: players you whispered get a pink speech bubble in chat, Looking For Group and LFG Forever, and copied logs show a log icon instead of the check.", time = 1798499651, addons = { "Planner" } },
 	} },
 }

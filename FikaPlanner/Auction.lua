@@ -597,7 +597,7 @@ end
 
 function sendQueuedSearches()
 	local auctionHouse = C_AuctionHouse
-	if not (auctionHouse and auctionHouse.SendSearchQuery and Planner.isAuctionHouseOpen) or isOpeningSearchPending or Planner.IsSellSending() then return end
+	if not (auctionHouse and auctionHouse.SendSearchQuery and Planner.isAuctionHouseOpen) or isOpeningSearchPending or Planner.IsSellSending() or Planner.IsTickedPurchaseActive() then return end
 	if blizzardSearch then
 		if blizzardSearch.isDropped and auctionHouse.IsThrottledMessageSystemReady() and AuctionHouseFrame:IsShown() then
 			AuctionHouseFrame:QueryItem(blizzardSearch.searchContext, blizzardSearch.itemKey, blizzardSearch.byItemID)
@@ -675,7 +675,7 @@ function askNextBrowsePage()
 	if not (browse and (browse.pages or 0) > 0 and auctionHouse.RequestMoreBrowseResults and auctionHouse.HasFullBrowseResults
 		and not auctionHouse.HasFullBrowseResults()) then return false end
 	-- Not into a post or before a search a click waits for: the next free moment asks (sendQueuedSearches).
-	if Planner.IsSellSending() or next(urgentItemIDs) or not auctionHouse.IsThrottledMessageSystemReady() then
+	if Planner.IsSellSending() or Planner.IsTickedPurchaseActive() or next(urgentItemIDs) or not auctionHouse.IsThrottledMessageSystemReady() then
 		browse.isPageWaiting = true
 		return true
 	end
@@ -1012,6 +1012,13 @@ function Planner.SearchLowestListings(itemIDs, isAgain, isQuiet, isUrgent)
 		end
 	end
 	sendQueuedSearches()
+end
+
+-- The searches still queued for a view that closed go on as quiet ones.
+function Planner.QuietSearches(itemIDs)
+	for _, itemID in ipairs(itemIDs) do
+		if searchedItemIDs[itemID] == true then urgentItemIDs[itemID], quietItemIDs[itemID] = nil, true end
+	end
 end
 
 -- Only at the AH, from a click. owner: the view that started it ("gear:<levels>", "enchants"); each shows only its own.
@@ -1643,6 +1650,16 @@ function Planner.IsPurchaseActive()
 	return isActive()
 end
 
+-- A row of the buy table on its way: no search goes before its confirm (sendQueuedSearches).
+function Planner.IsTickedPurchaseActive()
+	return isActive() and purchase.isTicked == true and purchase.isCommodity
+end
+
+-- The searches a ticked purchase held go once it ended; after a fight the main event frame sends them.
+local function sendHeldSearches()
+	if not InCombatLockdown() then sendQueuedSearches() end
+end
+
 function Planner.BuyBlocker()
 	if not Planner.isAuctionHouseOpen then return "Open the Auction House" end
 	if InCombatLockdown() then return "Not in combat" end
@@ -1679,12 +1696,14 @@ local function fail(message)
 		if ended.isCommodity and not ended.isAnswerLate then purchase = nil end
 		Planner.BuyTableFailed(ended, message)
 		if not purchase then
+			sendHeldSearches()
 			Planner.ShowBuyDialog()
 			Planner.RequestRefresh("buy")
 			return
 		end
 	end
 	purchase.state, purchase.message = "failed", message
+	if purchase.isTicked then sendHeldSearches() end
 	Planner.ShowBuyDialog()
 	Planner.RequestRefresh("buy")
 end
@@ -1935,7 +1954,10 @@ local function succeed()
 	local bought = purchase
 	purchase, lastBoughtAt = nil, GetTime()
 	if bought.isQuick then Planner.QuickBuyBought(bought) end
-	if bought.isTicked then Planner.BuyTableBought(bought) end
+	if bought.isTicked then
+		Planner.BuyTableBought(bought)
+		sendHeldSearches()
+	end
 	Planner.ShowBuyDialog()
 	Planner.RequestRefresh("buy")
 	Planner.RequestRefresh("bags")
@@ -2022,9 +2044,10 @@ end
 function Planner.CancelPurchase()
 	if not purchase or purchase.state == "buying" then return end
 	if purchase.isCommodity and (purchase.state == "quoting" or purchase.state == "confirm") then C_AuctionHouse.CancelCommoditiesPurchase() end
-	local isQuick = purchase.isQuick
+	local isQuick, isTicked = purchase.isQuick, purchase.isTicked
 	purchase = nil
 	if isQuick then Planner.QuickBuyEnded() end
+	if isTicked then sendHeldSearches() end
 	Planner.ShowBuyDialog()
 	Planner.RequestRefresh("buy")
 end
@@ -2120,6 +2143,7 @@ function Planner.HandleBuyEvent(event, ...)
 			Planner.ShowBuyDialog()
 			return
 		end
+		purchase.isCountShort = true
 		fail("Not that many for sale now. Nothing was bought.")
 	elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and state == "searching" then
 		local itemKey = ...

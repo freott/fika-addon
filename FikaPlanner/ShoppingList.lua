@@ -960,7 +960,7 @@ function Planner.CreateActionFooter(card, actions, measures)
 		elseif state.itemCount then
 			footer.left:SetText("Item " .. state.itemIndex .. " of " .. state.itemCount)
 			Style.SetTextColor(footer.left, "textDim")
-			footer.right:SetText(state.leftTotal and (Style.GoldText(state.leftTotal) .. " left") or "")
+			footer.right:SetText(state.leftTotal and ((state.isLeftTotalAbout and "~" or "") .. Style.GoldText(state.leftTotal) .. " left") or "")
 		elseif lineState.place then
 			footer:SetHeight(88 + Planner.FillPlaceLine(footer, lineState, width))
 		elseif lineState.title then
