@@ -558,7 +558,7 @@ function Planner.ShowExport(partKey)
 		-- reagents go in as gameReagentChanges only.
 		for key, value in pairs(FikaPlannerDB) do
 			if key ~= "settings" and key ~= "people" and key ~= "sharedPrices" and key ~= "planPrices" and key ~= "gearScans" and key ~= "gearItems" and key ~= "gameReagents"
-				and key ~= "tooltipRecipes" and key ~= "gameCraftCounts" then exportData[key] = value end
+				and key ~= "tooltipRecipes" and key ~= "gameCraftCounts" and key ~= "rollLog" then exportData[key] = value end
 		end
 	else
 		for _, key in ipairs(exportHeaderKeys) do exportData[key] = FikaPlannerDB[key] end

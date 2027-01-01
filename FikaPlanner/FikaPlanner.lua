@@ -1070,6 +1070,8 @@ SlashCmdList.FOREVERPLANNER = function(message)
 	elseif message == "listings" then
 		Planner.Print("the known AH gear listings. Copy the report and paste it in the AI chat.")
 		Planner.ShowCopyText(Planner.GearListingsReport())
+	elseif message == "rolls" then
+		Planner.ShowCopyText(Planner.RollReport())
 	elseif message == "perf reset" then
 		Planner.ResetMeasures()
 		Planner.Print("performance counts reset.")

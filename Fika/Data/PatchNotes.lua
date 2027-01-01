@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.339.1", entries = {
+		{ title = "Roll price fix", author = "Fredrik", text = "Fika Planner: fixes a case where the gold AH price on loot rolls never showed, and /fp rolls lists your last rolls and why each got a price or not.", time = 1798813702, addons = { "Planner" } },
+	} },
 	{ version = "3.339.0", entries = {
 		{ title = "Faster buy table", author = "Fredrik", text = "Fika Planner: Buy at AH on Consumables opens much sooner and shows how many you already have of each item.", time = 1798809837, addons = { "Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.322.1", entries = {
 		{ title = "Paladin Aura icon fixed", author = "Fredrik", text = "Fika HUD: the Aura icon of Your buffs now shows for a paladin who has learned a higher rank of an Aura.", time = 1798535772, addons = { "HUD" } },
-	} },
-	{ version = "3.322.0", entries = {
-		{ title = "Aura and Blessing list", author = "Fredrik", text = "Fika HUD: hover the Aura or Blessing icon of Your buffs to pick another one, and a scroll icon no longer shows in a fight while the class buff is on.", time = 1798509319, addons = { "HUD" } },
 	} },
 }
