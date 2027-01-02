@@ -37,6 +37,8 @@ grinder.routes = {
 			options = {
 				{ name = "Agamand Mills crypt", zone = "Tirisfal Glades", mapID = 1420, x = 52.1, y = 28.8, radius = 80, spawns = 30, mobMin = 9, mobMax = 11, mobs = { "Wailing Ancestor", "Rotting Ancestor" } },
 				{ name = "Shadowvale", zone = "Tirisfal Glades", mapID = 1420, x = 12.4, y = 63.8, radius = 80, spawns = 50, mobMin = 8, mobMax = 11, warning = "Rudolph Gelhardt here stuns.", mobs = { "Tarnished Drudge", "Tarnished Zealot" } },
+				{ name = "Venture Co. Mine", zone = "Mulgore", mapID = 1412, x = 61.5, y = 44.5, radius = 80, isInKalimdor = true, spawns = 68, mobMin = 8, mobMax = 10, warning = "The camp is inside the mine.", mobs = { "Venture Co. Worker", "Venture Co. Supervisor" } },
+				{ name = "Skull Rock", zone = "Durotar", mapID = 1411, x = 52.7, y = 9.5, radius = 80, isInKalimdor = true, spawns = 27, mobMin = 9, mobMax = 11, warning = "Burning Blade Apprentices cast spells and have a Voidwalker.", mobs = { "Burning Blade Fanatic", "Burning Blade Apprentice" } },
 			},
 			quests = {
 				{ questID = 356, name = "Rear Guard Patrol", lastLevel = 11, isAcceptedHere = true, isTurnedInHere = true, giver = { name = "Deathguard Linnea", where = "Tirisfal Glades", mapID = 1420, x = 65.4, y = 60.2, radius = 15 } },
@@ -86,6 +88,7 @@ grinder.routes = {
 		{ minLevel = 20, maxLevel = 22, name = "Durnholde Keep", zone = "Hillsbrad Foothills", mapID = 1424, x = 78.8, y = 43.0, radius = 80, spawns = 144, mobMin = 20, mobMax = 22, mobs = { "Syndicate Watchman", "Syndicate Rogue", "Syndicate Shadow Mage" },
 			options = {
 				{ name = "South of Tarren Mill", zone = "Hillsbrad Foothills", mapID = 1424, x = 61.3, y = 31.4, radius = 80, spawns = 100, mobMin = 20, mobMax = 22, mobs = { "Forest Moss Creeper", "Gray Bear" } },
+				{ name = "Beren's Peril", zone = "Silverpine Forest", mapID = 1421, x = 58.5, y = 70.9, radius = 80, spawns = 25, mobMin = 19, mobMax = 21, mobs = { "Ravenclaw Drudger", "Ravenclaw Guardian" } },
 				{ name = "Windshear Crag", zone = "Stonetalon Mountains", mapID = 1442, x = 72.8, y = 60.4, radius = 80, isInKalimdor = true, spawns = 45, mobMin = 20, mobMax = 22, mobs = { "Windshear Geomancer", "Windshear Digger", "Windshear Overlord" } },
 			},
 			quests = {
@@ -121,6 +124,7 @@ grinder.routes = {
 			options = {
 				{ name = "Torn Fin coast", zone = "Hillsbrad Foothills", mapID = 1424, x = 30.9, y = 72.0, radius = 80, spawns = 46, mobMin = 28, mobMax = 30, mobs = { "Torn Fin Muckdweller", "Torn Fin Coastrunner" } },
 				{ name = "Highperch", zone = "Thousand Needles", mapID = 1441, x = 11.5, y = 36.2, radius = 80, isInKalimdor = true, spawns = 98, mobMin = 28, mobMax = 31, mobs = { "Highperch Wyvern", "Highperch Consort", "Highperch Patriarch" } },
+				{ name = "Roguefeather Den", zone = "Thousand Needles", mapID = 1441, x = 26.5, y = 53.7, radius = 80, isInKalimdor = true, spawns = 41, mobMin = 28, mobMax = 30, mobs = { "Screeching Harpy", "Screeching Roguefeather", "Screeching Windcaller" } },
 			},
 		},
 		{ minLevel = 30, maxLevel = 32, name = "Dabyrie's Farmstead", zone = "Arathi Highlands", mapID = 1417, x = 55.6, y = 38.9, radius = 80, spawns = 65, mobMin = 30, mobMax = 32, warning = "Kills here can flag you for PvP.", mobs = { "Dabyrie Laborer", "Dabyrie Militia" },

@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.349.3", entries = {
+		{ title = "More mines and caves", author = "Viktor", text = "Fika Grinder: four more mines and caves to pick: Venture Co. Mine and Skull Rock for level 9 to 11, Beren's Peril for 20 to 22 and Roguefeather Den for 28 to 30.", time = 1798883430, addons = { "Grinder" } },
+	} },
 	{ version = "3.349.2", entries = {
 		{ title = "Two more camps", author = "Viktor", text = "Fika Grinder: two more camps to pick, Shadowvale in Tirisfal Glades for level 9 to 11 and the north of Fenris Isle for level 17 to 18.", time = 1798882542, addons = { "Grinder" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.332.1", entries = {
 		{ title = "LayerSwap test removed", author = "Fredrik", text = "Fika Addon Tweaks: the LayerSwap Host test is gone, so LayerSwap turns Host on by itself again.", time = 1798631446, addons = { "Addon Tweaks" } },
-	} },
-	{ version = "3.332.0", entries = {
-		{ title = "Raid boss bar", author = "Fredrik", text = "Fika HUD: the Biome items window in raids is now a small bar with the next boss and the items to use, gold when a slaying potion is due.", time = 1798630957, addons = { "HUD" } },
 	} },
 }
