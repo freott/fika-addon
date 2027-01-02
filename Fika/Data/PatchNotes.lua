@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.343.2", entries = {
+		{ title = "Grinder arrows turned right", author = "Viktor", text = "Fika Grinder: the back and forward arrows in the step box, and the arrow that opens other camps, point the right way.", time = 1798850037, addons = { "Grinder" } },
+	} },
 	{ version = "3.343.1", entries = {
 		{ title = "One logs link", author = "Fredrik", text = "Fika Planner: LFG Forever's right-click menu has one Warcraft Logs line, and it opens the raid you picked and marks the player.", time = 1798840651, addons = { "Planner" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.325.0", entries = {
 		{ title = "Prices before buying", author = "Fredrik", text = "Fika Planner: the cooldown pop-up reads the latest AH prices before it says what to buy, and its button is gold only when it is the next step.", time = 1798550470, addons = { "Planner" } },
-	} },
-	{ version = "3.324.3", entries = {
-		{ title = "Clear Copy tooltip", author = "Fredrik", text = "Fika Planner: the Copy button on your picked enchants now says that it makes a text to send to an enchanter.", time = 1798544548, addons = { "Planner" } },
 	} },
 }

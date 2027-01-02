@@ -40,10 +40,9 @@ local function createCampRow(parent, camp, campIndex)
     if camp.options then
         row.openButton = Style.GlyphButton(row, "chevron", function()
             row.isOpen = not row.isOpen
-            row.openButton.glyph:SetRotation(row.isOpen and 0 or math.pi)
+            row.openButton.glyph:SetRotation(row.isOpen and math.pi or 0)
             grinder.page:Render()
         end)
-        row.openButton.glyph:SetRotation(math.pi)
         row.openButton:SetPoint("RIGHT", row.pinButton, "LEFT", -2, 0)
         row.openButton:HookScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
