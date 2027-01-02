@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.347.0", entries = {
+		{ title = "Warrior class quests", author = "Fredrik", text = "Fika Grinder: a Tauren warrior sees the class quests as steps: Defensive Stance, Berserker Stance, and an optional weapon and shield.", time = 1798853183, addons = { "Grinder" } },
+	} },
 	{ version = "3.346.0", entries = {
 		{ title = "Tauren grinding route", author = "Fredrik", text = "Fika Grinder: a second grinding route, for a Tauren warrior from level 1 to 35; a Tauren gets it at once, and Route for on the Route page switches.", time = 1798852779, addons = { "Grinder" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.328.0", entries = {
 		{ title = "DPS in raid window", author = "Fredrik", text = "Fika HUD: the Biome items window in raids shows the DPS of each item and leaves out what gives none; it needs sims pasted in Fika Planner.", time = 1798590301, addons = { "Planner", "HUD" } },
-	} },
-	{ version = "3.327.1", entries = {
-		{ title = "Dead bosses stay gone", author = "Fredrik", text = "Fika HUD: the Biome items window no longer lists bosses that are already dead when you leave the raid and come back or reload.", time = 1798580409, addons = { "HUD" } },
 	} },
 }

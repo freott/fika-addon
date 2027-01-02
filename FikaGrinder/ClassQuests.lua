@@ -2,10 +2,11 @@
 -- is one step that follows its current part; the quests that open a chain are its first parts.
 local _, grinder = ...
 
--- The chains of the player's class. They are for Undead only.
+-- The chains of the player's race and class: another race starts some of them elsewhere.
+local noChains = {}
 function grinder.ClassChains()
-    local _, race = UnitRace("player")
-    return race == "Scourge" and grinder.classQuests[select(2, UnitClass("player"))] or {}
+    local ofRace = grinder.classQuests[select(2, UnitRace("player"))]
+    return ofRace and ofRace[select(2, UnitClass("player"))] or noChains
 end
 
 -- Whether all objectives are done. Without any it is a quest to only talk or walk: done once taken.

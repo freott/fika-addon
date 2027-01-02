@@ -88,7 +88,7 @@ Sounds for every addon with a sound menu that reads LibSharedMedia, like Ellesme
 
 ## Fika Grinder
 
-A grinding route for levels 1 to 35, one for Undead of any class and one for a Tauren warrior, one step at a time: where to go, which mobs, how much XP is left, and an arrow to the camp. Want another place, or the camp is full? Pick one of the other camps for your level. It also shows the quests of your class (Undead Paladin so far): required ones teach a spell, optional ones give gear, with what you must do first. It measures your XP per hour at each camp, with Pause and Reset, and keeps it on the page Measured. It is off until you turn it on for a character: the Fika window (`/fika`), Fika Grinder, Route. The routes: [Undead](../../guides/grinding-undead.md), [Tauren warrior](../../guides/grinding-tauren-warrior.md), [how it works](../spec/fika-grinder.md)
+A grinding route for levels 1 to 35, one for Undead of any class and one for a Tauren warrior, one step at a time: where to go, which mobs, how much XP is left, and an arrow to the camp. Want another place, or the camp is full? Pick one of the other camps for your level. It also shows the quests of your class (Undead Paladin and Tauren Warrior so far): required ones teach a spell, optional ones give gear, with what you must do first. It measures your XP per hour at each camp, with Pause and Reset, and keeps it on the page Measured. It is off until you turn it on for a character: the Fika window (`/fika`), Fika Grinder, Route. The routes: [Undead](../../guides/grinding-undead.md), [Tauren warrior](../../guides/grinding-tauren-warrior.md), [how it works](../spec/fika-grinder.md)
 
 ## Fika
 
