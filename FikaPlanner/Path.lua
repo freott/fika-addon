@@ -3,9 +3,9 @@
 
 local _, Planner = ...
 
--- A recipe the path may use. Patterns that cost Merchant's Favor or a totem, need a quest or a specialization, and
+-- A recipe the path may use. Patterns that cost Merchant's Favor or a totem, need a quest, reputation or a specialization, and
 -- crafts with a cooldown (transmutes, Mooncloth) are left out; camp tools (Tanning Rack, Loom) stay.
-local excludedNeeds = { "Favor", "Totem", "quest", "Leatherworking", "Philosopher's Stone", "Moonwell" }
+local excludedNeeds = { "Favor", "Totem", "quest", "reputation", "Leatherworking", "Philosopher's Stone", "Moonwell", "Black Anvil" }
 -- The recipe data never changes, so each recipe's needs are read once.
 local isNeedPlannable = {}
 function Planner.IsRecipePlannable(recipe)

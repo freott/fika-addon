@@ -70,6 +70,17 @@ function grinder.MeasuredByName()
     return byName
 end
 
+-- A camp's tooltip: its warning, its spawn points and what the player measured there.
+function grinder.AddCampLines(camp)
+    if camp.warning then GameTooltip:AddLine(camp.warning, 0.95, 0.76, 0.31, true) end
+    GameTooltip:AddLine(camp.spawns .. " spawn points: more means less waiting", 1, 1, 1, true)
+    for _, total in ipairs(grinder.MeasuredCamps()) do
+        if total.camp == camp.name then
+            GameTooltip:AddLine("You measured " .. grinder.Grouped(grinder.PerHour(total.xp, total.seconds)) .. " XP/h in " .. grinder.TimeText(total.seconds), 1, 1, 1, true)
+        end
+    end
+end
+
 -- A camp to click: its name, zone and mob levels, and the player's own XP per hour or the number of spawns.
 function grinder.CreateOptionRow(parent, onPick)
     local row = CreateFrame("Button", nil, parent)

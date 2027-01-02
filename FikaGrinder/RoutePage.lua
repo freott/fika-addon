@@ -60,15 +60,9 @@ local function createCampRow(parent, camp, campIndex)
     row:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(self.camp.name, 1, 1, 1)
-        if self.camp.warning then GameTooltip:AddLine(self.camp.warning, 0.95, 0.76, 0.31, true) end
-        GameTooltip:AddLine(self.camp.spawns .. " spawn points: more means less waiting", 1, 1, 1, true)
+        grinder.AddCampLines(self.camp)
         for _, quest in ipairs(camp.quests or {}) do
             if quest.isAcceptedHere then GameTooltip:AddLine("Quest tip: " .. quest.name .. ", from " .. quest.giver.name, 0.29, 0.87, 0.5, true) end
-        end
-        for _, total in ipairs(grinder.MeasuredCamps()) do
-            if total.camp == self.camp.name then
-                GameTooltip:AddLine("You measured " .. grinder.Grouped(grinder.PerHour(total.xp, total.seconds)) .. " XP/h in " .. grinder.TimeText(total.seconds), 1, 1, 1, true)
-            end
         end
         GameTooltip:AddLine("Click to go here now", 0.71, 0.72, 0.75)
         GameTooltip:Show()
@@ -177,6 +171,7 @@ grinder.page = Style.SettingsPage("Route", function(page)
     end
     local children = {
         setting("isArrowOn", "Arrow", "Points to the camp or the quest giver. Hidden in a fight and when you are there."),
+        setting("areMapPinsOn", "Camps on the map", "Every camp of a zone on the world map with its levels, and the quests to do now. Hidden in a fight."),
         setting("areTipsOn", "Quest tips", "Quests for the same mobs, close to the way, that need no other quest first."),
         setting("areOptionalOn", "Optional class quests", "Quests of your class that give gear. The ones that teach a spell always show."),
         setting("isBuffOn", "Onyxia buff", "Sends you to a capital city when Rallying Cry of the Dragonslayer is missing or has under 10 min left. You can get it in any capital city."),

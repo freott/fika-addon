@@ -4,7 +4,7 @@ Last checked: 2026-12-24
 
 An addon for WoW Forever. It plans the cheapest way to level your professions and buys and crafts for it, and plans gear, consumables and talents per level band. Fika HUD, in the same zip, holds the reminders for your buffs and your group's, biome items in raids and the consumable bar; Fika QoL holds small changes to the game's own UI; Fika Addon Tweaks holds small changes to other addons; Fika Media holds sounds; Fika Grinder shows a grinding route; Fika holds What's new and what they share, and turns each of them on or off.
 
-Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Cooking and First Aid (1 to 300), and Fishing. Gear plans: Enhancement Shaman, Affliction Warlock, Arcane Mage, Beast Mastery Hunter, Fury Warrior, Subtlety Rogue, Shadow Priest, Feral Druid, Retribution Paladin. Consumables: Shaman, Rogue, Druid, Priest, Warlock, Mage, Hunter, Warrior, Paladin. Talents: every class but Rogue. Other professions show "No path yet", other classes an empty plan.
+Profession routes: Alchemy, Leatherworking, Tailoring, Engineering, Blacksmithing, Cooking and First Aid (1 to 300), and Fishing. Gear plans: Enhancement Shaman, Affliction Warlock, Arcane Mage, Beast Mastery Hunter, Fury Warrior, Subtlety Rogue, Shadow Priest, Feral Druid, Retribution Paladin. Consumables: Shaman, Rogue, Druid, Priest, Warlock, Mage, Hunter, Warrior, Paladin. Talents: every class but Rogue. Other professions show "No path yet", other classes an empty plan.
 
 ## What you need
 
@@ -88,7 +88,7 @@ Sounds for every addon with a sound menu that reads LibSharedMedia, like Ellesme
 
 ## Fika Grinder
 
-A grinding route for levels 1 to 35, one for Undead of any class and one for a Tauren warrior, one step at a time: where to go, which mobs, how much XP is left, and an arrow to the camp. Want another place, or the camp is full? Pick one of the other camps for your level. It also shows the quests of your class (Undead Paladin and Tauren Warrior so far): required ones teach a spell, optional ones give gear, with what you must do first. It measures your XP per hour at each camp, with Pause and Reset, and keeps it on the page Measured. It is off until you turn it on for a character: the Fika window (`/fika`), Fika Grinder, Route. The routes: [Undead](../../guides/grinding-undead.md), [Tauren warrior](../../guides/grinding-tauren-warrior.md), [how it works](../spec/fika-grinder.md)
+A grinding route for levels 1 to 35, one for Undead of any class and one for a Tauren warrior, one step at a time: where to go, which mobs, how much XP is left, and an arrow to the camp. Want another place, or the camp is full? Pick one of the other camps for your level. It also shows the quests of your class (Undead Paladin and Tauren Warrior so far): required ones teach a spell, optional ones give gear, with what you must do first. The world map shows the camps with their levels. It measures your XP per hour at each camp, with Pause and Reset, and keeps it on the page Measured. It is off until you turn it on for a character: the Fika window (`/fika`), Fika Grinder, Route. The routes: [Undead](../../guides/grinding-undead.md), [Tauren warrior](../../guides/grinding-tauren-warrior.md), [how it works](../spec/fika-grinder.md)
 
 ## Fika
 

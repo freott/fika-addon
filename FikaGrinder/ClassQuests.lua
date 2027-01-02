@@ -48,18 +48,27 @@ local function stepOf(chain, part, partIndex)
     return { kind = "classQuest", key = "class:" .. chain.name, chain = chain, part = part, partIndex = partIndex, phase = phase, place = place }
 end
 
+-- The step of a chain that can be done now, nil when it waits, is put away or is done.
+local function openStep(chain, level)
+    if not (chain.isRequired or grinder.settings.areOptionalOn and level <= chain.lastLevel) or isPutAway(chain, level) or not isOpen(chain) then return nil end
+    local part, partIndex = grinder.ChainPart(chain)
+    return part and level >= part.level and stepOf(chain, part, partIndex) or nil
+end
+
 -- The one the player clicked comes first, then the data's order: required before optional.
 local function findStep()
     local level, found = UnitLevel("player"), nil
     for _, chain in ipairs(grinder.ClassChains()) do
-        local isChosen = grinder.character.chosenChain == chain.name
-        if (not found or isChosen) and (chain.isRequired or grinder.settings.areOptionalOn and level <= chain.lastLevel)
-            and not isPutAway(chain, level) and isOpen(chain) then
-            local part, partIndex = grinder.ChainPart(chain)
-            if part and level >= part.level then found = stepOf(chain, part, partIndex) end
-        end
+        if not found or grinder.character.chosenChain == chain.name then found = openStep(chain, level) or found end
     end
     return found
+end
+
+-- The steps of every chain that can be done now, for the map.
+function grinder.OpenClassQuests()
+    local level, steps = UnitLevel("player"), {}
+    for _, chain in ipairs(grinder.ClassChains()) do steps[#steps + 1] = openStep(chain, level) end
+    return steps
 end
 
 -- The step found last, false for none, nil to look again: only quests, the level and the player's own clicks change it, so a

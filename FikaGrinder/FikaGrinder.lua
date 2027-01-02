@@ -32,6 +32,7 @@ function grinder.Refresh()
     grinder.PointArrowAt(step and grinder.PlaceOf(step) or nil)
     if grinder.page:IsShown() then grinder.page:Render() end
     if grinder.measuredPage:IsShown() then grinder.measuredPage:Render() end
+    grinder.RefreshMap()
     Fika.RefreshEditMode()
 end
 
@@ -46,6 +47,7 @@ local function refreshSoon()
 end
 
 function grinder.Listen()
+    if grinder.IsOn() then grinder.HookMap() end
     for _, event in ipairs(stepEvents) do
         if grinder.IsOn() then events:RegisterEvent(event) else events:UnregisterEvent(event) end
     end
@@ -98,6 +100,7 @@ events:SetScript("OnEvent", function(_, event, newLevel)
     if measureEvents[event] then return end
     if event == "PLAYER_REGEN_DISABLED" then
         grinder.HideArrow()
+        grinder.HideMapPins()
     elseif not InCombatLockdown() then
         refreshSoon()
     end

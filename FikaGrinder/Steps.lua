@@ -8,7 +8,7 @@ local _, grinder = ...
 function grinder.LoadSettings()
     FikaGrinderDB = FikaGrinderDB or {}
     local settings = FikaGrinderDB
-    for _, key in ipairs({ "isArrowOn", "areTipsOn", "isMeasuring", "isBuffOn", "areOptionalOn" }) do
+    for _, key in ipairs({ "isArrowOn", "areTipsOn", "isMeasuring", "isBuffOn", "areOptionalOn", "areMapPinsOn" }) do
         if settings[key] == nil then settings[key] = true end
     end
     settings.characters, settings.visits = settings.characters or {}, settings.visits or {}
