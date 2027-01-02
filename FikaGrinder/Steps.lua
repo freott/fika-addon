@@ -3,7 +3,7 @@
 local _, grinder = ...
 
 -- Saved for every character: the switches, the places and visits (Measure.lua). characters[guid]: isOn, skippedQuests, the step the
--- player went to, liveVisit, class, levels (Levels.lua), buffSkippedUntil, picks (Options.lua),
+-- player went to, liveVisit, class, levels (Levels.lua), buffSkippedUntil, picks (Options.lua), routeKey,
 -- classQuests and chosenChain (ClassQuests.lua).
 function grinder.LoadSettings()
     FikaGrinderDB = FikaGrinderDB or {}
@@ -20,6 +20,26 @@ function grinder.LoadSettings()
     grinder.character.levels = grinder.character.levels or {}
     grinder.character.classQuests = grinder.character.classQuests or {}
     grinder.character.class = select(2, UnitClass("player"))
+    grinder.SelectRoute()
+end
+
+-- grinder.route: the one saved for the character. The first time it is the one for its race, else the first.
+function grinder.SelectRoute()
+    local character, race = grinder.character, select(2, UnitRace("player"))
+    local routesByKey = {}
+    for _, route in ipairs(grinder.routes) do
+        routesByKey[route.key] = route
+        if route.race and route.race == race then character.routeKey = character.routeKey or route.key end
+    end
+    grinder.route = routesByKey[character.routeKey] or grinder.routes[1]
+    character.routeKey = grinder.route.key
+end
+
+-- The step the player went to belongs to the old route.
+function grinder.PickRoute(routeKey)
+    grinder.character.routeKey, grinder.character.chosenStep, grinder.character.isChosenDone = routeKey, nil, nil
+    grinder.SelectRoute()
+    grinder.BuildSteps()
 end
 
 -- Every step in order. key names it in the saved data.

@@ -10,7 +10,10 @@ local SKIP_SECONDS = 7200
 local capitalMapIDs = { [1454] = true, [1456] = true, [1458] = true }
 -- The flight masters, inside each city. Kalimdor is continent 1.
 local undercity = { name = "Undercity", mapID = 1458, x = 63.5, y = 48.5, radius = 15 }
-local orgrimmar = { name = "Orgrimmar", mapID = 1454, x = 45.4, y = 63.9, radius = 15 }
+local kalimdorCities = {
+    ["Orgrimmar"] = { name = "Orgrimmar", mapID = 1454, x = 45.4, y = 63.9, radius = 15 },
+    ["Thunder Bluff"] = { name = "Thunder Bluff", mapID = 1456, x = 47.0, y = 49.8, radius = 15 },
+}
 
 local expiresAt = {}
 local isInCapital = false
@@ -51,10 +54,12 @@ end
 
 function grinder.SkipBuff() grinder.character.buffSkippedUntil = time() + SKIP_SECONDS end
 
--- The capital city on the player's continent.
+-- The capital city on the player's continent; the route says which one in Kalimdor. In a dungeon the route's first camp decides.
 function grinder.BuffCity()
     local _, _, _, continentID = UnitPosition("player")
-    return not Fika.IsSecret(continentID) and continentID == 1 and orgrimmar or undercity
+    local isInKalimdor = grinder.route.camps[1].isInKalimdor
+    if not Fika.IsSecret(continentID) and (continentID == 0 or continentID == 1) then isInKalimdor = continentID == 1 end
+    return isInKalimdor and kalimdorCities[grinder.route.kalimdorCity] or undercity
 end
 
 -- nil in a capital city: the player is there.

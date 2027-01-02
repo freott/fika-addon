@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.346.0", entries = {
+		{ title = "Tauren grinding route", author = "Fredrik", text = "Fika Grinder: a second grinding route, for a Tauren warrior from level 1 to 35; a Tauren gets it at once, and Route for on the Route page switches.", time = 1798852779, addons = { "Grinder" } },
+	} },
 	{ version = "3.345.0", entries = {
 		{ title = "Warrior shields", author = "Fredrik", text = "Fika Planner: a warrior can pick Two-Hand, One-Hand + Shield or Dual Wield in Gear > Upgrades, and shields at AH are listed.", time = 1798852524, addons = { "Planner" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.327.1", entries = {
 		{ title = "Dead bosses stay gone", author = "Fredrik", text = "Fika HUD: the Biome items window no longer lists bosses that are already dead when you leave the raid and come back or reload.", time = 1798580409, addons = { "HUD" } },
-	} },
-	{ version = "3.327.0", entries = {
-		{ title = "Biomes DPS per boss", author = "Fredrik", text = "Fika Planner: Sims has a Biomes list with the DPS each item gives per boss type, what is owned and what is missing; paste the Drops result again to fill it.", time = 1798569612, addons = { "Planner" } },
 	} },
 }

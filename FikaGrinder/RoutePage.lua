@@ -155,6 +155,14 @@ end
 grinder.page = Style.SettingsPage("Route", function(page)
     local content = page.content
     local switches = Style.SettingsSection(content, nil, "wide", true)
+    local titles = {}
+    for index, route in ipairs(grinder.routes) do titles[index] = route.title end
+    local routeRow = switches:Add(Style.SegmentRow(content, "Route for", titles, function(index)
+        grinder.PickRoute(grinder.routes[index].key)
+        grinder.Refresh()
+        -- Refresh waits for the end of a fight.
+        grinder.page:Render()
+    end))
     local isOn = switches:Add(Style.CheckRow(content, "Show the step box on this character", function(isChecked) grinder.SetOn(isChecked) end,
         "One step at a time: the camp for your level, and an arrow to it."))
     local function setting(key, label, tooltip)
@@ -171,7 +179,7 @@ grinder.page = Style.SettingsPage("Route", function(page)
         setting("isArrowOn", "Arrow", "Points to the camp or the quest giver. Hidden in a fight and when you are there."),
         setting("areTipsOn", "Quest tips", "Quests for the same mobs, close to the way, that need no other quest first."),
         setting("areOptionalOn", "Optional class quests", "Quests of your class that give gear. The ones that teach a spell always show."),
-        setting("isBuffOn", "Onyxia buff", "Sends you to Undercity or Orgrimmar when Rallying Cry of the Dragonslayer is missing or has under 10 min left. You can get it in any capital city."),
+        setting("isBuffOn", "Onyxia buff", "Sends you to a capital city when Rallying Cry of the Dragonslayer is missing or has under 10 min left. You can get it in any capital city."),
         setting("isMeasuring", "Measure XP per hour", "Saves XP, kills, time, coins and deaths for each camp, and the time each level took, on this computer only. See Measured."),
         setting("isHiddenAtEnd", "Hide when the route is done"),
     }
@@ -183,16 +191,29 @@ grinder.page = Style.SettingsPage("Route", function(page)
         for index, chain in ipairs(chains) do page.chainRows[index] = classQuests:Add(createChainRow(content, chain)) end
         sections[2] = classQuests
     end
-    local route = Style.SettingsSection(content, grinder.route.title, "wide", true)
-    page.campRows = {}
-    page.optionBlocks = {}
-    for campIndex, camp in ipairs(grinder.route.camps) do
-        page.campRows[campIndex] = route:Add(createCampRow(content, camp, campIndex))
-        if camp.options then page.optionBlocks[campIndex] = route:Add(createOptionBlock(content, campIndex), true) end
+    -- Each route's card of camps, made when it is first picked.
+    local campSections = {}
+    local function showRoute()
+        local route = grinder.route
+        if not campSections[route.key] then
+            local section = Style.SettingsSection(content, "Camps", "wide", true)
+            section.campRows, section.optionBlocks = {}, {}
+            for campIndex, camp in ipairs(route.camps) do
+                section.campRows[campIndex] = section:Add(createCampRow(content, camp, campIndex))
+                if camp.options then section.optionBlocks[campIndex] = section:Add(createOptionBlock(content, campIndex), true) end
+            end
+            campSections[route.key] = section
+            sections[#sections + 1] = section
+        end
+        for key, section in pairs(campSections) do section:SetShown(key == route.key) end
+        page.campRows, page.optionBlocks = campSections[route.key].campRows, campSections[route.key].optionBlocks
     end
-    sections[#sections + 1] = route
     page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
     function page:Render()
+        showRoute()
+        for index, route in ipairs(grinder.routes) do
+            if route == grinder.route then routeRow.segment:Select(index) end
+        end
         isOn:SetChecked(grinder.IsOn())
         for _, row in ipairs(children) do
             row:SetChecked(grinder.settings[row.key])
