@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.349.0", entries = {
+		{ title = "Time to next level", author = "Viktor", text = "Fika Grinder: the step box shows how long it is to your next level at the pace you have now.", time = 1798855019, addons = { "Grinder" } },
+	} },
 	{ version = "3.348.1", entries = {
 		{ title = "Class quests say why", author = "Viktor", text = "Fika Grinder: a class quest says what it is for, like \"Required for Redemption\", or its reward when it is optional.", time = 1798854553, addons = { "Grinder" } },
 	} },
@@ -90,9 +93,5 @@ fika.patchNotes = {
 	{ version = "3.330.1", entries = {
 		{ title = "One-search cooldown scan", author = "Fredrik", text = "Fika Planner: Cooldowns reads all its AH prices in one search, also on Blizzard's Buy tab with favorites.", time = 1798627707, addons = { "Planner" } },
 		{ title = "Useful combinations only", author = "Fredrik", text = "Fika Planner: Sims no longer pairs an upgrade with worse gear, and Sim combinations also tries the missing pieces of the set you wear.", time = 1798627756, addons = { "Planner" } },
-	} },
-	{ version = "3.330.0", entries = {
-		{ title = "Sell outleveled consumables", author = "Fredrik", text = "Fika Planner: a consumable you added and outleveled, like Lesser Healing Potion, is now marked for sale in your bags.", time = 1798627399, addons = { "Planner" } },
-		{ title = "LayerSwap host off", author = "Fredrik", text = "Fika Addon Tweaks: a test that switches LayerSwap's Host off after each login and swap.", time = 1798627459, addons = { "Addon Tweaks" } },
 	} },
 }

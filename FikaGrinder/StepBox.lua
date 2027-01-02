@@ -63,15 +63,17 @@ end
 local function createMeasureLine(row)
     local line = CreateFrame("Frame", nil, row)
     row.measure = line
-    line:SetSize(TEXT_WIDTH, 28)
+    line:SetSize(TEXT_WIDTH, 48)
     line:EnableMouse(true)
     line.text = Style.Text(line, Style.size.caption, "text")
-    line.text:SetPoint("LEFT")
+    line.text:SetPoint("LEFT", line, "TOPLEFT", 0, -14)
+    line.toLevel = Style.Text(line, Style.size.caption, "textDim")
+    line.toLevel:SetPoint("LEFT", line, "TOPLEFT", 0, -38)
     line.resetButton = Style.GlyphButton(line, "reset", function()
         grinder.ResetVisit()
         box.RenderMeasure()
     end)
-    line.resetButton:SetPoint("RIGHT")
+    line.resetButton:SetPoint("RIGHT", line, "TOPRIGHT", 0, -14)
     glyphTooltip(line.resetButton, function() return "Reset: throws this measure away and starts again at your next fight." end)
     line.pauseButton = Style.GlyphButton(line, "pause", function()
         grinder.SetPaused(not grinder.IsPaused())
@@ -218,7 +220,16 @@ local function grouped(number)
 end
 grinder.Grouped = grouped
 
--- The measure line alone, also after a click in a fight: its size never changes. Under 2 minutes a rate jumps too much to show.
+-- "Level 14 in about 11 min" at the pace of this visit. Kills give double while rested XP is left [Classic, unverified].
+local function toLevelText(visit)
+    local nextLevel = UnitLevel("player") + 1
+    if not visit or visit.seconds < 120 or visit.xp <= 0 then return "Time to level " .. nextLevel .. ": shows after 2 min" end
+    local xpLeft = UnitXPMax("player") - UnitXP("player")
+    local atDouble = math.min(xpLeft, GetXPExhaustion() or 0)
+    return "Level " .. nextLevel .. " in about " .. grinder.TimeText(math.max(60, (xpLeft - atDouble / 2) * visit.seconds / visit.xp))
+end
+
+-- The measure lines alone, also after a click in a fight: its size never changes. Under 2 minutes a rate jumps too much to show.
 function box.RenderMeasure()
     local line, visit, step = current.measure, grinder.LiveVisit(), grinder.CurrentStep()
     local camp = step and grinder.CampOf(step)
@@ -231,6 +242,7 @@ function box.RenderMeasure()
     end
     line.text:SetText(isPaused and "Paused" .. (visit and " · " .. grinder.TimeText(visit.seconds) or "") or text)
     Style.SetTextColor(line.text, isPaused and "amber" or visit and "text" or "textDim")
+    line.toLevel:SetText(toLevelText(visit))
     line.pauseButton.isSelected = isPaused
     Style.SetGlyph(line.pauseButton.glyph, "pause", isPaused and "gold" or "textDim")
     line.resetButton:SetEnabled(visit ~= nil)
@@ -301,7 +313,7 @@ local function fillCurrent(step, y)
         row.xpLeft:Show()
         if grinder.IsMeasuring() then
             box.RenderMeasure()
-            y = stack(row.measure, row, y, 2, 28)
+            y = stack(row.measure, row, y, 2, 48)
         end
         if grinder.settings.isBuffOn then
             row.buffs:SetText(grinder.BuffText())
