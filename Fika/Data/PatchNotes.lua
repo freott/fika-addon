@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.349.2", entries = {
+		{ title = "Two more camps", author = "Viktor", text = "Fika Grinder: two more camps to pick, Shadowvale in Tirisfal Glades for level 9 to 11 and the north of Fenris Isle for level 17 to 18.", time = 1798882542, addons = { "Grinder" } },
+	} },
 	{ version = "3.349.1", entries = {
 		{ title = "Deep Elem Mine camp", author = "Viktor", text = "Fika Grinder: Deep Elem Mine in Silverpine Forest is now one of the other camps for level 12 to 14.", time = 1798882204, addons = { "Grinder" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.332.0", entries = {
 		{ title = "Raid boss bar", author = "Fredrik", text = "Fika HUD: the Biome items window in raids is now a small bar with the next boss and the items to use, gold when a slaying potion is due.", time = 1798630957, addons = { "HUD" } },
-	} },
-	{ version = "3.331.0", entries = {
-		{ title = "Biomes for every build", author = "Fredrik", text = "Fika Planner and Fika HUD: the Biomes list in Sims and the raid window now show DPS for all 28 damage builds, not only Subtlety Death Mark; paste the Drops result again to fill it.", time = 1798629891, addons = { "Planner", "HUD" } },
 	} },
 }

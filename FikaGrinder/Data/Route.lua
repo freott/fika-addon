@@ -36,6 +36,7 @@ grinder.routes = {
 		{ minLevel = 9, maxLevel = 11, name = "Balnir Farmstead", zone = "Tirisfal Glades", mapID = 1420, x = 76.0, y = 60.7, radius = 80, spawns = 44, mobMin = 9, mobMax = 11, mobs = { "Bleeding Horror", "Wandering Spirit" },
 			options = {
 				{ name = "Agamand Mills crypt", zone = "Tirisfal Glades", mapID = 1420, x = 52.1, y = 28.8, radius = 80, spawns = 30, mobMin = 9, mobMax = 11, mobs = { "Wailing Ancestor", "Rotting Ancestor" } },
+				{ name = "Shadowvale", zone = "Tirisfal Glades", mapID = 1420, x = 12.4, y = 63.8, radius = 80, spawns = 50, mobMin = 8, mobMax = 11, warning = "Rudolph Gelhardt here stuns.", mobs = { "Tarnished Drudge", "Tarnished Zealot" } },
 			},
 			quests = {
 				{ questID = 356, name = "Rear Guard Patrol", lastLevel = 11, isAcceptedHere = true, isTurnedInHere = true, giver = { name = "Deathguard Linnea", where = "Tirisfal Glades", mapID = 1420, x = 65.4, y = 60.2, radius = 15 } },
@@ -69,6 +70,7 @@ grinder.routes = {
 		},
 		{ minLevel = 17, maxLevel = 18, name = "Fenris Isle, south", zone = "Silverpine Forest", mapID = 1421, x = 66.9, y = 32.1, radius = 80, spawns = 43, mobMin = 16, mobMax = 18, warning = "Thule Ravenclaw on the island is an elite of level 24.", mobs = { "Rot Hide Brute", "Rot Hide Plague Weaver" },
 			options = {
+				{ name = "Fenris Isle, north", zone = "Silverpine Forest", mapID = 1421, x = 65.8, y = 25.1, radius = 80, spawns = 51, mobMin = 16, mobMax = 19, warning = "Thule Ravenclaw on the island is an elite of level 24.", mobs = { "Rot Hide Brute", "Rot Hide Plague Weaver", "Rot Hide Savage", "Raging Rot Hide" } },
 				{ name = "The Dawning Isles", zone = "Silverpine Forest", mapID = 1421, x = 76.1, y = 32.5, radius = 80, spawns = 46, mobMin = 16, mobMax = 18, mobs = { "Vile Fin Shorecreeper", "Elder Lake Skulker", "Vile Fin Tidecaller" } },
 				{ name = "Bristleback camp", zone = "The Barrens", mapID = 1413, x = 52.7, y = 53.5, radius = 80, isInKalimdor = true, spawns = 18, mobMin = 16, mobMax = 19, mobs = { "Bristleback Water Seeker", "Bristleback Hunter", "Bristleback Thornweaver" } },
 				{ name = "Boulder Lode Mine", zone = "The Barrens", mapID = 1413, x = 61.2, y = 4.3, radius = 80, isInKalimdor = true, spawns = 19, mobMin = 16, mobMax = 18, mobs = { "Venture Co. Enforcer", "Venture Co. Overseer" } },
