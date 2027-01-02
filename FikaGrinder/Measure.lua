@@ -78,7 +78,8 @@ grinder.CloseVisit = closeVisit
 local function startVisit(camp, isOption, now)
     local _, classFile = UnitClass("player")
     grinder.character.liveVisit = {
-        camp = camp.name, zone = camp.zone, mapID = camp.mapID, x = camp.x, y = camp.y, isOption = isOption or nil, class = classFile,
+        camp = camp.name, zone = camp.zone, mapID = camp.mapID, x = camp.x, y = camp.y, isOption = isOption or nil,
+        route = grinder.route.key, class = classFile,
         addonVersion = C_AddOns.GetAddOnMetadata("FikaGrinder", "Version"), startedAt = now, lastAt = now, startLevel = UnitLevel("player"),
         seconds = 0, breakSeconds = 0, fightSeconds = 0, kills = 0, xp = 0, restedXP = 0, otherXP = 0, coins = 0, deaths = 0, groupSize = 0,
         levels = {}, spots = {}, buffs = {},

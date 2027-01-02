@@ -149,6 +149,9 @@ grinder.routes = {
 		{ minLevel = 1, maxLevel = 3, name = "Red Cloud Mesa, boars", zone = "Mulgore", mapID = 1412, x = 53.0, y = 79.5, radius = 80, isInKalimdor = true, spawns = 31, mobMin = 1, mobMax = 4, mobs = { "Plainstrider", "Battleboar" },
 		},
 		{ minLevel = 3, maxLevel = 5, name = "Brambleblade Ravine", zone = "Mulgore", mapID = 1412, x = 61.0, y = 78.5, radius = 80, isInKalimdor = true, spawns = 42, mobMin = 3, mobMax = 5, mobs = { "Bristleback Quilboar", "Bristleback Shaman", "Bristleback Battleboar" },
+			options = {
+				{ name = "Winterhoof Water Well", zone = "Mulgore", mapID = 1412, x = 53.8, y = 66.4, radius = 80, isInKalimdor = true, spawns = 11, mobMin = 5, mobMax = 6, mobs = { "Venture Co. Hireling", "Prairie Wolf" } },
+			},
 		},
 		{ minLevel = 5, maxLevel = 7, name = "Palemane gnolls", zone = "Mulgore", mapID = 1412, x = 51.9, y = 73.4, radius = 80, isInKalimdor = true, spawns = 44, mobMin = 5, mobMax = 8, mobs = { "Palemane Tanner", "Palemane Skinner", "Palemane Poacher" },
 			options = {
@@ -171,20 +174,19 @@ grinder.routes = {
 				{ name = "Grimtotem camp", zone = "Stonetalon Mountains", mapID = 1442, x = 81.3, y = 88.2, radius = 80, isInKalimdor = true, spawns = 38, mobMin = 14, mobMax = 16, mobs = { "Grimtotem Ruffian", "Grimtotem Mercenary", "Grimtotem Brute", "Grimtotem Sorcerer" } },
 			},
 		},
-		{ minLevel = 16, maxLevel = 18, name = "Boulder Lode Mine", zone = "The Barrens", mapID = 1413, x = 61.2, y = 4.3, radius = 80, isInKalimdor = true, spawns = 19, mobMin = 16, mobMax = 18, mobs = { "Venture Co. Enforcer", "Venture Co. Overseer" },
+		{ minLevel = 16, maxLevel = 19, name = "Boulder Lode Mine", zone = "The Barrens", mapID = 1413, x = 61.2, y = 4.3, radius = 80, isInKalimdor = true, spawns = 19, mobMin = 16, mobMax = 18, mobs = { "Venture Co. Enforcer", "Venture Co. Overseer" },
 			options = {
 				{ name = "Northwatch Hold", zone = "The Barrens", mapID = 1413, x = 61.8, y = 54.4, radius = 80, isInKalimdor = true, spawns = 65, mobMin = 15, mobMax = 17, warning = "Kills here can flag you for PvP.", mobs = { "Theramore Marine", "Theramore Preserver" } },
 				{ name = "Bristleback camp", zone = "The Barrens", mapID = 1413, x = 52.7, y = 53.5, radius = 80, isInKalimdor = true, spawns = 18, mobMin = 16, mobMax = 19, mobs = { "Bristleback Water Seeker", "Bristleback Hunter", "Bristleback Thornweaver" } },
 			},
 		},
-		{ minLevel = 18, maxLevel = 20, name = "Venture Co. loggers", zone = "Stonetalon Mountains", mapID = 1442, x = 65.0, y = 54.4, radius = 80, isInKalimdor = true, spawns = 71, mobMin = 18, mobMax = 20, mobs = { "Venture Co. Logger", "Venture Co. Operator", "Venture Co. Deforester" },
-		},
-		{ minLevel = 20, maxLevel = 23, name = "Windshear Crag", zone = "Stonetalon Mountains", mapID = 1442, x = 72.8, y = 60.4, radius = 80, isInKalimdor = true, spawns = 45, mobMin = 20, mobMax = 22, mobs = { "Windshear Geomancer", "Windshear Digger", "Windshear Overlord" },
+		{ minLevel = 19, maxLevel = 23, name = "Windshear Crag", zone = "Stonetalon Mountains", mapID = 1442, x = 72.8, y = 60.4, radius = 80, isInKalimdor = true, spawns = 45, mobMin = 20, mobMax = 22, mobs = { "Windshear Geomancer", "Windshear Digger", "Windshear Overlord" },
 			options = {
+				{ name = "Venture Co. loggers", zone = "Stonetalon Mountains", mapID = 1442, x = 65.0, y = 54.4, radius = 80, isInKalimdor = true, spawns = 71, mobMin = 18, mobMax = 20, mobs = { "Venture Co. Logger", "Venture Co. Operator", "Venture Co. Deforester" } },
 				{ name = "Bael Modan dig", zone = "The Barrens", mapID = 1413, x = 47.6, y = 85.3, radius = 80, isInKalimdor = true, spawns = 35, mobMin = 21, mobMax = 23, warning = "Kills here can flag you for PvP.", mobs = { "Bael'dun Excavator", "Bael'dun Foreman" } },
 			},
 		},
-		{ minLevel = 23, maxLevel = 26, name = "Bael'dun Keep", zone = "The Barrens", mapID = 1413, x = 49.2, y = 84.2, radius = 80, isInKalimdor = true, spawns = 42, mobMin = 23, mobMax = 26, warning = "Kills here can flag you for PvP.", mobs = { "Bael'dun Soldier", "Bael'dun Rifleman", "Bael'dun Officer" },
+		{ minLevel = 23, maxLevel = 26, name = "Bael'dun Keep", zone = "The Barrens", mapID = 1413, x = 49.2, y = 84.2, radius = 80, isInKalimdor = true, spawns = 42, mobMin = 23, mobMax = 26, warning = "General Twinbraid in the keep is level 30. Kills here can flag you for PvP.", mobs = { "Bael'dun Soldier", "Bael'dun Rifleman", "Bael'dun Officer" },
 			options = {
 				{ name = "Charred Vale", zone = "Stonetalon Mountains", mapID = 1442, x = 31.8, y = 62.7, radius = 80, isInKalimdor = true, spawns = 96, mobMin = 23, mobMax = 25, warning = "Bloodfury Rippers are elite: leave them.", mobs = { "Bloodfury Harpy", "Bloodfury Ambusher", "Bloodfury Windcaller" } },
 				{ name = "Thistlefur Village", zone = "Ashenvale", mapID = 1440, x = 39.6, y = 34.1, radius = 80, isInKalimdor = true, spawns = 70, mobMin = 23, mobMax = 24, mobs = { "Thistlefur Ursa", "Thistlefur Totemic", "Thistlefur Den Watcher", "Thistlefur Shaman", "Thistlefur Avenger", "Thistlefur Pathfinder" } },
@@ -197,14 +199,20 @@ grinder.routes = {
 				{ name = "Bleakheart satyrs", zone = "Ashenvale", mapID = 1440, x = 81.2, y = 50.0, radius = 80, isInKalimdor = true, spawns = 56, mobMin = 26, mobMax = 28, mobs = { "Bleakheart Satyr", "Bleakheart Hellcaller", "Bleakheart Trickster", "Bleakheart Shadowstalker" } },
 			},
 		},
-		{ minLevel = 28, maxLevel = 30, name = "Darkcloud Pinnacle", zone = "Thousand Needles", mapID = 1441, x = 33.9, y = 37.9, radius = 80, isInKalimdor = true, spawns = 21, mobMin = 25, mobMax = 28, mobs = { "Grimtotem Bandit", "Grimtotem Geomancer", "Grimtotem Stomper", "Grimtotem Reaver" },
+		{ minLevel = 28, maxLevel = 30, name = "Darkcloud Pinnacle", zone = "Thousand Needles", mapID = 1441, x = 34.2, y = 35.4, radius = 80, isInKalimdor = true, spawns = 46, mobMin = 25, mobMax = 28, mobs = { "Grimtotem Bandit", "Grimtotem Geomancer", "Grimtotem Stomper", "Grimtotem Reaver" },
 			options = {
 				{ name = "Highperch", zone = "Thousand Needles", mapID = 1441, x = 11.5, y = 36.2, radius = 80, isInKalimdor = true, spawns = 98, mobMin = 28, mobMax = 31, mobs = { "Highperch Wyvern", "Highperch Consort", "Highperch Patriarch" } },
 			},
 		},
 		{ minLevel = 30, maxLevel = 32, name = "Shimmering Flats", zone = "Thousand Needles", mapID = 1441, x = 75.2, y = 58.4, radius = 80, isInKalimdor = true, spawns = 105, mobMin = 30, mobMax = 33, mobs = { "Sparkleshell Tortoise", "Saltstone Basilisk", "Scorpid Reaver", "Saltstone Crystalhide" },
+			options = {
+				{ name = "Highperch", zone = "Thousand Needles", mapID = 1441, x = 11.5, y = 36.2, radius = 80, isInKalimdor = true, spawns = 98, mobMin = 28, mobMax = 31, mobs = { "Highperch Wyvern", "Highperch Consort", "Highperch Patriarch" } },
+			},
 		},
 		{ minLevel = 32, maxLevel = 35, name = "Shimmering Flats, south", zone = "Thousand Needles", mapID = 1441, x = 78.2, y = 86.3, radius = 80, isInKalimdor = true, spawns = 107, mobMin = 32, mobMax = 35, mobs = { "Sparkleshell Borer", "Saltstone Crystalhide", "Scorpid Terror", "Saltstone Gazer" },
+			options = {
+				{ name = "Silithid hive", zone = "Thousand Needles", mapID = 1441, x = 69.0, y = 85.5, radius = 80, isInKalimdor = true, spawns = 35, mobMin = 33, mobMax = 34, warning = "A Silithid Ravager of level 36 can walk around here.", mobs = { "Silithid Hive Drone" } },
+			},
 		},
 	} },
 }

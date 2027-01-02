@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.347.1", entries = {
+		{ title = "Better warrior camps", author = "Fredrik", text = "Fika Grinder: the Tauren warrior route skips the ranged loggers at 18, has other camps at 3 to 5 and 30 to 35, and warns for a level 30 mob in Bael'dun Keep.", time = 1798853522, addons = { "Grinder" } },
+	} },
 	{ version = "3.347.0", entries = {
 		{ title = "Warrior class quests", author = "Fredrik", text = "Fika Grinder: a Tauren warrior sees the class quests as steps: Defensive Stance, Berserker Stance, and an optional weapon and shield.", time = 1798853183, addons = { "Grinder" } },
 	} },
@@ -91,8 +94,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.328.1", entries = {
 		{ title = "Faster cooldown scan", author = "Fredrik", text = "Fika Planner: Cooldowns reads its AH prices with 7 searches instead of 16, except while Blizzard's Buy tab is open.", time = 1798591978, addons = { "Planner" } },
-	} },
-	{ version = "3.328.0", entries = {
-		{ title = "DPS in raid window", author = "Fredrik", text = "Fika HUD: the Biome items window in raids shows the DPS of each item and leaves out what gives none; it needs sims pasted in Fika Planner.", time = 1798590301, addons = { "Planner", "HUD" } },
 	} },
 }
