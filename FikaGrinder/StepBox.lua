@@ -51,6 +51,7 @@ local before, current, after
 
 local function glyphTooltip(button, textOf)
     button:HookScript("OnEnter", function(self)
+        if not textOf() then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText(textOf(), 1, 1, 1, 1, true)
         GameTooltip:Show()
@@ -98,6 +99,12 @@ local function createCurrentParts(row)
     row.quests = Style.Wrap(Style.Text(row, Style.size.caption, "text"))
     row.quests:SetWidth(TEXT_WIDTH)
     row.button = Style.Button(row, "Skip tip", "quiet", function() row.onClick() end)
+    glyphTooltip(row.button, function() return row.buttonTooltip end)
+    row.skipButton = Style.Button(row, "Skip", "quiet", function()
+        grinder.SkipChain(grinder.ShownStep().chain)
+        grinder.Refresh()
+    end)
+    glyphTooltip(row.skipButton, function() return "Hides this quest for good. A click on it on the Route page brings it back." end)
     row.optionRows = {}
     row.fullButton = Style.Button(row, "This camp is full", "quiet", function()
         grinder.LeaveFullCamp(grinder.CurrentStep().campIndex)
@@ -105,6 +112,7 @@ local function createCurrentParts(row)
         grinder.Refresh()
     end)
     createMeasureLine(row)
+    row.parts = { row.bar, row.level, row.xpLeft, row.quests, row.measure, row.buffs, row.skipButton, row.fullButton }
 end
 
 local function build()
@@ -144,10 +152,13 @@ function grinder.MobsText(camp)
     return table.concat(camp.mobs, ", ") .. " (" .. camp.mobMin .. "-" .. camp.mobMax .. ")"
 end
 
+local phaseTitles = { accept = "Accept ", finish = "Finish ", turnIn = "Turn in " }
+
 local function titleOf(step)
     if step.kind == "buff" then return grinder.IsInCapital() and "Wait for the Onyxia buff" or "Get the Onyxia buff" end
     if step.kind == "grind" then return "Grind to level " .. step.camp.maxLevel end
-    return (step.kind == "accept" and "Accept " or "Turn in ") .. step.quest.name
+    if step.kind == "classQuest" then return phaseTitles[step.phase] .. step.part.name end
+    return phaseTitles[grinder.IsUnfinished(step) and "finish" or step.kind] .. step.quest.name
 end
 
 local function linesOf(step, isCurrent)
@@ -156,7 +167,8 @@ local function linesOf(step, isCurrent)
             or grinder.BuffCity().name .. ", or any other capital city. Use your hearthstone if it is set there."
     end
     local place = grinder.PlaceOf(step)
-    if step.kind ~= "grind" then return place.name .. ", " .. place.where end
+    if step.kind == "classQuest" then return grinder.ChainText(step) .. "\n" .. place.name .. ", " .. place.where end
+    if step.kind ~= "grind" then return place.name .. ", " .. (place.where or place.zone) end
     local text = place.name .. ", " .. place.zone
     return isCurrent and text .. "\n" .. grinder.MobsText(place) or text
 end
@@ -173,7 +185,8 @@ end
 local function fillRow(row, step, isCurrent)
     local camp, isPick
     if step.kind == "grind" then camp, isPick = grinder.CampOf(step) end
-    local chipText = step.kind == "buff" and "Buff" or step.kind ~= "grind" and "Quest tip" or isPick and "Your pick" or camp ~= step.camp and "In Kalimdor"
+    local chipKind = step.kind == "classQuest" and step.chain.isRequired and "amber" or "green"
+    local chipText = step.kind == "buff" and "Buff" or step.kind == "classQuest" and (step.chain.isRequired and "Required" or "Optional") or step.kind ~= "grind" and "Quest tip" or isPick and "Your pick" or camp ~= step.camp and "In Kalimdor"
     row.title:SetWidth(0)
     row.title:SetText(titleOf(step))
     local titleWidth = math.ceil(row.title:GetStringWidth()) + 2
@@ -181,7 +194,7 @@ local function fillRow(row, step, isCurrent)
     local y = 12 + row.title:GetStringHeight()
     row.chip:SetShown(chipText and true or false)
     if chipText then
-        row.chip:Set("green", chipText)
+        row.chip:Set(chipKind, chipText)
         if titleWidth + 8 + row.chip:GetWidth() <= TEXT_WIDTH then
             row.chip:ClearAllPoints()
             row.chip:SetPoint("LEFT", row.title, "RIGHT", 8, 0)
@@ -191,7 +204,7 @@ local function fillRow(row, step, isCurrent)
     end
     row.lines:SetText(linesOf(step, isCurrent))
     y = stack(row.lines, row, y, 4, row.lines:GetStringHeight())
-    local warning = isCurrent and step.kind == "grind" and grinder.CampOf(step).warning
+    local warning = isCurrent and (step.kind == "classQuest" and step.part.note or step.kind == "grind" and grinder.CampOf(step).warning)
     row.warning:SetShown(warning and true or false)
     if warning then
         row.warning:SetText(warning)
@@ -223,7 +236,8 @@ function box.RenderMeasure()
     line.resetButton:SetEnabled(visit ~= nil)
 end
 
-local function setButton(label, onClick)
+local function setButton(label, onClick, tooltip)
+    current.buttonTooltip = tooltip
     current.button:SetShown(label ~= nil)
     if not label then return end
     current.button:SetLabel(label)
@@ -244,20 +258,34 @@ local function fillOptions(step, y)
     return stack(current.fullButton, current, y, 6, 28)
 end
 
-local function hideOptions()
+-- Hides what only some steps show.
+local function hideParts()
     for _, row in ipairs(current.optionRows) do row:Hide() end
-    current.fullButton:Hide()
+    for index = 1, #current.parts do current.parts[index]:Hide() end
 end
 
 -- The level bar, the quests this camp gives progress in, and the one button.
 local function fillCurrent(step, y)
     local row, isGrind = current, step.kind == "grind"
-    hideOptions()
-    for _, part in ipairs({ row.bar, row.level, row.xpLeft, row.quests, row.measure, row.buffs }) do part:Hide() end
+    hideParts()
     if step.kind == "buff" then
         row.buffs:SetText(grinder.BuffText())
         y = stack(row.buffs, row, y, 6, row.buffs:GetStringHeight())
         setButton("Skip for 2 hours", grinder.SkipBuff)
+        return stack(row.button, row, y, 10, 28)
+    end
+    if step.kind == "classQuest" then
+        local chain, counts = step.chain, step.phase == "finish" and grinder.QuestProgress(step.part.questID)
+        if counts then
+            row.quests:SetText(counts)
+            y = stack(row.quests, row, y, 6, row.quests:GetStringHeight())
+        end
+        setButton("Later", function() grinder.PutChainOff(chain) end, "Hides this quest until your next level.")
+        if not chain.isRequired then
+            row.skipButton:ClearAllPoints()
+            row.skipButton:SetPoint("LEFT", row.button, "RIGHT", 8, 0)
+            row.skipButton:Show()
+        end
         return stack(row.button, row, y, 10, 28)
     end
     local progress = {}
@@ -310,8 +338,10 @@ end
 
 local function fillEnd()
     local row = current
-    hideOptions()
-    for _, part in ipairs({ row.chip, row.warning, row.bar, row.level, row.xpLeft, row.quests, row.measure, row.buffs, row.button }) do part:Hide() end
+    hideParts()
+    row.chip:Hide()
+    row.warning:Hide()
+    row.button:Hide()
     row.title:SetWidth(TEXT_WIDTH)
     row.title:SetText("Route done")
     row.lines:SetText("You are past level " .. grinder.route.lastLevel .. ", where this route ends.")
@@ -335,10 +365,10 @@ function box.Render(step)
     box:SetScale(Style.NoticeScale())
     local steps = grinder.steps
     box.count:SetText((step and step.index or #steps) .. " of " .. #steps)
-    -- The buff has its own button; back and forward are for the route.
-    local isBuff = step ~= nil and step.kind == "buff"
-    box.backButton:SetEnabled(not isBuff and (not step or step.index > 1))
-    box.nextButton:SetEnabled(not isBuff and step ~= nil and step.index < #steps)
+    -- The buff and a class quest have their own buttons; back and forward are for the route.
+    local isBeforeRoute = step ~= nil and (step.kind == "buff" or step.kind == "classQuest")
+    box.backButton:SetEnabled(not isBeforeRoute and (not step or step.index > 1))
+    box.nextButton:SetEnabled(not isBeforeRoute and step ~= nil and step.index < #steps)
     local y = HEAD_HEIGHT + GAP
     local previous = step and step.kind == "turnIn" and steps[step.index - 1]
     before:SetShown(previous and true or false)
@@ -348,7 +378,8 @@ function box.Render(step)
     else
         y = placeRow(current, y, fillEnd(), true, true)
     end
-    local following = isBuff and step.routeStep or step and steps[step.index + 1]
+    local following
+    if isBeforeRoute then following = step.routeStep else following = step and steps[step.index + 1] end
     after:SetShown(following and true or false)
     if following then y = placeRow(after, y, fillRow(after, following, false), false, grinder.IsStepDone(following)) end
     box:SetHeight(y + GAP)

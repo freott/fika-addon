@@ -3,11 +3,12 @@
 local _, grinder = ...
 
 -- Saved for every character: the switches, the places and visits (Measure.lua). characters[guid]: isOn, skippedQuests, the step the
--- player went to, liveVisit, class, levels (Levels.lua), buffSkippedUntil and picks (Options.lua).
+-- player went to, liveVisit, class, levels (Levels.lua), buffSkippedUntil, picks (Options.lua),
+-- classQuests and chosenChain (ClassQuests.lua).
 function grinder.LoadSettings()
     FikaGrinderDB = FikaGrinderDB or {}
     local settings = FikaGrinderDB
-    for _, key in ipairs({ "isArrowOn", "areTipsOn", "isMeasuring", "isBuffOn" }) do
+    for _, key in ipairs({ "isArrowOn", "areTipsOn", "isMeasuring", "isBuffOn", "areOptionalOn" }) do
         if settings[key] == nil then settings[key] = true end
     end
     settings.characters, settings.visits = settings.characters or {}, settings.visits or {}
@@ -17,12 +18,13 @@ function grinder.LoadSettings()
     grinder.character.skippedQuests = grinder.character.skippedQuests or {}
     grinder.character.picks = grinder.character.picks or {}
     grinder.character.levels = grinder.character.levels or {}
+    grinder.character.classQuests = grinder.character.classQuests or {}
     grinder.character.class = select(2, UnitClass("player"))
 end
 
 -- Every step in order. key names it in the saved data.
 function grinder.BuildSteps()
-    local steps = {}
+    local steps, goals = {}, {}
     local function add(step)
         step.index = #steps + 1
         steps[step.index] = step
@@ -30,18 +32,20 @@ function grinder.BuildSteps()
     for campIndex, camp in ipairs(grinder.route.camps) do
         local hasTips = grinder.settings.areTipsOn
         for _, quest in ipairs(hasTips and camp.quests or {}) do
+            if quest.isAcceptedHere then goals[quest.questID] = camp end
             if quest.isAcceptedHere then add({ kind = "accept", key = "accept:" .. quest.questID, quest = quest, camp = camp, campIndex = campIndex }) end
         end
         add({ kind = "grind", key = "grind:" .. camp.name, camp = camp, campIndex = campIndex })
         for _, quest in ipairs(hasTips and camp.quests or {}) do
-            if quest.isTurnedInHere then add({ kind = "turnIn", key = "turnIn:" .. quest.questID, quest = quest, camp = camp, campIndex = campIndex }) end
+            if quest.isTurnedInHere then add({ kind = "turnIn", key = "turnIn:" .. quest.questID, quest = quest, goal = goals[quest.questID], camp = camp, campIndex = campIndex }) end
         end
     end
     grinder.steps = steps
+    grinder.ForgetClassQuest()
 end
 
 function grinder.IsStepDone(step)
-    if step.kind == "buff" then return false end
+    if step.kind == "buff" or step.kind == "classQuest" then return false end
     if step.kind == "grind" then return UnitLevel("player") >= step.camp.maxLevel end
     local questID = step.quest.questID
     if grinder.character.skippedQuests[questID] or C_QuestLog.IsQuestFlaggedCompleted(questID) then return true end
@@ -98,11 +102,15 @@ function grinder.SkipQuest(questID) grinder.character.skippedQuests[questID] = t
 -- The camp to stand in, and whether the player picked it.
 function grinder.CampOf(step) return grinder.CampAt(step.campIndex) end
 
+-- A quest to turn in with something left to do: the step goes to the camp of its mobs first.
+function grinder.IsUnfinished(step) return step.kind == "turnIn" and C_QuestLog.IsOnQuest(step.quest.questID) and not grinder.IsQuestReady(step.quest.questID) end
+
 -- Where a step sends the player: { name, mapID, x, y, radius }. nil for the Onyxia buff in a capital city.
 function grinder.PlaceOf(step)
     if step.kind == "buff" then return grinder.BuffPlace() end
+    if step.kind == "classQuest" then return step.place end
     if step.kind == "grind" then return (grinder.CampOf(step)) end
-    return step.quest.giver
+    return grinder.IsUnfinished(step) and step.goal or step.quest.giver
 end
 
 -- north and west in yards, and the continent, of a place on a map. The same place is asked again and again: kept.

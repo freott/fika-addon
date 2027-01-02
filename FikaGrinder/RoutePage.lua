@@ -98,6 +98,60 @@ local function createOptionBlock(parent, campIndex)
     return block
 end
 
+-- A class quest: its level, what it gives and where it stands. A click shows it in the step box before the others.
+local function createChainRow(parent, chain)
+    local row = CreateFrame("Button", nil, parent)
+    row.done = grinder.CreateDoneBox(row)
+    row.done:SetPoint("LEFT")
+    local level = Style.Text(row, Style.size.body, "gold", true)
+    level:SetPoint("LEFT", LEVELS_X, 0)
+    level:SetText(chain.parts[#chain.parts].level)
+    row.name = Style.Text(row, Style.size.body, "text", true)
+    row.name:SetPoint("BOTTOMLEFT", row, "LEFT", NAME_X, 1)
+    row.name:SetText(chain.name)
+    row.gives = Style.Text(row, Style.size.caption, "textDim")
+    row.gives:SetPoint("TOPLEFT", row, "LEFT", NAME_X, -1)
+    row.gives:SetText(chain.gives)
+    row.chip = Style.Chip(row, "green")
+    row.chip:SetPoint("RIGHT")
+    row.chip:Set(chain.isRequired and "amber" or "green", chain.isRequired and "Required" or "Optional")
+    row.state = Style.Wrap(Style.Text(row, Style.size.caption, "textDim"))
+    row.state:SetJustifyH("RIGHT")
+    row.state:SetPoint("RIGHT", row.chip, "LEFT", -12, 0)
+    row:SetScript("OnClick", function()
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        grinder.ChooseChain(chain)
+        grinder.SetOn(true)
+    end)
+    Style.AddHighlight(row, 0.05)
+    row:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(chain.name, 1, 1, 1)
+        if chain.needs then GameTooltip:AddLine("First do " .. chain.needs, 0.95, 0.76, 0.31, true) end
+        local _, current = grinder.ChainPart(chain)
+        for index, part in ipairs(chain.parts) do
+            local isDone = index < current
+            GameTooltip:AddLine(index .. ". " .. part.name .. " (" .. part.level .. "), " .. part.from.name .. (isDone and ": done" or ""),
+                isDone and 0.29 or 1, isDone and 0.87 or 1, isDone and 0.5 or 1, true)
+        end
+        GameTooltip:AddLine("Click to show it now", 0.71, 0.72, 0.75)
+        GameTooltip:Show()
+    end)
+    row:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    function row:Fill()
+        local isDone = grinder.ChainPart(chain) == nil
+        self.done:SetDone(isDone)
+        self.state:SetText(grinder.ChainState(chain))
+        self:SetAlpha(isDone and 0.6 or 1)
+    end
+    function row:Measure(width)
+        local nameWidth = math.max(self.name:GetStringWidth(), self.gives:GetStringWidth())
+        self.state:SetWidth(math.max(80, width - NAME_X - nameWidth - self.chip:GetWidth() - 36))
+        return math.max(52, math.ceil(self.state:GetStringHeight()) + 16)
+    end
+    return row
+end
+
 grinder.page = Style.SettingsPage("Route", function(page)
     local content = page.content
     local switches = Style.SettingsSection(content, nil, "wide", true)
@@ -116,10 +170,19 @@ grinder.page = Style.SettingsPage("Route", function(page)
     local children = {
         setting("isArrowOn", "Arrow", "Points to the camp or the quest giver. Hidden in a fight and when you are there."),
         setting("areTipsOn", "Quest tips", "Quests for the same mobs, close to the way, that need no other quest first."),
+        setting("areOptionalOn", "Optional class quests", "Quests of your class that give gear. The ones that teach a spell always show."),
         setting("isBuffOn", "Onyxia buff", "Sends you to Undercity or Orgrimmar when Rallying Cry of the Dragonslayer is missing or has under 10 min left. You can get it in any capital city."),
         setting("isMeasuring", "Measure XP per hour", "Saves XP, kills, time, coins and deaths for each camp, and the time each level took, on this computer only. See Measured."),
         setting("isHiddenAtEnd", "Hide when the route is done"),
     }
+    local sections = { switches }
+    page.chainRows = {}
+    local chains = grinder.ClassChains()
+    if chains[1] then
+        local classQuests = Style.SettingsSection(content, "Class quests", "wide", true)
+        for index, chain in ipairs(chains) do page.chainRows[index] = classQuests:Add(createChainRow(content, chain)) end
+        sections[2] = classQuests
+    end
     local route = Style.SettingsSection(content, grinder.route.title, "wide", true)
     page.campRows = {}
     page.optionBlocks = {}
@@ -127,7 +190,7 @@ grinder.page = Style.SettingsPage("Route", function(page)
         page.campRows[campIndex] = route:Add(createCampRow(content, camp, campIndex))
         if camp.options then page.optionBlocks[campIndex] = route:Add(createOptionBlock(content, campIndex), true) end
     end
-    local sections = { switches, route }
+    sections[#sections + 1] = route
     page.area:HookScript("OnSizeChanged", function() Style.LayoutSettings(page, sections) end)
     function page:Render()
         isOn:SetChecked(grinder.IsOn())
@@ -135,6 +198,7 @@ grinder.page = Style.SettingsPage("Route", function(page)
             row:SetChecked(grinder.settings[row.key])
             row:SetEnabled(grinder.IsOn())
         end
+        for _, row in ipairs(self.chainRows) do row:Fill() end
         local step = grinder.IsOn() and grinder.CurrentStep()
         for campIndex, row in ipairs(self.campRows) do
             local isDone = UnitLevel("player") >= grinder.route.camps[campIndex].maxLevel

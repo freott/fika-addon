@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.344.0", entries = {
+		{ title = "Class quests in Grinder", author = "Viktor", text = "Fika Grinder: your class quests show as steps, required or optional, with what you must do first. Undead Paladin so far.", time = 1798852158, addons = { "Grinder" } },
+	} },
 	{ version = "3.343.2", entries = {
 		{ title = "Grinder arrows turned right", author = "Viktor", text = "Fika Grinder: the back and forward arrows in the step box, and the arrow that opens other camps, point the right way.", time = 1798850037, addons = { "Grinder" } },
 	} },
@@ -92,8 +95,5 @@ fika.patchNotes = {
 	{ version = "3.326.0", entries = {
 		{ title = "Gear slots with groups", author = "Fredrik", text = "Fika Planner: Sims lists each gear slot in BiS order and shows which other pieces an item needs to be an upgrade; Places is gone.", time = 1798568836, addons = { "Planner" } },
 		{ title = "Blasted Lands quest items", author = "Fredrik", text = "Fika Planner: a missing Blasted Lands item like R.O.I.D.S. or Ground Scorpok Assay shows what its quest takes, with buy buttons at AH.", time = 1798569023, addons = { "Planner" } },
-	} },
-	{ version = "3.325.0", entries = {
-		{ title = "Prices before buying", author = "Fredrik", text = "Fika Planner: the cooldown pop-up reads the latest AH prices before it says what to buy, and its button is gold only when it is the next step.", time = 1798550470, addons = { "Planner" } },
 	} },
 }

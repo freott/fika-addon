@@ -3,13 +3,15 @@
 ## Group: Fika
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## Notes: A grinding route in steps: where to go at your level, an arrow to the camp, other camps to choose from, and quests on the way.
-## Version: 0.5.1
+## Version: 0.6.0
 ## Dependencies: Fika
 ## SavedVariables: FikaGrinderDB
 
 Data\Route.lua
+Data\ClassQuests.lua
 Steps.lua
 Options.lua
+ClassQuests.lua
 Buffs.lua
 Levels.lua
 Measure.lua

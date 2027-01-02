@@ -8,6 +8,9 @@ local stepEvents = { "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "QUEST_ACCEPTED", "Q
     "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
 -- Only for the measure: they change nothing else on screen.
 local measureEvents = { PLAYER_MONEY = true, PLAYER_DEAD = true, PLAYER_FLAGS_CHANGED = true, PLAYER_UPDATE_RESTING = true, PLAYER_LOGOUT = true }
+-- What can change the class quest to do.
+local classQuestEvents = { PLAYER_LEVEL_UP = true, QUEST_ACCEPTED = true, QUEST_REMOVED = true, QUEST_TURNED_IN = true, UNIT_QUEST_LOG_CHANGED = true,
+    PLAYER_ENTERING_WORLD = true }
 
 function grinder.IsOn() return grinder.character ~= nil and grinder.character.isOn == true end
 
@@ -27,9 +30,8 @@ function grinder.Refresh()
     grinder.stepBox:SetShown(isShown)
     if isShown and not grinder.arrow.isEditing then grinder.arrow.PutInPlace() end
     grinder.PointArrowAt(step and grinder.PlaceOf(step) or nil)
-    for _, page in ipairs({ grinder.page, grinder.measuredPage }) do
-        if page:IsShown() then page:Render() end
-    end
+    if grinder.page:IsShown() then grinder.page:Render() end
+    if grinder.measuredPage:IsShown() then grinder.measuredPage:Render() end
     Fika.RefreshEditMode()
 end
 
@@ -69,6 +71,7 @@ function grinder.SetOn(isOn)
         grinder.CloseVisit()
     end
     grinder.character.isOn = isOn
+    grinder.ForgetClassQuest()
     if isOn then grinder.Measure("PLAYER_ENTERING_WORLD") end
     grinder.TickLevel()
     grinder.Listen()
@@ -91,6 +94,7 @@ events:SetScript("OnEvent", function(_, event, newLevel)
     grinder.Measure(event)
     -- Not for XP, which comes with every kill.
     if event ~= "PLAYER_XP_UPDATE" and event ~= "UNIT_AURA" then grinder.TickLevel(event == "PLAYER_LEVEL_UP" and newLevel or nil) end
+    if classQuestEvents[event] then grinder.ForgetClassQuest() end
     if measureEvents[event] then return end
     if event == "PLAYER_REGEN_DISABLED" then
         grinder.HideArrow()

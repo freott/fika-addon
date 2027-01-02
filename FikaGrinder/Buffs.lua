@@ -2,6 +2,7 @@
 -- the time left. Warchief's Blessing (1 hour) only shows. Buffs are read out of combat; in a fight the last look counts.
 local _, grinder = ...
 local ONYXIA, WARCHIEF = 22888, 16609
+local buffIDs = { ONYXIA, WARCHIEF }
 -- With less than this left the way to the city starts.
 local RENEW_SECONDS = 600
 local SKIP_SECONDS = 7200
@@ -12,10 +13,15 @@ local undercity = { name = "Undercity", mapID = 1458, x = 63.5, y = 48.5, radius
 local orgrimmar = { name = "Orgrimmar", mapID = 1454, x = 45.4, y = 63.9, radius = 15 }
 
 local expiresAt = {}
+local isInCapital = false
 
+-- Once for every redraw: the buffs, and whether the player is in a capital city.
 function grinder.ReadBuffs()
+    local mapID = C_Map.GetBestMapForUnit("player")
+    isInCapital = not Fika.IsSecret(mapID) and capitalMapIDs[mapID] == true
     if InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
-    for _, spellID in ipairs({ ONYXIA, WARCHIEF }) do
+    for index = 1, #buffIDs do
+        local spellID = buffIDs[index]
         local aura = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
         local expires = aura and aura.expirationTime
         if not Fika.IsSecret(expires) then expiresAt[spellID] = expires end
@@ -30,15 +36,15 @@ function grinder.BuffKey()
     return hasOnyxia and (hasWarchief and "both" or "onyxia") or hasWarchief and "warchief" or "none"
 end
 
-function grinder.IsInCapital()
-    local mapID = C_Map.GetBestMapForUnit("player")
-    return not Fika.IsSecret(mapID) and capitalMapIDs[mapID] == true
-end
+-- At the last redraw: a new zone redraws.
+function grinder.IsInCapital() return isInCapital end
 
--- The step the player sees: the one of the route, or before it the way to the Onyxia buff. Past the end of the route there is none.
+-- The step the player sees: the one of the route, before it a class quest, and before that the way to the Onyxia buff. Past the
+-- end of the route there is no buff step.
 function grinder.ShownStep()
-    local step, character = grinder.CurrentStep(), grinder.character
-    if not step or not grinder.settings.isBuffOn or secondsLeft(ONYXIA) >= RENEW_SECONDS then return step end
+    local character, routeStep = grinder.character, grinder.CurrentStep()
+    local step = grinder.ClassQuestStep(routeStep) or routeStep
+    if not routeStep or not grinder.settings.isBuffOn or secondsLeft(ONYXIA) >= RENEW_SECONDS then return step end
     if (character.buffSkippedUntil or 0) > time() then return step end
     return { kind = "buff", key = "buff", index = step.index, routeStep = step }
 end
