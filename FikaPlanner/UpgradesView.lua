@@ -34,6 +34,9 @@ local function columnHead(parent, text, x)
 	return head
 end
 
+-- A warrior's weapon styles (Planner.GearWeaponStyle) in the order of their switch.
+local weaponStyles, weaponLabels = { "twoHand", "shield", "dualWield" }, { "Two-Hand", "One-Hand + Shield", "Dual Wield" }
+
 -- Builds the view in parent; Check AH goes on the switch's line above it. Returns the view and draw(plan).
 function Planner.BuildUpgradesView(parent)
 	local view = CreateFrame("Frame", nil, parent)
@@ -51,6 +54,24 @@ function Planner.BuildUpgradesView(parent)
 	local check = Style.Button(view, "Check AH", "secondary", function(self) self.checkState.Start() end, "reset")
 	check:SetPoint("BOTTOMRIGHT", view, "TOPRIGHT", 0, gap)
 	Style.SetTooltip(check, function(self) return "Check AH", self.checkState and self.checkState.GetTooltip() end)
+
+	-- Right of the view switch's widest state, a class plan's five views.
+	local weaponSwitch = Style.Segment(view, weaponLabels, function(index)
+		Planner.PickGearWeaponStyle(state.plan, weaponStyles[index])
+		state.isScrollToTop, state.rowKey = true, "MainHand"
+		Planner.RefreshWindow()
+	end)
+	weaponSwitch:SetPoint("BOTTOMLEFT", offersCard, "TOPLEFT", 0, gap)
+	weaponSwitch:Hide()
+	local function drawWeaponSwitch(plan, ownership)
+		local weaponStyle, canDualWield = Planner.GearWeaponStyle(plan, ownership)
+		weaponSwitch:SetShown(weaponStyle ~= nil)
+		if not weaponStyle then return end
+		for index, style in ipairs(weaponStyles) do
+			weaponSwitch:SetOptionShown(index, style ~= "dualWield" or canDualWield)
+			if style == weaponStyle then weaponSwitch:Select(index) end
+		end
+	end
 
 	----------------------------------------------------------------------------------------------------
 	-- Left: a row per slot
@@ -284,6 +305,7 @@ function Planner.BuildUpgradesView(parent)
 		parts.biggestGain = Planner.BiggestGearGain(parts.nowBoe, parts.nowBop, parts.nextBoe, parts.nextBop)
 		return parts
 	end
+	local function wornNameOf(worn) return worn and (worn.link and worn.link:match("%[(.-)%]") or C_Item.GetItemInfo(worn.itemID)) or nil end
 	local function drawOffers(upgrades, classFile)
 		local row = upgrades.rowByKey[state.rowKey]
 		sortHeads.Show(state.sort)
@@ -291,9 +313,10 @@ function Planner.BuildUpgradesView(parent)
 		wornText:SetShown(row ~= nil)
 		if row then
 			slotCaption:SetText(Planner.GearSlotLabel(row.key, classFile):upper())
-			local wornLink = row.worn and row.worn.link
-			local wornName = row.worn and (wornLink and wornLink:match("%[(.-)%]") or C_Item.GetItemInfo(row.worn.itemID))
-			wornText:SetText(wornName and "You wear " .. wornName or "")
+			local wornNames = { wornNameOf(row.worn) }
+			-- A two-hander is compared with both hands.
+			if row.key == "MainHand" and not upgrades.rowByKey.OffHand then wornNames[#wornNames + 1] = wornNameOf(upgrades.wornOffHand.worn) end
+			wornText:SetText(#wornNames > 0 and "You wear " .. table.concat(wornNames, " + ") or "")
 			wornText:SetWidth(panelWidth - 2 * padding - 14 - math.ceil(slotCaption:GetStringWidth()))
 		end
 		local rows, signature, y = {}, { state.rowKey or "", state.sort.key, tostring(state.sort.isUp) }, 0
@@ -383,12 +406,14 @@ function Planner.BuildUpgradesView(parent)
 			return
 		end
 		local upgrades = Planner.GearUpgrades(plan)
+		drawWeaponSwitch(plan, upgrades.ownership)
 		if state.planKey ~= planKey or not state.isDrawn then
 			if state.isDrawn then maxPerItem:Reset() end
 			resetVisit()
 			state.planKey, state.isDrawn, state.isScrollToTop = planKey, true, true
 			slotsArea:ScrollToTop()
 		end
+		state.plan = plan
 		money:SetText(Style.GoldText(GetMoney()))
 		local groups = Planner.GearBestBuys(upgrades, maxPerItem.maxCopper)
 		-- The first row, until the player picks one.

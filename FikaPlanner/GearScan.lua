@@ -48,8 +48,8 @@ local function suffixIDOf(name, baseName, link, itemID)
 	return best
 end
 
--- Shields and thrown weapons are in no gear plan, but a loot roll asks their price (RollPrice.lua).
-local rollOnlyLocations = { INVTYPE_SHIELD = true, INVTYPE_THROWN = true }
+-- Thrown weapons are in no gear plan, but a loot roll asks their price (RollPrice.lua).
+local rollOnlyLocations = { INVTYPE_THROWN = true }
 local function isKeptGear(itemID)
 	return Planner.GearSlotOf(itemID) ~= nil or rollOnlyLocations[select(4, C_Item.GetItemInfoInstant(itemID))] == true
 end

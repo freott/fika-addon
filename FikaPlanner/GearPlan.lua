@@ -202,7 +202,7 @@ local slotByEquipLocation = {
 	INVTYPE_HEAD = "Head", INVTYPE_NECK = "Neck", INVTYPE_SHOULDER = "Shoulder", INVTYPE_CLOAK = "Back", INVTYPE_CHEST = "Chest",
 	INVTYPE_ROBE = "Chest", INVTYPE_WRIST = "Wrist", INVTYPE_HAND = "Hands", INVTYPE_WAIST = "Waist", INVTYPE_LEGS = "Legs",
 	INVTYPE_FEET = "Feet", INVTYPE_FINGER = "Finger", INVTYPE_TRINKET = "Trinket", INVTYPE_WEAPON = "MainHand",
-	INVTYPE_2HWEAPON = "MainHand", INVTYPE_WEAPONMAINHAND = "MainHand", INVTYPE_WEAPONOFFHAND = "OffHand", INVTYPE_HOLDABLE = "OffHand", INVTYPE_RANGEDRIGHT = "Ranged",
+	INVTYPE_2HWEAPON = "MainHand", INVTYPE_WEAPONMAINHAND = "MainHand", INVTYPE_WEAPONOFFHAND = "OffHand", INVTYPE_HOLDABLE = "OffHand", INVTYPE_SHIELD = "OffHand", INVTYPE_RANGEDRIGHT = "Ranged",
 	INVTYPE_RANGED = "Ranged",
 }
 -- Ranged weapons by weapon subclass: bows (2), guns (3) and crossbows (18) are a hunter's and a rogue's Ranged slot, wands (19) a caster's.
@@ -210,8 +210,10 @@ local slotByEquipLocation = {
 local rangedSubclasses = { [2] = true, [3] = true, [18] = true, [19] = true }
 local bowSubclasses = { [2] = true, [3] = true, [18] = true }
 local bowClasses = { HUNTER = true, ROGUE = true }
+-- The classes whose plan has a shield.
+local shieldClasses = { WARRIOR = true }
 local wandClasses = { MAGE = true, PRIEST = true, WARLOCK = true }
-Planner.bowClasses, Planner.wandClasses = bowClasses, wandClasses
+Planner.bowClasses, Planner.wandClasses, Planner.shieldClasses = bowClasses, wandClasses, shieldClasses
 local statusOrder = { equipped = 1, bags = 2, bank = 3 }
 -- The plan's scores are rounded to 0.1, so a piece with the very same stats can score 0.05 less.
 local scoreRounding = 0.0501
@@ -244,9 +246,12 @@ local function isTwoHander(itemID)
 	return select(4, C_Item.GetItemInfoInstant(itemID)) == "INVTYPE_2HWEAPON"
 end
 
+local function isShield(itemID) return select(4, C_Item.GetItemInfoInstant(itemID)) == "INVTYPE_SHIELD" end
+Planner.IsShield = isShield
+
 -- Whether a class can use a piece in its slot: a hunter's and a rogue's Ranged slot takes bows, guns and crossbows,
--- a caster's wands; the Main Hand a weapon type the class can use. Every other slot fits (the plans only name what the class
--- wears).
+-- a caster's wands; the Main Hand a weapon type the class can use; the Off Hand a shield for a class whose plan has one. Every
+-- other slot fits (the plans only name what the class wears).
 local classWeaponSubclasses
 local function fitsClassSlot(itemID, slot, classFile)
 	if slot == "MainHand" then
@@ -258,6 +263,7 @@ local function fitsClassSlot(itemID, slot, classFile)
 		end
 		return false
 	end
+	if slot == "OffHand" then return shieldClasses[classFile] == true or not isShield(itemID) end
 	if slot ~= "Ranged" then return true end
 	local subClassID = select(7, C_Item.GetItemInfoInstant(itemID))
 	if bowClasses[classFile] then return bowSubclasses[subClassID] == true end
@@ -403,6 +409,8 @@ classWeaponSubclasses = {
 	WARRIOR = { 0, 1, 4, 5, 6, 7, 8, 10, 13, 15 },
 }
 
+local twoHandSubclasses = { [1] = true, [5] = true, [6] = true, [8] = true, [10] = true }
+
 -- Whether the class can use a listing's piece in the slot at a level: a wand in the Ranged slot, a weapon type it can
 -- train in the Main Hand slot, else an armor type it wears there.
 local function canUseListing(itemID, slot, classFile, level)
@@ -416,6 +424,7 @@ local function canUseListing(itemID, slot, classFile, level)
 	else
 		if classID ~= 4 then return false end
 		if subClassID == 0 then return true end
+		if isShield(itemID) then return shieldClasses[classFile] == true end
 		subClassIDs = wearableArmorSubClasses(classFile, level)
 	end
 	for _, usable in ipairs(subClassIDs) do
@@ -1169,13 +1178,17 @@ function Planner.GearCheckRequests(bandOrRange, ownership, enchantRows, upgradeC
 			itemIDs[#itemIDs + 1] = itemID
 		end
 	end
-	-- A Main Hand browse asks for every weapon type the class can use.
+	-- A Main Hand browse asks for every weapon type the class can use, for the Upgrades view only those of the picked weapon style:
+	-- the others would take its pages.
+	local weaponStyle = upgradeChecks and upgradeChecks.weaponStyle
 	local weaponFilters, bowFilters = {}, {}
 	if bowClasses[ownership.classFile] then
 		for _, subClassID in ipairs({ 2, 3, 18 }) do bowFilters[#bowFilters + 1] = { classID = 2, subClassID = subClassID } end
 	end
 	for _, subClassID in ipairs(classWeaponSubclasses[ownership.classFile] or {}) do
-		weaponFilters[#weaponFilters + 1] = { classID = 2, subClassID = subClassID }
+		if not weaponStyle or (twoHandSubclasses[subClassID] == true) == (weaponStyle == "twoHand") then
+			weaponFilters[#weaponFilters + 1] = { classID = 2, subClassID = subClassID }
+		end
 	end
 	-- An armor slot (no trinket), a wand slot and the Main Hand browse their category with no name: green listings of any
 	-- random suffix up to the last level join the slot's pieces. From 9 levels below it: a lower piece is weaker, and every
@@ -1186,7 +1199,7 @@ function Planner.GearCheckRequests(bandOrRange, ownership, enchantRows, upgradeC
 		local isWeapon = item.slot == "MainHand" and #weaponFilters > 0
 		local isBow = item.slot == "Ranged" and #bowFilters > 0
 		minLevel = minLevel or math.max(1, maxLevel - 9)
-		local key = "any suffix|" .. item.slot .. "|" .. minLevel .. "|" .. maxLevel
+		local key = "any suffix|" .. item.slot .. "|" .. minLevel .. "|" .. maxLevel .. (isWeapon and weaponStyle and "|" .. weaponStyle or "")
 		if item.slot ~= "Trinket" and (classID == 4 or isWand or isWeapon or isBow) and not seenBrowses[key] then
 			seenBrowses[key] = true
 			browses[#browses + 1] = { key = key, phrase = "", itemID = item.itemID, minLevel = minLevel, maxLevel = maxLevel,

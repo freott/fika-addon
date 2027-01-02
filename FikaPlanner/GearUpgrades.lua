@@ -70,8 +70,8 @@ local function planPiecesOf(bands)
 	return pieces, bySlotAndID
 end
 
--- The level from which a plan puts a one-hander in the off hand; nil for a class that does not.
-local function offHandWeaponLevelOf(bands)
+local offHandWeaponLevels = setmetatable({}, { __mode = "k" })
+local function findOffHandWeaponLevel(bands)
 	for _, band in ipairs(bands) do
 		for _, list in ipairs({ band.items, band.alternatives or {} }) do
 			for _, item in ipairs(list) do
@@ -79,6 +79,42 @@ local function offHandWeaponLevelOf(bands)
 			end
 		end
 	end
+	return false
+end
+-- The level from which a plan puts a one-hander in the off hand, kept; nil for a class that does not.
+local function offHandWeaponLevelOf(bands)
+	if offHandWeaponLevels[bands] == nil then offHandWeaponLevels[bands] = findOffHandWeaponLevel(bands) end
+	return offHandWeaponLevels[bands] or nil
+end
+
+-- Not an orb or a book held in the off hand.
+local function isWeapon(itemID) return select(6, C_Item.GetItemInfoInstant(itemID)) == 2 end
+
+-- The weapon style of a plan ("twoHand", "shield" or "dualWield"), and whether it can be Dual Wield: from the level the plan has it, or with two one-handers on. Nil for
+-- a class without the choice. Not picked: what you wear, with no weapon on what the plan has at your level.
+function Planner.GearWeaponStyle(plan, ownership)
+	if not Planner.shieldClasses[plan.classFile] then return nil end
+	local worn = {}
+	for _, piece in ipairs(ownership.isClassPlan and {} or ownership.pieces or {}) do
+		if piece.status == "equipped" then worn[Planner.gearRowKeyByInventorySlot[piece.inventorySlot] or ""] = piece.itemID end
+	end
+	local offHandWeaponLevel = offHandWeaponLevelOf(Planner.GearBands(plan.classFile, plan.specName))
+	local wearsShield = worn.OffHand ~= nil and Planner.IsShield(worn.OffHand)
+	local canDualWield = offHandWeaponLevel ~= nil and plan.level >= offHandWeaponLevel or worn.OffHand ~= nil and isWeapon(worn.OffHand)
+	local picked = Planner.PlanSettings(Planner.GearPlanKey(plan)).weaponStyle
+	if picked and (picked ~= "dualWield" or canDualWield) then return picked, canDualWield end
+	if worn.MainHand and Planner.IsTwoHander(worn.MainHand) then return "twoHand", canDualWield end
+	return canDualWield and not wearsShield and "dualWield" or "shield", canDualWield
+end
+function Planner.PickGearWeaponStyle(plan, weaponStyle) Planner.PlanSettings(Planner.GearPlanKey(plan)).weaponStyle = weaponStyle end
+
+-- Whether a piece is one of a weapon style; every piece is without one.
+local function fitsWeaponStyle(weaponStyle, slot, itemID)
+	if weaponStyle == nil then return true end
+	if slot == "MainHand" then return Planner.IsTwoHander(itemID) == (weaponStyle == "twoHand") end
+	if slot ~= "OffHand" then return true end
+	if weaponStyle == "shield" then return Planner.IsShield(itemID) end
+	return isWeapon(itemID)
 end
 
 -- The level a plan piece can be worn at: what the game says, for a quest the level it is given at. The page names a piece only
@@ -135,8 +171,8 @@ local function whiteScore(job, slot, level)
 	if not bySlot[level] then
 		local bandIndex = job.bandByLevel[level]
 		local green = Planner.GreenGearPoints(slot, level) * bestPoint(job.weightsByBand[bandIndex])
-		-- A weapon is mostly its DPS, which no suffix has.
-		if slot == "MainHand" or slot == "OffHand" then green = math.max(green, bestPlanWeapon(job.bands, bandIndex, slot) or 0) end
+		-- A weapon is mostly its DPS, which no suffix has. A shield is no weapon, also where the plan has one in the off hand.
+		if slot == "MainHand" or slot == "OffHand" and job.weaponStyle ~= "shield" then green = math.max(green, bestPlanWeapon(job.bands, bandIndex, slot) or 0) end
 		bySlot[level] = math.max(0.01, whiteShare * green)
 	end
 	return bySlot[level]
@@ -164,13 +200,13 @@ local function isOneHandWeapon(itemID) return select(4, C_Item.GetItemInfoInstan
 -- did not list. Its place in the lists: row.pieces and row.gains, one entry each, so thousands stay small.
 local function compareInRow(job, row, piece)
 	local ownership, level = job.ownership, math.max(job.level, piece.start)
-	if ownership.otherProfessionGear[piece.itemID] then return end
+	if ownership.otherProfessionGear[piece.itemID] or not fitsWeaponStyle(job.weaponStyle, row.slot, piece.itemID) then return end
 	-- The skill grows with the levels to come.
 	if ownership.lowSkillGear[piece.itemID] and not (job.isLeveling and piece.start > job.level) then return end
 	local bandIndex = job.bandByLevel[level]
 	local had = wornScore(row, bandIndex, job.weightsByBand)
 	-- A two-hander takes the off hand's place too.
-	if row.key == "MainHand" and piece.isTwoHand and job.rowByKey.OffHand then had = had + wornScore(job.rowByKey.OffHand, bandIndex, job.weightsByBand) end
+	if row.key == "MainHand" and piece.isTwoHand then had = had + wornScore(job.wornOffHand, bandIndex, job.weightsByBand) end
 	local gain = gainOver(job, row, piece, had, row.worn and dpsOf(row.worn) or 0)
 	if job.isLeveling then
 		-- Far below your level only what beats the worn one: the rest is out of date.
@@ -331,7 +367,8 @@ local function stepComparison(view)
 			return
 		end
 	end
-	local isFirst = not (view.finished and view.finished.bands == job.bands)
+	-- Also after a click on another weapon style.
+	local isFirst = not (view.finished and view.finished.bands == job.bands and view.finished.weaponStyle == job.weaponStyle)
 	view.finished, view.job = job, nil
 	job.lists, job.seenKeys, job.scannedPieces = nil, nil, nil
 	Planner.gearUpgradesVersion = Planner.gearUpgradesVersion + 1
@@ -370,7 +407,9 @@ local function comparisonOf(viewKey, plan, bands, ownership)
 	local lastLevel = Planner.lastGearLevel
 	local level = math.max(bands[1].minLevel, math.min(lastLevel, plan.level))
 	local scannedPieces, isScanPending = Planner.ScannedGear(bands, extras, isLeveling and lastLevel or math.min(lastLevel, level + scannedLevels))
-	local gear = gearText(plan, ownership)
+	-- The Leveling view goes past the level where the plan changes its weapons: it shows them all.
+	local weaponStyle = not isLeveling and Planner.GearWeaponStyle(plan, ownership) or nil
+	local gear = gearText(plan, ownership) .. "|" .. tostring(weaponStyle)
 	local function isCurrent(other)
 		-- A running one ends first when only a new listing came: Check AH brings some with every page.
 		return other and other.bands == bands and other.gear == gear and other.scanned == scannedPieces and (other == view.job or other.seenGearVersion == Planner.seenGearVersion)
@@ -382,7 +421,7 @@ local function comparisonOf(viewKey, plan, bands, ownership)
 		local job = { isLeveling = isLeveling, bands = bands, gear = gear, scanned = scannedPieces, scannedPieces = scannedPieces, seenGearVersion = Planner.seenGearVersion,
 			visit = Planner.auctionVisit, itemDataVersion = Planner.itemDataVersion, characterKey = Planner.GearPlanKey(plan), classFile = plan.classFile,
 			specName = plan.specName, ownership = ownership, extras = extras, level = level, to = isLeveling and lastLevel or math.min(lastLevel, level + nextLevels),
-			bandByLevel = {}, weightsByBand = {}, whiteScores = {}, rows = {}, rowByKey = {}, rowsBySlot = {}, seenKeys = {}, listAt = 1, at = 1 }
+			weaponStyle = weaponStyle, bandByLevel = {}, weightsByBand = {}, whiteScores = {}, rows = {}, rowByKey = {}, rowsBySlot = {}, seenKeys = {}, listAt = 1, at = 1 }
 		view.job = job
 		for shownLevel = level, job.to do job.bandByLevel[shownLevel] = Planner.CurrentBandIndex(bands, shownLevel) or 1 end
 		for bandIndex, band in ipairs(bands) do job.weightsByBand[bandIndex] = Planner.BandWeights(band, ownership) or {} end
@@ -391,9 +430,17 @@ local function comparisonOf(viewKey, plan, bands, ownership)
 			local rowKey = piece.status == "equipped" and Planner.gearRowKeyByInventorySlot[piece.inventorySlot]
 			if rowKey then wornByRow[rowKey] = piece end
 		end
+		job.wornOffHand = { slot = "OffHand", worn = wornByRow.OffHand, wornScores = {} }
+		-- What you wear of another style counts as nothing on: over a two-hander most one-handers would be no upgrade.
+		if weaponStyle and weaponStyle ~= "twoHand" then
+			for _, rowKey in ipairs({ "MainHand", "OffHand" }) do
+				if wornByRow[rowKey] and not fitsWeaponStyle(weaponStyle, rowKey, wornByRow[rowKey].itemID) then wornByRow[rowKey] = nil end
+			end
+		end
 		for _, rowKey in ipairs(rowKeys) do
 			-- With a two-hander in the main hand there is no off hand to buy for now; a later level can have one.
-			local isBehindTwoHander = not isLeveling and rowKey == "OffHand" and wornByRow.MainHand and Planner.IsTwoHander(wornByRow.MainHand.itemID)
+			local isBehindTwoHander = not isLeveling and rowKey == "OffHand"
+				and (weaponStyle == "twoHand" or wornByRow.MainHand and Planner.IsTwoHander(wornByRow.MainHand.itemID))
 			local hasSlot = rowKey ~= "Ranged" or Planner.bowClasses[plan.classFile] or Planner.wandClasses[plan.classFile]
 			if hasSlot and not isBehindTwoHander then
 				local row = { key = rowKey, slot = slotOfRow(rowKey), worn = wornByRow[rowKey], wornScores = {} }
@@ -403,7 +450,7 @@ local function comparisonOf(viewKey, plan, bands, ownership)
 				table.insert(job.rowsBySlot[row.slot], row)
 			end
 		end
-		job.offHandWeaponLevel = job.rowByKey.OffHand and offHandWeaponLevelOf(bands)
+		job.offHandWeaponLevel = job.rowByKey.OffHand and weaponStyle ~= "shield" and (weaponStyle == "dualWield" and 1 or offHandWeaponLevelOf(bands)) or nil
 		job.lists = listsOf(job)
 		if not isRunning then C_Timer.After(0, view.step) end
 	end
@@ -464,7 +511,7 @@ local function upgradesOf(viewKey, plan)
 	for _, piece in ipairs(not ownership.isClassPlan and ownership.pieces or {}) do ownedIDs[piece.itemID] = true end
 	for itemID in pairs(mailedGear(ownership)) do ownedIDs[itemID] = true end
 	kept = { comparison = comparison, ownership = ownership, key = key, plan = plan, level = comparison.level, to = comparison.to, rows = comparison.rows,
-		rowByKey = comparison.rowByKey, bandByLevel = comparison.bandByLevel, weightsByBand = comparison.weightsByBand, whiteScores = comparison.whiteScores,
+		rowByKey = comparison.rowByKey, weaponStyle = comparison.weaponStyle, wornOffHand = comparison.wornOffHand, bandByLevel = comparison.bandByLevel, weightsByBand = comparison.weightsByBand, whiteScores = comparison.whiteScores,
 		bands = bands, classFile = plan.classFile, extras = comparison.extras, offHandWeaponLevel = comparison.offHandWeaponLevel, isReady = true, ownedIDs = ownedIDs,
 		scannedNamed = scan and scan.named or {}, scannedSuffixed = scan and scan.suffixed or {}, favor = favor,
 		priceVersion = Planner.priceVersion, searchCount = Planner.priceSearchCount, readItemIDs = {}, craftItemIDs = {}, crafts = {}, planPrices = {}, offersByRow = {} }
@@ -604,8 +651,7 @@ function Planner.GearBestBuys(upgrades, maxCopper)
 		local pieces, gains, takenKey = row.pieces, row.gains, takenKeys[siblingRows[row.key] or row.key == "OffHand" and "MainHand"]
 		local isRanged = row.slot == "Ranged"
 		-- A two-hander takes the off hand's place: its value is less by what that gives.
-		local offHand = row.key == "MainHand" and upgrades.rowByKey.OffHand
-		local lostOffHand = offHand and wornScore(offHand, bandIndex, upgrades.weightsByBand) or 0
+		local lostOffHand = row.key == "MainHand" and wornScore(upgrades.wornOffHand, bandIndex, upgrades.weightsByBand) or 0
 		local owned, ownedGain, ownedNext, ownedNextGain
 		local free, freeGain
 		-- What you have, the best thing AH does not sell, and what is for sale: its index and price.
@@ -723,10 +769,11 @@ function Planner.GearUpgradeRequests(upgrades)
 				for _, itemID in ipairs(craft and craftItemIDs(craft) or {}) do itemIDs[#itemIDs + 1] = itemID end
 			end
 		end
-		browsedRows[#browsedRows + 1] = { item = exampleBySlot[row.slot] }
+		-- Two one-handers: the Main Hand's browse finds them, the plan's off hand would browse shields.
+		if not (row.key == "OffHand" and upgrades.weaponStyle == "dualWield") then browsedRows[#browsedRows + 1] = { item = exampleBySlot[row.slot] } end
 	end
 	return Planner.GearCheckRequests({ isRange = true, entries = {} }, upgrades.ownership, nil,
-		{ itemIDs = itemIDs, rows = browsedRows, wearLevel = upgrades.to, from = math.max(1, upgrades.level - 9), to = upgrades.to })
+		{ itemIDs = itemIDs, rows = browsedRows, weaponStyle = upgrades.weaponStyle, wearLevel = upgrades.to, from = math.max(1, upgrades.level - 9), to = upgrades.to })
 end
 
 -- Check AH on a gear view: { label, shortLabel, isEnabled, GetTooltip(), Start() }. checkOwner: the view, so each shows only its
