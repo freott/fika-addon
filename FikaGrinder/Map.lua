@@ -73,7 +73,7 @@ local function showTooltip(pin)
     elseif entry.quests then
         for index, quest in ipairs(entry.quests) do
             if index == 1 then GameTooltip:SetText(quest.name, 1, 1, 1) else GameTooltip:AddLine(quest.name, 1, 1, 1) end
-            GameTooltip:AddLine((quest.chain and (quest.chain.isRequired and "Required · " or "Optional · ") or "") .. quest.gives, 0.71, 0.72, 0.75, true)
+            GameTooltip:AddLine((quest.chain and not quest.chain.isRequired and "Optional · " or "") .. quest.gives, 0.71, 0.72, 0.75, true)
             GameTooltip:AddLine(quest.place.name .. ", " .. quest.place.where, 0.71, 0.72, 0.75, true)
         end
         GameTooltip:AddLine("Click to show it in the step box", 0.71, 0.72, 0.75)

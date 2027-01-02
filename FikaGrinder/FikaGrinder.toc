@@ -3,7 +3,7 @@
 ## Group: Fika
 ## IconTexture: Interface\AddOns\Fika\media\icon
 ## Notes: A grinding route in steps: where to go at your level, an arrow to the camp, other camps to choose from, and quests on the way.
-## Version: 0.9.0
+## Version: 0.9.1
 ## Dependencies: Fika
 ## SavedVariables: FikaGrinderDB
 

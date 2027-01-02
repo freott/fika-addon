@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.348.1", entries = {
+		{ title = "Class quests say why", author = "Viktor", text = "Fika Grinder: a class quest says what it is for, like \"Required for Redemption\", or its reward when it is optional.", time = 1798854553, addons = { "Grinder" } },
+	} },
 	{ version = "3.348.0", entries = {
 		{ title = "Grinder camps on map", author = "Viktor", text = "Fika Grinder: the world map shows the camps of your route with their levels, and the quests to do now. Click one to go there.", time = 1798854204, addons = { "Grinder" } },
 		{ title = "Blacksmithing path", author = "Fredrik", text = "Fika Planner: the Professions tab now plans Blacksmithing from 1 to 300, with trainers, plans and a shopping list.", time = 1798854233, addons = { "Planner" } },
@@ -91,9 +94,5 @@ fika.patchNotes = {
 	{ version = "3.330.0", entries = {
 		{ title = "Sell outleveled consumables", author = "Fredrik", text = "Fika Planner: a consumable you added and outleveled, like Lesser Healing Potion, is now marked for sale in your bags.", time = 1798627399, addons = { "Planner" } },
 		{ title = "LayerSwap host off", author = "Fredrik", text = "Fika Addon Tweaks: a test that switches LayerSwap's Host off after each login and swap.", time = 1798627459, addons = { "Addon Tweaks" } },
-	} },
-	{ version = "3.329.0", entries = {
-		{ title = "Fast scan on Buy", author = "Fredrik", text = "Fika Planner: the faster Cooldowns price scan also works on Blizzard's Buy tab while its list is empty.", time = 1798624465, addons = { "Planner" } },
-		{ title = "Clear goal", author = "Fredrik", text = "Fika Planner: the x beside Goal on the Professions tab now clears the goal, so there are no steps and the shopping list is empty.", time = 1798625161, addons = { "Planner" } },
 	} },
 }

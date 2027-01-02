@@ -103,7 +103,7 @@ local function createChainRow(parent, chain)
     row.name = Style.Text(row, Style.size.body, "text", true)
     row.name:SetPoint("BOTTOMLEFT", row, "LEFT", NAME_X, 1)
     row.name:SetText(chain.name)
-    row.gives = Style.Text(row, Style.size.caption, "textDim")
+    row.gives = Style.Wrap(Style.Text(row, Style.size.caption, "textDim"))
     row.gives:SetPoint("TOPLEFT", row, "LEFT", NAME_X, -1)
     row.gives:SetText(chain.gives)
     row.chip = Style.Chip(row, "green")
@@ -139,9 +139,13 @@ local function createChainRow(parent, chain)
         self:SetAlpha(isDone and 0.6 or 1)
     end
     function row:Measure(width)
-        local nameWidth = math.max(self.name:GetStringWidth(), self.gives:GetStringWidth())
+        -- A long reward wraps: room for where the chain stands stays.
+        self.gives:SetWidth(0)
+        local givesWidth = math.min(math.ceil(self.gives:GetStringWidth()) + 2, width - NAME_X - self.chip:GetWidth() - 156)
+        self.gives:SetWidth(givesWidth)
+        local nameWidth = math.max(self.name:GetStringWidth(), givesWidth)
         self.state:SetWidth(math.max(80, width - NAME_X - nameWidth - self.chip:GetWidth() - 36))
-        return math.max(52, math.ceil(self.state:GetStringHeight()) + 16)
+        return math.max(52, math.ceil(self.state:GetStringHeight()) + 16, 2 * math.ceil(self.gives:GetStringHeight()) + 18)
     end
     return row
 end
