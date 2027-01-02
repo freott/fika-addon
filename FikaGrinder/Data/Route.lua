@@ -50,6 +50,7 @@ grinder.routes = {
 		{ minLevel = 12, maxLevel = 14, name = "West of Valgan's Field", zone = "Silverpine Forest", mapID = 1421, x = 41.1, y = 27.7, radius = 80, spawns = 50, mobMin = 12, mobMax = 14, mobs = { "Moonrage Glutton", "Moonrage Darksoul" },
 			options = {
 				{ name = "The Skittering Dark", zone = "Silverpine Forest", mapID = 1421, x = 35.3, y = 12.8, radius = 80, spawns = 30, mobMin = 12, mobMax = 14, mobs = { "Moss Stalker", "Mist Creeper" } },
+				{ name = "Deep Elem Mine", zone = "Silverpine Forest", mapID = 1421, x = 56.4, y = 46.0, radius = 80, spawns = 24, mobMin = 12, mobMax = 14, warning = "Small: best when nobody else is here.", mobs = { "Moonrage Glutton", "Moonrage Darksoul" } },
 				{ name = "The Shining Strand", zone = "Silverpine Forest", mapID = 1421, x = 59.6, y = 16.8, radius = 80, spawns = 36, mobMin = 12, mobMax = 14, mobs = { "Vile Fin Shredder", "Vile Fin Tidehunter" } },
 				{ name = "Thorn Hill, east", zone = "The Barrens", mapID = 1413, x = 58.4, y = 25.4, radius = 80, isInKalimdor = true, spawns = 26, mobMin = 12, mobMax = 14, mobs = { "Razormane Defender", "Razormane Geomancer", "Razormane Mystic" } },
 			},

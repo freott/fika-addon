@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.349.1", entries = {
+		{ title = "Deep Elem Mine camp", author = "Viktor", text = "Fika Grinder: Deep Elem Mine in Silverpine Forest is now one of the other camps for level 12 to 14.", time = 1798882204, addons = { "Grinder" } },
+	} },
 	{ version = "3.349.0", entries = {
 		{ title = "Time to next level", author = "Viktor", text = "Fika Grinder: the step box shows how long it is to your next level at the pace you have now.", time = 1798855019, addons = { "Grinder" } },
 	} },
@@ -89,9 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.331.0", entries = {
 		{ title = "Biomes for every build", author = "Fredrik", text = "Fika Planner and Fika HUD: the Biomes list in Sims and the raid window now show DPS for all 28 damage builds, not only Subtlety Death Mark; paste the Drops result again to fill it.", time = 1798629891, addons = { "Planner", "HUD" } },
-	} },
-	{ version = "3.330.1", entries = {
-		{ title = "One-search cooldown scan", author = "Fredrik", text = "Fika Planner: Cooldowns reads all its AH prices in one search, also on Blizzard's Buy tab with favorites.", time = 1798627707, addons = { "Planner" } },
-		{ title = "Useful combinations only", author = "Fredrik", text = "Fika Planner: Sims no longer pairs an upgrade with worse gear, and Sim combinations also tries the missing pieces of the set you wear.", time = 1798627756, addons = { "Planner" } },
 	} },
 }
