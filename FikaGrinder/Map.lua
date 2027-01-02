@@ -11,8 +11,12 @@ local fills = { current = { "gold", 1, "ink" }, done = { "window", 0.75, "textDi
 
 local layer, toggle
 local pins = {}
+-- The thumbs beside the camp under the mouse. While they show no pin moves: a vote down can send the step to another camp.
+local votes
+local isDrawWaiting = false
 
--- The camps of a map, each once: { camp, campIndex, minLevel, maxLevel, state }.
+-- The camps of a map, each once: { camp, campIndex, minLevel, maxLevel, state, isOther }. isOther: not the camp of its step, shown
+-- because the player voted it up.
 function grinder.MapCamps(mapID)
     local found, byName, level = {}, {}, UnitLevel("player")
     local step = grinder.CurrentStep()
@@ -28,6 +32,20 @@ function grinder.MapCamps(mapID)
             entry.maxLevel = recommended.maxLevel
             -- A camp of two steps is the one still to do.
             if isCurrent or entry.state == "done" and not isDone then entry.campIndex, entry.state = campIndex, isCurrent and "current" or "later" end
+        end
+    end
+    if not next(grinder.settings.votes) then return found end
+    for campIndex, recommended in ipairs(grinder.route.camps) do
+        for _, camp in ipairs(level < recommended.maxLevel and grinder.CampsAt(campIndex) or {}) do
+            if camp.mapID == mapID and grinder.VotesOf(camp) > 0 then
+                local entry = byName[camp.name]
+                if not entry then
+                    entry = { camp = camp, campIndex = campIndex, minLevel = recommended.minLevel, maxLevel = recommended.maxLevel, state = "later", isOther = true }
+                    byName[camp.name], found[#found + 1] = entry, entry
+                elseif entry.isOther then
+                    entry.maxLevel = recommended.maxLevel
+                end
+            end
         end
     end
     return found
@@ -84,11 +102,51 @@ local function showTooltip(pin)
     GameTooltip:Show()
 end
 
+local function hideVotes()
+    if votes then votes:Hide() end
+    isDrawWaiting = false
+end
+
+local function onLeave()
+    GameTooltip:Hide()
+    if not votes or not votes:IsShown() or votes:IsMouseOver() or votes.pin:IsMouseOver() then return end
+    local isWaiting = isDrawWaiting
+    hideVotes()
+    if isWaiting then grinder.RefreshMap() end
+end
+
+-- Touching the pin, so the mouse reaches them without leaving both; on its left near the right edge of the map.
+local function showVotes(pin)
+    if not votes then
+        votes = grinder.CreateVoteButtons(layer, grinder.Refresh)
+        votes.fill = Style.Pill(votes, votes:GetHeight(), "window", 0.95)
+        votes:EnableMouse(true)
+        votes:SetScript("OnLeave", onLeave)
+        votes.upButton:HookScript("OnLeave", onLeave)
+        votes.downButton:HookScript("OnLeave", onLeave)
+        votes:SetFrameLevel(layer:GetFrameLevel() + 12)
+        grinder.mapVotes = votes
+    end
+    votes.pin = pin
+    votes:Fill(pin.entry.camp)
+    votes:SetScale(pin:GetScale())
+    votes:ClearAllPoints()
+    if pin.x > 90 then votes:SetPoint("RIGHT", pin, "LEFT") else votes:SetPoint("LEFT", pin, "RIGHT") end
+    votes:Show()
+end
+
+local function onEnter(pin)
+    if pin.entry.camp then showVotes(pin) end
+    showTooltip(pin)
+end
+
 local function onClick(pin)
     local entry = pin.entry
     if InCombatLockdown() or entry.place then return end
+    hideVotes()
     PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
     if entry.camp then
+        if entry.isOther then grinder.PickCamp(entry.campIndex, entry.camp) end
         grinder.GoToCamp(entry.campIndex)
     elseif entry.quests[1].chain then
         grinder.ChooseChain(entry.quests[1].chain)
@@ -108,8 +166,8 @@ local function createPin()
     pin.fill = Style.Pill(pin.inner, PIN_HEIGHT - 2, "window", 1)
     pin.label = Style.Text(pin.inner, Style.size.caption, "text", true)
     pin.label:SetPoint("CENTER")
-    pin:SetScript("OnEnter", showTooltip)
-    pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    pin:SetScript("OnEnter", onEnter)
+    pin:SetScript("OnLeave", onLeave)
     pin:SetScript("OnClick", onClick)
     -- A right-click zooms the map out, also on a pin. Only allowed out of combat, where every pin is made.
     if pin.SetPassThroughButtons then pin:SetPassThroughButtons("RightButton") end
@@ -140,7 +198,7 @@ local function placeOn(mapID, place)
 end
 
 local function draw()
-    local count = 0
+    local count, votesByName = 0, grinder.settings.votes
     local function put(entry, x, y, text)
         count = count + 1
         pins[count] = pins[count] or createPin()
@@ -149,6 +207,11 @@ local function draw()
         pin.label:SetText(text)
         pin:SetWidth(math.max(PIN_HEIGHT, math.ceil(pin.label:GetStringWidth()) + 14))
         pin.fill:SetColor(look[1], look[2])
+        local isLiked = entry.camp ~= nil and (votesByName[entry.camp.name] or 0) > 0
+        if pin.isLiked ~= isLiked then
+            pin.isLiked = isLiked
+            pin.edge:SetColor(isLiked and "green" or "white", isLiked and 1 or 0.35)
+        end
         Style.SetTextColor(pin.label, look[3])
         pin:SetFrameLevel(layer:GetFrameLevel() + (entry.state == "current" and 8 or entry.quests and 5 or 2))
         pin:Show()
@@ -204,6 +267,10 @@ function grinder.RefreshMap()
     layer:SetShown(isShown)
     toggle:SetShown(isShown)
     if not isShown then return end
+    if votes and votes:IsShown() then
+        isDrawWaiting = true
+        return
+    end
     toggle.box:SetChecked(grinder.settings.areMapPinsOn)
     draw()
 end
@@ -211,20 +278,27 @@ end
 -- At the start of a fight.
 function grinder.HideMapPins()
     if not layer then return end
+    hideVotes()
     layer:Hide()
     toggle:Hide()
 end
 
 -- The map loads on demand: hooked once, when it is there and the guide is on.
 local isHooked = false
+local function drawNew()
+    hideVotes()
+    grinder.RefreshMap()
+end
 function grinder.HookMap()
     if isHooked or not (EventUtil and EventUtil.ContinueOnAddOnLoaded) then return end
     isHooked = true
     EventUtil.ContinueOnAddOnLoaded("Blizzard_WorldMap", function()
-        WorldMapFrame:HookScript("OnShow", grinder.RefreshMap)
-        hooksecurefunc(WorldMapFrame, "OnMapChanged", grinder.RefreshMap)
+        WorldMapFrame:HookScript("OnShow", drawNew)
+        hooksecurefunc(WorldMapFrame, "OnMapChanged", drawNew)
         hooksecurefunc(WorldMapFrame, "OnCanvasScaleChanged", function()
-            if layer and layer:IsShown() and not InCombatLockdown() then scalePins() end
+            if not layer or not layer:IsShown() or InCombatLockdown() then return end
+            hideVotes()
+            scalePins()
         end)
     end)
 end

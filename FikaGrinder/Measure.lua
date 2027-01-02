@@ -238,12 +238,12 @@ function grinder.MeasuredCamps()
     return camps
 end
 
--- For Fika Planner's export: every visit, and the time per level of each character by its class and route. No character name.
+-- For Fika Planner's export: every visit, the votes, and the time per level of each character by its class and route. No character name.
 function Fika.GrindingLog()
     grinder.TickLevel()
     local levelTimes = {}
     for _, character in pairs(grinder.settings.characters) do
         if character.levels and next(character.levels) then levelTimes[#levelTimes + 1] = { class = character.class, route = character.routeKey, levels = character.levels } end
     end
-    return { route = grinder.route.title, visits = grinder.settings.visits, liveVisit = grinder.character.liveVisit, levelTimes = levelTimes }
+    return { route = grinder.route.title, visits = grinder.settings.visits, votes = grinder.settings.votes, liveVisit = grinder.character.liveVisit, levelTimes = levelTimes }
 end

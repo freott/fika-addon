@@ -188,7 +188,8 @@ local function fillRow(row, step, isCurrent)
     local camp, isPick
     if step.kind == "grind" then camp, isPick = grinder.CampOf(step) end
     local chipKind = step.kind == "classQuest" and step.chain.isRequired and "amber" or "green"
-    local chipText = step.kind == "buff" and "Buff" or step.kind == "classQuest" and (step.chain.isRequired and "Required" or "Optional") or step.kind ~= "grind" and "Quest tip" or isPick and "Your pick" or camp ~= step.camp and "In Kalimdor"
+    local chipText = step.kind == "buff" and "Buff" or step.kind == "classQuest" and (step.chain.isRequired and "Required" or "Optional") or step.kind ~= "grind" and "Quest tip" or isPick and "Your pick"
+        or camp ~= step.camp and (camp.isInKalimdor ~= step.camp.isInKalimdor and "In Kalimdor" or "Your votes")
     row.title:SetWidth(0)
     row.title:SetText(titleOf(step))
     local titleWidth = math.ceil(row.title:GetStringWidth()) + 2
@@ -280,6 +281,7 @@ end
 local function fillCurrent(step, y)
     local row, isGrind = current, step.kind == "grind"
     hideParts()
+    if box.openStep ~= step.key then row.optionRows.camps = nil end
     if step.kind == "buff" then
         row.buffs:SetText(grinder.BuffText())
         y = stack(row.buffs, row, y, 6, row.buffs:GetStringHeight())

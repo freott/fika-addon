@@ -225,7 +225,11 @@ grinder.page = Style.SettingsPage("Route", function(page)
             row.currentFill:SetShown(step and step.campIndex == campIndex or false)
             row.done:SetDone(isDone)
             row:FillCamp()
-            if self.optionBlocks[campIndex] then self.optionBlocks[campIndex]:SetShown(row.isOpen == true) end
+            local block = self.optionBlocks[campIndex]
+            if block then
+                block:SetShown(row.isOpen == true)
+                if not row.isOpen then block.rows.camps = nil end
+            end
             row:SetAlpha(isDone and 0.6 or 1)
         end
         Style.LayoutSettings(self, sections)

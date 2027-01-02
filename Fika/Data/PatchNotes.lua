@@ -2,6 +2,9 @@
 -- The release notes of the last versions, newest first, for the What's new view.
 local _, fika = ...
 fika.patchNotes = {
+	{ version = "3.350.0", entries = {
+		{ title = "Vote on camps", author = "Viktor", text = "Fika Grinder: rank the camps yourself with up to 5 votes up or down each, in the list Other camps or on the world map. The best ones come first, and the guide leaves out the ones you voted down.", time = 1798884572, addons = { "Grinder" } },
+	} },
 	{ version = "3.349.3", entries = {
 		{ title = "More mines and caves", author = "Viktor", text = "Fika Grinder: four more mines and caves to pick: Venture Co. Mine and Skull Rock for level 9 to 11, Beren's Peril for 20 to 22 and Roguefeather Den for 28 to 30.", time = 1798883430, addons = { "Grinder" } },
 	} },
@@ -89,8 +92,5 @@ fika.patchNotes = {
 	} },
 	{ version = "3.333.0", entries = {
 		{ title = "Small pop-ups", author = "Fredrik", text = "Fika Planner: pop-ups have a minus now. Small, each waits as a button in a bar, and a click opens it again.", time = 1798633266, addons = { "Planner" } },
-	} },
-	{ version = "3.332.1", entries = {
-		{ title = "LayerSwap test removed", author = "Fredrik", text = "Fika Addon Tweaks: the LayerSwap Host test is gone, so LayerSwap turns Host on by itself again.", time = 1798631446, addons = { "Addon Tweaks" } },
 	} },
 }

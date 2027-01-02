@@ -2,7 +2,7 @@
 -- for each quest tip to accept and one after it to turn in. A step is done by what the character has: its level and quests.
 local _, grinder = ...
 
--- Saved for every character: the switches, the places and visits (Measure.lua). characters[guid]: isOn, skippedQuests, the step the
+-- Saved for every character: the switches, the places, visits (Measure.lua) and votes (Votes.lua). characters[guid]: isOn, skippedQuests, the step the
 -- player went to, liveVisit, class, levels (Levels.lua), buffSkippedUntil, picks (Options.lua), routeKey,
 -- classQuests and chosenChain (ClassQuests.lua).
 function grinder.LoadSettings()
@@ -11,7 +11,7 @@ function grinder.LoadSettings()
     for _, key in ipairs({ "isArrowOn", "areTipsOn", "isMeasuring", "isBuffOn", "areOptionalOn", "areMapPinsOn" }) do
         if settings[key] == nil then settings[key] = true end
     end
-    settings.characters, settings.visits = settings.characters or {}, settings.visits or {}
+    settings.characters, settings.visits, settings.votes = settings.characters or {}, settings.visits or {}, settings.votes or {}
     local guid = UnitGUID("player")
     settings.characters[guid] = settings.characters[guid] or {}
     grinder.settings, grinder.character = settings, settings.characters[guid]
